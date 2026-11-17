@@ -6,10 +6,11 @@ export const useDashboardStats = () => {
   return useQuery({
     queryKey: ['stats'],
     queryFn: async () => {
-      const { data } = await apiClient.get<DashboardStats>('/stats/dashboard')
+      const { data } = await apiClient.get<DashboardStats>('/api/stats/dashboard')
       return data
     },
-    refetchInterval: 60000,
+    refetchInterval: 5 * 60_000,      // страховка; основное обновление — SSE (device.updated)
+    refetchIntervalInBackground: false,
     retry: 2,
   })
 }

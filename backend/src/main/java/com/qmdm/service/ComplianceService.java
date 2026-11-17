@@ -1,0 +1,222 @@
+package com.qmdm.service;
+
+import com.qmdm.dto.compliance.CompliancePolicyDto;
+import com.qmdm.dto.compliance.ComplianceResult;
+import com.qmdm.event.DomainEventPublisher;
+import com.qmdm.model.Configuration;
+import com.qmdm.model.Device;
+import com.qmdm.model.DeviceDetailedInfo;
+import com.qmdm.repository.ConfigurationRepository;
+import com.qmdm.repository.DeviceDetailedInfoRepository;
+import com.qmdm.repository.DeviceRepository;
+import com.qmdm.service.compliance.ComplianceEvaluator;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Оценка соответствия устройств требованиям политики (B1.1).
+ *
+ * <p>Собирает снимок состояния устройства из УЖЕ имеющихся данных
+ * ({@code devices.api_level}, последний {@code device_detailed_info},
+ * {@code devices.last_seen}), применяет {@link ComplianceEvaluator} и записывает
+ * результат в {@code devices} (денормализация — список устройств фильтруется
+ * и сортируется по статусу без пересчёта).
+ *
+ * <p><b>Когда вызывается:</b> при приёме detailed info, enrollment,
+ * смене конфигурации устройства и ночным {@code ComplianceEvaluationJob}
+ * (последний ловит «устаревание» — устройство давно не выходило на связь).
+ *
+ * <p><b>Секретов не пишет</b> — только коды нарушений ({@code 04-security-mdm.md} §7).
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class ComplianceService {
+
+    private final DeviceRepository deviceRepository;
+    private final ConfigurationRepository configurationRepository;
+    private final DeviceDetailedInfoRepository deviceDetailedInfoRepository;
+    /** Событие «устройство изменилось» — карточка/список обновляются мгновенно (SSE). */
+    private final DomainEventPublisher eventPublisher;
+
+    /**
+     * Оценивает одно устройство и записывает результат.
+     *
+     * <p>Если политика выключена — статус сбрасывается в {@code null}
+     * (иначе в UI осталась бы «оценка по старой политике»).
+     *
+     * @return результат оценки или {@code null}, если политика не применяется
+     */
+    @Transactional
+    public ComplianceResult evaluateAndSave(Device device) {
+        CompliancePolicyDto policy = buildPolicyForDevice(device);
+        ComplianceEvaluator.DeviceState state = buildState(device);
+        ComplianceResult result = ComplianceEvaluator.evaluate(policy, state, LocalDateTime.now());
+
+        if (result == null) {
+            // Политика выключена/не задана: снимаем прежнюю оценку, чтобы не показывать устаревшую.
+            if (device.getComplianceStatus() != null) {
+                device.setComplianceStatus(null);
+                device.setComplianceViolations(null);
+                device.setComplianceCheckedAt(null);
+                deviceRepository.save(device);
+            }
+            return null;
+        }
+
+        device.setComplianceStatus(result.getStatus());
+        device.setComplianceViolations(result.violationsAsString());
+        device.setComplianceCheckedAt(result.getCheckedAt());
+        deviceRepository.save(device);
+        return result;
+    }
+
+    /**
+     * Пересчитывает соответствие всех устройств (ночной джоб).
+     *
+     * <p>Ловит то, что не видно в момент приёма данных: устройство давно не выходило
+     * на связь ({@code STALE}) или изменилась политика конфигурации.
+     *
+     * @return число устройств, у которых статус изменился (для лога/метрики)
+     */
+    @Transactional
+    public int reevaluateAll() {
+        List<Device> devices = deviceRepository.findAll();
+        int changed = 0;
+        int evaluated = 0;
+
+        for (Device device : devices) {
+            String before = device.getComplianceStatus();
+            ComplianceResult result = evaluateAndSaveQuiet(device);
+            String after = device.getComplianceStatus();
+
+            if (result != null) evaluated++;
+            if (!java.util.Objects.equals(before, after)) {
+                changed++;
+                eventPublisher.deviceUpdated(device.getDeviceId());
+            }
+        }
+
+        log.info("Compliance re-evaluation: {} devices evaluated, {} statuses changed",
+                 evaluated, changed);
+        return changed;
+    }
+
+    /**
+     * Пересчитывает соответствие устройств одной конфигурации.
+     *
+     * <p>Вызывается после изменения политики: администратор поменял требования —
+     * оценки всех устройств этой конфигурации должны обновиться немедленно,
+     * а не ждать ночного джоба.
+     *
+     * @return число устройств, у которых статус изменился
+     */
+    @Transactional
+    public int reevaluateForConfiguration(String configurationId) {
+        if (configurationId == null) return 0;
+        List<Device> devices = deviceRepository.findAllByConfigurationId(configurationId);
+        int changed = 0;
+        for (Device device : devices) {
+            String before = device.getComplianceStatus();
+            ComplianceResult result = evaluateAndSaveQuiet(device);
+            if (result != null && !java.util.Objects.equals(before, device.getComplianceStatus())) {
+                changed++;
+                eventPublisher.deviceUpdated(device.getDeviceId());
+            }
+        }
+        if (changed > 0) {
+            log.info("Compliance re-evaluated for configuration {}: {} statuses changed",
+                     configurationId, changed);
+        }
+        return changed;
+    }
+
+    /** Оценка без публикации события и без лишних логов — для массового пересчёта. */
+    private ComplianceResult evaluateAndSaveQuiet(Device device) {
+        CompliancePolicyDto policy = buildPolicyForDevice(device);
+        ComplianceEvaluator.DeviceState state = buildState(device);
+        ComplianceResult result = ComplianceEvaluator.evaluate(policy, state, LocalDateTime.now());
+
+        if (result == null) {
+            device.setComplianceStatus(null);
+            device.setComplianceViolations(null);
+            device.setComplianceCheckedAt(null);
+        } else {
+            device.setComplianceStatus(result.getStatus());
+            device.setComplianceViolations(result.violationsAsString());
+            device.setComplianceCheckedAt(result.getCheckedAt());
+        }
+        deviceRepository.save(device);
+        return result;
+    }
+
+    // ================= Сборка входных данных =================
+
+    /**
+     * Политика конфигурации устройства. Нет конфигурации или политика выключена —
+     * оценка не применяется ({@code null}).
+     */
+    private CompliancePolicyDto buildPolicyForDevice(Device device) {
+        if (device.getConfigurationId() == null) return null;
+        Optional<Configuration> config = configurationRepository.findById(device.getConfigurationId());
+        if (config.isEmpty()) return null;
+        return toPolicy(config.get());
+    }
+
+    /** Переносит поля политики из сущности конфигурации в DTO. */
+    public CompliancePolicyDto toPolicy(Configuration c) {
+        CompliancePolicyDto dto = new CompliancePolicyDto();
+        dto.setEnabled(Boolean.TRUE.equals(c.getComplianceEnabled()));
+        dto.setMinApiLevel(c.getComplianceMinApiLevel());
+        dto.setRequireGps(Boolean.TRUE.equals(c.getComplianceRequireGps()));
+        dto.setRequireWifi(Boolean.TRUE.equals(c.getComplianceRequireWifi()));
+        dto.setForbidBluetooth(Boolean.TRUE.equals(c.getComplianceForbidBluetooth()));
+        dto.setForbidUsbStorage(Boolean.TRUE.equals(c.getComplianceForbidUsbStorage()));
+        dto.setMinBatteryLevel(c.getComplianceMinBatteryLevel());
+        dto.setMaxStaleHours(c.getComplianceMaxStaleHours());
+        return dto;
+    }
+
+    /**
+     * Снимок состояния устройства для оценки.
+     *
+     * <p>Флаги берутся из <b>последнего</b> detailed info (данные устройства недоверенные,
+     * но значения приведены к {@code Boolean} и используются только для сравнения).
+     * {@code usbStorageMounted} = наличие включённого USB-хранилища в снимке.
+     */
+    private ComplianceEvaluator.DeviceState buildState(Device device) {
+        Integer batteryLevel = null;
+        Boolean gps = null;
+        Boolean wifi = null;
+        Boolean bluetooth = null;
+        Boolean usbStorage = null;
+
+        Optional<DeviceDetailedInfo> info =
+                deviceDetailedInfoRepository.findFirstByDeviceIdOrderByTsDesc(device.getDeviceId());
+        if (info.isPresent()) {
+            DeviceDetailedInfo i = info.get();
+            batteryLevel = i.getBatteryLevel();
+            gps = i.getGpsEnabled();
+            wifi = i.getWifiEnabled();
+            bluetooth = i.getBluetooth();
+            usbStorage = i.getUsbStorage();
+        }
+
+        return new ComplianceEvaluator.DeviceState(
+                device.getApiLevel(),
+                gps,
+                wifi,
+                bluetooth,
+                usbStorage,
+                batteryLevel,
+                device.getLastSeen());
+    }
+}
+
+

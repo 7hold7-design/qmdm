@@ -1,0 +1,250 @@
+/*
+ * Qurity MDM: Open Source Android MDM Software
+ * https://qurity.kz
+ *
+ * Copyright (C) 2019 Headwind Solutions LLC (http://h-sms.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+buildscript {
+    repositories {
+        jcenter()
+    }
+}
+apply plugin: 'com.android.application'
+
+// Секреты больше не хранятся в репозитории: значения берутся из local.properties
+// (файл в .gitignore) с безопасным dev-дефолтом для локальной сборки.
+// См. .clinerules/04-security-mdm.md §4.
+def localProps = new Properties()
+def localPropsFile = rootProject.file('local.properties')
+if (localPropsFile.exists()) {
+    localPropsFile.withInputStream { localProps.load(it) }
+}
+
+def secretOrDefault = { String key, String devDefault ->
+    def value = localProps.getProperty(key)
+    return (value == null || value.trim().isEmpty()) ? devDefault : value.trim()
+}
+
+repositories {
+    jcenter()
+    mavenCentral()
+}
+
+android {
+    compileSdkVersion 34
+    defaultConfig {
+        applicationId "kz.qurity.mdm.launcher"
+        minSdkVersion 16
+        // To change to 30, file access should be updated: https://developer.android.com/training/data-storage/manage-all-files
+        // To avoid extra step during initial setup, let's keep the target SDK version as 29 as long as possible
+        //noinspection ExpiredTargetSdkVersion
+        targetSdkVersion 30
+        versionCode 14250
+        versionName "5.25"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        dataBinding {
+            enabled = true
+        }
+        multiDexEnabled true
+
+        // Default URL of the web panel (scheme + host!)
+        buildConfigField("String", "BASE_URL", "\"${localProps.getProperty('QMDM_BASE_URL') ?: 'https://hmdm.qrity.kz'}\"")
+        // URL of the secondary address of your web panel, called when the primary host is not available.
+        // Could be equal to the BASE_URL parameter
+        buildConfigField("String", "SECONDARY_BASE_URL", "\"${localProps.getProperty('QMDM_SECONDARY_BASE_URL') ?: (localProps.getProperty('QMDM_BASE_URL') ?: 'https://hmdm.qrity.kz')}\"")
+        // Relative path of the web panel on the server. Keep it empty if installed in the root
+        buildConfigField("String", "SERVER_PROJECT", "\"\"")
+        // This parameter manages how the device ID should be set up at first start
+        // "user" - user enters it manually
+        // "suggest" - user can select among few predefined values (IMEI, serial, MAC)
+        // "imei", "serial", "mac" - set the selected parameter as device ID without user interaction
+        buildConfigField("String", "DEVICE_ID_CHOICE", "\"user\"")
+        // Enables Push notifications. Setting it to false will stop automatic configuration updates after changing it on the server.
+        buildConfigField("Boolean", "ENABLE_PUSH", "true")
+        // MQTT port for Push notifications. Значение — из local.properties (QMDM_MQTT_PORT),
+        // чтобы можно было проверять локальный брокер (он публикуется на нестандартном порту
+        // из-за занятого Windows-диапазона).
+        buildConfigField("Integer", "MQTT_PORT", "${localProps.getProperty('QMDM_MQTT_PORT') ?: '31000'}")
+        // Пароль MQTT-брокера. Значение — из local.properties (ключ QMDM_MQTT_PASSWORD)
+        // и должно совпадать с MQTT_PASSWORD на сервере (см. docker-compose.yml).
+        // Если пусто — используется устаревшая схема SHA1 (только для совместимости).
+        buildConfigField("String", "MQTT_PASSWORD", "\"${secretOrDefault('QMDM_MQTT_PASSWORD', '')}\"")
+        // Set this parameter to true if you'll grant system privileges to Qurity MDM (signing it by system keys).
+        // This will enable silent installation and the launcher will try to get the device owner rights by updating system files.
+        // This may be useful, for example, when your device doesn't have QR code provisioning capability.
+        buildConfigField("Boolean", "SYSTEM_PRIVILEGES", "true")
+        // Set this parameter to true if you'd like to trust every certificate, for example, self-signed
+        // Not recommended for security purposes!
+        buildConfigField("Boolean", "TRUST_ANY_CERTIFICATE", "false")
+        // A shared secret to sign server config requests and MQTT (Push) messages.
+        // Значение — из local.properties (ключ QMDM_REQUEST_SIGNATURE), не в репозитории.
+        buildConfigField("String", "REQUEST_SIGNATURE", "\"${secretOrDefault('QMDM_REQUEST_SIGNATURE', 'dev-only-change-me')}\"")
+        // Set this parameter to true if the server signature should be checked
+        // (additional protection against Man-In-The-Middle attacks)
+        buildConfigField("Boolean", "CHECK_SIGNATURE", "false")
+        // Отправлять ли HMAC-подпись запросов (X-Signature/X-Timestamp).
+        // ВКЛЮЧАТЬ ТОЛЬКО ПОСЛЕ того, как backend с HmacSHA256 выкатан на сервер:
+        // прежний сервер проверял подпись алгоритмом SHA-1 и отклонял новые значения.
+        // Управляется через local.properties (ключ QMDM_SEND_SIGNATURE) или env.
+        buildConfigField("Boolean", "SEND_SIGNATURE",
+                "${(localProps.getProperty('QMDM_SEND_SIGNATURE') ?: 'false').toLowerCase() == 'true'}")
+        // ANR watchdog flag (for testing purposes only as this watchdog may drain the resources!)
+        buildConfigField("Boolean", "ANR_WATCHDOG", "false")
+        // If set to true, the server URL will be requested in UI in non-MDM mode even if it is hardcoded in build.gradle
+        // See the related "if" statement in MainActivity.java
+        buildConfigField("Boolean", "REQUEST_SERVER_URL", "false")
+        // Set to true to debug admin receiver via remote logging
+        buildConfigField("Boolean", "DEVICE_ADMIN_DEBUG", "false")
+        // Set to true to enable kiosk mode even if the app can't draw over other windows
+        // This may be required for weak devices where drawing over other windows is disabled by OS
+        buildConfigField("Boolean", "ENABLE_KIOSK_WITHOUT_OVERLAYS", "false")
+        // Foreground service for MQTT: prevents OS from killing MQTT service on weak devices
+        buildConfigField("Boolean", "MQTT_SERVICE_FOREGROUND", "true")
+        // Set Qurity MDM to default launcher at early time of the first start
+        // to prevent the user from clicking Home and stop initializing Qurity MDM
+        buildConfigField("Boolean", "SET_DEFAULT_LAUNCHER_EARLY", "false")
+        // Adjust application selection on TV boxes
+        buildConfigField("Boolean", "SELECTED_ITEM_BY_CLICK", "false")
+        // Adjust application selection on TV boxes
+        buildConfigField("Boolean", "DISABLE_ORIENTATION_LOCK", "false")
+        // API key for the authorization of privileged library requests.
+        // Значение — из local.properties (ключ QMDM_LIBRARY_API_KEY), не в репозитории.
+        buildConfigField("String", "LIBRARY_API_KEY", "\"${secretOrDefault('QMDM_LIBRARY_API_KEY', 'dev-only-change-me')}\"")
+    }
+	// Компилирование с сертификатом SAMSUNG
+    signingConfigs {
+        sginconfig {
+            def keystorePath = localProps.getProperty('QMDM_KEYSTORE_PATH') ?: 'C:\\keystore\\samsung.platform'
+            storeFile file(keystorePath)
+            storePassword localProps.getProperty('QMDM_KEYSTORE_PASSWORD') ?: 'android'
+            keyAlias localProps.getProperty('QMDM_KEY_ALIAS') ?: 'platform'
+            keyPassword localProps.getProperty('QMDM_KEY_PASSWORD') ?: 'android'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            debuggable false
+            // Подпись — только если keystore доступен (локальная сборка).
+            // В CI ключа нет => APK соберётся неподписанным (проверяем компиляцию/lint).
+            signingConfig file(localProps.getProperty('QMDM_KEYSTORE_PATH') ?: 'C:\\keystore\\samsung.platform').exists()
+                    ? signingConfigs.sginconfig : null
+        }
+        debug {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    packagingOptions {
+        exclude 'META-INF/DEPENDENCIES.txt'
+        exclude 'META-INF/LICENSE.txt'
+        exclude 'META-INF/NOTICE.txt'
+        exclude 'META-INF/NOTICE'
+        exclude 'META-INF/NOTICE.md'
+        exclude 'META-INF/LICENSE'
+        exclude 'META-INF/LICENSE.md'
+        exclude 'META-INF/DEPENDENCIES'
+        exclude 'META-INF/notice.txt'
+        exclude 'META-INF/license.txt'
+        exclude 'META-INF/dependencies.txt'
+        exclude 'META-INF/LGPL2.1'
+    }
+
+    flavorDimensions "all"
+
+    productFlavors {
+       // opensource { }
+        master { }
+    }
+    buildFeatures {
+        aidl true
+    }
+    namespace 'kz.qurity.mdm.launcher'
+
+    // Android Lint.
+    //
+    // Стратегия: «гибрид». Всё, что было безопасно исправить, исправлено в коде
+    // (92 → 31 errors; см. memory-bank/activeContext.md §0.0.36). Остаток зафиксирован
+    // в lint-baseline.xml — это долг, который нельзя чинить вслепую:
+    //   * `MissingTranslation` — 24 строки без переводов в 11 локалях (i18n-задача);
+    //   * `Range` — 7 срабатываний в vendor-коде Eclipse Paho (править библиотеку нельзя).
+    //
+    // `baseline` подавляет ТОЛЬКО перечисленные в файле случаи: любые НОВЫЕ проблемы
+    // (в т.ч. в изменённых файлах) снова валидают сборку → регрессии не накопятся.
+    lint {
+        baseline file('lint-baseline.xml')
+        abortOnError true
+        checkReleaseBuilds true
+        // Отчёт всегда полезен при разборе падения в CI.
+        htmlReport true
+        xmlReport false
+    }
+
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    androidTestImplementation('androidx.test.espresso:espresso-core:3.5.1', {
+        exclude group: 'com.android.support', module: 'support-annotations'
+    })
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    testImplementation 'junit:junit:4.13.2'
+    implementation 'androidx.recyclerview:recyclerview:1.3.2'
+    implementation 'com.google.android.material:material:1.11.0'
+    implementation 'androidx.localbroadcastmanager:localbroadcastmanager:1.1.0'
+
+    // MQTT messaging
+    implementation 'org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.0'
+
+    // Image loading: Glide (заменяет Picasso).
+    // okhttp3-integration тянет okhttp 3.10.0 — исключаем, чтобы не понижать okhttp 4.12.0 ниже.
+    implementation 'com.github.bumptech.glide:glide:4.16.0'
+    annotationProcessor 'com.github.bumptech.glide:compiler:4.16.0'
+    implementation('com.github.bumptech.glide:okhttp3-integration:4.16.0') {
+        exclude group: 'com.squareup.okhttp3', module: 'okhttp'
+    }
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+
+    // Retrofit
+    implementation 'com.squareup.retrofit2:retrofit:2.9.0'
+    implementation 'com.squareup.retrofit2:converter-jackson:2.9.0'
+
+    // Jackson
+    implementation 'com.fasterxml.jackson.core:jackson-core:2.9.4'
+    implementation 'com.fasterxml.jackson.core:jackson-annotations:2.9.4'
+    implementation 'com.fasterxml.jackson.core:jackson-databind:2.9.4'
+
+    // Worker
+    implementation 'androidx.work:work-runtime:2.9.0'
+
+    implementation('com.journeyapps:zxing-android-embedded:4.3.0') { transitive = false }
+    implementation 'com.google.zxing:core:3.5.3'
+    implementation group: 'commons-io', name: 'commons-io', version: '2.15.1'
+
+    // JAX-B dependencies for JDK 9+
+    implementation 'jakarta.xml.bind:jakarta.xml.bind-api:4.0.2'
+    implementation 'org.glassfish.jaxb:jaxb-runtime:4.0.5'
+    // Логирование HTTP (отладка загрузки изображений)
+    implementation 'com.squareup.okhttp3:logging-interceptor:4.12.0'
+}

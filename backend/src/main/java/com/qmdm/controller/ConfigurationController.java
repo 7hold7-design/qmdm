@@ -1,0 +1,67 @@
+package com.qmdm.controller;
+
+import com.qmdm.dto.ConfigurationRequest;
+import com.qmdm.dto.ConfigurationResponse;
+import com.qmdm.service.ConfigurationService;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+import lombok.extern.slf4j.Slf4j;
+import java.util.List;
+
+@Slf4j
+@RestController
+@RequestMapping("/api/configurations")
+@RequiredArgsConstructor
+public class ConfigurationController {
+
+    private final ConfigurationService configurationService;
+    private final com.qmdm.service.AuditService auditService;
+
+    @GetMapping
+    @PreAuthorize("hasAuthority('device:read')")
+    public ResponseEntity<List<ConfigurationResponse>> getAll() {
+        return ResponseEntity.ok(configurationService.getAllConfigurations());
+    }
+
+    @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('device:read')")
+    public ResponseEntity<ConfigurationResponse> getById(@PathVariable String id) {
+        //return ResponseEntity.ok(configurationService.getConfigurationById(id));
+          ConfigurationResponse response = configurationService.getConfigurationById(id);
+    log.info("Response applications: {}", response.getApplications());
+    return ResponseEntity.ok(response);
+    }
+
+    @PostMapping
+    @PreAuthorize("hasAuthority('device:write')")
+    public ResponseEntity<ConfigurationResponse> create(@Valid @RequestBody ConfigurationRequest request) {
+        ConfigurationResponse response = configurationService.createConfiguration(request);
+        auditService.record(com.qmdm.service.AuditService.ACTION_CREATE,
+                com.qmdm.service.AuditService.ENTITY_CONFIGURATION, response.getId(),
+                java.util.Map.of("name", response.getName() != null ? response.getName() : ""));
+        return ResponseEntity.ok(response);
+    }
+
+    @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('device:write')")
+    public ResponseEntity<ConfigurationResponse> update(@PathVariable String id,
+                                                        @Valid @RequestBody ConfigurationRequest request) {
+        ConfigurationResponse response = configurationService.updateConfiguration(id, request);
+        auditService.record(com.qmdm.service.AuditService.ACTION_UPDATE,
+                com.qmdm.service.AuditService.ENTITY_CONFIGURATION, id,
+                java.util.Map.of("name", response.getName() != null ? response.getName() : ""));
+        return ResponseEntity.ok(response);
+    }
+
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('device:delete')")
+    public ResponseEntity<Void> delete(@PathVariable String id) {
+        configurationService.deleteConfiguration(id);
+        auditService.record(com.qmdm.service.AuditService.ACTION_DELETE,
+                com.qmdm.service.AuditService.ENTITY_CONFIGURATION, id, null);
+        return ResponseEntity.noContent().build();
+    }
+}

@@ -1,5 +1,6 @@
 package com.qmdm.dto;
 
+import com.qmdm.mapper.DeviceMapper;
 import com.qmdm.model.Device;
 import lombok.Data;
 import java.time.LocalDateTime;
@@ -21,25 +22,30 @@ public class DeviceDTO {
     private Map<String, String> properties;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
-    
+    private String configurationId;
+    private String info;
+    private String detailedInfo;
+    private Boolean locked;
+    /** Индивидуальная причина блокировки устройства (приоритет над конфигурацией). */
+    private String lockMessage;
+
+    // ================= Результат оценки соответствия (B1.1, миграция V26) =================
+    // Денормализация: фильтр/сортировка списка устройств не требует пересчёта.
+
+    /** {@code OK} | {@code VIOLATION} | {@code UNKNOWN}; {@code null} — политика не применяется. */
+    private String complianceStatus;
+
+    /** Коды нарушений через запятую (например, {@code MIN_API_LEVEL,GPS_DISABLED}). */
+    private String complianceViolations;
+
+    /** Когда выполнялась последняя оценка соответствия. */
+    private LocalDateTime complianceCheckedAt;
+
+    /**
+     * Обратная совместимость: делегирует в {@link DeviceMapper} (MapStruct).
+     * Компилятор генерирует реализацию маппинга — имена полей сверяются на этапе сборки.
+     */
     public static DeviceDTO fromEntity(Device device) {
-        if (device == null) return null;
-        
-        DeviceDTO dto = new DeviceDTO();
-        dto.setId(device.getId());
-        dto.setDeviceId(device.getDeviceId());
-        dto.setName(device.getName());
-        dto.setModel(device.getModel());
-        dto.setManufacturer(device.getManufacturer());
-        dto.setAndroidVersion(device.getAndroidVersion());
-        dto.setApiLevel(device.getApiLevel());
-        dto.setStatus(device.getStatus());
-        dto.setLastSeen(device.getLastSeen());
-        dto.setEnrolledAt(device.getEnrolledAt());
-        dto.setGroupId(device.getGroupId());
-        dto.setProperties(device.getProperties());
-        dto.setCreatedAt(device.getCreatedAt());
-        dto.setUpdatedAt(device.getUpdatedAt());
-        return dto;
+        return DeviceMapper.INSTANCE.toDto(device);
     }
 }

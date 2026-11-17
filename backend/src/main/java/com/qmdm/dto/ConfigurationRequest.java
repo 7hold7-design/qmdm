@@ -1,0 +1,142 @@
+package com.qmdm.dto;
+
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import lombok.Data;
+
+import java.util.List;
+import java.util.Map;
+import java.util.ArrayList;
+
+@Data
+public class ConfigurationRequest {
+    private String id; // для обновления
+    private String name;
+    private String description;
+    private String backgroundColor;
+    private String textColor;
+    private String backgroundImageUrl;
+    private String lockScreenImageUrl;
+    private String wallpaperChangeMode;
+    private String password;
+    private String phone;
+    private String imei;
+    private String iconSize;
+    private String title;
+    private Boolean displayStatus;
+    private Boolean gps;
+    private Boolean bluetooth;
+    private Boolean wifi;
+    private Boolean mobileData;
+    private Boolean kioskMode;
+    /**
+     * Пакет приложения, запускаемого в режиме киоска (main_app).
+     * Формат packageId обязателен: без него киоск на устройстве не запустится.
+     */
+    @Size(max = 255, message = "mainApp: не более 255 символов")
+    @Pattern(regexp = "^$|^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+            message = "mainApp: ожидается packageId вида com.example.app")
+    private String mainApp;
+    private Boolean lockStatusBar;
+    private Integer systemUpdateType;
+    private String systemUpdateFrom;
+    private String systemUpdateTo;
+    private Boolean scheduleAppUpdate;
+    private String appUpdateFrom;
+    private String appUpdateTo;
+    private String downloadUpdates;
+    private Boolean factoryReset;
+    private Boolean reboot;
+    private Boolean lock;
+    private String lockMessage;
+    private String passwordReset;
+    private String pushOptions;
+    private Integer keepaliveTime;
+    private String requestUpdates;
+    private Boolean disableLocation;
+    private String appPermissions;
+    private Boolean usbStorage;
+    private Boolean autoBrightness;
+    private Integer brightness;
+    private Boolean manageTimeout;
+    private Integer timeout;
+    private Boolean lockVolume;
+    private Boolean manageVolume;
+    private Integer volume;
+    private String passwordMode;
+    private String timeZone;
+    private String allowedClasses;
+    private Integer orientation;
+    private Boolean kioskHome;
+    private Boolean kioskRecents;
+    private Boolean kioskNotifications;
+    private Boolean kioskSystemInfo;
+    private Boolean kioskKeyguard;
+    private Boolean kioskLockButtons;
+    private Boolean kioskScreenOn;
+    private String restrictions;
+    private String custom1;
+    private String custom2;
+    private String custom3;
+    private Boolean runDefaultLauncher;
+    private String newServerUrl;
+    private Boolean lockSafeSettings;
+    private Boolean permissive;
+    private Boolean kioskExit;
+    private Boolean disableScreenshots;
+    private Boolean autostartForeground;
+    private Boolean showWifi;
+    private String appName;
+    private String vendor;
+    private Boolean useDefaultDesign;
+    // Wi-Fi для QR-кода развертывания
+    private String wifiSsid;
+    private String wifiPassword;
+    private String wifiSecurity;
+    // Связанные сущности
+    
+    private List<ConfigurationApplicationRequest> applications;
+    private List<ConfigurationApplicationSettingRequest> applicationSettings;
+    private List<ConfigurationFileRequest> files;
+    private List<ConfigurationActionRequest> actions;
+    
+   private Boolean detailedInfoEnabled;
+   private Integer detailedInfoIntervalMins;
+   private Integer detailedInfoRetentionDays;
+
+   /**
+    * Срок хранения удалённых логов (дни). {@code 0} — не удалять автоматически.
+    * Пустое значение трактуется как 30 (дефолт политики ротации телеметрии, миграция V25).
+    */
+   private Integer logRetentionDays;
+
+   // ================= Compliance-политики (B1.1, миграция V26) =================
+   // Оценка соответствия на СУЩЕСТВУЮЩИХ данных парка (API level, detailed info,
+   // last_seen) — без изменения Android-клиента.
+
+   /** Включена ли оценка соответствия для устройств этой конфигурации. */
+   private Boolean complianceEnabled;
+
+   /** Минимальный Android API level (ниже — нарушение). */
+   private Integer complianceMinApiLevel;
+
+   /** Требовать включённый GPS. */
+   private Boolean complianceRequireGps;
+
+   /** Требовать включённый Wi-Fi. */
+   private Boolean complianceRequireWifi;
+
+   /** Запрещать включённый Bluetooth. */
+   private Boolean complianceForbidBluetooth;
+
+   /** Запрещать USB-накопители. */
+   private Boolean complianceForbidUsbStorage;
+
+   /** Минимальный заряд батареи (%). */
+   private Integer complianceMinBatteryLevel;
+
+   /** Через сколько часов без связи считать устройство нарушителем. */
+   private Integer complianceMaxStaleHours;
+
+   private List<LoggingRuleRequest> loggingRules;
+}

@@ -73,4 +73,42 @@ public class Device {
     public enum DeviceStatus {
         PENDING, ACTIVE, SUSPENDED, RETIRED
     }
+    @Column(name = "configuration_id")
+    private String configurationId;
+    
+   @JdbcTypeCode(SqlTypes.JSON)
+   @Column(columnDefinition = "jsonb")
+   private String info;
+
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(columnDefinition = "jsonb")
+  private String detailedInfo;
+
+  @Column(nullable = false)
+  private Boolean locked = false;
+
+  /**
+   * Причина блокировки, заданная администратором для конкретного устройства.
+   * Имеет приоритет над {@code configurations.lock_message} (обратная совместимость).
+   */
+  @Column(name = "lock_message", length = 512)
+  private String lockMessage;
+
+  // ================= Результат оценки соответствия (B1.1, миграция V26) =================
+  //
+  // Денормализация: список устройств фильтруется/сортируется по статусу БЕЗ пересчёта
+  // на каждый запрос. Значения обновляет ComplianceService (при приёме detailed info,
+  // enrollment, смене конфигурации и ночным джобом).
+
+  /** {@code OK} | {@code VIOLATION} | {@code UNKNOWN}; {@code null} — политика не применяется. */
+  @Column(name = "compliance_status", length = 16)
+  private String complianceStatus;
+
+  /** Коды нарушений через запятую (например, {@code MIN_API_LEVEL,GPS_DISABLED}). */
+  @Column(name = "compliance_violations", length = 512)
+  private String complianceViolations;
+
+  /** Когда выполнялась последняя оценка соответствия. */
+  @Column(name = "compliance_checked_at")
+  private LocalDateTime complianceCheckedAt;
 }

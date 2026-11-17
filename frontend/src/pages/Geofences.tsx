@@ -1,0 +1,316 @@
+import { useState } from 'react';
+import type React from 'react';
+import { Link } from 'react-router';
+import { Plus, Search, Edit2, Trash2, MapPinned, RefreshCw, BellRing } from 'lucide-react';
+import toast from 'react-hot-toast';
+import {
+  useGeofences,
+  useCreateGeofence,
+  useUpdateGeofence,
+  useDeleteGeofence,
+} from '../api/geofences';
+import { useUnacknowledgedAlertCount } from '../api/alerts';
+import GeofenceFormModal from '../components/geofence/GeofenceFormModal';
+import { getApiErrorMessage } from '../utils/apiError';
+import { useAuth } from '../contexts/auth';
+import type { Geofence, GeofenceKind } from '../types';
+
+/** Пустое значение формы: круг 500 м в Алматы — рабочий дефолт для быстрой пробы. */
+const EMPTY_FORM: Geofence = {
+  name: '',
+  description: '',
+  kind: 'CIRCLE',
+  centerLat: 43.238949,
+  centerLon: 76.889709,
+  radiusM: 500,
+  points: [],
+  groupId: null,
+  configurationId: null,
+  enabled: true,
+};
+
+const KIND_LABEL: Record<GeofenceKind, string> = {
+  CIRCLE: 'Круг',
+  POLYGON: 'Полигон',
+};
+
+const geometrySummary = (z: Geofence): string => {
+  if (z.kind === 'CIRCLE') {
+    if (z.centerLat == null || z.centerLon == null) return 'центр не задан';
+    return `${z.centerLat.toFixed(4)}, ${z.centerLon.toFixed(4)} · ${z.radiusM ?? 0} м`;
+  }
+  return `вершин: ${z.points?.length ?? 0}`;
+};
+
+/**
+ * Страница «Геозоны» (B2): правила geo-fencing, за пересечением которых следит сервер.
+ *
+ * Зоны создаются здесь, а оповещения формирует backend при обработке координат
+ * устройства (`GeofenceMonitorService`) — панель только управляет правилами и
+ * показывает журнал (`pages/Alerts.tsx`).
+ *
+ * Права: чтение — все роли, изменение/удаление — `device:write`/`device:delete`
+ * (проверяется на сервере, в UI скрываем кнопки для наблюдателя).
+ */
+export default function Geofences() {
+  const { user } = useAuth();
+  const canWrite = user?.roles?.some((r) => r !== 'ROLE_VIEWER') ?? false;
+
+  const [search, setSearch] = useState('');
+  const [showModal, setShowModal] = useState(false);
+  const [editing, setEditing] = useState<Geofence | null>(null);
+  const [form, setForm] = useState<Geofence>(EMPTY_FORM);
+  const [deleteTarget, setDeleteTarget] = useState<Geofence | null>(null);
+
+  const { data: zones, isLoading, isFetching, refetch } = useGeofences();
+  const { data: unacknowledged } = useUnacknowledgedAlertCount();
+  const createMut = useCreateGeofence();
+  const updateMut = useUpdateGeofence();
+  const deleteMut = useDeleteGeofence();
+
+  const saving = createMut.isPending || updateMut.isPending;
+
+  const filtered = (zones ?? []).filter((z) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return z.name.toLowerCase().includes(q) || (z.description ?? '').toLowerCase().includes(q);
+  });
+
+  const openCreate = () => {
+    setEditing(null);
+    setForm(EMPTY_FORM);
+    setShowModal(true);
+  };
+
+  const openEdit = (z: Geofence) => {
+    setEditing(z);
+    setForm({ ...z, points: z.points ?? [] });
+    setShowModal(true);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.name.trim()) {
+      toast.error('Введите название зоны');
+      return;
+    }
+    try {
+      if (editing?.id) {
+        await updateMut.mutateAsync({ id: editing.id, data: form });
+        toast.success('Геозона обновлена');
+      } else {
+        await createMut.mutateAsync(form);
+        toast.success('Геозона создана');
+      }
+      setShowModal(false);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Ошибка сохранения геозоны'));
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget?.id) return;
+    try {
+      await deleteMut.mutateAsync(deleteTarget.id);
+      toast.success('Геозона удалена');
+      setDeleteTarget(null);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Ошибка удаления геозоны'));
+    }
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="flex flex-wrap items-start justify-between gap-4 mb-8">
+        <div>
+          <h1 className="text-3xl font-bold text-gray-900">Геозоны</h1>
+          <p className="mt-2 text-sm text-gray-600">
+            Области контроля: сервер сравнивает координаты устройств с этими зонами и создаёт
+            оповещение при входе или выходе.
+          </p>
+        </div>
+        <Link
+          to="/alerts"
+          className="inline-flex items-center px-4 py-2 border border-gray-200 rounded-lg text-sm
+                     text-gray-700 hover:bg-gray-50"
+        >
+          <BellRing className="w-4 h-4 mr-1.5" />
+          Журнал оповещений
+          {unacknowledged ? (
+            <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[11px]
+                             font-semibold bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/20">
+              {unacknowledged}
+            </span>
+          ) : null}
+        </Link>
+      </div>
+
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100">
+        <div className="flex flex-wrap items-center gap-3 p-4 border-b border-gray-100">
+          <div className="relative flex-1 min-w-[12rem]">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Поиск по названию или описанию"
+              className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-lg focus:outline-none
+                         focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 text-sm"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            className="inline-flex items-center px-3 py-2 text-sm border border-gray-200 rounded-lg hover:bg-gray-50"
+            disabled={isFetching}
+          >
+            <RefreshCw className={`w-4 h-4 mr-1.5 ${isFetching ? 'animate-spin' : ''}`} />
+            Обновить
+          </button>
+          {canWrite && (
+            <button
+              type="button"
+              onClick={openCreate}
+              className="inline-flex items-center px-4 py-2 gradient-primary text-white rounded-lg
+                         hover:opacity-90 text-sm font-medium"
+            >
+              <Plus className="w-4 h-4 mr-1.5" />
+              Новая геозона
+            </button>
+          )}
+        </div>
+
+        {isLoading ? (
+          <div className="py-12 text-center text-gray-500">Загрузка...</div>
+        ) : filtered.length === 0 ? (
+          <div className="py-12 text-center text-gray-500">
+            <MapPinned className="w-10 h-10 mx-auto mb-3 text-gray-300" />
+            <p className="text-sm">
+              {zones?.length ? 'Ничего не найдено по фильтру' : 'Геозоны ещё не заданы'}
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="min-w-full">
+              <thead className="bg-gray-50 border-b border-gray-100">
+                <tr>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Название</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Тип</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Геометрия</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Область</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Статус</th>
+                  <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase">Действия</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-50">
+                {filtered.map((z) => (
+                  <tr key={z.id} className="hover:bg-gray-50/50">
+                    <td className="px-4 py-3">
+                      <p className="text-sm font-medium text-gray-900">{z.name}</p>
+                      {z.description ? (
+                        <p className="text-xs text-gray-500 truncate max-w-xs">{z.description}</p>
+                      ) : null}
+                    </td>
+                    <td className="px-4 py-3 text-sm text-gray-600">
+                      {KIND_LABEL[z.kind] ?? z.kind}
+                    </td>
+                    <td className="px-4 py-3 text-xs font-mono text-gray-600">
+                      {geometrySummary(z)}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-gray-500">
+                      {z.groupId || z.configurationId ? 'Часть парка' : 'Весь парк'}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold
+                                    ring-1 ring-inset ${
+                                      z.enabled
+                                        ? 'bg-green-50 text-green-700 ring-green-600/20'
+                                        : 'bg-gray-100 text-gray-600 ring-gray-600/20'
+                                    }`}
+                      >
+                        {z.enabled ? 'Активна' : 'Выключена'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                      {/* Переход к журналу по конкретной зоне — чтение, доступно всем ролям. */}
+                      <Link
+                        to={`/alerts?geofenceId=${encodeURIComponent(z.id ?? '')}`}
+                        className="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-gray-100 rounded inline-flex"
+                        title="Оповещения по этой зоне"
+                      >
+                        <BellRing className="h-4 w-4" />
+                      </Link>
+                      {canWrite && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEdit(z)}
+                            className="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-gray-100 rounded"
+                            title="Изменить"
+                          >
+                            <Edit2 className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(z)}
+                            className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded"
+                            title="Удалить"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {showModal && (
+        <GeofenceFormModal
+          editing={editing}
+          value={form}
+          onChange={setForm}
+          saving={saving}
+          onClose={() => setShowModal(false)}
+          onSubmit={handleSubmit}
+        />
+      )}
+
+      {deleteTarget && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6">
+            <h2 className="text-lg font-semibold text-gray-900 mb-2">Удалить геозону?</h2>
+            <p className="text-sm text-gray-600 mb-4">
+              Зона <strong>{deleteTarget.name}</strong> будет удалена. Сервер прекратит
+              формировать оповещения по ней.
+            </p>
+            <p className="text-xs text-gray-500 mb-4">
+              Журнал уже созданных оповещений сохранится — история событий безопасности
+              не удаляется.
+            </p>
+            <div className="flex justify-end space-x-2">
+              <button
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 text-gray-700 hover:bg-gray-100 rounded-lg"
+              >
+                Отмена
+              </button>
+              <button
+                onClick={handleDelete}
+                disabled={deleteMut.isPending}
+                className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50"
+              >
+                Удалить
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

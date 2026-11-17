@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<root>
+    <device-owner package="kz.qurity.mdm.launcher" name="QMDM" component="kz.qurity.mdm.launcher/kz.qurity.mdm.launcher.AdminReceiver" userRestrictionsMigrated="true" canAccessDeviceIds="true" isOrganizationOwnedDevice="true" />
+</root>

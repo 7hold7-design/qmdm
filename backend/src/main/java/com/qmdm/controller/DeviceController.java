@@ -1,72 +1,645 @@
 package com.qmdm.controller;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qmdm.dto.DeviceDTO;
 import com.qmdm.dto.CommandDTO;
 import com.qmdm.dto.CommandResult;
+import com.qmdm.dto.ConfigurationResponse;
+import com.qmdm.dto.BulkGroupRequest;
+import com.qmdm.dto.DeviceRequest;
+import com.qmdm.dto.location.DeviceLocationDto;
+import com.qmdm.model.Command;
+import com.qmdm.model.Device;
+import com.qmdm.model.Group;
+import com.qmdm.model.Configuration;
+import com.qmdm.repository.DeviceRepository;
+import com.qmdm.repository.ConfigurationRepository;
+import com.qmdm.repository.GroupRepository;
 import com.qmdm.service.DeviceService;
+import com.qmdm.service.ConfigurationService;
+import com.qmdm.service.LocationService;
+import com.qmdm.service.RemoteSupportService;
+import com.qmdm.event.DomainEventPublisher;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
+import jakarta.persistence.criteria.Predicate;
+
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/devices")
 @RequiredArgsConstructor
 @Slf4j
 public class DeviceController {
-    
+
     private final DeviceService deviceService;
-    
+    private final DeviceRepository deviceRepository;
+    private final ConfigurationRepository configurationRepository;
+    private final GroupRepository groupRepository;
+    private final ConfigurationService configurationService;
+    private final LocationService locationService;
+    private final com.qmdm.service.AuditService auditService;
+    private final com.qmdm.service.RemoteSupportService remoteSupportService;
+    private final ObjectMapper objectMapper;
+    /** Событие «устройство изменилось» для живого обновления панели (SSE). */
+    private final DomainEventPublisher eventPublisher;
+
+    // ==================== Плагин геолокации ====================
+
+    /** История точек геолокации устройства (новейшие первыми). */
+    @GetMapping("/{deviceId}/locations")
+    @PreAuthorize("hasAuthority('device:read')")
+    public ResponseEntity<Page<DeviceLocationDto>> getLocations(
+            @PathVariable String deviceId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "100") int size) {
+        return ResponseEntity.ok(locationService.getHistory(deviceId, page, size));
+    }
+
+    /** Последняя известная точка устройства (204, если данных нет). */
+    @GetMapping("/{deviceId}/locations/latest")
+    @PreAuthorize("hasAuthority('device:read')")
+    public ResponseEntity<DeviceLocationDto> getLatestLocation(@PathVariable String deviceId) {
+        DeviceLocationDto dto = locationService.getLatest(deviceId);
+        return dto == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(dto);
+    }
+
+    /**
+     * Трек устройства за период (точки по возрастанию {@code ts}) — для карты панели.
+     * Диапазон по умолчанию — сутки; см. {@code 03-api-contracts.md} §4.2 (D16).
+     */
+    @GetMapping("/{deviceId}/locations/track")
+    @PreAuthorize("hasAuthority('device:read')")
+    public ResponseEntity<List<DeviceLocationDto>> getLocationTrack(
+            @PathVariable String deviceId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime to,
+            @RequestParam(defaultValue = "1000") int maxPoints) {
+        return ResponseEntity.ok(locationService.getTrack(deviceId, from, to, maxPoints));
+    }
+
     @GetMapping
     @PreAuthorize("hasAuthority('device:read')")
-    public ResponseEntity<List<DeviceDTO>> getAllDevices() {
-        log.info("Getting all devices");
-        return ResponseEntity.ok(deviceService.getAllDevices());
+    public ResponseEntity<List<DeviceDTO>> getAllDevices(
+            @RequestParam(required = false) String groupId,
+            @RequestParam(required = false) String configurationId,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String compliance) {
+
+        Specification<Device> spec = (root, query, cb) -> {
+            List<Predicate> ps = new ArrayList<>();
+
+            if ("__none__".equals(groupId)) {
+                ps.add(cb.isNull(root.get("groupId")));
+            } else if (groupId != null && !groupId.isBlank()) {
+                ps.add(cb.equal(root.get("groupId"), groupId));
+            }
+
+            if ("__none__".equals(configurationId)) {
+                ps.add(cb.isNull(root.get("configurationId")));
+            } else if (configurationId != null && !configurationId.isBlank()) {
+                ps.add(cb.equal(root.get("configurationId"), configurationId));
+            }
+
+            if (search != null && !search.isBlank()) {
+                String like = "%" + search.trim().toLowerCase() + "%";
+                ps.add(cb.or(
+                        cb.like(cb.lower(root.get("name")), like),
+                        cb.like(cb.lower(root.get("deviceId")), like),
+                        cb.like(cb.lower(root.get("model")), like),
+                        cb.like(cb.lower(root.get("manufacturer")), like)
+                ));
+            }
+
+            // Фильтр соответствия политике (B1.1): OK | VIOLATION | UNKNOWN.
+            // Значение приходит из панели (недоверенный ввод) — сравниваем со статусом
+            // как строковый литерал через параметр запроса, экранирование обеспечивает JPA.
+            if (compliance != null && !compliance.isBlank()) {
+                ps.add(cb.equal(root.get("complianceStatus"), compliance.trim()));
+            }
+
+            return ps.isEmpty() ? cb.conjunction() : cb.and(ps.toArray(new Predicate[0]));
+        };
+
+        List<Device> devices = deviceRepository.findAll(spec);
+        List<DeviceDTO> result = devices.stream().map(DeviceDTO::fromEntity).toList();
+
+        log.info("getAllDevices(groupId={}, configurationId={}, search={}, compliance={}) -> {} items",
+                groupId, configurationId, search, compliance, result.size());
+        return ResponseEntity.ok(result);
     }
-    
-    @GetMapping("/{deviceId}")
-    @PreAuthorize("hasAuthority('device:read')")
-    public ResponseEntity<DeviceDTO> getDevice(@PathVariable String deviceId) {
-        log.info("Getting device: {}", deviceId);
-        return ResponseEntity.ok(deviceService.getDevice(deviceId));
-    }
-    
+
+    // ============================================================
+    // Команды
+    // ============================================================
     @PostMapping("/{deviceId}/commands")
     @PreAuthorize("hasAuthority('command:send')")
     public ResponseEntity<Void> sendCommand(
             @PathVariable String deviceId,
             @RequestBody CommandDTO command) {
+        // Аудит опасных (необратимых/блокирующих) операций: кто, какое устройство, какая команда.
+        // ВАЖНО: сами значения секретов/паролей в лог не попадают — только тип и признак причины.
+        if (isDangerousCommand(command.getType())) {
+            boolean allowed = isDeviceOwnerAdmin(deviceId);
+            if (!allowed) {
+                log.warn("Denied dangerous command {} for device {}: ADMIN role required",
+                        command.getType(), deviceId);
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                        "Операция необратима и доступна только администратору");
+            }
+            log.warn("AUDIT: dangerous command {} requested for device {} by {}",
+                    command.getType(), deviceId, currentUserName());
+        }
+
+        // Удалённая поддержка (B3.2): снимок экрана и работа с файлами.
+        // Проверки (версия Android, политика disableScreenshots, белый список каталогов)
+        // выполняются ДО отправки и здесь, а не только в UI: панель — не единственный
+        // клиент API, а политику конфигурации нельзя обойти прямым запросом.
+        if (RemoteSupportService.isRemoteSupportCommand(command.getType())) {
+            handleRemoteSupportCommand(deviceId, command);
+        }
+
         log.info("Sending command to device {}: {}", deviceId, command.getType());
         deviceService.sendCommand(deviceId, command);
+
+        // Аудит: фиксируем отправку команды (тип + deviceId; секреты не пишем).
+        // Для удалённой поддержки пишем отдельное действие: команда как таковая
+        // фиксируется SEND_COMMAND, но факт «администратор посмотрел экран устройства»
+        // должен читаться в журнале однозначно (см. ENTITY_ARTIFACT).
+        if (RemoteSupportService.isRemoteSupportCommand(command.getType())) {
+            auditService.record(com.qmdm.service.AuditService.ACTION_REMOTE_SUPPORT,
+                    com.qmdm.service.AuditService.ENTITY_ARTIFACT, deviceId,
+                    java.util.Map.of(
+                            "type", command.getType().name(),
+                            "by", currentUserName()
+                    ));
+            return ResponseEntity.accepted().build();
+        }
+
+        auditService.record(com.qmdm.service.AuditService.ACTION_SEND_COMMAND,
+                com.qmdm.service.AuditService.ENTITY_COMMAND, deviceId,
+                java.util.Map.of(
+                        "type", command.getType() != null ? command.getType().name() : "",
+                        "dangerous", isDangerousCommand(command.getType())
+                ));
         return ResponseEntity.accepted().build();
     }
-    
+
+    /**
+     * Готовит команду удалённой поддержки: проверяет допустимость и создаёт запись артефакта.
+     *
+     * <p>Параметры команды формирует <b>сервер</b>: в них попадает идентификатор созданной
+     * записи артефакта и уже проверенный путь. Значения из тела запроса не переносятся
+     * как есть — иначе клиент мог бы подсунуть путь в обход белого списка.
+     */
+    private void handleRemoteSupportCommand(String deviceId, CommandDTO command) {
+        // Снимок экрана — это доступ к содержимому рабочего места. Роли «только чтение»
+        // его не выдаём: VIEWER не должен видеть экраны устройств, даже если ему выдали
+        // право отправки команд (04-security-mdm.md §6.3, принцип наименьших привилегий).
+        if (command.getType() == Command.CommandType.REQUEST_SCREENSHOT && !isViewerExcluded()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Снимок экрана недоступен роли «только чтение»");
+        }
+
+        Object rawPath = command.getParameters() != null
+                ? command.getParameters().get("path") : null;
+        String path = rawPath == null ? null : String.valueOf(rawPath);
+
+        Long artifactId = remoteSupportService.prepareRequest(
+                deviceId, command.getType(), path, currentUserName());
+        command.setParameters(remoteSupportService.buildParameters(
+                artifactId, command.getType(), path));
+    }
+
+    /**
+     * Может ли текущий пользователь видеть содержимое экрана устройства: роль VIEWER исключена.
+     * Если ролей нет вовсе (нестандартный контекст) — не разрешаем.
+     */
+    private static boolean isViewerExcluded() {
+        try {
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            if (auth == null) return false;
+            return auth.getAuthorities().stream()
+                    .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority())
+                            || "ROLE_OPERATOR".equals(a.getAuthority()));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Опасные (необратимые/блокирующие) команды: полный сброс, сброс пароля, блокировка.
+     * Для них требуется роль ADMIN и пишется аудит-запись в лог.
+     */
+    private static boolean isDangerousCommand(Command.CommandType type) {
+        if (type == null) return false;
+        return type == Command.CommandType.WIPE_DEVICE
+                || type == Command.CommandType.RESET_PASSWORD
+                || type == Command.CommandType.LOCK_DEVICE
+                || type == Command.CommandType.CLEAR_APP_DATA;
+    }
+
+    /** Текущий пользователь (для аудит-лога). Никогда не бросает исключений. */
+    private static String currentUserName() {
+        try {
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            return auth != null ? auth.getName() : "unknown";
+        } catch (Exception e) {
+            return "unknown";
+        }
+    }
+
+    /** Есть ли у текущего пользователя роль ADMIN (для опасных операций). */
+    private static boolean isDeviceOwnerAdmin(String deviceId) {
+        try {
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            if (auth == null) return false;
+            return auth.getAuthorities().stream()
+                    .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     @GetMapping("/{deviceId}/commands")
     @PreAuthorize("hasAuthority('device:read')")
     public ResponseEntity<List<CommandDTO>> getDeviceCommands(@PathVariable String deviceId) {
-        log.info("Getting all commands for device: {}", deviceId);
-        // Здесь можно вернуть все команды, не только PENDING
         return ResponseEntity.ok(deviceService.getAllCommands(deviceId));
     }
-    
+
     @GetMapping("/{deviceId}/commands/pending")
     @PreAuthorize("hasAuthority('device:read')")
     public ResponseEntity<List<CommandDTO>> getPendingCommands(@PathVariable String deviceId) {
-        log.info("Getting pending commands for device: {}", deviceId);
         return ResponseEntity.ok(deviceService.getPendingCommands(deviceId));
     }
-    
+
     @PostMapping("/{deviceId}/commands/{commandId}/ack")
     @PreAuthorize("hasAuthority('device:write')")
     public ResponseEntity<Void> acknowledgeCommand(
             @PathVariable String deviceId,
             @PathVariable String commandId,
             @RequestBody CommandResult result) {
-        log.info("Command {} acknowledged by device {} with status: {}", commandId, deviceId, result.getStatus());
         deviceService.acknowledgeCommand(commandId, result);
         return ResponseEntity.ok().build();
+    }
+
+    // ============================================================
+    // Конфигурация устройства
+    // ============================================================
+    @GetMapping("/{deviceId}/configuration")
+    @PreAuthorize("hasAuthority('device:read')")
+    public ResponseEntity<ConfigurationResponse> getDeviceConfiguration(@PathVariable String deviceId) {
+        Device device = deviceRepository.findByDeviceId(deviceId)
+                .orElseThrow(() -> new RuntimeException("Device not found: " + deviceId));
+        String configId = device.getConfigurationId();
+        if (configId == null) throw new RuntimeException("Device has no configuration assigned");
+        return ResponseEntity.ok(configurationService.getConfigurationById(configId));
+    }
+
+    @PatchMapping("/{deviceId}/configuration")
+    @PreAuthorize("hasAuthority('device:write')")
+    public ResponseEntity<Void> assignConfiguration(
+            @PathVariable String deviceId,
+            @RequestParam String configurationId) {
+        Device device = deviceRepository.findByDeviceId(deviceId)
+                .orElseThrow(() -> new RuntimeException("Device not found: " + deviceId));
+        if (!configurationRepository.existsById(configurationId)) {
+            throw new RuntimeException("Configuration not found: " + configurationId);
+        }
+        device.setConfigurationId(configurationId);
+        deviceRepository.save(device);
+        eventPublisher.deviceUpdated(deviceId);
+        return ResponseEntity.ok().build();
+    }
+
+    // ============================================================
+    // Одна карточка
+    // ============================================================
+    @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('device:read')")
+    public ResponseEntity<DeviceDTO> getDeviceById(@PathVariable String id) {
+        Device device = deviceRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Device not found: " + id));
+        return ResponseEntity.ok(DeviceDTO.fromEntity(device));
+    }
+
+    // ============================================================
+    // Создание
+    // ============================================================
+    @PostMapping
+    @PreAuthorize("hasAuthority('device:write')")
+    public ResponseEntity<DeviceDTO> createDevice(@RequestBody DeviceRequest req) {
+        if (req.getDeviceId() == null || req.getDeviceId().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "deviceId обязателен");
+        }
+        if (deviceRepository.existsByDeviceId(req.getDeviceId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Устройство с таким deviceId уже существует");
+        }
+        resolveNamesToIds(req);
+
+        Device d = new Device();
+        d.setDeviceId(req.getDeviceId().trim());
+        applyRequestToDevice(d, req, true);
+        d.setStatus(Device.DeviceStatus.PENDING);
+        d.setEnrolledAt(LocalDateTime.now());
+        d.setCreatedAt(LocalDateTime.now());
+        d.setUpdatedAt(LocalDateTime.now());
+        DeviceDTO saved = DeviceDTO.fromEntity(deviceRepository.save(d));
+        auditService.record(com.qmdm.service.AuditService.ACTION_CREATE,
+                com.qmdm.service.AuditService.ENTITY_DEVICE, saved.getDeviceId(),
+                java.util.Map.of("name", saved.getName() != null ? saved.getName() : ""));
+        return ResponseEntity.ok(saved);
+    }
+
+    // ============================================================
+    // Обновление
+    // ============================================================
+    @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('device:write')")
+    public ResponseEntity<DeviceDTO> updateDevice(@PathVariable String id,
+                                                  @RequestBody DeviceRequest req) {
+        Device d = deviceRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Устройство не найдено"));
+        resolveNamesToIds(req);
+        applyRequestToDevice(d, req, false);
+        d.setUpdatedAt(LocalDateTime.now());
+        DeviceDTO saved = DeviceDTO.fromEntity(deviceRepository.save(d));
+        auditService.record(com.qmdm.service.AuditService.ACTION_UPDATE,
+                com.qmdm.service.AuditService.ENTITY_DEVICE, saved.getDeviceId(),
+                java.util.Map.of("name", saved.getName() != null ? saved.getName() : ""));
+        return ResponseEntity.ok(saved);
+    }
+
+    // ============================================================
+    // Импорт (upsert по deviceId, имена → ID)
+    // ============================================================
+    @PostMapping("/import")
+    @PreAuthorize("hasAuthority('device:write')")
+    @Transactional
+    public Map<String, Object> importDevices(@RequestBody List<DeviceRequest> items) {
+        int created = 0, updated = 0, skipped = 0;
+        List<String> errors = new ArrayList<>();
+
+        if (items == null) {
+            return Map.of("created", 0, "updated", 0, "skipped", 0, "errors", errors);
+        }
+
+        for (int i = 0; i < items.size(); i++) {
+            DeviceRequest req = items.get(i);
+            if (req == null || req.getDeviceId() == null || req.getDeviceId().isBlank()) {
+                skipped++;
+                errors.add("Строка " + (i + 1) + ": пустой deviceId");
+                continue;
+            }
+            try {
+                resolveNamesToIds(req);
+
+                String deviceId = req.getDeviceId().trim();
+                Optional<Device> existing = deviceRepository.findByDeviceId(deviceId);
+                Device d;
+                boolean isNew;
+                if (existing.isPresent()) {
+                    d = existing.get();
+                    isNew = false;
+                    updated++;
+                } else {
+                    d = new Device();
+                    d.setDeviceId(deviceId);
+                    d.setStatus(Device.DeviceStatus.PENDING);
+                    d.setEnrolledAt(LocalDateTime.now());
+                    d.setCreatedAt(LocalDateTime.now());
+                    isNew = true;
+                    created++;
+                }
+                applyRequestToDevice(d, req, isNew);
+                d.setUpdatedAt(LocalDateTime.now());
+                deviceRepository.save(d);
+            } catch (Exception e) {
+                skipped++;
+                errors.add("Строка " + (i + 1) + " (" + req.getDeviceId() + "): " + e.getMessage());
+            }
+        }
+        java.util.Map<String, Object> result =
+                Map.of("created", created, "updated", updated, "skipped", skipped, "errors", errors);
+        auditService.record(com.qmdm.service.AuditService.ACTION_CREATE,
+                com.qmdm.service.AuditService.ENTITY_DEVICE, null,
+                Map.of("import", true, "created", created, "updated", updated, "skipped", skipped));
+        return result;
+    }
+
+    // ============================================================
+    // Удаление
+    // ============================================================
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('device:delete')")
+    public ResponseEntity<Void> deleteDevice(@PathVariable String id) {
+        Device d = deviceRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Устройство не найдено"));
+        deviceRepository.delete(d);
+        auditService.record(com.qmdm.service.AuditService.ACTION_DELETE,
+                com.qmdm.service.AuditService.ENTITY_DEVICE, d.getDeviceId(),
+                java.util.Map.of("name", d.getName() != null ? d.getName() : ""));
+        log.info("Device deleted: id={} deviceId={}", d.getId(), d.getDeviceId());
+        return ResponseEntity.noContent().build();
+    }
+
+    // ============================================================
+    // Группа устройства (одна штука)
+    // ============================================================
+    @PatchMapping("/{id}/group")
+    @PreAuthorize("hasAuthority('device:write')")
+    public DeviceDTO assignGroup(
+            @PathVariable String id,
+            @RequestParam(required = false) String groupId) {
+        Device device = deviceRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Устройство не найдено"));
+        device.setGroupId(emptyToNull(groupId));
+        DeviceDTO saved = DeviceDTO.fromEntity(deviceRepository.save(device));
+        auditService.record(com.qmdm.service.AuditService.ACTION_UPDATE,
+                com.qmdm.service.AuditService.ENTITY_DEVICE, saved.getDeviceId(),
+                Map.of("groupId", groupId != null ? groupId : "__none__"));
+        eventPublisher.deviceUpdated(saved.getDeviceId());
+        return saved;
+    }
+
+    // ============================================================
+    // Массовая привязка к группе
+    // ============================================================
+    @PatchMapping("/bulk/group")
+    @Transactional
+    @PreAuthorize("hasAuthority('device:write')")
+    public Map<String, Object> bulkAssignGroup(@RequestBody BulkGroupRequest req) {
+        if (req.getDeviceIds() == null || req.getDeviceIds().isEmpty()) {
+            return Map.of("updated", 0);
+        }
+        int updated = deviceRepository.bulkAssignGroup(req.getGroupId(), req.getDeviceIds());
+        auditService.record(com.qmdm.service.AuditService.ACTION_UPDATE,
+                com.qmdm.service.AuditService.ENTITY_DEVICE, null,
+                Map.of("bulkGroup", true, "groupId", req.getGroupId() != null ? req.getGroupId() : "__none__",
+                       "count", updated));
+        // Пачка устройств изменена одним запросом: один общий сигнал (deviceId=null →
+        // фронт инвалидирует список ['devices'] целиком).
+        if (updated > 0) {
+            eventPublisher.deviceUpdated(null);
+        }
+        return Map.of("updated", updated);
+    }
+
+    // ============================================================
+    // Вспомогательные
+    // ============================================================
+
+    /**
+     * Резолвит groupName/configurationName → соответствующие ID.
+     * Семантика:
+     *   - если *Id уже задан напрямую — приоритет у ID
+     *   - если *Name == "__none__" — снимаем (пустая строка)
+     *   - если *Name пустой — не трогаем
+     *   - если *Name не найден — 400 Bad Request
+     */
+    private void resolveNamesToIds(DeviceRequest req) {
+        if (req.getGroupId() == null && req.getGroupName() != null) {
+            String raw = req.getGroupName().trim();
+            if (raw.isEmpty()) {
+                // не трогаем
+            } else if ("__none__".equalsIgnoreCase(raw)) {
+                req.setGroupId("");
+            } else {
+                Group g = groupRepository.findByName(raw)
+                        .orElseThrow(() -> new ResponseStatusException(
+                                HttpStatus.BAD_REQUEST, "Группа не найдена: " + raw));
+                req.setGroupId(g.getId());
+            }
+        }
+        if (req.getConfigurationId() == null && req.getConfigurationName() != null) {
+            String raw = req.getConfigurationName().trim();
+            if (raw.isEmpty()) {
+                // не трогаем
+            } else if ("__none__".equalsIgnoreCase(raw)) {
+                req.setConfigurationId("");
+            } else {
+                Configuration c = configurationRepository.findFirstByName(raw)
+                        .orElseThrow(() -> new ResponseStatusException(
+                                HttpStatus.BAD_REQUEST, "Конфигурация не найдена: " + raw));
+                req.setConfigurationId(c.getId());
+            }
+        }
+    }
+
+    /**
+     * Маппинг полей. Меняет group/config ТОЛЬКО если они явно переданы (не null).
+     * При отсутствии imei/serial/phone в запросе — пытается взять их из device.info.
+     */
+    private void applyRequestToDevice(Device d, DeviceRequest req, boolean applyDefaults) {
+    if (req.getName() != null) {
+        d.setName(req.getName());
+    }
+
+    // --- MODEL ---
+    if (req.getModel() != null && !req.getModel().isBlank() && !"Unknown".equals(req.getModel())) {
+        d.setModel(req.getModel());
+    } else {
+        String fromInfo = readFromInfo(d, "model");
+        if (fromInfo != null) {
+            d.setModel(fromInfo);
+        } else if (d.getModel() == null || d.getModel().isBlank()) {
+            d.setModel("Unknown");
+        }
+    }
+
+    // --- MANUFACTURER ---
+    if (req.getManufacturer() != null && !req.getManufacturer().isBlank() && !"Unknown".equals(req.getManufacturer())) {
+        d.setManufacturer(req.getManufacturer());
+    } else {
+        String fromInfo = readFromInfo(d, "manufacturer");
+        if (fromInfo != null) {
+            d.setManufacturer(fromInfo);
+        } else if (d.getManufacturer() == null || d.getManufacturer().isBlank()) {
+            d.setManufacturer("Unknown");
+        }
+    }
+
+    if (req.getGroupId() != null) {
+        d.setGroupId(emptyToNull(req.getGroupId()));
+    }
+    if (req.getConfigurationId() != null) {
+        d.setConfigurationId(emptyToNull(req.getConfigurationId()));
+    }
+
+    Map<String, String> props = d.getProperties() != null
+            ? new HashMap<>(d.getProperties())
+            : new HashMap<>();
+
+    // --- IMEI ---
+    if (req.getImei() != null) {
+        if (req.getImei().isBlank()) props.remove("imei");
+        else props.put("imei", req.getImei().trim());
+    } else if (!props.containsKey("imei")) {
+        String fromInfo = readFromInfo(d, "imei");
+        if (fromInfo != null) props.put("imei", fromInfo);
+    }
+
+    // --- Serial ---
+    if (req.getSerial() != null) {
+        if (req.getSerial().isBlank()) props.remove("serial");
+        else props.put("serial", req.getSerial().trim());
+    } else if (!props.containsKey("serial")) {
+        String fromInfo = readFromInfo(d, "serial");
+        if (fromInfo != null) props.put("serial", fromInfo);
+    }
+
+    // --- Phone ---
+    if (req.getPhone() != null) {
+        if (req.getPhone().isBlank()) props.remove("phone");
+        else props.put("phone", req.getPhone().trim());
+    } else if (!props.containsKey("phone")) {
+        String fromInfo = readFromInfo(d, "phone");
+        if (fromInfo != null) props.put("phone", fromInfo);
+    }
+
+    d.setProperties(props);
+}
+
+    /** Безопасно читает строковое поле из JSONB device.info. */
+    private String readFromInfo(Device d, String key) {
+        String raw = d.getInfo();
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            JsonNode node = objectMapper.readTree(raw);
+            JsonNode v = node.get(key);
+            if (v == null || v.isNull()) return null;
+            String s = v.asText();
+            return (s == null || s.isBlank()) ? null : s.trim();
+        } catch (Exception e) {
+            log.warn("Cannot read '{}' from device.info for deviceId={}: {}",
+                    key, d.getDeviceId(), e.getMessage());
+            return null;
+        }
+    }
+
+    /** null/blank → null, иначе trimmed. */
+    private String emptyToNull(String s) {
+        return (s == null || s.isBlank()) ? null : s.trim();
     }
 }

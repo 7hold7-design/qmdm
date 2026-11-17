@@ -1,0 +1,778 @@
+import React, { useState } from 'react';
+import {
+  useApplications,
+  useCreateApplication,
+  useUpdateApplication,
+  useDeleteApplication,
+  useApplicationVersions,
+  useCreateApplicationVersion,
+  useDeleteApplicationVersion,
+} from '../api/applications';
+import { useConfigurations } from '../api/configurations';
+import { Plus, Edit, Trash2, Link, Eye, Layers } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { uploadApkInfo } from '../api/files';
+import { apiClient } from '../api/client';
+import type { ApplicationVersion, ApplicationArchType } from '../types';
+import type { Application } from '../api/applications';
+import { getApiErrorMessage } from '../utils/apiError';
+
+interface ActionsMapEntry {
+  action: string;
+  showIcon: boolean;
+  versionId?: number | null;
+}
+
+interface AttachmentItem {
+  configurationId: string;
+  remove: boolean;
+  showIcon: boolean;
+  applicationVersionId?: number | null;
+}
+
+interface InputFieldProps {
+  label: string;
+  type?: string;
+  value: string | number;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  required?: boolean;
+  disabled?: boolean;
+  title?: string;
+}
+
+const InputField = ({ label, type = 'text', value, onChange, placeholder, required, disabled, title }: InputFieldProps) => (
+  <div>
+    <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
+    <input
+      type={type}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      required={required}
+      disabled={disabled}
+      title={title}
+      className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 transition-all disabled:bg-gray-100"
+    />
+  </div>
+);
+
+interface ToggleProps {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+  title?: string;
+}
+
+const Toggle = ({ checked, onChange, label, title }: ToggleProps) => (
+  <label className="flex items-center justify-between py-2 cursor-pointer group" title={title}>
+    <span className="text-sm font-medium text-gray-700 group-hover:text-gray-900 transition-colors">
+      {label}
+    </span>
+    <div className="relative flex-shrink-0">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="sr-only" />
+      <div className={`w-11 h-6 rounded-full transition-colors duration-200 ${checked ? 'bg-indigo-600' : 'bg-gray-300'}`}>
+        <div className={`absolute top-0.5 left-0.5 bg-white w-5 h-5 rounded-full shadow transition-transform ${checked ? 'transform translate-x-5' : ''}`} />
+      </div>
+    </div>
+  </label>
+);
+
+export default function Applications() {
+  const { data: apps, refetch } = useApplications();
+  const { data: configurations } = useConfigurations();
+  const createApp = useCreateApplication();
+  const updateApp = useUpdateApplication();
+  const deleteApp = useDeleteApplication();
+
+  const [attachActions, setAttachActions] = useState<{
+    [configId: string]: { action: string; showIcon: boolean; versionId?: number | null };
+  }>({});
+  const [uploading, setUploading] = useState<{ apk: boolean; icon: boolean; apkProgress: number }>({
+    apk: false,
+    icon: false,
+    apkProgress: 0,
+  });
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isAttachModalOpen, setIsAttachModalOpen] = useState(false);
+  const [editingApp, setEditingApp] = useState<Application | null>(null);
+  const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
+  const [versionAppId, setVersionAppId] = useState<string | null>(null);
+  const [showSystem, setShowSystem] = useState(false);
+  const [search, setSearch] = useState('');
+
+  const { data: versionsForAttach } = useApplicationVersions(selectedAppId || '');
+
+  const [formData, setFormData] = useState<{
+    packageName: string;
+    name: string;
+    version: string;
+    versionCode: number;
+    apkUrl: string;
+    iconUrl: string;
+    systemApp: boolean;
+    showIcon: boolean;
+    runAfterInstall: boolean;
+    runAtBoot: boolean;
+    archType: 'universal' | 'arm64' | 'armeabi';
+    signatureChecksum: string;
+  }>({
+    packageName: '',
+    name: '',
+    version: '',
+    versionCode: 0,
+    apkUrl: '',
+    iconUrl: '',
+    systemApp: false,
+    showIcon: true,
+    runAfterInstall: false,
+    runAtBoot: false,
+    archType: 'universal',
+    signatureChecksum: '',
+  });
+
+  const filteredApps = apps?.filter(app => {
+    if (!showSystem && app.systemApp) return false;
+    if (search && !app.name.toLowerCase().includes(search.toLowerCase()) && !app.packageName.toLowerCase().includes(search.toLowerCase())) return false;
+    return true;
+  });
+
+  const openEditModal = (app: Application) => {
+    setEditingApp(app);
+    setFormData({
+      packageName: app.packageName,
+      name: app.name,
+      version: app.version || '',
+      versionCode: app.versionCode || 0,
+      apkUrl: app.apkUrl || '',
+      iconUrl: app.iconUrl || '',
+      systemApp: app.systemApp,
+      showIcon: app.showIcon,
+      runAfterInstall: app.runAfterInstall,
+      runAtBoot: app.runAtBoot,
+      archType: (app.archType as 'universal' | 'arm64' | 'armeabi') || 'universal',
+      signatureChecksum: app.signatureChecksum || '',
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleApkUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(prev => ({ ...prev, apk: true, apkProgress: 0 }));
+    try {
+      const { url, packageName, name, version, versionCode, signatureChecksum } = await uploadApkInfo(file, (p) => {
+        setUploading(prev => ({ ...prev, apkProgress: p.percent }));
+      });
+      setFormData(prev => ({
+        ...prev,
+        apkUrl: url,
+        packageName: packageName || prev.packageName,
+        name: name || prev.name,
+        version: version || prev.version,
+        versionCode: versionCode || prev.versionCode,
+        signatureChecksum: signatureChecksum || prev.signatureChecksum,
+      }));
+      toast.success('APK загружен, поля заполнены');
+    } catch {
+      toast.error('Ошибка загрузки APK');
+    } finally {
+      setUploading(prev => ({ ...prev, apk: false, apkProgress: 0 }));
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      if (editingApp) {
+        await updateApp.mutateAsync({ id: editingApp.id, data: formData });
+        toast.success('Приложение обновлено');
+      } else {
+        await createApp.mutateAsync(formData);
+        toast.success('Приложение создано');
+      }
+      setIsModalOpen(false);
+      setEditingApp(null);
+      refetch();
+    } catch {
+      toast.error('Ошибка сохранения');
+    }
+  };
+
+  const handleAttach = async () => {
+    if (!selectedAppId) return;
+    const actions = Object.entries(attachActions).map(([configId, v]) => ({
+      configurationId: configId,
+      action: v.action,
+      showIcon: v.showIcon,
+      versionId: v.versionId ?? null,
+    }));
+    if (actions.length === 0) {
+      toast('Нет действий для сохранения');
+      return;
+    }
+    try {
+      await apiClient.post(`/api/applications/${selectedAppId}/attach-to-configurations`, actions);
+      toast.success('Привязка сохранена');
+      setIsAttachModalOpen(false);
+      setSelectedAppId(null);
+      setAttachActions({});
+    } catch {
+      toast.error('Ошибка привязки');
+    }
+  };
+
+  const openAttachModal = async (appId: string) => {
+    setSelectedAppId(appId);
+    try {
+      const { data } = await apiClient.get<AttachmentItem[]>(`/api/applications/${appId}/attachments`);
+      const actionsMap: Record<string, ActionsMapEntry> = {};
+      configurations?.forEach(cfg => {
+        actionsMap[cfg.id] = { action: 'none', showIcon: true, versionId: null };
+      });
+      data.forEach((item) => {
+        actionsMap[item.configurationId] = {
+          action: item.remove ? 'remove' : 'install',
+          showIcon: item.showIcon,
+          versionId: item.applicationVersionId ?? null,
+        };
+      });
+      setAttachActions(actionsMap);
+      setIsAttachModalOpen(true);
+    } catch {
+      toast.error('Ошибка загрузки привязок');
+    }
+  };
+
+  const versionApp = apps?.find(a => a.id === versionAppId);
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold text-gray-900">Приложения</h1>
+          <p className="mt-2 text-sm text-gray-600">Управление всеми приложениями</p>
+        </div>
+        <button
+          onClick={() => {
+            setEditingApp(null);
+            setFormData({
+              packageName: '', name: '', version: '', versionCode: 0,
+              apkUrl: '', iconUrl: '', systemApp: false, showIcon: true,
+              runAfterInstall: false, runAtBoot: false, archType: 'universal',
+              signatureChecksum: '',
+            });
+            setIsModalOpen(true);
+          }}
+          className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg px-6 py-2.5 font-medium transition-colors shadow-sm flex items-center justify-center"
+        >
+          <Plus className="w-5 h-5 mr-2" /> Добавить приложение
+        </button>
+      </div>
+
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+        <div className="mb-4 flex flex-wrap gap-4 items-center justify-between">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={showSystem} onChange={(e) => setShowSystem(e.target.checked)} className="rounded border-gray-300 text-indigo-600" />
+            <span className="text-sm">Показать системные</span>
+          </label>
+          <input
+            type="text"
+            placeholder="Поиск..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 px-4 py-2 text-sm w-64"
+          />
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-gray-200">
+            <thead className="bg-gray-50">
+              <tr>
+                <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">ID пакета</th>
+                <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Название</th>
+                <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Версия</th>
+                <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">URL</th>
+                <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Ярлык</th>
+                <th className="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider">Действия</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-200">
+              {filteredApps?.map(app => (
+                <tr key={app.id} className="hover:bg-gray-50 transition-colors">
+                  <td className="px-6 py-4 text-sm text-gray-900">{app.packageName}</td>
+                  <td className="px-6 py-4 text-sm text-gray-900">{app.name}</td>
+                  <td className="px-6 py-4 text-sm text-gray-500">{app.version || '-'}</td>
+                  <td className="px-6 py-4 text-sm text-gray-500 truncate max-w-xs">{app.apkUrl || '-'}</td>
+                  <td className="px-6 py-4">
+                    {app.showIcon ? <Eye className="w-4 h-4 text-green-600" /> : <span className="text-gray-400">—</span>}
+                  </td>
+                  <td className="px-6 py-4 text-right space-x-2 whitespace-nowrap">
+                    <button onClick={() => openEditModal(app)} className="text-indigo-600 hover:text-indigo-900 transition-colors" title="Редактировать">
+                      <Edit className="w-4 h-4" />
+                    </button>
+                    <button onClick={() => setVersionAppId(app.id)} className="text-emerald-600 hover:text-emerald-900 transition-colors" title="Версии">
+                      <Layers className="w-4 h-4" />
+                    </button>
+                    <button onClick={() => openAttachModal(app.id)} className="text-blue-600 hover:text-blue-900 transition-colors" title="Привязать к конфигурациям">
+                      <Link className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={async () => {
+                        if (!window.confirm(`Вы уверены, что хотите удалить приложение "${app.name}"?`)) return;
+                        try {
+                          await deleteApp.mutateAsync(app.id);
+                          toast.success('Приложение удалено');
+                        } catch (err) {
+                          const message = getApiErrorMessage(err, 'Ошибка удаления');
+                          if (message.includes('привязано к конфигурациям')) {
+                            toast.error('Нельзя удалить приложение, так как оно привязано к конфигурациям. Сначала удалите привязки.');
+                          } else if (message.includes('есть версии')) {
+                            toast.error('Сначала удалите все версии приложения (кнопка Версии).');
+                          } else {
+                            toast.error('Ошибка удаления: ' + message);
+                          }
+                        }
+                      }}
+                      className="text-red-600 hover:text-red-900 transition-colors"
+                      title="Удалить"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* ============ Модальное окно добавления/редактирования ============ */}
+      {isModalOpen && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setIsModalOpen(false)}>
+          <div className="bg-white rounded-xl p-6 w-full max-w-2xl max-h-[90vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
+            <h2 className="text-xl font-bold mb-4">{editingApp ? 'Редактирование приложения' : 'Новое приложение'}</h2>
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <InputField label="ID пакета *" value={formData.packageName} onChange={(v: string) => setFormData({...formData, packageName: v})} required placeholder="Например, com.android.camera" title="ID пакета определяется автоматически при загрузке файла. Указывайте ID пакета вручную только для системных приложений." />
+              <InputField label="Название *" value={formData.name} onChange={(v: string) => setFormData({...formData, name: v})} required placeholder="Например, Камера (Android)" title="Под этим названием вы будете видеть приложение в списке." />
+              <InputField label="Версия" value={formData.version} onChange={(v: string) => setFormData({...formData, version: v})} placeholder="0 для системных" />
+              <InputField label="Код версии" type="number" value={formData.versionCode} onChange={(v: string) => setFormData({...formData, versionCode: parseInt(v) || 0})} />
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Нативный код (для самой первой версии)</label>
+                <select value={formData.archType} onChange={(e) => setFormData({...formData, archType: e.target.value as 'universal' | 'arm64' | 'armeabi'})} className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 px-4 py-2.5">
+                  <option value="universal">Универсальный APK</option>
+                  <option value="arm64">ARM64 (arm64-v8a)</option>
+                  <option value="armeabi">ARM (armeabi-v7a)</option>
+                </select>
+              </div>
+              <div>
+                <Toggle checked={formData.systemApp} onChange={(v: boolean) => setFormData({...formData, systemApp: v})} label="Системное приложение" title="Системные приложения уже установлены на устройстве и не требуют файла." />
+                <Toggle checked={formData.runAfterInstall} onChange={(v: boolean) => setFormData({...formData, runAfterInstall: v})} label="Запуск после установки" />
+                <Toggle checked={formData.runAtBoot} onChange={(v: boolean) => setFormData({...formData, runAtBoot: v})} label="Запуск при загрузке" />
+                <Toggle checked={formData.showIcon} onChange={(v: boolean) => setFormData({...formData, showIcon: v})} label="Показать ярлык" />
+              </div>
+              <InputField label="URL APK" value={formData.apkUrl} onChange={(v: string) => setFormData({...formData, apkUrl: v})} placeholder="https://... или file:///" title="URL нужно указывать, только если приложение размещено на внешнем ресурсе." />
+              <p className="text-xs text-gray-500">Используйте file:///storage/emulated/0/... для ссылок на локальные файлы</p>
+
+              {/* ====== Файл APK ====== */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Файл APK</label>
+                <div className="flex items-center gap-3">
+                  <label
+                    className={`inline-flex items-center justify-center px-4 py-2 text-sm font-medium rounded-md shadow-sm transition-colors duration-200 ${
+                      uploading.apk
+                        ? 'bg-gray-400 cursor-not-allowed text-white'
+                        : 'bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer'
+                    }`}
+                  >
+                    <span>
+                      {uploading.apk
+                        ? (uploading.apkProgress >= 100
+                            ? 'Обработка...'
+                            : `Загрузка... ${uploading.apkProgress}%`)
+                        : 'Выбрать APK'}
+                    </span>
+                    <input
+                      type="file"
+                      accept=".apk"
+                      onChange={handleApkUpload}
+                      disabled={uploading.apk}
+                      className="sr-only"
+                    />
+                  </label>
+
+                  <div className="flex items-center gap-2">
+                    {formData.apkUrl ? (
+                      <p className="text-xs text-gray-500 truncate max-w-xs">
+                        Текущий URL: {formData.apkUrl}
+                      </p>
+                    ) : (
+                      <span className="text-xs text-gray-400">
+                        {uploading.apk
+                          ? (uploading.apkProgress >= 100
+                              ? 'Файл передан, идёт разбор метаданных...'
+                              : `Передано ${uploading.apkProgress}%`)
+                          : 'Файл не выбран'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {uploading.apk && (
+                  <div className="mt-2 w-full h-2 bg-gray-200 rounded-full overflow-hidden">
+                    <div
+                      className="h-2 bg-indigo-600 transition-[width] duration-200"
+                      style={{ width: `${uploading.apkProgress}%` }}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end space-x-2 pt-4">
+                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 border rounded-lg">Отмена</button>
+                <button type="submit" className="px-4 py-2 bg-indigo-600 text-white rounded-lg">Сохранить</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============ Модальное окно версий ============ */}
+      {versionApp && (
+        <VersionModal
+          appId={versionApp.id}
+          appName={versionApp.name}
+          onClose={() => setVersionAppId(null)}
+        />
+      )}
+
+      {/* ============ Модальное окно привязки к конфигурациям ============ */}
+      {isAttachModalOpen && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setIsAttachModalOpen(false)}>
+          <div className="bg-white rounded-xl p-6 w-full max-w-2xl max-h-[90vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
+            <h2 className="text-xl font-bold mb-4">Привязать приложение к конфигурациям</h2>
+            <div className="space-y-4">
+              {configurations?.map(cfg => {
+                const current = attachActions[cfg.id];
+                return (
+                  <div key={cfg.id} className="border rounded-lg p-4">
+                    <div className="flex justify-between items-center">
+                      <span className="font-medium">{cfg.name}</span>
+                      <div className="flex gap-4">
+                        <label className="flex items-center gap-1">
+                          <input type="radio" name={`action-${cfg.id}`} value="install" checked={current?.action === 'install'} onChange={() => setAttachActions(prev => ({ ...prev, [cfg.id]: { ...prev[cfg.id], action: 'install', showIcon: true } }))} />
+                          <span className="text-sm">Установить</span>
+                        </label>
+                        <label className="flex items-center gap-1">
+                          <input type="radio" name={`action-${cfg.id}`} value="remove" checked={current?.action === 'remove'} onChange={() => setAttachActions(prev => ({ ...prev, [cfg.id]: { ...prev[cfg.id], action: 'remove', showIcon: false } }))} />
+                          <span className="text-sm">Удалить</span>
+                        </label>
+                        <label className="flex items-center gap-1">
+                          <input type="radio" name={`action-${cfg.id}`} value="none" checked={!current || current.action === 'none'} onChange={() => setAttachActions(prev => ({ ...prev, [cfg.id]: { ...prev[cfg.id], action: 'none', showIcon: true, versionId: null } }))} />
+                          <span className="text-sm">Не устанавливать</span>
+                        </label>
+                      </div>
+                    </div>
+                    {current?.action === 'install' && (
+                      <div className="mt-3 flex flex-wrap gap-4 items-center">
+                        <label className="flex items-center gap-1">
+                          <input type="checkbox" checked={!!current.showIcon} onChange={(e) => setAttachActions(prev => ({ ...prev, [cfg.id]: { ...prev[cfg.id], showIcon: e.target.checked } }))} />
+                          <span className="text-xs">Показывать ярлык</span>
+                        </label>
+                        <label className="flex items-center gap-2 text-xs">
+                          <span>Версия:</span>
+                          <select
+                            value={current.versionId ?? ''}
+                            onChange={(e) => setAttachActions(prev => ({
+                              ...prev,
+                              [cfg.id]: {
+                                ...prev[cfg.id],
+                                versionId: e.target.value ? Number(e.target.value) : null,
+                              },
+                            }))}
+                            className="rounded-md border-gray-300 border px-2 py-1 text-xs bg-white"
+                          >
+                            <option value="">Авто (последняя под arch)</option>
+                            {versionsForAttach?.map(v => (
+                              <option key={v.id} value={v.id}>
+                                {v.version || 'v?'} / {v.archType}{v.deprecated ? ' (устар.)' : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex justify-end space-x-2 mt-6">
+              <button onClick={() => setIsAttachModalOpen(false)} className="px-4 py-2 border rounded-lg">Отмена</button>
+              <button onClick={handleAttach} className="px-4 py-2 bg-indigo-600 text-white rounded-lg">Сохранить</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// VersionModal — CRUD версий приложения
+// ============================================================================
+
+function VersionModal({
+  appId,
+  appName,
+  onClose,
+}: {
+  appId: string;
+  appName: string;
+  onClose: () => void;
+}) {
+  const { data: versions, isLoading } = useApplicationVersions(appId);
+  const createVersion = useCreateApplicationVersion();
+  const deleteVersion = useDeleteApplicationVersion();
+
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [draft, setDraft] = useState<Partial<ApplicationVersion>>({
+    archType: 'universal',
+    version: '',
+    versionCode: 0,
+    url: '',
+  });
+
+  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    setUploadProgress(0);
+    try {
+      const data = await uploadApkInfo(file, (p) => setUploadProgress(p.percent));
+      setDraft(prev => ({
+        ...prev,
+        url: data.url,
+        version: data.version || prev.version,
+        versionCode: data.versionCode || prev.versionCode,
+        fileSize: data.fileSize,
+        checksum: data.checksum,
+      }));
+      toast.success('APK загружен');
+    } catch {
+      toast.error('Ошибка загрузки APK');
+    } finally {
+      setUploading(false);
+      setUploadProgress(0);
+    }
+  };
+
+  const handleCreate = async () => {
+    if (!draft.url) {
+      toast.error('Загрузите APK');
+      return;
+    }
+    try {
+      await createVersion.mutateAsync({ appId, payload: draft });
+      toast.success('Версия добавлена');
+      setDraft({ archType: 'universal', version: '', versionCode: 0, url: '' });
+    } catch {
+      toast.error('Ошибка создания версии');
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-xl p-6 w-full max-w-3xl max-h-[90vh] overflow-auto"
+        onClick={e => e.stopPropagation()}
+      >
+        <h2 className="text-xl font-bold mb-4">Версии приложения «{appName}»</h2>
+
+        {/* ==================== Загрузка новой версии ==================== */}
+        <div className="border rounded-lg p-4 mb-6 bg-gray-50 space-y-4">
+          {/* grid + min-w-0 на всех ячейках — иначе truncate не работает */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+            <div className="min-w-0">
+              <InputField
+                label="Версия"
+                value={draft.version || ''}
+                onChange={(v: string) => setDraft(p => ({ ...p, version: v }))}
+              />
+            </div>
+            <div className="min-w-0">
+              <InputField
+                label="versionCode"
+                type="number"
+                value={draft.versionCode ?? 0}
+                onChange={(v: string) =>
+                  setDraft(p => ({ ...p, versionCode: parseInt(v) || 0 }))
+                }
+              />
+            </div>
+
+            <div className="min-w-0">
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Архитектура
+              </label>
+              <select
+                value={draft.archType}
+                onChange={e =>
+                  setDraft(p => ({ ...p, archType: e.target.value as ApplicationArchType }))
+                }
+                className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5 bg-white"
+              >
+                <option value="universal">Universal</option>
+                <option value="arm64">ARM64 (arm64-v8a)</option>
+                <option value="armeabi">ARM (armeabi-v7a)</option>
+                <option value="x86">x86</option>
+                <option value="x86_64">x86_64</option>
+              </select>
+            </div>
+
+            <div className="min-w-0">
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                APK
+              </label>
+              <label
+                className={`flex items-center justify-center w-full px-4 py-2.5 rounded-md cursor-pointer text-sm font-medium ${
+                  uploading
+                    ? 'bg-gray-400 text-white'
+                    : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                }`}
+              >
+                {uploading
+                  ? uploadProgress >= 100
+                    ? 'Обработка…'
+                    : `Загрузка… ${uploadProgress}%`
+                  : 'Выбрать APK'}
+                <input
+                  type="file"
+                  accept=".apk"
+                  onChange={handleUpload}
+                  disabled={uploading}
+                  className="sr-only"
+                />
+              </label>
+
+              {/* Прогресс-бар всегда занимает 100% ширины ячейки */}
+              <div className="mt-2 w-full h-2 bg-gray-200 rounded-full overflow-hidden">
+                <div
+                  className="h-2 bg-indigo-600 transition-[width] duration-200"
+                  style={{ width: `${uploading ? uploadProgress : 0}%` }}
+                />
+              </div>
+
+              {/* URL — truncate + w-full + title, чтобы длинная ссылка не растягивала ячейку */}
+              <p
+                className="text-xs text-gray-500 mt-1 w-full truncate"
+                title={draft.url || ''}
+              >
+                {draft.url || 'Файл не выбран'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={handleCreate}
+            className="w-full bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg px-4 py-2.5 font-medium"
+          >
+            Добавить версию
+          </button>
+        </div>
+
+        {/* ==================== Список версий ==================== */}
+        {isLoading ? (
+          <div className="text-gray-500 py-4 text-center">Загрузка…</div>
+        ) : !versions || versions.length === 0 ? (
+          <div className="text-center py-8 text-gray-500">
+            Версий пока нет
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full table-fixed divide-y divide-gray-200">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase w-[12%]">
+                    Версия
+                  </th>
+                  <th className="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase w-[10%]">
+                    Code
+                  </th>
+                  <th className="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase w-[12%]">
+                    Arch
+                  </th>
+                  <th className="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase w-[33%]">
+                    URL
+                  </th>
+                  <th className="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase w-[15%]">
+                    Создана
+                  </th>
+                  <th className="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase w-[10%]">
+                    Статус
+                  </th>
+                  <th className="px-3 py-3 text-right text-xs font-semibold text-gray-600 uppercase w-[8%]"></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-200">
+                {versions.map(v => (
+                  <tr key={v.id} className="hover:bg-gray-50">
+                    <td className="px-3 py-3 text-sm truncate" title={v.version || ''}>
+                      {v.version || '—'}
+                    </td>
+                    <td className="px-3 py-3 text-sm truncate">
+                      {v.versionCode ?? '—'}
+                    </td>
+                    <td className="px-3 py-3 text-sm truncate">
+                      <code>{v.archType}</code>
+                    </td>
+                    <td
+                      className="px-3 py-3 text-sm truncate"
+                      title={v.url}
+                    >
+                      {v.url}
+                    </td>
+                    <td className="px-3 py-3 text-sm truncate">
+                      {new Date(v.createdAt).toLocaleString()}
+                    </td>
+                    <td className="px-3 py-3 text-sm truncate">
+                      {v.deprecated ? (
+                        <span className="text-gray-400">deprecated</span>
+                      ) : (
+                        <span className="text-green-600 font-medium">active</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-3 text-right">
+                      <button
+                        onClick={async () => {
+                          if (!window.confirm('Удалить версию?')) return;
+                          await deleteVersion.mutateAsync({ appId, versionId: v.id });
+                        }}
+                        className="text-red-600 hover:text-red-900"
+                        title="Удалить версию"
+                      >
+                        <Trash2 className="w-4 h-4 ml-auto" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div className="flex justify-end mt-6">
+          <button
+            onClick={onClose}
+            className="px-4 py-2 border rounded-lg hover:bg-gray-50"
+          >
+            Закрыть
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

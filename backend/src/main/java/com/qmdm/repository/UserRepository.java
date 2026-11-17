@@ -12,4 +12,13 @@ public interface UserRepository extends JpaRepository<User, String> {
     Optional<User> findByEmail(String email);
     boolean existsByUsername(String username);
     boolean existsByEmail(String email);
+
+    /** Email занят другим пользователем (проверка при изменении учётной записи). */
+    boolean existsByEmailAndIdNot(String email, String id);
+
+    /**
+     * Сколько пользователей имеют указанную роль ({@code ROLE_ADMIN}, ...).
+     * Нужно для защиты от потери последнего администратора.
+     */
+    long countByRoles_Name(String roleName);
 }

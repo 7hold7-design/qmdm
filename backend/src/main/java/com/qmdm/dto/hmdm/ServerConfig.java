@@ -1,0 +1,111 @@
+package com.qmdm.dto.hmdm;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import lombok.Data;
+
+import java.util.LinkedList;
+import java.util.List;
+
+@Data
+@JsonIgnoreProperties(ignoreUnknown = true)
+public class ServerConfig {
+    private String newNumber;
+    private String backgroundColor;
+    private String textColor;
+    private String backgroundImageUrl;
+    private String lockScreenImageUrl;
+    private String wallpaperChangeMode;
+    private String password;
+    private String phone;
+    private String imei;
+    private String iconSize;
+    private String title;
+    private Boolean displayStatus;
+    private Boolean gps;
+    private Boolean bluetooth;
+    private Boolean wifi;
+    private Boolean mobileData;
+    private Boolean kioskMode;
+    private String mainApp;
+    private Boolean lockStatusBar;
+    private Integer systemUpdateType;
+    private String systemUpdateFrom;
+    private String systemUpdateTo;
+    private String appUpdateFrom;
+    private String appUpdateTo;
+    private String downloadUpdates;
+    private Boolean factoryReset;
+    private Boolean reboot;
+    private Boolean lock;
+    private String lockMessage;
+    private String passwordReset;
+    private String pushOptions;
+    private Integer keepaliveTime;
+    private String requestUpdates;
+    private Boolean disableLocation;
+    private String appPermissions;
+    private Boolean usbStorage;
+    private Boolean autoBrightness;
+    private Integer brightness;
+    private Boolean manageTimeout;
+    private Integer timeout;
+    private Boolean lockVolume;
+    private Boolean manageVolume;
+    private Integer volume;
+    private String passwordMode;
+    private String timeZone;
+    private String allowedClasses;
+    private Integer orientation;
+    private Boolean kioskHome;
+    private Boolean kioskRecents;
+    private Boolean kioskNotifications;
+    private Boolean kioskSystemInfo;
+    private Boolean kioskKeyguard;
+    private Boolean kioskLockButtons;
+    private Boolean kioskScreenOn;
+    private String restrictions;
+    private String description;
+    private String custom1;
+    private String custom2;
+    private String custom3;
+    private Boolean runDefaultLauncher;
+    private String newServerUrl;
+    private Boolean lockSafeSettings;
+    private Boolean permissive;
+    private Boolean kioskExit;
+    private Boolean disableScreenshots;
+    private Boolean autostartForeground;
+    private Boolean showWifi;
+    private String appName;
+    private Boolean scheduleAppUpdate;
+    private String vendor;
+    private List<Application> applications = new LinkedList<>();
+    private List<ApplicationSetting> applicationSettings = new LinkedList<>();
+    private List<RemoteFile> files = new LinkedList<>();
+    private List<Action> actions = new LinkedList<>();
+
+    // Константы для удобства (не обязательны для сериализации)
+    public static final String TITLE_NONE = "none";
+    public static final String TITLE_DEVICE_ID = "deviceId";
+    public static final String TITLE_DESCRIPTION = "description";
+    public static final String TITLE_CUSTOM1 = "custom1";
+    public static final String TITLE_CUSTOM2 = "custom2";
+    public static final String TITLE_CUSTOM3 = "custom3";
+    public static final String TITLE_IMEI = "imei";
+    public static final String TITLE_SERIAL = "serialNumber";
+    public static final String TITLE_EXTERNAL_IP = "externalIp";
+    public static final int DEFAULT_ICON_SIZE = 100;
+
+    public static final int SYSTEM_UPDATE_DEFAULT = 0;
+    public static final int SYSTEM_UPDATE_INSTANT = 1;
+    public static final int SYSTEM_UPDATE_SCHEDULE = 2;
+    public static final int SYSTEM_UPDATE_MANUAL = 3;
+
+    public static final String PUSH_OPTIONS_MQTT_WORKER = "mqttWorker";
+    public static final String PUSH_OPTIONS_MQTT_ALARM = "mqttAlarm";
+    public static final String PUSH_OPTIONS_POLLING = "polling";
+
+    public static final String APP_PERMISSIONS_ASK_LOCATION = "asklocation";
+    public static final String APP_PERMISSIONS_DENY_LOCATION = "denylocation";
+    public static final String APP_PERMISSIONS_ASK_ALL = "askall";
+}

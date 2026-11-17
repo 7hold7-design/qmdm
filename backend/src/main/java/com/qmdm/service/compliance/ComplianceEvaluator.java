@@ -1,0 +1,155 @@
+package com.qmdm.service.compliance;
+
+import com.qmdm.dto.compliance.CompliancePolicyDto;
+import com.qmdm.dto.compliance.ComplianceResult;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Оценка соответствия устройства требованиям политики (B1.1).
+ *
+ * <p><b>Почему чистая функция.</b> Логика отвязана от Spring/БД: её можно
+ * тестировать без моков и вызывать из любого контекста (HTTP-запрос, джоб, воркер).
+ * Всё, что нужно — снимок состояния устройства.
+ *
+ * <p><b>Источник данных — существующие</b> (API level, detailed info, last_seen):
+ * задача B1.1 даёт работающий инструмент без изменения Android-клиента. Точные
+ * данные (шифрование, ADB, длина пароля) добавляются в B1.2 опциональными полями.
+ *
+ * <p><b>Семантика статусов:</b>
+ * <ul>
+ *   <li>{@link #STATUS_OK} — все применимые условия пройдены;</li>
+ *   <li>{@link #STATUS_VIOLATION} — есть хотя бы одно нарушение;</li>
+ *   <li>{@link #STATUS_UNKNOWN} — данных для оценки нет (устройство ещё не присылало
+ *       detailed info и API level неизвестен) — это <b>не</b> «всё хорошо».</li>
+ * </ul>
+ *
+ * <p><b>Незаданное требование не проверяется</b> ({@code null}/{@code false}):
+ * политика по умолчанию не должна превращаться в нарушение у всего парка.
+ */
+public final class ComplianceEvaluator {
+
+    /** Все применимые условия пройдены. */
+    public static final String STATUS_OK = "OK";
+
+    /** Есть хотя бы одно нарушение. */
+    public static final String STATUS_VIOLATION = "VIOLATION";
+
+    /** Данных для оценки недостаточно. */
+    public static final String STATUS_UNKNOWN = "UNKNOWN";
+
+    /** Android API level ниже требуемого. */
+    public static final String VIOLATION_MIN_API_LEVEL = "MIN_API_LEVEL";
+    /** GPS выключен, хотя политика его требует. */
+    public static final String VIOLATION_GPS_DISABLED = "GPS_DISABLED";
+    /** Wi-Fi выключен, хотя политика его требует. */
+    public static final String VIOLATION_WIFI_DISABLED = "WIFI_DISABLED";
+    /** Bluetooth включён, хотя политика его запрещает. */
+    public static final String VIOLATION_BLUETOOTH_ENABLED = "BLUETOOTH_ENABLED";
+    /** Обнаружен USB-накопитель, хотя политика его запрещает. */
+    public static final String VIOLATION_USB_STORAGE_ENABLED = "USB_STORAGE_ENABLED";
+    /** Заряд батареи ниже минимального. */
+    public static final String VIOLATION_LOW_BATTERY = "LOW_BATTERY";
+    /** Устройство давно не выходило на связь. */
+    public static final String VIOLATION_STALE = "STALE";
+
+    private ComplianceEvaluator() {
+        // Утилитарный класс — только статические методы.
+    }
+
+    /**
+     * Снимок состояния устройства для оценки: только поля, уже имеющиеся в БД.
+     *
+     * <p>{@code null} означает «данных нет»: там, где требование задано, это
+     * <b>не</b> считается пройденным условием (для API level — {@code UNKNOWN},
+     * для флагов — нарушение не фиксируется, чтобы не ложно винить устройство,
+     * которое просто ещё не присылало detailed info).
+     */
+    public record DeviceState(
+            Integer apiLevel,
+            Boolean gpsEnabled,
+            Boolean wifiEnabled,
+            Boolean bluetoothEnabled,
+            Boolean usbStorageMounted,
+            Integer batteryLevel,
+            LocalDateTime lastSeen
+    ) {
+    }
+
+    /**
+     * Оценивает устройство по политике.
+     *
+     * @param policy политика конфигурации (может быть {@code null}/выключена)
+     * @param state  снимок состояния устройства
+     * @param now    момент оценки (передаётся явно — тестируемость без «магии времени»)
+     * @return результат с кодами нарушений; {@code null}, если политика выключена
+     *         (оценка не применяется — статус устройства сбрасывается)
+     */
+    public static ComplianceResult evaluate(CompliancePolicyDto policy, DeviceState state, LocalDateTime now) {
+        if (policy == null || !Boolean.TRUE.equals(policy.getEnabled())) {
+            return null;
+        }
+
+        List<String> violations = new ArrayList<>();
+
+        // --- API level: требование задано, но данных нет → оценить нельзя ---
+        if (policy.getMinApiLevel() != null) {
+            if (state.apiLevel() == null) {
+                return new ComplianceResult(STATUS_UNKNOWN, List.of(), now);
+            }
+            if (state.apiLevel() < policy.getMinApiLevel()) {
+                violations.add(VIOLATION_MIN_API_LEVEL);
+            }
+        }
+
+        // --- GPS включён (требуется) ---
+        if (Boolean.TRUE.equals(policy.getRequireGps()) && Boolean.FALSE.equals(state.gpsEnabled())) {
+            violations.add(VIOLATION_GPS_DISABLED);
+        }
+
+        // --- Wi-Fi включён (требуется) ---
+        if (Boolean.TRUE.equals(policy.getRequireWifi()) && Boolean.FALSE.equals(state.wifiEnabled())) {
+            violations.add(VIOLATION_WIFI_DISABLED);
+        }
+
+        // --- Bluetooth включён (запрещён) ---
+        if (Boolean.TRUE.equals(policy.getForbidBluetooth()) && Boolean.TRUE.equals(state.bluetoothEnabled())) {
+            violations.add(VIOLATION_BLUETOOTH_ENABLED);
+        }
+
+        // --- USB-накопитель подключён (запрещён) ---
+        if (Boolean.TRUE.equals(policy.getForbidUsbStorage()) && Boolean.TRUE.equals(state.usbStorageMounted())) {
+            violations.add(VIOLATION_USB_STORAGE_ENABLED);
+        }
+
+        // --- Заряд батареи ниже минимума (данных нет → не виним) ---
+        if (policy.getMinBatteryLevel() != null
+                && state.batteryLevel() != null
+                && state.batteryLevel() < policy.getMinBatteryLevel()) {
+            violations.add(VIOLATION_LOW_BATTERY);
+        }
+
+        // --- Давно не выходило на связь ---
+        if (policy.getMaxStaleHours() != null && policy.getMaxStaleHours() > 0) {
+            if (state.lastSeen() == null) {
+                violations.add(VIOLATION_STALE);
+            } else if (Duration.between(state.lastSeen(), now).toHours() > policy.getMaxStaleHours()) {
+                violations.add(VIOLATION_STALE);
+            }
+        }
+
+        String status = violations.isEmpty() ? STATUS_OK : STATUS_VIOLATION;
+        return new ComplianceResult(status, violations, now);
+    }
+
+    /** Преобразует {@link OffsetDateTime} в {@link LocalDateTime} UTC (для {@code lastSeen}). */
+    public static LocalDateTime toLocalUtc(OffsetDateTime value) {
+        return value == null ? null : value.withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime();
+    }
+}
+

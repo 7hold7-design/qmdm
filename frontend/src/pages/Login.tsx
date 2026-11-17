@@ -1,90 +1,189 @@
-import React, { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { useAuth } from '../contexts/AuthContext'
-import { Smartphone, Lock, User } from 'lucide-react'
+import React, { useState } from 'react';
+//import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
+import { useAuth } from '../contexts/auth';
+import { Smartphone, Lock, User, Eye, EyeOff, Activity } from 'lucide-react';
+import logo from '../assets/Qurity_without_fon.svg';
 import toast from 'react-hot-toast'
 
 export default function Login() {
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
-  const [isLoading, setIsLoading] = useState(false)
-  const { login } = useAuth()
-  const navigate = useNavigate()
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const { login } = useAuth();
+  const navigate = useNavigate();
 
   const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setIsLoading(true)
+    e.preventDefault();
+    setIsLoading(true);
     
     try {
-      await login(username, password)
+      await login(username, password);
       toast.success('Вход выполнен успешно')
-      navigate('/')
-    } catch (error) {
-//      toast.error('Ошибка входа. Проверьте имя пользователя и пароль')
-//    } finally {
-      setIsLoading(false)
+      navigate('/');
+    } catch (error: unknown) {
+      // Выводим сообщение от сервера, если оно есть
+      // const message = extractErrorMessage(error) || 'Неверный логин или пароль';
+      // toast.error(message);
+      void error;
+      toast.error('Ошибка входа. Проверьте имя пользователя и пароль')
+    } finally {
+      setIsLoading(false);
     }
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-500 to-blue-700 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-8">
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-primary-100 rounded-full mb-4">
-            <Smartphone className="h-8 w-8 text-blue-600" />
-          </div>
-          <h1 className="text-2xl font-bold text-gray-900">QMDM</h1>
-          <p className="text-gray-600">Qurity Mobile Device Management</p>
+    <div className="min-h-screen flex">
+      {/* Left side - Gradient */}
+      <div className="hidden lg:flex lg:w-1/2 gradient-primary p-12 flex-col justify-between relative overflow-hidden">
+        {/* Animated background */}
+        <div className="absolute inset-0 opacity-10">
+          <div className="absolute top-0 -left-4 w-72 h-72 bg-white rounded-full mix-blend-multiply filter blur-xl animate-pulse-slow"></div>
+          <div className="absolute bottom-0 -right-4 w-96 h-96 bg-white rounded-full mix-blend-multiply filter blur-xl animate-pulse-slow"></div>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Имя пользователя
-            </label>
-            <div className="relative">
-              <User className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
-              <input
-                type="text"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                className="pl-10 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                placeholder="admin"
-                required
-              />
+        <div className="relative z-10">
+          <div className="flex items-center space-x-2">
+            <div className="w-44 h-44  backdrop-blur-lg rounded-xl flex items-center justify-center">
+              <img src={logo} alt="Logo" className="login-logo w-full h-auto" />
+            </div>
+            <span className="text-[128px] font-bold text-red-600 [text-shadow:_5px_5px_10px_rgb(0_0_0_/_50%)] leading-none">MDM</span>
+          </div>
+        </div>
+
+        <div className="relative z-10 text-white">
+          <h1 className="text-4xl font-bold mb-4">Qurity Mobile Device Management</h1>
+          <p className="text-xl opacity-90 mb-8">
+            Управляйте устройствами Android эффективно и безопасно
+          </p>
+          <div className="space-y-4">
+            <div className="flex items-center space-x-3">
+              <div className="w-8 h-8 bg-white/20 rounded-lg flex items-center justify-center">
+                <Smartphone className="w-4 h-4 text-white" />
+              </div>
+              <span>Удаленное управление устройствами</span>
+            </div>
+            <div className="flex items-center space-x-3">
+              <div className="w-8 h-8 bg-white/20 rounded-lg flex items-center justify-center">
+                <Lock className="w-4 h-4 text-white" />
+              </div>
+              <span>Безопасная установка приложений</span>
+            </div>
+            <div className="flex items-center space-x-3">
+              <div className="w-8 h-8 bg-white/20 rounded-lg flex items-center justify-center">
+                <Activity className="w-4 h-4 text-white" />
+              </div>
+              <span>Мониторинг в реальном времени</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="relative z-10 text-white/80 text-sm">
+          © 2026 QMDM. Все права защищены.
+        </div>
+      </div>
+
+      {/* Right side - Login form */}
+      <div className="w-full lg:w-1/2 flex items-center justify-center p-8 bg-gray-50/30">
+        <div className="w-full max-w-md p-8 bg-white border border-gray-200 rounded-2xl shadow-xl shadow-gray-200/50">
+          {/* Mobile logo */}
+          <div className="lg:hidden flex justify-center mb-8">
+            <div className="flex items-center space-x-2">
+              <div className="w-10 h-10 gradient-primary rounded-lg flex items-center justify-center">
+                <Smartphone className="w-5 h-5 text-white" />
+              </div>
+              <span className="text-xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-primary-600 to-primary-800">
+                QMDM
+              </span>
             </div>
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Пароль
-            </label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="pl-10 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                placeholder="••••••••"
-                required
-              />
-            </div>
+          <div className="text-center mb-8">
+            <h2 className="text-2xl font-bold text-gray-800 mb-2">Добро пожаловать!</h2>
+            <p className="text-gray-500">Войдите в систему управления устройствами</p>
           </div>
 
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="w-full bg-blue-600 text-white py-2 px-4 rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isLoading ? 'Вход...' : 'Войти'}
-          </button>
-        </form>
+          <form onSubmit={handleSubmit} className="space-y-5">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Имя пользователя
+              </label>
+              <div className="relative">
+                <User className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
+                <input
+                  type="text"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className="w-full pl-10 pr-4 py-3 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all bg-gray-50/50"
+                  placeholder="Введите имя пользователя"
+                  required
+                />
+              </div>
+            </div>
 
-        <div className="mt-6 text-center text-sm text-gray-600">
-          <p>Тестовый доступ: admin / admin123</p>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Пароль
+              </label>
+              <div className="relative">
+                <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full pl-10 pr-12 py-3 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all bg-gray-50/50"
+                  placeholder="Введите пароль"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 transform -translate-y-1/2"
+                >
+                  {showPassword ? (
+                    <EyeOff className="w-5 h-5 text-gray-400 hover:text-gray-600" />
+                  ) : (
+                    <Eye className="w-5 h-5 text-gray-400 hover:text-gray-600" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <label className="flex items-center">
+                <input
+                  type="checkbox"
+                  className="w-4 h-4 text-primary-600 border-gray-300 rounded focus:ring-primary-500"
+                />
+                <span className="ml-2 text-sm text-gray-600">Запомнить меня</span>
+              </label>
+              <a href="#" className="text-sm text-primary-600 hover:text-primary-700">
+                Забыли пароль?
+              </a>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="w-full gradient-primary text-white py-3 rounded-lg font-medium hover:shadow-lg transform hover:-translate-y-0.5 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:transform-none"
+            >
+              {isLoading ? (
+                <div className="flex items-center justify-center">
+                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin mr-2"></div>
+                  <span>Вход...</span>
+                </div>
+              ) : (
+                'Войти'
+              )}
+            </button>
+
+            <div className="text-center text-sm text-gray-500">
+              <p>Тестовый доступ: <span className="font-mono text-primary-600">test</span></p>
+            </div>
+          </form>
         </div>
       </div>
     </div>
-  )
+  );
 }

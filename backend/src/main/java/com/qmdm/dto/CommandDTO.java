@@ -1,5 +1,6 @@
 package com.qmdm.dto;
 
+import com.qmdm.mapper.CommandMapper;
 import com.qmdm.model.Command;
 import lombok.Data;
 import java.time.LocalDateTime;
@@ -17,21 +18,11 @@ public class CommandDTO {
     private LocalDateTime sentAt;
     private LocalDateTime completedAt;
     private LocalDateTime createdAt;
-    
+
+    /**
+     * Обратная совместимость: делегирует в {@link CommandMapper} (MapStruct).
+     */
     public static CommandDTO fromEntity(Command command) {
-        if (command == null) return null;
-        
-        CommandDTO dto = new CommandDTO();
-        dto.setId(command.getId());
-        dto.setDeviceId(command.getDeviceId());
-        dto.setType(command.getType());
-        dto.setParameters(command.getParameters());
-        dto.setStatus(command.getStatus());
-        dto.setResult(command.getResult());
-        dto.setErrorMessage(command.getErrorMessage());
-        dto.setSentAt(command.getSentAt());
-        dto.setCompletedAt(command.getCompletedAt());
-        dto.setCreatedAt(command.getCreatedAt());
-        return dto;
+        return CommandMapper.INSTANCE.toDto(command);
     }
 }

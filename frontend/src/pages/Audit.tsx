@@ -1,0 +1,264 @@
+import { useState } from 'react';
+import { RefreshCw, ShieldAlert, Search, Filter, X } from 'lucide-react';
+import { format } from 'date-fns';
+import { useAuditLog } from '../api/audit';
+import type { AuditLogEntry } from '../types';
+import { parseServerDate } from '../utils/date';
+import { useTick } from '../hooks/useTick';
+
+const ACTION_LABELS: Record<string, string> = {
+  CREATE: 'Создание',
+  UPDATE: 'Изменение',
+  DELETE: 'Удаление',
+  SEND_COMMAND: 'Отправка команды',
+  PUSH_SEND: 'Push-сообщение',
+  DEVICE_CONFIRM: 'Подтверждение с устройства',
+  PASSWORD_RESET: 'Сброс пароля',
+  UPLOAD: 'Загрузка файла',
+  EXPORT: 'Выгрузка отчёта',
+};
+
+const ACTION_CLS: Record<string, string> = {
+  CREATE: 'bg-green-50 text-green-700 ring-green-600/20',
+  UPDATE: 'bg-blue-50 text-blue-700 ring-blue-600/20',
+  DELETE: 'bg-red-50 text-red-700 ring-red-600/20',
+  SEND_COMMAND: 'bg-indigo-50 text-indigo-700 ring-indigo-600/20',
+  PUSH_SEND: 'bg-purple-50 text-purple-700 ring-purple-600/20',
+  DEVICE_CONFIRM: 'bg-amber-50 text-amber-800 ring-amber-600/20',
+  PASSWORD_RESET: 'bg-orange-50 text-orange-700 ring-orange-600/20',
+  UPLOAD: 'bg-teal-50 text-teal-700 ring-teal-600/20',
+  EXPORT: 'bg-sky-50 text-sky-700 ring-sky-600/20',
+};
+
+const ENTITY_TYPES = [
+  'DEVICE',
+  'CONFIGURATION',
+  'GROUP',
+  'APPLICATION',
+  'COMMAND',
+  'PUSH',
+  'USER',
+  'SETTING',
+  'FILE',
+  'APPLICATION_VERSION',
+  'DEVICE_LOG',
+  'REPORT',
+  'GEOFENCE',
+  'ALERT',
+];
+
+const entityLabel = (t?: string | null): string => {
+  const map: Record<string, string> = {
+    DEVICE: 'Устройство',
+    CONFIGURATION: 'Конфигурация',
+    GROUP: 'Группа',
+    APPLICATION: 'Приложение',
+    COMMAND: 'Команда',
+    PUSH: 'Push',
+    USER: 'Пользователь',
+    SETTING: 'Настройка',
+    FILE: 'Файл',
+    APPLICATION_VERSION: 'Версия приложения',
+    DEVICE_LOG: 'Логи устройства',
+    REPORT: 'Отчёт',
+    GEOFENCE: 'Геозона',
+    ALERT: 'Оповещение',
+  };
+  return t ? map[t] ?? t : '—';
+};
+
+const PAGE_SIZE = 50;
+
+export default function Audit() {
+  useTick(30_000);
+  const [username, setUsername] = useState('');
+  const [action, setAction] = useState('');
+  const [entityType, setEntityType] = useState('');
+  const [page, setPage] = useState(0);
+  const [applied, setApplied] = useState({ username: '', action: '', entityType: '' });
+
+  const { data, isLoading, isFetching, refetch } = useAuditLog({
+    username: applied.username || undefined,
+    action: applied.action || undefined,
+    entityType: applied.entityType || undefined,
+    page,
+    size: PAGE_SIZE,
+  });
+
+  const items: AuditLogEntry[] = data?.content ?? [];
+  const totalPages = data?.totalPages ?? 1;
+  const totalItems = data?.totalElements ?? 0;
+
+  const applyFilters = () => {
+    setPage(0);
+    setApplied({ username, action, entityType });
+  };
+
+  const clearFilters = () => {
+    setUsername('');
+    setAction('');
+    setEntityType('');
+    setApplied({ username: '', action: '', entityType: '' });
+    setPage(0);
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="flex items-center justify-between mb-8">
+        <div>
+          <h1 className="text-3xl font-bold text-gray-900">Журнал аудита</h1>
+          <p className="mt-2 text-sm text-gray-600">
+            Действия администраторов: кто, что и когда изменил (доступно только ADMIN).
+          </p>
+        </div>
+        <button
+          onClick={() => refetch()}
+          className="p-2.5 hover:bg-gray-100 rounded-lg transition-colors text-gray-500 hover:text-indigo-600 border border-gray-200"
+          title="Обновить"
+        >
+          <RefreshCw className={`h-5 w-5 ${isFetching ? 'animate-spin' : ''}`} />
+        </button>
+      </div>
+
+      {/* Фильтры */}
+      <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 mb-6">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Пользователь</label>
+            <input
+              type="text"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
+              placeholder="username"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Действие</label>
+            <select
+              value={action}
+              onChange={(e) => setAction(e.target.value)}
+              className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-white"
+            >
+              <option value="">Все</option>
+              {Object.entries(ACTION_LABELS).map(([k, v]) => (
+                <option key={k} value={k}>{v}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Тип объекта</label>
+            <select
+              value={entityType}
+              onChange={(e) => setEntityType(e.target.value)}
+              className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-white"
+            >
+              <option value="">Все</option>
+              {ENTITY_TYPES.map((t) => (
+                <option key={t} value={t}>{entityLabel(t)}</option>
+              ))}
+            </select>
+          </div>
+          <div className="flex space-x-2">
+            <button
+              onClick={applyFilters}
+              className="flex-1 inline-flex items-center justify-center px-4 py-2.5 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm font-medium"
+            >
+              <Search className="h-4 w-4 mr-2" /> Применить
+            </button>
+            <button
+              onClick={clearFilters}
+              className="p-2.5 border border-gray-200 rounded-lg text-gray-500 hover:bg-gray-50"
+              title="Сбросить"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+        {isLoading ? (
+          <div className="p-12 text-center text-gray-500">Загрузка...</div>
+        ) : items.length === 0 ? (
+          <div className="p-12 text-center">
+            <Filter className="h-10 w-10 text-gray-300 mx-auto mb-3" />
+            <p className="text-gray-500">Записей не найдено</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-gray-100">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Время</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Пользователь</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Действие</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Объект</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">ID</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">IP</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Детали</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-50">
+                {items.map((row) => {
+                  const d = parseServerDate(row.createdAt);
+                  const cls = ACTION_CLS[row.action] ?? 'bg-gray-50 text-gray-700 ring-gray-600/20';
+                  return (
+                    <tr key={row.id} className="hover:bg-gray-50/50">
+                      <td className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">
+                        {d ? format(d, 'dd.MM.yyyy HH:mm:ss') : '—'}
+                      </td>
+                      <td className="px-4 py-3 text-sm font-medium text-gray-900">{row.username || '—'}</td>
+                      <td className="px-4 py-3">
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ring-1 ring-inset ${cls}`}>
+                          {ACTION_LABELS[row.action] ?? row.action}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-sm text-gray-600">{entityLabel(row.entityType)}</td>
+                      <td className="px-4 py-3 text-sm text-gray-500 font-mono">{row.entityId || '—'}</td>
+                      <td className="px-4 py-3 text-sm text-gray-500 font-mono">{row.ipAddress || '—'}</td>
+                      <td className="px-4 py-3 text-xs text-gray-500 max-w-xs truncate">
+                        {row.details ? JSON.stringify(row.details) : '—'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {items.length > 0 && (
+          <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100">
+            <p className="text-sm text-gray-500">
+              Всего записей: {totalItems}. Страница {page + 1} из {Math.max(1, totalPages)}
+            </p>
+            <div className="flex space-x-2">
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+                disabled={page === 0}
+                className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg disabled:opacity-40 hover:bg-gray-50"
+              >
+                Назад
+              </button>
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+                disabled={page >= totalPages - 1}
+                className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg disabled:opacity-40 hover:bg-gray-50"
+              >
+                Вперёд
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="mt-4 flex items-start space-x-2 text-xs text-gray-400">
+        <ShieldAlert className="h-4 w-4 mt-0.5" />
+        <span>Пароли, токены и подписи в журнал не записываются (требование безопасности MDM).</span>
+      </div>
+    </div>
+  );
+}

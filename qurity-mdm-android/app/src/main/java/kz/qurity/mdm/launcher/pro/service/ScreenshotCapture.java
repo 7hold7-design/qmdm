@@ -1,0 +1,172 @@
+package kz.qurity.mdm.launcher.pro.service;
+
+import android.accessibilityservice.AccessibilityService;
+import android.graphics.Bitmap;
+import android.os.Build;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.RequiresApi;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Захват снимка экрана через {@link AccessibilityService#takeScreenshot} (B3).
+ *
+ * <p><b>Почему именно так, а не {@code MediaProjection}.</b> {@code takeScreenshot} появился
+ * в <b>Android 11 (API 30)</b> и работает <b>тихо</b> — без диалога согласия. У
+ * {@code MediaProjection} (API 21+) диалог обязателен: для парка киосков это неприемлемо,
+ * потому что снимок делается по запросу администратора, когда у экрана никого нет. Именно
+ * поэтому сервер отказывает команде при {@code apiLevel < 30} (409) — честный отказ вместо
+ * команды, которая заведомо не выполнится.
+ *
+ * <p><b>Поток.</b> {@code takeScreenshot} асинхронный: результат приходит в callback. Чтобы
+ * не размазывать асинхронность по воркеру, здесь ожидание на {@link CountDownLatch} —
+ * метод вызывается из фонового потока WorkManager, поэтому блокировка допустима. Таймаут
+ * обязателен: при выключенном или сбойном accessibility-сервисе callback может не прийти,
+ * и без таймаута поток повис бы до убийства процесса.
+ *
+ * <p><b>Чего этот класс НЕ делает.</b> Он не включает accessibility-сервис и не правит
+ * системные настройки: {@code SystemUtils.autoSetAccessibilityPermission} перезаписывает
+ * {@code ENABLED_ACCESSIBILITY_SERVICES} целиком и снёс бы уже включённые сервисы. Если наш
+ * сервис не активен — возвращается понятная ошибка; включение сервиса — задача развёртывания.
+ */
+public final class ScreenshotCapture {
+
+    /** Снимок доступен только с этой версии Android (AccessibilityService.takeScreenshot). */
+    public static final int MIN_API_LEVEL = 30;
+
+    /** Ожидание callback: дольше ждать смысла нет — снимок либо есть, либо нет. */
+    private static final long TIMEOUT_SECONDS = 10;
+
+    private ScreenshotCapture() {
+        // утилитный класс
+    }
+
+    /** Поддерживает ли текущее устройство тихий снимок. */
+    public static boolean isSupported() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.R;
+    }
+
+    /** Результат захвата: либо файл, либо причина отказа (текст для панели). */
+    public static final class Result {
+        private final File file;
+        private final String error;
+
+        private Result(File file, String error) {
+            this.file = file;
+            this.error = error;
+        }
+
+        static Result ok(File file) {
+            return new Result(file, null);
+        }
+
+        static Result error(String message) {
+            return new Result(null, message);
+        }
+
+        public boolean isSuccess() {
+            return file != null;
+        }
+
+        public File getFile() {
+            return file;
+        }
+
+        /** Причина отказа (без содержимого экрана) — уходит в отчёт о статусе. */
+        public String getError() {
+            return error;
+        }
+    }
+
+    /**
+     * Делает снимок экрана и сохраняет PNG в {@code targetFile}.
+     *
+     * <p>Не бросает исключений: любая проблема возвращается как {@link Result#getError()},
+     * поэтому воркер не падает, а администратор получает причину в карточке устройства.
+     */
+    @RequiresApi(api = Build.VERSION_CODES.R)
+    public static Result capture(@NonNull final File targetFile) {
+        CheckForegroundAppAccessibilityService service =
+                CheckForegroundAppAccessibilityService.getInstance();
+        if (service == null) {
+            return Result.error("Accessibility service is not connected");
+        }
+
+        final CountDownLatch latch = new CountDownLatch(1);
+        final Result[] holder = new Result[1];
+
+        // displayId = DEFAULT_DISPLAY (0): снимок основного экрана. Отдельный Executor —
+        // требование API; запускаем callback прямо в вызывающем потоке, потому что мы уже
+        // в фоне (WorkManager) и ждём результат через CountDownLatch.
+        service.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, runnable -> runnable.run(),
+                new AccessibilityService.TakeScreenshotCallback() {
+                    @Override
+                    public void onSuccess(AccessibilityService.ScreenshotResult screenshotResult) {
+                        try {
+                            holder[0] = saveBitmap(screenshotResult, targetFile);
+                        } catch (Exception e) {
+                            holder[0] = Result.error("Failed to encode screenshot: " + e.getMessage());
+                        } finally {
+                            latch.countDown();
+                        }
+                    }
+
+                    @Override
+                    public void onFailure(int errorCode) {
+                        // Код ошибки осмыслен для отладки и не раскрывает содержимое экрана.
+                        holder[0] = Result.error("Screenshot failed (error code " + errorCode + ")");
+                        latch.countDown();
+                    }
+                });
+
+        try {
+            if (!latch.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                return Result.error("Screenshot timed out");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Result.error("Screenshot interrupted");
+        }
+
+        return holder[0] != null ? holder[0] : Result.error("Screenshot returned no result");
+    }
+
+    /** Кодирует снимок в PNG и сохраняет в файл. */
+    @RequiresApi(api = Build.VERSION_CODES.R)
+    private static Result saveBitmap(AccessibilityService.ScreenshotResult screenshotResult,
+                                     File targetFile) throws Exception {
+        Bitmap bitmap = null;
+        android.hardware.HardwareBuffer buffer = null;
+        try {
+            buffer = screenshotResult.getHardwareBuffer();
+            bitmap = Bitmap.wrapHardwareBuffer(buffer, screenshotResult.getColorSpace());
+            if (bitmap == null) {
+                return Result.error("Failed to read screenshot buffer");
+            }
+            try (OutputStream out = new FileOutputStream(targetFile)) {
+                if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                    return Result.error("Failed to encode screenshot");
+                }
+            }
+        } finally {
+            // Графический буфер освобождаем сразу: он занимает память GPU-буфера, и держать
+            // его до конца работы воркера смысла нет.
+            if (bitmap != null) {
+                bitmap.recycle();
+            }
+            if (buffer != null) {
+                buffer.close();
+            }
+        }
+
+        if (!targetFile.exists() || targetFile.length() == 0) {
+            return Result.error("Screenshot file is empty");
+        }
+        return Result.ok(targetFile);
+    }
+}

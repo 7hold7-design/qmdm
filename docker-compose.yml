@@ -1,11 +1,11 @@
-services:
+﻿services:
   postgres:
     image: postgres:16-alpine
     container_name: qmdm-postgres
     environment:
-      POSTGRES_DB: qmdm
-      POSTGRES_USER: qmdm_user
-      POSTGRES_PASSWORD: qmdm_password
+      POSTGRES_DB: ${POSTGRES_DB:-qmdm}
+      POSTGRES_USER: ${POSTGRES_USER:-qmdm_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-qmdm_password}
     ports:
       - "5432:5432"
     volumes:
@@ -28,8 +28,10 @@ services:
       - redis_data:/data
     networks:
       - qmdm-network
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redispass}
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a $$REDIS_PASSWORD ping | grep PONG"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -57,10 +59,17 @@ services:
   mosquitto:
     image: eclipse-mosquitto:2
     container_name: qmdm-mosquitto
-    user: "1883:1883"  # Явно указываем UID:GID пользователя mosquitto
+    user: "1883:1883"
+    environment:
+      # Нужны для healthcheck (анонимный доступ закрыт).
+      MQTT_USERNAME: ${MQTT_USERNAME:-qmdm}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-qmdm123}
     ports:
-      - "1883:1883"
-      - "9001:9001"
+      # ВАЖНО: на Windows диапазон 1883 часто попадает в excluded port range Hyper-V
+      # (см. `netsh int ipv4 show excludedportrange protocol=tcp`). Наружный порт
+      # вынесен в переменную, чтобы можно было поднять стек на любом хосте.
+      - "${MQTT_HOST_PORT:-11883}:1883"
+      - "${MQTT_WS_HOST_PORT:-9001}:9001"
     volumes:
       - ./mosquitto/config:/mosquitto/config:ro
       - ./mosquitto/data:/mosquitto/data
@@ -68,7 +77,13 @@ services:
     networks:
       - qmdm-network
     healthcheck:
-      test: ["CMD", "mosquitto_sub", "-t", "$$SYS/#", "-C", "1", "-i", "healthcheck"]
+      # Проверка с логином/паролем: анонимный доступ закрыт (allow_anonymous false).
+      # Используем mosquitto_pub: он возвращает 0 сразу после успешной публикации,
+      # а mosquitto_sub с -C 1 висел бы в ожидании сообщения (ложный fail).
+      # ВАЖНО: топик НЕ должен попадать под `qmdm/status/#` или `qmdm/events/#` —
+      # на них подписан inbound-адаптер backend, и сообщения без подписчика
+      # вызывают MessageDeliveryException в логе каждые 30 секунд.
+      test: ["CMD-SHELL", "mosquitto_pub -h localhost -p 1883 -u \"$$MQTT_USERNAME\" -P \"$$MQTT_PASSWORD\" -t 'qmdm/healthcheck' -m ping || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -77,19 +92,62 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      # network: host  (needed only for isolated build envs; not on Docker Desktop)
     container_name: qmdm-backend
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/qmdm
-      DB_USERNAME: qmdm_user
-      DB_PASSWORD: qmdm_password
+      DB_USERNAME: ${DB_USERNAME:-qmdm_user}
+      DB_PASSWORD: ${DB_PASSWORD:-qmdm_password}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-redispass}
+      # RabbitMQ: те же креды, что у сервиса rabbitmq (иначе ACCESS_REFUSED при старте,
+      # т.к. application-docker.yml подставлял дефолт qmdm/qmdm123, а брокер имел пароль из .env).
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-qmdm}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-qmdm123}
+      RABBITMQ_VHOST: /
       MQTT_BROKER_URL: tcp://mosquitto:1883
       MQTT_USERNAME: ${MQTT_USERNAME:-qmdm}
       MQTT_PASSWORD: ${MQTT_PASSWORD:-qmdm123}
       JWT_SECRET: ${JWT_SECRET:-your-secret-key-for-jwt-min-32-chars-long!}
+      # Общий секрет HMAC-подписи запросов устройств (/rest/**). ОБЯЗАТЕЛЬНО задать в .env.
+      QMDM_SHARED_SECRET: ${QMDM_SHARED_SECRET:-dev-only-insecure-shared-secret-change-me}
+      # true — отклонять неподписанные запросы (401). Включать после проверки на устройстве.
+      QMDM_REQUIRE_SIGNATURE: ${QMDM_REQUIRE_SIGNATURE:-false}
+      # Разрешённые origin панели (CSV).
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://frontend:3000}
       SPRING_PROFILES_ACTIVE: docker
+      # Базовый URL раздачи файлов (APK/иконки). Если пусто — берётся ${SERVER_URL}/files.
+      QMDM_FILES_BASE_URL: ${FILE_BASE_URL:-https://hmdm.qrity.kz/files}
+      # QR-код развертывания (Android Enterprise provisioning)
+      SERVER_URL: ${SERVER_URL:-https://hmdm.qrity.kz}
+      PROVISIONING_DPC_PACKAGE: ${PROVISIONING_DPC_PACKAGE:-com.hmdm.launcher}
+      PROVISIONING_DPC_COMPONENT: ${PROVISIONING_DPC_COMPONENT:-}
+      PROVISIONING_SIGNATURE_CHECKSUM: ${PROVISIONING_SIGNATURE_CHECKSUM:-}
+      PROVISIONING_APK_URL: ${PROVISIONING_APK_URL:-}
+      PROVISIONING_SKIP_ENCRYPTION: ${PROVISIONING_SKIP_ENCRYPTION:-false}
+      PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED: ${PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED:-true}
+      PROVISIONING_INCLUDE_WIFI: ${PROVISIONING_INCLUDE_WIFI:-true}
+      LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_SECURITY: DEBUG
+      LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_WEB: DEBUG
+      # E-mail-канал оповещений (B2) ОПЦИОНАЛЕН: пока SMTP не настроен, его проверка
+      # не должна ронять /actuator/health (иначе docker healthcheck = unhealthy при
+      # полностью работоспособном backend, а health используется деплоем).
+      # Дублирует management.health.mail.enabled в application.yml, чтобы значение
+      # можно было изменить без пересборки образа.
+      MANAGEMENT_HEALTH_MAIL_ENABLED: "${MANAGEMENT_HEALTH_MAIL_ENABLED:-false}"
+      # ===== Оповещения геозон (B2): каналы доставки =====
+      # Webhook-адрес — сам по себе секрет (обычно содержит токен), поэтому в compose
+      # НЕ задаётся дефолт: только значение из .env (см. .clinerules/04-security-mdm.md §4).
+      QMDM_ALERT_WEBHOOK_URL: ${QMDM_ALERT_WEBHOOK_URL:-}
+      # SMTP для e-mail-канала. Пустой хост = канал выключен (панель покажет «не настроен»).
+      QMDM_ALERT_SMTP_HOST: ${QMDM_ALERT_SMTP_HOST:-}
+      QMDM_ALERT_SMTP_PORT: ${QMDM_ALERT_SMTP_PORT:-587}
+      QMDM_ALERT_SMTP_USERNAME: ${QMDM_ALERT_SMTP_USERNAME:-}
+      # Пароль SMTP — только из .env, дефолта быть не должно.
+      QMDM_ALERT_SMTP_PASSWORD: ${QMDM_ALERT_SMTP_PASSWORD:-}
     ports:
       - "8080:8080"
     depends_on:
@@ -105,17 +163,27 @@ services:
       - qmdm-network
     volumes:
       - ./logs:/app/logs
+      - uploads_data:/app/uploads
+      # Артефакты удалённой поддержки (B3) — отдельный volume: снимки экранов не должны
+      # попадать в публично раздаваемый /app/uploads (см. .clinerules/04-security-mdm.md §6).
+      - artifacts_data:/app/artifacts
     restart: unless-stopped
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      # network: host  (needed only for isolated build envs; not on Docker Desktop)
+      # URL тайлов карты сюда НЕ передаётся: источник задаётся в UI (раздел «Настройки»)
+      # и хранится в БД (`app_settings`), поэтому пересборка не требуется.
     container_name: qmdm-frontend
     environment:
-      VITE_API_URL: http://localhost:8080
+      VITE_API_URL: http://192.168.92.128:8080
     ports:
       - "3000:80"
+      - "443:443"
+    volumes:
+      - ./ssl:/etc/nginx/ssl:ro
     depends_on:
       - backend
     networks:
@@ -130,3 +198,6 @@ volumes:
   postgres_data:
   redis_data:
   rabbitmq_data:
+  uploads_data:
+  # Артефакты удалённой поддержки (B3): снимки экрана и файлы с устройств.
+  artifacts_data:

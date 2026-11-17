@@ -1,0 +1,175 @@
+package com.qmdm.controller;
+
+import com.qmdm.dto.DeleteFileRequest;
+import com.qmdm.dto.FileUploadResponse;
+import com.qmdm.service.ApkSignatureService;
+import com.qmdm.service.AuditService;
+import com.qmdm.service.FileService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import net.dongliu.apk.parser.ApkFile;
+import net.dongliu.apk.parser.bean.ApkMeta;
+import org.apache.commons.codec.digest.DigestUtils;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/files")
+@RequiredArgsConstructor
+@Slf4j
+public class FileUploadController {
+
+    @Value("${qmdm.files.upload-dir:uploads}")
+    private String uploadDir;
+
+    @Value("${qmdm.files.base-url:http://localhost:8080/files}")
+    private String baseUrl;
+
+    private final FileService fileService;
+    private final ApkSignatureService apkSignatureService;
+    /** Загрузка APK = распространение кода на парк — факт обязан быть в аудите. */
+    private final AuditService auditService;
+
+    /**
+     * Стриминговая запись + стриминговый checksum.
+     * Ни file.getBytes(), ни Files.readAllBytes() — heap не трогаем.
+     */
+    private FileUploadResponse uploadFileInternal(MultipartFile file, String subDir) throws IOException {
+        Path uploadPath = Paths.get(uploadDir, subDir);
+        if (!Files.exists(uploadPath)) {
+            Files.createDirectories(uploadPath);
+        }
+
+        String originalFilename = file.getOriginalFilename();
+        String extension = "";
+        if (originalFilename != null && originalFilename.contains(".")) {
+            extension = originalFilename.substring(originalFilename.lastIndexOf("."));
+        }
+        String fileName = UUID.randomUUID() + extension;
+        Path filePath = uploadPath.resolve(fileName);
+
+        // 1) запись: MultipartFile → Path стримом
+        try (InputStream in = file.getInputStream()) {
+            Files.copy(in, filePath, StandardCopyOption.REPLACE_EXISTING);
+        }
+
+        // 2) checksum: тоже стримом (MessageDigest), в heap только 8KB буфер
+        String checksum;
+        try (InputStream in = Files.newInputStream(filePath)) {
+            checksum = DigestUtils.md5Hex(in);
+        }
+
+        String url = baseUrl + "/" + subDir + "/" + fileName;
+        return new FileUploadResponse(url, checksum);
+    }
+
+    @PostMapping("/upload")
+    @PreAuthorize("hasAuthority('device:write')")
+    public ResponseEntity<FileUploadResponse> uploadFile(@RequestParam("file") MultipartFile file) {
+        try {
+            FileUploadResponse uploaded = uploadFileInternal(file, "uploads");
+            auditUpload(uploaded, file, "uploads");
+            return ResponseEntity.ok(uploaded);
+        } catch (IOException e) {
+            throw new RuntimeException("File upload failed", e);
+        }
+    }
+
+    @PostMapping("/upload-apk")
+    @PreAuthorize("hasAuthority('device:write')")
+    public ResponseEntity<FileUploadResponse> uploadApk(@RequestParam("file") MultipartFile file) {
+        try {
+            FileUploadResponse uploaded = uploadFileInternal(file, "apk");
+            auditUpload(uploaded, file, "apk");
+            return ResponseEntity.ok(uploaded);
+        } catch (IOException e) {
+            throw new RuntimeException("APK upload failed", e);
+        }
+    }
+
+    @PostMapping("/upload-apk-info")
+    public ResponseEntity<Map<String, Object>> uploadApkInfo(@RequestParam("file") MultipartFile file) {
+        try {
+            FileUploadResponse uploaded = uploadFileInternal(file, "apk");
+            auditUpload(uploaded, file, "apk");
+
+            // Путь к уже сохранённому файлу — для парсинга (без temp-копии!)
+            Path savedPath = Paths.get(uploadDir, "apk",
+                    uploaded.getUrl().substring(uploaded.getUrl().lastIndexOf('/') + 1));
+
+            Map<String, Object> response = new HashMap<>();
+            response.put("url", uploaded.getUrl());
+            response.put("checksum", uploaded.getChecksum());
+            response.put("fileSize", file.getSize());
+
+            // Signature checksum подписи APK (для QR-кода развертывания Android Enterprise)
+            String signatureChecksum = apkSignatureService.computeSignatureChecksum(savedPath.toFile());
+            if (signatureChecksum != null) {
+                response.put("signatureChecksum", signatureChecksum);
+            }
+
+            // Парсинг APK — best-effort: на больших файлах может упасть, файл уже сохранён
+            try (ApkFile apkFile = new ApkFile(savedPath.toFile())) {
+                ApkMeta meta = apkFile.getApkMeta();
+                response.put("packageName", meta.getPackageName());
+                response.put("name", meta.getName());
+                response.put("version", meta.getVersionName());
+                response.put("versionCode", meta.getVersionCode() != null
+                        ? meta.getVersionCode().intValue() : null);
+            } catch (Exception parseEx) {
+                log.warn("Failed to parse APK metadata for {}: {}", savedPath, parseEx.getMessage());
+                // файл сохранён, но метаданные взять не удалось — админ заполнит руками
+            }
+
+            return ResponseEntity.ok(response);
+        } catch (IOException e) {
+            throw new RuntimeException("APK upload failed", e);
+        }
+    }
+
+    @DeleteMapping("/delete")
+    public ResponseEntity<Void> deleteFile(@RequestBody DeleteFileRequest request) {
+        fileService.deleteFileByUrl(request.getUrl());
+        auditService.record(AuditService.ACTION_DELETE, AuditService.ENTITY_FILE,
+                fileNameFromUrl(request.getUrl()), Map.of("url", nullSafe(request.getUrl())));
+        return ResponseEntity.ok().build();
+    }
+
+    /**
+     * Запись факта загрузки файла. В {@code entityId} — только <b>имя файла</b>
+     * (короткое, UUID + расширение): колонка {@code audit_log.entity_id} ограничена
+     * 160 символами. Полный URL — в {@code details} (jsonb). Секретов нет.
+     */
+    private void auditUpload(FileUploadResponse uploaded, MultipartFile file, String subDir) {
+        Map<String, Object> details = new HashMap<>();
+        details.put("url", nullSafe(uploaded.getUrl()));
+        details.put("subDir", subDir);
+        details.put("size", file.getSize());
+        auditService.record(AuditService.ACTION_UPLOAD, AuditService.ENTITY_FILE,
+                fileNameFromUrl(uploaded.getUrl()), details);
+    }
+
+    /** Имя файла из URL (последний сегмент) — компактный идентификатор для аудита. */
+    private static String fileNameFromUrl(String url) {
+        if (url == null || url.isBlank()) return null;
+        int slash = url.lastIndexOf('/');
+        String name = slash >= 0 ? url.substring(slash + 1) : url;
+        if (name.isBlank()) return null;
+        return name.length() > 160 ? name.substring(0, 160) : name;
+    }
+
+    private static String nullSafe(String s) { return s == null ? "" : s; }
+}

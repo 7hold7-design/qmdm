@@ -10,6 +10,7 @@ import org.springframework.integration.mqtt.outbound.MqttPahoMessageHandler;
 import org.springframework.integration.mqtt.inbound.MqttPahoMessageDrivenChannelAdapter;
 import org.springframework.integration.mqtt.support.DefaultPahoMessageConverter;
 import org.springframework.messaging.MessageChannel;
+import org.springframework.integration.annotation.ServiceActivator;
 
 @Configuration
 public class MqttConfig {
@@ -44,17 +45,27 @@ public class MqttConfig {
         return factory;
     }
     
+//    @Bean
+//    public MqttPahoMessageHandler mqttOutbound(MessageChannel mqttOutboundChannel) {
+//        MqttPahoMessageHandler messageHandler = 
+//            new MqttPahoMessageHandler(clientId + "-out", mqttClientFactory());
+//        messageHandler.setAsync(true);
+//        messageHandler.setDefaultTopic(topicPrefix + "commands");
+//        messageHandler.setDefaultQos(1);
+//        messageHandler.setDefaultRetained(false);
+//        return messageHandler;
+//    }
     @Bean
-    public MqttPahoMessageHandler mqttOutbound(MessageChannel mqttOutboundChannel) {
-        MqttPahoMessageHandler messageHandler = 
-            new MqttPahoMessageHandler(clientId + "-out", mqttClientFactory());
-        messageHandler.setAsync(true);
-        messageHandler.setDefaultTopic(topicPrefix + "commands");
-        messageHandler.setDefaultQos(1);
-        messageHandler.setDefaultRetained(false);
-        return messageHandler;
-    }
-    
+    @ServiceActivator(inputChannel = "mqttOutboundChannel")
+    public MqttPahoMessageHandler mqttOutbound() {         // ← убрали параметр
+    MqttPahoMessageHandler messageHandler =
+        new MqttPahoMessageHandler(clientId + "-out", mqttClientFactory());
+    messageHandler.setAsync(true);
+    messageHandler.setDefaultQos(1);
+    messageHandler.setDefaultRetained(false);
+    // setDefaultTopic НЕ нужен: топик всегда передаётся через header в MqttPublisher
+    return messageHandler;
+}
     @Bean
     public MqttPahoMessageDrivenChannelAdapter mqttInbound(MessageChannel mqttInboundChannel) {
         MqttPahoMessageDrivenChannelAdapter adapter = 

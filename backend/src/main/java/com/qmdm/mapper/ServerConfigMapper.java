@@ -1,0 +1,99 @@
+package com.qmdm.mapper;
+
+import com.qmdm.dto.hmdm.ServerConfig;
+import com.qmdm.model.Configuration;
+import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
+import org.mapstruct.ReportingPolicy;
+import org.mapstruct.factory.Mappers;
+
+/**
+ * Маппинг {@link Configuration} → {@link ServerConfig} (конфигурация для устройства).
+ *
+ * <p>Покрывает <b>плоские</b> поля. {@code Boolean}-флаги нормализуются из {@code null}
+ * в {@code false} ({@link MapperSupport#boolOrFalse}) — поведение прежнего ручного кода.
+ * Исключения, требующие данных самого устройства либо внешних сервисов, остаются в
+ * {@code DeviceService} и здесь <b>намеренно игнорируются</b>:
+ * <ul>
+ *   <li>{@code lock} — вычисляется как {@code config.lock || device.locked};</li>
+ *   <li>{@code lockMessage} — приоритет у индивидуального текста устройства;</li>
+ *   <li>{@code applications} — резолв версии по архитектуре CPU ({@code ApplicationVersionService});</li>
+ *   <li>{@code applicationSettings}, {@code files}, {@code actions} — заполняются из репозиториев.</li>
+ * </ul>
+ *
+ * <p>{@code unmappedTargetPolicy = ERROR}: новое поле в {@link ServerConfig} без пары
+ * в сущности <b>сломает сборку</b> (защита от тихого выпадения настройки на устройстве).
+ */
+@Mapper(componentModel = "default", unmappedTargetPolicy = ReportingPolicy.ERROR)
+public interface ServerConfigMapper {
+
+    ServerConfigMapper INSTANCE = Mappers.getMapper(ServerConfigMapper.class);
+
+    // --- имена не совпадают ---
+    @Mapping(target = "lockStatusBar", source = "blockstatusbar")
+    @Mapping(target = "iconSize",
+            expression = "java(com.qmdm.mapper.MapperSupport.iconSizeOrDefault(config.getIconSize()))")
+    @Mapping(target = "systemUpdateType",
+            expression = "java(com.qmdm.mapper.MapperSupport.intOrZero(config.getSystemUpdateType()))")
+    @Mapping(target = "scheduleAppUpdate", constant = "false")
+    @Mapping(target = "newNumber", ignore = true)
+
+    // --- нормализуемые Boolean (null -> false) ---
+    @Mapping(target = "displayStatus",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getDisplayStatus()))")
+    @Mapping(target = "kioskMode",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getKioskMode()))")
+    @Mapping(target = "factoryReset",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getFactoryReset()))")
+    @Mapping(target = "reboot",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getReboot()))")
+    @Mapping(target = "disableLocation",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getDisableLocation()))")
+    @Mapping(target = "usbStorage",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getUsbStorage()))")
+    @Mapping(target = "autoBrightness",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getAutoBrightness()))")
+    @Mapping(target = "manageTimeout",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getManageTimeout()))")
+    @Mapping(target = "lockVolume",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getLockVolume()))")
+    @Mapping(target = "manageVolume",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getManageVolume()))")
+    @Mapping(target = "kioskHome",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getKioskHome()))")
+    @Mapping(target = "kioskRecents",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getKioskRecents()))")
+    @Mapping(target = "kioskNotifications",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getKioskNotifications()))")
+    @Mapping(target = "kioskSystemInfo",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getKioskSystemInfo()))")
+    @Mapping(target = "kioskKeyguard",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getKioskKeyguard()))")
+    @Mapping(target = "kioskLockButtons",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getKioskLockButtons()))")
+    @Mapping(target = "kioskScreenOn",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getKioskScreenOn()))")
+    @Mapping(target = "runDefaultLauncher",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getRunDefaultLauncher()))")
+    @Mapping(target = "lockSafeSettings",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getLockSafeSettings()))")
+    @Mapping(target = "permissive",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getPermissive()))")
+    @Mapping(target = "kioskExit",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getKioskExit()))")
+    @Mapping(target = "disableScreenshots",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getDisableScreenshots()))")
+    @Mapping(target = "autostartForeground",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getAutostartForeground()))")
+    @Mapping(target = "showWifi",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getShowWifi()))")
+
+    // --- заполняется сервисом (нужны устройство / репозитории / резолв версий) ---
+    @Mapping(target = "lock", ignore = true)
+    @Mapping(target = "lockMessage", ignore = true)
+    @Mapping(target = "applications", ignore = true)
+    @Mapping(target = "applicationSettings", ignore = true)
+    @Mapping(target = "files", ignore = true)
+    @Mapping(target = "actions", ignore = true)
+    ServerConfig toServerConfig(Configuration config);
+}

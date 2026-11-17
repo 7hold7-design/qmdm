@@ -1,0 +1,89 @@
+/*
+ * Qurity MDM: Open Source Android MDM Software
+ * https://qurity.kz
+ *
+ * Copyright (C) 2019 Headwind Solutions LLC (http://h-sms.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package kz.qurity.mdm.launcher.db;
+
+import android.database.Cursor;
+import android.database.SQLException;
+import android.database.sqlite.SQLiteDatabase;
+
+import kz.qurity.mdm.launcher.json.RemoteLogConfig;
+import kz.qurity.mdm.launcher.json.RemoteLogItem;
+
+import java.util.List;
+
+public class LogConfigTable {
+    private static final String CREATE_TABLE =
+            "CREATE TABLE IF NOT EXISTS log_rules (" +
+                    "_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "packageId TEXT, " +
+                    "level INTEGER, " +
+                    "filter TEXT " +
+                    ")";
+    private static final String DELETE_ALL =
+            "DELETE FROM log_rules";
+    private static final String INSERT_RULE =
+            "INSERT OR IGNORE INTO log_rules(packageId, level, filter) VALUES (?, ?, ?)";
+    private static final String FIND_MATCHING =
+            "SELECT * FROM log_rules WHERE " +
+                    // Правило с пустым packageId означает «Все приложения».
+                    // Раньше сравнение `packageId = ?` не матчило NULL, из-за чего
+                    // такое правило не срабатывало никогда (см. техдолг № 4.2).
+                    // Пустая строка тоже покрыта (на случай ручных/старых записей).
+                    "(packageId IS NULL OR packageId = '' OR packageId = ?) " +
+                    "AND level >= ? " +
+                    "AND (filter IS NULL OR filter = '' OR ? LIKE ('%' || filter || '%')) LIMIT 1";
+
+    public static String getCreateTableSql() {
+        return CREATE_TABLE;
+    }
+
+    public static void replaceAll(SQLiteDatabase db, List<RemoteLogConfig> items) {
+        db.beginTransaction();
+        try {
+            db.execSQL(DELETE_ALL);
+            for (RemoteLogConfig item : items) {
+                db.execSQL(INSERT_RULE, new Object[]{
+                        item.getPackageId(),
+                        item.getLogLevel(),
+                        item.getFilter()
+                });
+            }
+            db.setTransactionSuccessful();
+        } catch (SQLException e) {
+            e.printStackTrace();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    public static boolean match(SQLiteDatabase db, RemoteLogItem item) {
+        // rawQuery принимает только String[] (ограничение API). Значение `level`
+        // хранится как нативный INTEGER, поэтому сравнение `level >= ?` корректен:
+        // SQLite применяет INTEGER-аффинити колонки к текстовому параметру.
+        Cursor cursor = db.rawQuery(FIND_MATCHING, new String[] {
+                item.getPackageId(),
+                Integer.toString(item.getLogLevel()),
+                item.getMessage()
+        });
+        boolean ret = cursor.moveToFirst();
+        cursor.close();
+        return ret;
+    }
+}

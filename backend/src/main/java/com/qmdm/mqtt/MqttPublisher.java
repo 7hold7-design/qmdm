@@ -52,4 +52,42 @@ public class MqttPublisher {
             log.error("Failed to publish device status: {}", e.getMessage());
         }
     }
+public boolean publishPushMessage(String deviceId, com.qmdm.dto.hmdm.PushMessage push) {
+    try {
+        // Клиент подписан на topic = deviceId (см. PushNotificationMqttWrapper.subscribe)
+        String topic = deviceId;
+        String payload = buildMqttJson(push);
+
+        Message<String> message = MessageBuilder.withPayload(payload)
+            .setHeader(MqttHeaders.TOPIC, topic)
+            .setHeader(MqttHeaders.QOS, 1)
+            .build();
+
+        mqttOutboundChannel.send(message);
+        log.info("Push published to device {}: {}", deviceId, push.getMessageType());
+        return true;
+    } catch (Exception e) {
+        log.error("Failed to publish push to {}: {}", deviceId, e.getMessage(), e);
+        return false;
+    }
+}
+
+private String buildMqttJson(com.qmdm.dto.hmdm.PushMessage push) {
+    // Для MQTT payload должен быть JSON-объектом (не строкой),
+    // потому что клиент делает obj.optJSONObject("payload")
+    try {
+        com.fasterxml.jackson.databind.node.ObjectNode json =
+                objectMapper.createObjectNode();
+        json.put("messageType", push.getMessageType());
+        if (push.getPayload() != null && !push.getPayload().isEmpty()) {
+            json.set("payload", objectMapper.readTree(push.getPayload()));
+        } else {
+            json.putNull("payload");
+        }
+        return objectMapper.writeValueAsString(json);
+    } catch (Exception e) {
+        log.warn("Failed to build MQTT json for {}", push.getMessageType(), e);
+        return "{\"messageType\":\"" + push.getMessageType() + "\",\"payload\":null}";
+    }
+}
 }

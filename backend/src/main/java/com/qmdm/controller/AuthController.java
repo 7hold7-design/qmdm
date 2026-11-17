@@ -2,7 +2,6 @@ package com.qmdm.controller;
 
 import com.qmdm.dto.auth.LoginRequest;
 import com.qmdm.dto.auth.LoginResponse;
-import com.qmdm.dto.auth.RegisterRequest;
 import com.qmdm.service.AuthService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -60,26 +59,4 @@ public class AuthController {
         }
     }
 
-    @PostMapping("/register")
-    public ResponseEntity<?> register(@RequestBody RegisterRequest request) {
-        log.info("Registration attempt for user: {}", request.getUsername());
-        
-        try {
-            LoginResponse response = authService.register(request);
-            log.info("Registration successful for user: {}", request.getUsername());
-            return ResponseEntity.ok(response);
-            
-        } catch (RuntimeException e) {
-            log.error("Registration failed: {}", e.getMessage());
-            Map<String, String> error = new HashMap<>();
-            error.put("error", e.getMessage());
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
-            
-        } catch (Exception e) {
-            log.error("Registration error", e);
-            Map<String, String> error = new HashMap<>();
-            error.put("error", "Internal server error");
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
-        }
-    }
 }

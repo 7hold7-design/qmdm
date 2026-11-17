@@ -34,7 +34,7 @@ apiClient.interceptors.response.use(
     } else if (error.response?.status === 401) {
       console.error('❌ 401 Unauthorized - redirect to login')
       localStorage.removeItem('token')
-      window.location.href = '/login'
+     // window.location.href = '/login'
     } else {
       console.error(`❌ ${error.response?.status || 'Error'} ${error.config?.url}`, error.response?.data)
     }

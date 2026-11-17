@@ -1,46 +1,58 @@
-# Этап 1: Загрузка зависимостей
-FROM gradle:8.5-jdk21 AS deps
+# Этап 1: Сборка приложения
+FROM gradle:8.5-jdk21 AS build
+#FROM mirror.gcr.io/library/gradle:8.5-jdk21 AS build
+
 WORKDIR /app
 
-# Копируем только файлы с зависимостями
+# Копируем файлы конфигурации
 COPY build.gradle settings.gradle gradle.properties ./
 COPY gradle gradle
-
-# Скачиваем зависимости и сохраняем их в кэш Docker
-RUN gradle dependencies --no-daemon
-
-# Этап 2: Сборка приложения
-FROM deps AS build
-WORKDIR /app
 
 # Копируем исходный код
 COPY src src
 
-# Собираем приложение
-RUN gradle clean build -x test --no-daemon
+# Собираем jar (пропускаем тесты для скорости).
+# Системный gradle из образа (8.5), чтобы не тянуть дистрибутив через wrapper.
+# Кэш Gradle в BuildKit cache mount: повторные сборки не перекачивают зависимости,
+# а при флаки-сети попытки возобновляются, а не начинаются с нуля.
+RUN --mount=type=cache,target=/home/gradle/.gradle,uid=1000,gid=1000 \
+    for i in 1 2 3 4 5; do \
+      gradle bootJar -x test --no-daemon \
+        -Dorg.gradle.internal.http.socketTimeout=180000 \
+        -Dorg.gradle.internal.http.connectionTimeout=180000 \
+        -Dorg.gradle.internal.repository.max.retries=5 \
+        -Dorg.gradle.internal.repository.initial.backoff=2000 && break || (echo "retry $i" && sleep 10); \
+    done
 
-# Этап 3: Финальный образ
+# Этап 2: Финальный образ (JRE)
 FROM eclipse-temurin:21-jre-alpine
+#FROM mirror.gcr.io/library/eclipse-temurin:21-jre-alpine
+
 WORKDIR /app
 
-# Устанавливаем wget для healthcheck
-RUN apk add --no-cache wget
-
-# Создаем пользователя
+# Создаем пользователя для безопасности
 RUN addgroup -S spring && adduser -S spring -G spring
 
-# Копируем jar из этапа сборки
+# Копируем собранный jar из этапа build
+# Путь /app/build/libs/qmdm-backend.jar соответствует вашему build.gradle
 COPY --from=build /app/build/libs/qmdm-backend.jar app.jar
 
-# Переключаемся на непривилегированного пользователя
+# Настройка прав
+RUN chown spring:spring app.jar
+RUN mkdir -p /app/uploads && chown -R spring:spring /app/uploads
+# Артефакты удалённой поддержки (B3) — ОТДЕЛЬНЫЙ каталог от uploads: публичная раздача
+# /files/** отдаёт всё содержимое /app/uploads без авторизации, поэтому снимки экранов
+# там лежать не должны (отдаются только через GET /api/artifacts/{id}/content под JWT).
+RUN mkdir -p /app/artifacts && chown -R spring:spring /app/artifacts
+# Переключаемся на пользователя
 USER spring:spring
 
 # Точка входа
 ENTRYPOINT ["java", "-jar", "app.jar"]
 
-# Health check
+# Health check (используем встроенный в Alpine wget)
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD wget --quiet --tries=1 --spider http://localhost:8080/actuator/health || exit 1
+  CMD wget --no-verbose --tries=1 --spider http://localhost:8080/actuator/health || exit 1
 
 LABEL maintainer="QMDM Team" \
       version="1.0.0" \

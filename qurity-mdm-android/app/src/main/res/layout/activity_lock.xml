@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/grayDark"
+    >
+
+    <ImageView
+        android:id="@+id/logo"
+        android:layout_width="294dp"
+        android:layout_height="105dp"
+        android:layout_centerHorizontal="true"
+        android:layout_marginTop="30dp"
+        android:src="@drawable/logoqrity" />
+
+    <TextView
+        android:id="@+id/txtMessage"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_below="@+id/logo"
+        android:layout_marginStart="30dp"
+        android:layout_marginTop="25dp"
+        android:layout_marginEnd="30dp"
+        android:layout_marginBottom="30dp"
+        android:gravity="center_horizontal"
+        android:text="@string/lock_message"
+        android:textAlignment="center"
+        android:textColor="@color/white"
+        android:textSize="5mm" />
+
+    <ImageView
+        android:id="@+id/imgLogoSupervisor"
+        android:layout_width="50dp"
+        android:layout_height="50dp"
+        android:src="@drawable/ic_teclib"
+        android:layout_below="@+id/txtMessage"
+        android:layout_marginLeft="30dp"
+        />
+
+    <TextView
+        android:id="@+id/txtTitleSupervisor"
+        style="@style/regularText"
+        android:layout_width="304dp"
+        android:layout_height="111dp"
+        android:layout_below="@+id/txtMessage"
+        android:layout_marginLeft="10dp"
+        android:layout_marginTop="-16dp"
+        android:layout_marginBottom="5dp"
+        android:layout_toRightOf="@id/imgLogoSupervisor"
+        android:text="@string/device_supervised_by_title"
+        android:textColor="@color/red"
+        android:textSize="5mm" />
+
+    <TextView
+        android:id="@+id/txtNameSupervisor"
+        style="@style/titleText"
+        android:layout_width="254dp"
+        android:layout_height="139dp"
+        android:layout_below="@+id/txtTitleSupervisor"
+        android:layout_marginLeft="10dp"
+        android:layout_marginTop="2dp"
+        android:layout_toRightOf="@id/imgLogoSupervisor"
+        android:text="@string/lock_sim"
+        android:textColor="@color/white"
+        android:textSize="4mm" />
+
+    <TextView
+        android:id="@+id/txtDescriptionSupervisor"
+        style="@style/regularText"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_below="@+id/txtNameSupervisor"
+        android:layout_marginLeft="10dp"
+        android:layout_marginTop="5dp"
+        android:layout_toRightOf="@id/imgLogoSupervisor"
+        android:text="@string/not_available"
+        android:textColor="@color/white"
+        android:visibility="invisible" />
+
+    <ImageView
+        android:id="@+id/ic_shield"
+        android:layout_width="wrap_content"
+        android:layout_height="230dp"
+        android:layout_above="@+id/btnUnlock"
+        android:layout_centerHorizontal="true"
+        android:layout_marginBottom="20dp"
+        android:src="@drawable/ic_shield" />
+
+    <Button
+        android:id="@+id/btnUnlock"
+        android:text="@string/lock_unlock"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_centerHorizontal="true"
+        android:layout_alignParentBottom="true"
+        android:layout_marginBottom="30dp"
+        style="?android:attr/borderlessButtonStyle"
+        android:textColor="@color/white"
+        />
+
+</RelativeLayout>

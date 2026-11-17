@@ -60,6 +60,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 );
                 SecurityContextHolder.getContext().setAuthentication(authToken);
                 log.debug("Authenticated user: {}", username);
+log.debug("Authenticated user: {} with authorities: {}", username, userDetails.getAuthorities());//delete
             } else {
                 log.debug("Invalid JWT token for user: {}", username);
             }

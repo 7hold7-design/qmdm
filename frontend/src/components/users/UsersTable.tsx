@@ -1,0 +1,124 @@
+import { Edit2, Trash2, KeyRound, ShieldCheck, ShieldAlert, Users } from 'lucide-react';
+import type { PanelUser } from '../../types';
+import { ROLE_LABELS, ROLE_CLS } from './roles';
+
+interface UsersTableProps {
+  users: PanelUser[];
+  /** Является ли запись текущим пользователем (запрет удаления себя). */
+  isSelf: (user: PanelUser) => boolean;
+  onEdit: (user: PanelUser) => void;
+  onResetPassword: (user: PanelUser) => void;
+  onDelete: (user: PanelUser) => void;
+}
+
+/** Таблица учётных записей панели (презентационный компонент). */
+export default function UsersTable({
+  users,
+  isSelf,
+  onEdit,
+  onResetPassword,
+  onDelete,
+}: UsersTableProps) {
+  if (users.length === 0) {
+    return (
+      <div className="text-center py-12 bg-white rounded-xl border border-gray-100">
+        <Users className="w-12 h-12 mx-auto mb-3 text-gray-300" />
+        <p className="text-gray-500">Пользователи не найдены</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="bg-white rounded-xl border border-gray-100 overflow-hidden">
+      <div className="overflow-x-auto">
+        <table className="min-w-full divide-y divide-gray-100">
+          <thead className="bg-gray-50">
+            <tr>
+              <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Пользователь</th>
+              <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Роли</th>
+              <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Состояние</th>
+              <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase">Действия</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-50">
+            {users.map((u) => (
+              <tr key={u.id} className="hover:bg-gray-50/50">
+                <td className="px-4 py-3">
+                  <div className="flex items-center space-x-3">
+                    <div className="w-9 h-9 rounded-full gradient-primary flex items-center justify-center text-white text-sm font-semibold flex-shrink-0">
+                      {u.username.charAt(0).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-gray-900">
+                        {u.username}
+                        {isSelf(u) && (
+                          <span className="ml-2 text-[11px] font-semibold text-indigo-600">(вы)</span>
+                        )}
+                      </p>
+                      <p className="text-xs text-gray-500 truncate">{u.email}</p>
+                      {u.fullName && <p className="text-xs text-gray-400 truncate">{u.fullName}</p>}
+                    </div>
+                  </div>
+                </td>
+                <td className="px-4 py-3">
+                  <div className="flex flex-wrap gap-1">
+                    {u.roles.map((r) => (
+                      <span
+                        key={r}
+                        className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ring-1 ring-inset ${
+                          ROLE_CLS[r] ?? 'bg-gray-50 text-gray-700 ring-gray-600/20'
+                        }`}
+                      >
+                        {ROLE_LABELS[r] ?? r}
+                      </span>
+                    ))}
+                  </div>
+                </td>
+                <td className="px-4 py-3">
+                  {u.enabled ? (
+                    <span className="inline-flex items-center text-xs font-medium text-emerald-700">
+                      <ShieldCheck className="w-3.5 h-3.5 mr-1" /> Активен
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center text-xs font-medium text-gray-500">
+                      <ShieldAlert className="w-3.5 h-3.5 mr-1" /> Отключён
+                    </span>
+                  )}
+                </td>
+                <td className="px-4 py-3">
+                  <div className="flex items-center justify-end space-x-1">
+                    <button
+                      type="button"
+                      onClick={() => onEdit(u)}
+                      className="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-gray-50 rounded"
+                      title="Изменить"
+                    >
+                      <Edit2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onResetPassword(u)}
+                      className="p-1.5 text-gray-400 hover:text-amber-600 hover:bg-amber-50 rounded"
+                      title="Сбросить пароль"
+                    >
+                      <KeyRound className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDelete(u)}
+                      disabled={isSelf(u)}
+                      className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded disabled:opacity-30"
+                      title={isSelf(u) ? 'Нельзя удалить свою учётную запись' : 'Удалить'}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

@@ -1,5 +1,4 @@
 @import "tailwindcss";
-
 /* Определяем кастомные цвета */
 @theme {
   --color-primary-50: #eff6ff;
@@ -12,6 +11,22 @@
   --color-primary-700: #1d4ed8;
   --color-primary-800: #1e40af;
   --color-primary-900: #1e3a8a;
+
+  /*
+   * Медленная пульсация (используется в Login.tsx для декоративных «пятен»).
+   * Раньше жила в styles/globals.css, который никем не импортировался, — то есть
+   * класс `animate-pulse-slow` не давал никакого эффекта. Теперь это утилита Tailwind.
+   */
+  --animate-pulse-slow: pulse-slow 2s ease-in-out infinite;
+
+  @keyframes pulse-slow {
+    0%, 100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.5;
+    }
+  }
 }
 
 @layer base {
@@ -21,72 +36,110 @@
     box-sizing: border-box;
   }
 
+  html {
+    height: 100%;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
   body {
-    background-color: #f9fafb;
+    height: 100%;
+    background: linear-gradient(135deg, #f9fafb 0%, #f3f4f6 100%);
     color: #111827;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
       'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
       sans-serif;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
+  }
+
+  #root {
+    height: 100%;
   }
 }
 
 @layer components {
-  .btn-primary {
-    background-color: var(--color-primary-600);
-    color: white;
-    padding: 0.5rem 1rem;
-    border-radius: 0.5rem;
-    font-weight: 500;
-    transition: background-color 0.2s;
-  }
-  
-  .btn-primary:hover {
-    background-color: var(--color-primary-700);
-  }
-  
-  .btn-primary:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-  
-  .btn-secondary {
-    background-color: #e5e7eb;
-    color: #1f2937;
-    padding: 0.5rem 1rem;
-    border-radius: 0.5rem;
-    font-weight: 500;
-    transition: background-color 0.2s;
-  }
-  
-  .btn-secondary:hover {
-    background-color: #d1d5db;
-  }
-  
+  /* Карточки */
   .card {
     background-color: white;
     border-radius: 0.75rem;
     box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
     border: 1px solid #f3f4f6;
     padding: 1.5rem;
-    transition: box-shadow 0.2s;
+    transition: all 0.2s ease-in-out;
   }
   
   .card:hover {
-    box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+    box-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+    transform: translateY(-2px);
   }
-  
-  .input {
-    width: 100%;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid #d1d5db;
+
+  /* Кнопки */
+  .btn-primary {
+    background: linear-gradient(135deg, #2563eb 0%, #1e40af 100%);
+    color: white;
+    padding: 0.5rem 1rem;
     border-radius: 0.5rem;
-    outline: none;
+    font-weight: 500;
+    transition: all 0.2s;
   }
   
-  .input:focus {
-    ring: 2px solid var(--color-primary-500);
-    border-color: transparent;
+  .btn-primary:hover:not(:disabled) {
+    box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+    transform: translateY(-1px);
+  }
+  
+  .btn-primary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* Градиенты */
+  .gradient-primary {
+    background: linear-gradient(135deg, #2563eb 0%, #1e40af 100%);
+  }
+
+  .gradient-success {
+    background: linear-gradient(135deg, #22c55e 0%, #15803d 100%);
+  }
+
+  .gradient-warning {
+    background: linear-gradient(135deg, #eab308 0%, #a16207 100%);
+  }
+
+  .gradient-error {
+    background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%);
+  }
+}
+
+/* Кастомный скроллбар */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f3f4f6;
+  border-radius: 0.5rem;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #9ca3af;
+  border-radius: 0.5rem;
+  border: 2px solid #f3f4f6;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #6b7280;
+}
+/* Кастомный LOGO */
+.login-logo {
+  width: 100%;
+height: 100%;
+filter: invert(27%) sepia(51%) saturate(2878%) hue-rotate(346deg) brightness(104%) contrast(97%) blur(0px) drop-shadow(2px 2px 2px #000000);
+}
+/* for browser*/
+@layer utilities {
+  .bg-clip-text {
+    -webkit-background-clip: text;
+    background-clip: text;
   }
 }

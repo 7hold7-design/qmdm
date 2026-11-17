@@ -54,13 +54,27 @@ public class User implements UserDetails {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
     
+//    @Override
+//    public Collection<? extends GrantedAuthority> getAuthorities() {
+//        return roles.stream()
+//            .flatMap(role -> role.getPermissions().stream())
+//            .map(permission -> new SimpleGrantedAuthority(permission.getName()))
+//            .collect(Collectors.toSet());
+//    }
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        return roles.stream()
-            .flatMap(role -> role.getPermissions().stream())
-            .map(permission -> new SimpleGrantedAuthority(permission.getName()))
-            .collect(Collectors.toSet());
-    }
+    Set<GrantedAuthority> authorities = new HashSet<>();
+    // добавляем права (permissions)
+    roles.stream()
+        .flatMap(role -> role.getPermissions().stream())
+        .map(permission -> new SimpleGrantedAuthority(permission.getName()))
+        .forEach(authorities::add);
+    // добавляем роли (с префиксом ROLE_)
+    roles.stream()
+        .map(role -> new SimpleGrantedAuthority(role.getName()))
+        .forEach(authorities::add);
+    return authorities;
+}
     
     @Override
     public boolean isAccountNonExpired() {
@@ -75,5 +89,10 @@ public class User implements UserDetails {
     @Override
     public boolean isCredentialsNonExpired() {
         return true;
+    }
+    
+    @Override
+    public boolean isEnabled() {
+        return enabled;
     }
 }

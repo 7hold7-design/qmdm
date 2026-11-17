@@ -59,9 +59,39 @@ public class Command {
     
     public enum CommandType {
         INSTALL_APP, UNINSTALL_APP, UPDATE_APP,
-        LOCK_DEVICE, WIPE_DEVICE, REBOOT,
+        LOCK_DEVICE, UNLOCK_DEVICE, WIPE_DEVICE, REBOOT,
         UPDATE_CONFIGURATION, GET_DEVICE_INFO,
-        CLEAR_APP_DATA, ENABLE_KIOSK_MODE, DISABLE_KIOSK_MODE
+        CLEAR_APP_DATA, ENABLE_KIOSK_MODE, DISABLE_KIOSK_MODE,
+        /**
+         * Сброс пароля (PIN/графического ключа) экрана блокировки.
+         *
+         * <p>Пароль не передаётся: устройство снимает его через reset-token
+         * ({@code DevicePolicyManager.resetPasswordWithToken(…, null, …)}). Поэтому
+         * секретов в БД ({@code commands.parameters}) и push-payload не хранится.
+         * Выполняется в Direct Boot (locked-режиме), CE-хранилище не требуется.
+         */
+        RESET_PASSWORD,
+
+        // ==================== Удалённая поддержка (B3.2) ====================
+        //
+        // Эти команды не меняют состояние устройства, а «возвращают информацию»: снимок
+        // экрана или файл. Путь обратно — не push, а артефакт (declare → upload): контур
+        // устройств подписывает тело как UTF-8-строку, и бинарный файл через подпись не
+        // пройдёт. В parameters передаётся {@code artifactId} — по нему устройство заявляет
+        // выгрузку, и сервер понимает, какому запросу она отвечает.
+
+        /**
+         * Снимок экрана. Только Android 11 (API 30) и выше — там доступен
+         * {@code AccessibilityService.takeScreenshot()}, который не требует диалога
+         * согласия (в отличие от MediaProjection) и потому пригоден для киоска.
+         */
+        REQUEST_SCREENSHOT,
+
+        /** Список файлов каталога (ответ — снимок каталога, {@code DeviceFileListing}). */
+        LIST_FILES,
+
+        /** Выгрузка одного файла с устройства (только из белого списка каталогов). */
+        PULL_FILE
     }
     
     public enum CommandStatus {

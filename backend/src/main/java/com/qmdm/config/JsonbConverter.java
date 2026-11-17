@@ -16,9 +16,9 @@ import java.util.Map;
 @RequiredArgsConstructor
 @Slf4j
 public class JsonbConverter implements AttributeConverter<Map<String, Object>, String> {
-    
+
     private final ObjectMapper objectMapper;
-    
+
     @Override
     public String convertToDatabaseColumn(Map<String, Object> attribute) {
         if (attribute == null) {
@@ -31,8 +31,9 @@ public class JsonbConverter implements AttributeConverter<Map<String, Object>, S
             return null;
         }
     }
-    
+
     @Override
+    @SuppressWarnings("unchecked")
     public Map<String, Object> convertToEntityAttribute(String dbData) {
         if (dbData == null) {
             return null;

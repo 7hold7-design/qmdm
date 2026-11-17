@@ -1,0 +1,154 @@
+import { useNavigate } from 'react-router';
+import { useConfigurations, useDeleteConfiguration } from '../api/configurations';
+import { Plus, Edit, Trash2, Settings, Package } from 'lucide-react';
+import toast from 'react-hot-toast';
+
+export default function Configurations() {
+  const navigate = useNavigate();
+  const { data: configurations, isLoading, error } = useConfigurations();
+  const deleteMutation = useDeleteConfiguration();
+
+  const handleDelete = async (id: string) => {
+    if (window.confirm('Вы уверены, что хотите удалить эту конфигурацию?')) {
+      try {
+        await deleteMutation.mutateAsync(id);
+        toast.success('Конфигурация удалена');
+      } catch {
+        toast.error('Ошибка при удалении');
+      }
+    }
+  };
+
+  // Стилизованный лоадер, как в ConfigurationForm
+  if (isLoading) {
+    return (
+      <div className="flex justify-center items-center p-20 h-64">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
+        <span className="ml-3 text-gray-500">Загрузка...</span>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="bg-red-50 border border-red-100 text-red-700 px-6 py-4 rounded-xl">
+          Ошибка загрузки конфигураций
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      {/* Заголовок страницы */}
+      <div className="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold text-gray-900">Конфигурации</h1>
+          <p className="mt-2 text-sm text-gray-600">Список профилей для настройки устройств</p>
+        </div>
+        <button
+          onClick={() => navigate('/configurations/new')}
+          className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg px-6 py-2.5 font-medium transition-colors shadow-sm flex items-center justify-center whitespace-nowrap"
+        >
+          <Plus className="w-5 h-5 mr-2" />
+          Создать конфигурацию
+        </button>
+      </div>
+
+      {/* Таблица */}
+      <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+        
+        {(!configurations || configurations.length === 0) ? (
+          /* Красивое пустое состояние */
+          <div className="py-16 text-center">
+            <div className="mx-auto w-12 h-12 bg-gray-100 rounded-xl flex items-center justify-center mb-4">
+              <Package className="w-6 h-6 text-gray-400" />
+            </div>
+            <h3 className="text-sm font-semibold text-gray-800 mb-1">Список пуст</h3>
+            <p className="text-sm text-gray-500 mb-4">У вас пока нет сохраненных конфигураций.</p>
+            <button 
+              onClick={() => navigate('/configurations/new')}
+              className="text-indigo-600 hover:text-indigo-800 font-medium text-sm transition-colors"
+            >
+              Создать первую конфигурацию →
+            </button>
+          </div>
+        ) : (
+          <div className="bg-white shadow-sm rounded-lg overflow-visible">
+            <table className="min-w-full divide-y divide-gray-200">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Название
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Описание
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Дата создания
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Действия
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="bg-white divide-y divide-gray-200">
+                {configurations.map((config) => (
+                  <tr 
+                    key={config.id} 
+                    className="group hover:bg-gray-50/50 transition-colors duration-150"
+                  >
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <div className="flex items-center">
+                        <div className="flex-shrink-0 w-8 h-8 bg-indigo-50 rounded-lg flex items-center justify-center group-hover:bg-indigo-100 transition-colors">
+                          <Settings className="h-5 w-5 text-indigo-600" />
+                        </div>
+                        <span className="ml-3 text-sm font-medium text-gray-900">{config.name}</span>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 text-sm text-gray-500 max-w-xs">
+                      <span className="block truncate">
+                        {config.description || <span className="italic text-gray-400">Без описания</span>}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 text-sm text-gray-500 whitespace-nowrap">
+                      {config.createdAt 
+                        ? new Date(config.createdAt).toLocaleDateString('ru-RU', {
+                            day: 'numeric',
+                            month: 'long',
+                            year: 'numeric'
+                          })
+                        : '—'
+                      }
+                    </td>
+                    <td className="px-6 py-4 text-sm text-gray-500 whitespace-nowrap text-right">
+                      {/* Кнопки появляются только при наведении на строку */}
+                      {/*<div className="flex items-center justify-end space-x-1 opacity-0 group-hover:opacity-100 transition-opacity duration-150">*/}
+                        <div className="flex items-center justify-end space-x-1">
+                          <button
+                          onClick={() => navigate(`/configurations/${config.id}`)}
+                          title="Редактировать"
+                          className="text-indigo-600 hover:text-indigo-900 transition-colors"
+                        >
+                          <Edit className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => handleDelete(config.id)}
+                          title="Удалить"
+                          className="text-red-600 hover:text-red-900 transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

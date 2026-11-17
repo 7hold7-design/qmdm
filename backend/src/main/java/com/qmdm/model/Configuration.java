@@ -1,0 +1,345 @@
+package com.qmdm.model;
+
+import com.qmdm.model.Application;
+import com.qmdm.model.ConfigurationApplication;
+import jakarta.persistence.*;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Collectors;
+
+@Entity
+@Table(name = "configurations")
+@Data
+@NoArgsConstructor
+public class Configuration {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    private String id;
+
+    private String name;
+    private String description;
+    // Детальная информация (конфигурация) 
+    
+
+    // Визуальные настройки
+    @Column(name = "background_color")
+    private String backgroundColor;
+
+    @Column(name = "text_color")
+    private String textColor;
+
+    @Column(name = "background_image_url")
+    private String backgroundImageUrl;
+
+    // Заставка (экран блокировки)
+    @Column(name = "lock_screen_image_url")
+    private String lockScreenImageUrl;
+
+    // Что менять на устройстве: NONE / HOME / LOCK / BOTH
+    @Column(name = "wallpaper_change_mode")
+    private String wallpaperChangeMode;
+
+    private Integer type;
+    private String password;
+    private String phone;
+    private String imei;
+
+    @Column(name = "icon_size")
+    private String iconSize;
+
+    @Column(name = "desktop_header")
+    private String desktopheader;
+
+    @Column(name = "use_default_design_settings")
+    private Boolean usedefaultdesign;
+
+    @Column(name = "customer_id")
+    private Integer customerId;
+
+    private String title;
+
+    @Column(name = "display_status")
+    private Boolean displayStatus;
+
+    @Column(name = "event_receiving_component")
+    private String eventreceivingcomponent;
+
+    @Column(name = "qr_code_key")
+    private String qrcodekey;
+
+    @Column(name = "content_app_id")
+    private Integer contentappid;
+
+    private Boolean autoupdate;
+
+    @Column(name = "lock_status_bar")
+    private Boolean blockstatusbar;
+
+    // Аппаратные ограничения
+    private Boolean gps;
+    private Boolean bluetooth;
+    private Boolean wifi;
+
+    @Column(name = "mobile_data")
+    private Boolean mobileData;
+
+    // Kiosk mode
+    @Column(name = "kiosk_mode")
+    private Boolean kioskMode;
+
+    @Column(name = "main_app")
+    private String mainApp;
+
+    // Системные настройки
+    @Column(name = "system_update_type")
+    private Integer systemUpdateType;
+
+    @Column(name = "system_update_from")
+    private String systemUpdateFrom;
+
+    @Column(name = "system_update_to")
+    private String systemUpdateTo;
+
+    @Column(name = "schedule_app_update")
+    private Boolean scheduleAppUpdate;
+
+    @Column(name = "app_update_from")
+    private String appUpdateFrom;
+
+    @Column(name = "app_update_to")
+    private String appUpdateTo;
+
+    @Column(name = "download_updates")
+    private String downloadUpdates;
+
+    @Column(name = "factory_reset")
+    private Boolean factoryReset;
+
+    private Boolean reboot;
+    private Boolean lock;
+
+    @Column(name = "lock_message")
+    private String lockMessage;
+
+    @Column(name = "password_reset")
+    private String passwordReset;
+
+    // Push/коммуникация
+    @Column(name = "push_options")
+    private String pushOptions;
+
+    @Column(name = "keepalive_time")
+    private Integer keepaliveTime;
+
+    @Column(name = "request_updates")
+    private String requestUpdates;
+
+    @Column(name = "disable_location")
+    private Boolean disableLocation;
+
+    @Column(name = "app_permissions")
+    private String appPermissions;
+
+    // Управление питанием
+    @Column(name = "usb_storage")
+    private Boolean usbStorage;
+
+    @Column(name = "auto_brightness")
+    private Boolean autoBrightness;
+
+    private Integer brightness;
+
+    @Column(name = "manage_timeout")
+    private Boolean manageTimeout;
+
+    private Integer timeout;
+
+    @Column(name = "lock_volume")
+    private Boolean lockVolume;
+
+    @Column(name = "manage_volume")
+    private Boolean manageVolume;
+
+    private Integer volume;
+
+    @Column(name = "password_mode")
+    private String passwordMode;
+
+    @Column(name = "time_zone")
+    private String timeZone;
+
+    @Column(name = "allowed_classes")
+    private String allowedClasses;
+
+    // Ограничения Kiosk
+    private Integer orientation;
+
+    @Column(name = "kiosk_home")
+    private Boolean kioskHome;
+
+    @Column(name = "kiosk_recents")
+    private Boolean kioskRecents;
+
+    @Column(name = "kiosk_notifications")
+    private Boolean kioskNotifications;
+
+    @Column(name = "kiosk_system_info")
+    private Boolean kioskSystemInfo;
+
+    @Column(name = "kiosk_keyguard")
+    private Boolean kioskKeyguard;
+
+    @Column(name = "kiosk_lock_buttons")
+    private Boolean kioskLockButtons;
+
+    @Column(name = "kiosk_screen_on")
+    private Boolean kioskScreenOn;
+
+    private String restrictions;
+
+    // Кастомные поля
+    private String custom1;
+    private String custom2;
+    private String custom3;
+
+    @Column(name = "run_default_launcher")
+    private Boolean runDefaultLauncher;
+
+    @Column(name = "new_server_url")
+    private String newServerUrl;
+
+    @Column(name = "lock_safe_settings")
+    private Boolean lockSafeSettings;
+
+    private Boolean permissive;
+
+    @Column(name = "kiosk_exit")
+    private Boolean kioskExit;
+
+    @Column(name = "disable_screenshots")
+    private Boolean disableScreenshots;
+
+    @Column(name = "autostart_foreground")
+    private Boolean autostartForeground;
+
+    @Column(name = "show_wifi")
+    private Boolean showWifi;
+
+    @Column(name = "app_name")
+    private String appName;
+
+    private String vendor;
+
+    // Wi-Fi для QR-кода развертывания (Android Enterprise provisioning)
+    @Column(name = "wifi_ssid")
+    private String wifiSsid;
+
+    @Column(name = "wifi_password")
+    private String wifiPassword;
+
+    @Column(name = "wifi_security")
+    private String wifiSecurity;
+
+    @OneToMany(mappedBy = "configuration", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<ConfigurationFile> files = new ArrayList<>();
+    
+    @OneToMany(mappedBy = "configuration", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<LoggingRule> loggingRules = new ArrayList<>();
+
+    @ManyToMany
+    @JoinTable(
+        name = "configuration_applications",
+        joinColumns = @JoinColumn(name = "configuration_id"),
+        inverseJoinColumns = @JoinColumn(name = "application_id")
+    )
+    private List<Application> applications = new ArrayList<>();
+
+    @OneToMany(mappedBy = "configuration", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<ConfigurationApplicationSetting> applicationSettings = new ArrayList<>();
+
+    @OneToMany(mappedBy = "configuration", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<ConfigurationAction> actions = new ArrayList<>();
+
+    @Column(name = "detailed_info_enabled")
+    private Boolean detailedInfoEnabled = false;
+
+    @Column(name = "detailed_info_interval_mins")
+    private Integer detailedInfoIntervalMins = 15;
+
+    @Column(name = "detailed_info_retention_days")
+    private Integer detailedInfoRetentionDays = 7;
+
+    /**
+     * Срок хранения удалённых логов устройства (дни). {@code 0} — не удалять автоматически.
+     *
+     * <p>Политика ротации телеметрии: до появления этого поля {@code device_log} чистился
+     * только вручную из панели, из-за чего на боевом контуре заполнялся диск.
+     * Дефолт совпадает с миграцией V25 (30 дней).
+     */
+    @Column(name = "log_retention_days")
+    private Integer logRetentionDays = 30;
+
+    // ================= Compliance-политики (B1.1, миграция V26) =================
+    //
+    // Оценка соответствия требованиям безопасности на СУЩЕСТВУЮЩИХ данных парка
+    // (API level, detailed info, last_seen) — без изменения Android-клиента.
+    // Логика проверок — ComplianceEvaluator (чистая функция), вызывается при приёме
+    // detailed info, enrollment, смене конфигурации и ночным ComplianceEvaluationJob.
+
+    /** Включена ли оценка соответствия для устройств этой конфигурации. */
+    @Column(name = "compliance_enabled")
+    private Boolean complianceEnabled = false;
+
+    /** Минимальный Android API level (ниже — нарушение). */
+    @Column(name = "compliance_min_api_level")
+    private Integer complianceMinApiLevel;
+
+    /** Требовать включённый GPS. */
+    @Column(name = "compliance_require_gps")
+    private Boolean complianceRequireGps = false;
+
+    /** Требовать включённый Wi-Fi. */
+    @Column(name = "compliance_require_wifi")
+    private Boolean complianceRequireWifi = false;
+
+    /** Запрещать включённый Bluetooth. */
+    @Column(name = "compliance_forbid_bluetooth")
+    private Boolean complianceForbidBluetooth = false;
+
+    /** Запрещать USB-накопители в устройстве. */
+    @Column(name = "compliance_forbid_usb_storage")
+    private Boolean complianceForbidUsbStorage = false;
+
+    /** Минимальный уровень заряда батареи (%). */
+    @Column(name = "compliance_min_battery_level")
+    private Integer complianceMinBatteryLevel;
+
+    /** Через сколько часов без связи считать устройство нарушителем (offline). */
+    @Column(name = "compliance_max_stale_hours")
+    private Integer complianceMaxStaleHours;
+    
+    @CreationTimestamp
+    @Column(name = "created_at", updatable = false)
+    private LocalDateTime createdAt;
+
+    @UpdateTimestamp
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt;
+
+    @OneToMany(mappedBy = "configuration")
+    private List<ConfigurationApplication> configurationApplications = new ArrayList<>();
+
+    // Если хотите напрямую получать приложения, можно добавить метод:
+    public List<Application> getApplications() {
+        return configurationApplications.stream()
+                .map(ConfigurationApplication::getApplication)
+                .collect(Collectors.toList());
+    }
+}

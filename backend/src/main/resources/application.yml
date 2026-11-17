@@ -1,7 +1,16 @@
 spring:
   application:
     name: qmdm-backend
-  
+  servlet:
+    multipart:
+      max-file-size: 500MB   # максимальный размер одного файла
+      max-request-size: 500MB # максимальный размер всего запроса
+  threads:
+    virtual:
+      enabled: true
+  codec:
+    log-request-details: true
+
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/qmdm}
     username: ${DB_USERNAME:qmdm_user}
@@ -33,6 +42,28 @@ spring:
       password: ${REDIS_PASSWORD:}
       timeout: 60000
 
+  # B2 — канал доставки оповещений по e-mail.
+  # ВСЕ доступы (хост, порт, логин, пароль) — ТОЛЬКО из окружения (.clinerules/04-security-mdm.md §4):
+  # в репозитории секретов быть не должно. По умолчанию канал выключен
+  # (alerts.email.enabled = false в app_settings), а если хост не задан —
+  # MailSenderAutoConfiguration не создаёт JavaMailSender, и AlertChannelService
+  # сообщает «канал не настроен» вместо падения.
+  mail:
+    host: ${QMDM_ALERT_SMTP_HOST:}
+    port: ${QMDM_ALERT_SMTP_PORT:587}
+    username: ${QMDM_ALERT_SMTP_USERNAME:}
+    password: ${QMDM_ALERT_SMTP_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+            required: true
+          connectiontimeout: 10000
+          timeout: 10000
+          writetimeout: 10000
+
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
@@ -57,15 +88,16 @@ spring:
               routing-key-expression: headers['deviceId']
               required-groups: deviceCommands
   
-  security:
-    oauth2:
-      resourceserver:
-        jwt:
-          issuer-uri: ${JWT_ISSUER_URI:http://localhost:8080}
-          jwk-set-uri: ${JWK_SET_URI:http://localhost:8080/.well-known/jwks.json}
+#  security:
+#    oauth2:
+#      resourceserver:
+#        jwt:
+#          issuer-uri: ${JWT_ISSUER_URI:http://qmdm-backend:8080}
+#          jwk-set-uri: ${JWK_SET_URI:http://qmdm-backend:8080/.well-known/jwks.json}
 
 server:
   port: ${PORT:8080}
+  forward-headers-strategy: framework
   error:
     include-message: always
     include-binding-errors: always
@@ -79,7 +111,8 @@ logging:
   level:
     com.qmdm: DEBUG
     org.springframework.security: INFO
-    org.springframework.web: INFO
+    org.springframework.web: DEBUG
+    org.springframework.http.codec: DEBUG
     org.hibernate.SQL: DEBUG
     org.hibernate.type.descriptor.sql: TRACE
   pattern:
@@ -93,13 +126,38 @@ management:
   endpoint:
     health:
       show-details: always
+  # E-mail-канал оповещений (B2) — ОПЦИОНАЛЬНЫЙ: он включается администратором
+  # (alerts.email.enabled) и требует SMTP-доступов из окружения. Пока хост пуст,
+  # bean JavaMailSender существует, но подключаться некуда — проверка SMTP тогда
+  # возвращала DOWN, и весь /actuator/health (а значит, и docker healthcheck)
+  # показывал 503, хотя приложение полностью работоспособно.
+  #
+  # Поэтому mail-health выключен: «SMTP не настроен» — это НЕ сбой контура,
+  # это нормальное состояние (панель показывает «канал не настроен»).
+  # Работоспособность backend проверяют db/redis/diskSpace/ping.
+  health:
+    mail:
+      enabled: false
+  # B5′.4 — /actuator/info отдаёт РОВНО версию сборки: build.version/artifact/group/name/time
+  # из META-INF/build-info.properties (генерирует Gradle-задача bootBuildInfo, см. build.gradle).
+  # Смысл: по работающему контуру однозначно определяется запущенный артефакт.
+  # Остальные contributor'ы (env/git/java/os) сняты через `defaults: false`:
+  # они раскрывают детали окружения, не помогая ответить «какой артефакт запущен»
+  # (04-security-mdm.md §7 — в ответ наружу не должно уходить лишнее).
+  # nginx /actuator/** не проксирует, поэтому эндпоинт доступен только изнутри сети.
+  info:
+    defaults:
+      enabled: false
+    build:
+      enabled: true
 
 qmdm:
   mqtt:
     broker-url: ${MQTT_BROKER_URL:tcp://mosquitto:1883}
     client-id: qmdm-server
     username: ${MQTT_USERNAME:qmdm}
-    password: ${MQTT_PASSWORD:qmdm123}
+    # Пароль брокера — только из окружения (см. .env / docker-compose.yml).
+    password: ${MQTT_PASSWORD:dev-only-insecure-mqtt-password}
     topic-prefix: qmdm/
     qos: 1
   
@@ -107,10 +165,69 @@ qmdm:
     heartbeat-interval: 60
     command-timeout: 30
     max-retries: 3
+
+  # Живое обновление панели (SSE, GET /api/events/stream).
+  events:
+    # Время жизни SSE-соединения (мс). После — фронт переподключается (нативно EventSource).
+    timeout-ms: ${QMDM_EVENTS_TIMEOUT_MS:1800000}
+    # Период heartbeat-комментария (мс): держит соединение через прокси/TLS.
+    heartbeat-ms: ${QMDM_EVENTS_HEARTBEAT_MS:25000}
+    # Максимум одновременных SSE-соединений одного пользователя (DoS-защита).
+    max-connections-per-user: ${QMDM_EVENTS_MAX_CONN_PER_USER:5}
+    # Время жизни одноразового тикета для EventSource (мс).
+    ticket-ttl-ms: ${QMDM_EVENTS_TICKET_TTL_MS:30000}
   
   security:
     jwt:
-      secret: ${JWT_SECRET:your-super-secret-jwt-key-that-is-at-least-32-characters-long-for-production}
+      # Секрет только из окружения. Дефолт оставлен для локального запуска без .env,
+      # на боевом контуре ОБЯЗАТЕЛЬНО задать JWT_SECRET.
+      secret: ${JWT_SECRET:dev-only-insecure-jwt-secret-change-me-32chars}
       expiration: 86400000
     cors:
-      allowed-origins: ${CORS_ALLOWED_ORIGINS:http://192.168.92.128:3000,http://localhost:3000,http://localhost:5173,http://192.168.92.*}
+      allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173,http://frontend:3000}
+    # Общий секрет HMAC-подписи запросов устройств (/rest/**).
+    # НЕ хранить в репозитории: только переменная окружения (см. .env / docker-compose.yml).
+    shared-secret: ${QMDM_SHARED_SECRET:dev-only-insecure-shared-secret-change-me}
+    # true — запросы без подписи отклоняются (401). false — только логируются.
+    require-signature: ${QMDM_REQUIRE_SIGNATURE:false}
+    # Пути, для которых подпись не проверяется (CSV; поддерживается шаблон /**
+    # /rest/artifacts/upload/** — приём содержимого артефактов удалённой поддержки (B3):
+    # тело бинарное (PNG), а подпись строится по телу как UTF-8-строке. Авторизация там —
+    # одноразовый токен в пути (см. ArtifactService.storeUpload).
+    signature-exempt-paths: ${QMDM_SIGNATURE_EXEMPT_PATHS:/actuator/health/**,/rest/public/sync/configuration/**,/rest/artifacts/upload/**}
+  hmdm:
+    server-url: ${SERVER_URL:https://hmdm.qrity.kz} # URL, который пропишется в QR-коде
+    project-name: qmdm
+    provisioning:
+      # Параметры DPC-приложения для QR-кода развертывания (Android Enterprise).
+      dpc-package: ${PROVISIONING_DPC_PACKAGE:com.hmdm.launcher}
+      # Полное имя admin-receiver'а. Пример: ru.niisokb.mcc/ru.niisokb.mcc.AdminReceiver
+      dpc-component: ${PROVISIONING_DPC_COMPONENT:}
+      # base64url SHA-256 подписи APK (Android PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM).
+      # Основной источник — поле signature_checksum приложения в БД (вычисляется при загрузке APK).
+      # Эта настройка — только явный override; по умолчанию пусто.
+      signature-checksum: ${PROVISIONING_SIGNATURE_CHECKSUM:}
+      # Явный URL APK. Если пусто — берётся из приложения в БД по package name.
+      apk-url: ${PROVISIONING_APK_URL:}
+      skip-encryption: ${PROVISIONING_SKIP_ENCRYPTION:false}
+      leave-all-system-apps-enabled: ${PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED:true}
+      include-wifi: ${PROVISIONING_INCLUDE_WIFI:true}
+  files:
+    upload-dir: /app/uploads   # для Docker; для локальной разработки можно uploads
+    # Базовый URL для раздачи файлов. По умолчанию — тот же хост, что и SERVER_URL,
+    # иначе устройство получит недоступный localhost (см. активный контекст, техдолг).
+    base-url: ${FILE_BASE_URL:${SERVER_URL:https://hmdm.qrity.kz}/files}
+
+  # Артефакты удалённой поддержки (B3): снимки экрана и файлы с устройств.
+  #
+  # ВАЖНО: каталог ОТДЕЛЬНЫЙ от files.upload-dir. Публичная раздача /files/** отдаёт
+  # всё содержимое /app/uploads без авторизации (WebConfig), поэтому скриншоты экранов
+  # там лежать не должны — они отдаются только через GET /api/artifacts/{id}/content под JWT.
+  artifacts:
+    storage-dir: ${QMDM_ARTIFACTS_DIR:/app/artifacts}
+    # Время жизни одноразового токена выгрузки (мс). Устройство начинает выгрузку сразу
+    # после declare, поэтому окно короткое: чем меньше, тем меньше окно для перебора.
+    upload-token-ttl-ms: ${QMDM_ARTIFACTS_TOKEN_TTL_MS:300000}
+    # Ретеншен: снимки каталогов «протухают» сами (в них нет чувствительных данных),
+    # поэтому удаляются раньше артефактов. 0 — не удалять автоматически.
+    listing-retention-days: ${QMDM_ARTIFACTS_LISTING_RETENTION_DAYS:1}
