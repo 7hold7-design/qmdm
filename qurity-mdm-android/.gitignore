@@ -1,0 +1,15 @@
+.idea
+*.iml
+.gradle
+/local.properties
+.DS_Store
+# `build/` на ЛЮБОМ уровне: модули app/ и lib/ имеют свои каталоги сборки.
+# Прежний `/build` (с ведущим слэшем) игнорировал только корневой build,
+# из-за чего 1502 артефакта сборки app/build/ попадали в git status.
+build/
+/captures
+.externalNativeBuild
+example/
+app/release
+app/debug
+app/*.iml

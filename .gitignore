@@ -1,0 +1,94 @@
+# ============================================================
+# QMDM — корневой .gitignore
+# ВНИМАНИЕ (см. .clinerules/04-security-mdm.md): секреты НИКОГДА
+# не коммитить. Значения подставляются через переменные окружения.
+# ============================================================
+
+# ---------- Секреты и чувствительные файлы ----------
+.env
+*.env
+*.env.*
+!.env.example
+secrets.properties
+*-secret*
+credentials*
+local.properties
+
+# Файлы-носители токенов — перечислены ЯВНО.
+# ВНИМАНИЕ: НЕ заменять на широкий шаблон `*token*`.
+# Он прятал от git исходники, работающие на боевом контуре:
+#   backend/src/main/java/com/qmdm/service/artifact/ArtifactUploadTokenService.java (+ тест),
+#   qurity-mdm-android/app/src/main/java/org/eclipse/paho/android/service/MqttTokenAndroid.java,
+#   .agents/skills/modern-web-guidance/guides/css/design-token-reactivity.md.
+# Правило про секреты не должно удалять код из репозитория.
+*.token
+token.json
+token.txt
+*.token.json
+*tokens.json
+*token*.env
+
+# Ключи и сертификаты (использовать secrets-manager, не репозиторий)
+*.pem
+*.key
+*.crt
+*.cer
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.bks
+ssl/
+
+# SSH-ключи (приватный ключ id_ed25519 — категорически не коммитить)
+.ssh/
+
+# MQTT-брокер: пароли/ACL/данные/логи
+mosquitto/config/passwd
+mosquitto/config/passwd.txt
+mosquitto/config/acl
+mosquitto/config/acl.txt
+mosquitto/data/
+mosquitto/log/
+
+# Данные устройства (могут содержать идентификаторы — считать чувствительными)
+device.csv
+
+# ---------- Резервные файлы / черновики ----------
+*_back
+*_back2
+*_backup
+*_backup2
+*_old
+*_old2
+*_save
+*.save
+*.bak
+*.orig
+*.rej
+*~
+
+# ---------- Логи и временные артефакты ----------
+*.log
+logs/
+temp/
+tmp/
+*.pid
+build*.txt
+test-out.txt
+
+# ---------- IDE / OS ----------
+.idea/
+.vscode/
+*.iml
+*.iws
+*.ipr
+.DS_Store
+Thumbs.db
+
+# ---------- Скиллы агентов: реестр и дубли ----------
+# Источник истины — .agents/skills/** (см. .clinerules/06-frontend-modern-web.md).
+# `.claude/skills/modern-web-guidance` — junction на .agents (создаёт установщик
+# скилла для Claude Code). Git junction не понимает и видел бы 210 дублей одного
+# и того же скилла, поэтому каталог .claude целиком исключён из индекса.
+.claude/

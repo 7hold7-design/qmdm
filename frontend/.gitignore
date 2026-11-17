@@ -1,0 +1,47 @@
+# ============================================================
+# frontend — .gitignore (React + TypeScript + Vite)
+# ============================================================
+
+# ---------- Зависимости ----------
+node_modules/
+.npm/
+.pnpm-store/
+
+# ---------- Сборка / артефакты ----------
+dist/
+dist-ssr/
+build/
+.vite/
+*.tsbuildinfo
+
+# ---------- Логи ----------
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ---------- Локальные env ----------
+.env
+.env.*
+!.env.example
+*.local
+
+# ---------- Резервные файлы / черновики ----------
+*_back
+*_back2
+*_backup
+*_old
+*_old2
+*_save
+*.save
+*.bak
+*.orig
+*.rej
+*~
+
+# ---------- IDE / OS ----------
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
