@@ -40,8 +40,13 @@
 3. **Фронтенд:** перед написанием нового UI или рефакторингом существующих React-компонентов —
    `npx.cmd -y modern-web-guidance@latest search "<запрос>"` → `retrieve "<id>"`
    (см. `06-frontend-modern-web.md`).
-4. Валидировать результат (сборка/тесты/запуск) перед завершением.
-5. Обновить `memory-bank/activeContext.md` и `progress.md` после работы.
+4. **Android-клиент:** перед правкой release-конфигурации/keep-правил — сверить §1.4
+   (`01-android-client.md`) и §1.4.5 (разбор, почему R8 не работал); минификация
+   **включается отдельным шагом** после пилота, не «мимоходом». Перед аудитом
+   безопасности — прогнать релевантные скиллы (`04-security-mdm.md` §3a);
+   R8-проверку конфигурации выполняет скилл `r8-analyzer`.
+5. Валидировать результат (сборка/тесты/запуск) перед завершением.
+6. Обновить `memory-bank/activeContext.md` и `progress.md` после работы.
 
 ---
 
@@ -50,11 +55,12 @@
 | Файл | Область |
 |---|---|
 | `00-project-rules.md` | Общие правила и стек (этот файл) |
-| `01-android-client.md` | Android-клиент: WorkManager, локальная БД, Keystore |
-| `02-server-backend.md` | Backend: слои, валидация, обработка ошибок |
+| `01-android-client.md` | Android-клиент: WorkManager, локальная БД, Keystore, **план включения R8/минификации (§1.4)**, агент-скиллы (§1.5) |
+| `02-server-backend.md` | Backend: слои, валидация, обработка ошибок, **DTO/JPA/Security (§6a)** |
 | `03-api-contracts.md` | Реестр контрактов API (клиент ↔ сервер) |
-| `04-security-mdm.md` | **Безопасность MDM — наивысший приоритет** |
+| `04-security-mdm.md` | **Безопасность MDM — наивысший приоритет**; скиллы безопасности (§3a) |
 | `05-memory-bank.md` | Обязательный протокол Memory Bank |
 | `06-frontend-modern-web.md` | Frontend: Modern Web Guidance (Chrome) — нативные веб-стандарты, строгая типизация React, рефакторинг `legacy-scan` |
+| `.agents/skills/**` | Установленные агент-скиллы (манифест — `skills-lock.json`) |
 | `memory-bank/**` | Документация проекта (структура — в `05-memory-bank.md`) |
 

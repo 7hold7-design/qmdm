@@ -3,7 +3,168 @@
 > Живой документ. **Обновляется при каждой смене задачи.**
 > Отвечает на вопросы: что делаем прямо сейчас, какие решения приняты, что дальше.
 
-**Последнее обновление:** 2026-11-17 (§0.0.62 — **гигиена репозитория**: `.gitignore` защищал не то, что нужно; **UI-модернизация выполнена**: P0 IME-safe Enter, P1 все 8 модалок на нативный `<dialog>`, P2 стандартный скроллбар, P5 дубль импорта — `tsc`/`eslint`/build чисты, `legacy-scan` 10 → 2; §0.0.61 — **подключён инструмент Google Chrome Modern Web Guidance**; §0.0.60 — accessibility-сервис включается программно; §0.0.59 — APK B3.3 выкачен на test3)
+**Последнее обновление:** 2026-11-18 (§0.0.63 — **установлены 9 агент-скиллов** и обновлены правила `00–04`; **R8 — только аудит**: найдено, что конфигурация минификации «мёртвая» (правило-пустышка + `minifyEnabled false` во всех вариантах), снят замер на пробной сборке (APK **8.65 → 4.76 MB**, 2 dex → 1) — но правки **откачены**, включение отдельным шагом после пилота на одном устройстве (техдолг №29); **Kotlin — осознанно не переводим**. Ранее: §0.0.62 — **гигиена репозитория**: `.gitignore` защищал не то, что нужно; **UI-модернизация выполнена**: P0 IME-safe Enter, P1 все 8 модалок на нативный `<dialog>`, P2 стандартный скроллбар, P5 дубль импорта — `tsc`/`eslint`/build чисты, `legacy-scan` 10 → 2; §0.0.61 — **подключён инструмент Google Chrome Modern Web Guidance**; §0.0.60 — accessibility-сервис включается программно; §0.0.59 — APK B3.3 выкачен на test3)
+---
+
+## 0.0.63. Агент-скиллы + правила; R8 — только аудит, включение отложено (2026-11-18)
+
+**Задача (владелец):** (1) оценить целесообразность включения R8/minification и перевода
+Android-агента на Kotlin; (2) установить агент-скиллы и обновить правила `00–04`.
+**Решение владельца по R8:** сначала **только скиллы + правила**, включение минификации —
+**отдельным шагом после пилота на одном устройстве**. Поэтому R8-изменения в сборке
+**не внесены** (пробные — откачены), зафиксирован план и разбор.
+
+### 1. Главная находка: конфигурация R8 была «мёртвой»
+
+| Факт | Было | Вывод |
+|---|---|---|
+| `minifyEnabled` | `false` в `app.release`, `app.debug`, `lib.release` | R8 не работал нигде |
+| `app/proguard-rules.pro:18` | `-keep class !kz.qurity.mdm.legacy.**{ *; }` | **Пустышка:** негатор `!` *исключает* имя из выборки; при единственном элементе не матчится НИ ОДИН класс. В задуманном виде «keep всего, кроме legacy» — запрет обфускации почти всего приложения |
+| `app/proguard-rules.pro:19` | `-keep class kz.qurity.mdm.legacy.sdk.UpdateError` | **Мёртвое:** пакета `kz.qurity.mdm.legacy.**` в проекте нет (есть `launcher/util/LegacyUtils.java` — другой пакет) |
+| Файл правил | `proguard-android.txt` | Содержит `-dontoptimize` → даже при `minify=true` оптимизаций не было бы |
+| `SourceFile,LineNumberTable` | отсутствовали | Стектрейсы с киосков были бы нерасшифровываемыми |
+
+Конфигурация **создавала иллюзию настроенной** минификации и никогда не исполнялась.
+
+
+
+
+### 2. Что сделано по R8: аудит + план (в сборку НЕ внесено)
+
+**Никаких изменений в сборке нет** — `app/build.gradle`, `app/proguard-rules.pro`,
+`lib/build.gradle`, `.github/workflows/ci.yml` оставлены как были (`git checkout`).
+Это осознанное решение: включение делается отдельным шагом после пилота.
+
+**Что подготовлено (для шага включения):**
+1. правила, которые нужно добавить в `proguard-rules.pro` (после удаления мёртвых строк 18–19):
+   * `-keepattributes SourceFile,LineNumberTable` + `-renamesourcefileattribute SourceFile` —
+     разбор инцидентов на парке (`retrace`);
+   * `-keep class kz.qurity.mdm.launcher.json.** { *; }` — **критично**: 22 DTO
+     (де)сериализуются Jackson по именам геттеров, `@JsonProperty` в проекте **нет**
+     (только `@JsonIgnoreProperties`), иначе обфускация молча обнулит поля;
+   * `-keep class kz.qurity.mdm.launcher.db.LocationTable$Location { *; }` — уходит в `@Body sendLocations`;
+   * `-keep interface kz.qurity.mdm.IMdmApi` + `$*` — AIDL (`DESCRIPTOR`, `Stub`, `Proxy`);
+   * `-keep` точки входа Paho (`MqttService`, `MqttAndroidClient`);
+   * `-dontwarn` для jackson-databind (consumer-правил **нет**), JAXB, commons-io;
+     OkHttp/Retrofit/data-binding **свои consumer-правила имеют** (проверено распаковкой) — не дублировать;
+2. `minifyEnabled true` + `shrinkResources true` — только в `buildTypes.release`;
+3. `lib/consumer-rules.pro` + `consumerProguardFiles` — правила публичного API AAR (иначе
+   сборка потребителя сломает Binder-совместимость);
+4. CI: сохранять `mapping.txt` артефактом (90 дней), печатать размер APK и dex-файлов
+   (защита от незаметной потери минификации), проверить `proguard.txt` внутри AAR.
+
+Всё это зафиксировано в `.clinerules/01-android-client.md` §1.4 (требования к шагу,
+порядок проверки, «что нельзя», разбор находки §1.4.5).
+
+**Пробная сборка** (локально, правила переписаны → собран release → изменения откачены):
+
+| Метрика | До R8 | На пробной сборке |
+|---|---|---|
+| APK | 8.65 MB | **4.76 MB** |
+| dex | 2 (`classes.dex` + `classes2.dex`) | **1** (важно при `minSdk 16`) |
+| Обфускация | — | ✅ (`GetServerConfigTask -> r6.f`) |
+| Компоненты манифеста | — | **34/34** присутствуют в `mapping.txt` |
+| Удалённые ресурсы | — | 2345, из них **0** используются в коде |
+| JSON-DTO / AIDL | — | сохранены без переименования |
+
+Вывод: конфигурация **принципиально рабочая**, но прогона на устройстве не было, а
+конфигурация ранее не исполнялась ни разу → сначала пилот (техдолг №29).
+
+
+
+### 3. Проверки и правило-ревью (R8 в сборку не внесено)
+
+```
+# пробный прогон (правила переписаны, собран release — затем откат):
+.\gradlew.bat :app:assembleMasterRelease        BUILD SUCCESSFUL (minifyMasterReleaseWithR8 + shrinkMasterReleaseRes)
+.\gradlew.bat :app:testMasterReleaseUnitTest    BUILD SUCCESSFUL
+.\gradlew.bat :lib:assembleRelease              BUILD SUCCESSFUL (proguard.txt внутри AAR)
+
+# после отката (текущее состояние):
+.\gradlew.bat :app:assembleMasterRelease        BUILD SUCCESSFUL (без R8, замеры выше — ориентир)
+```
+
+| Метрика на пробной сборке | До R8 | С R8 |
+|---|---|---|
+| APK | 8.65 MB | **4.76 MB** |
+| dex | 2 | **1** |
+| Обфускация | — | ✅ (`GetServerConfigTask -> r6.f`) |
+| Компоненты манифеста | — | **34/34** в `mapping.txt` |
+| Удалённые ресурсы | — | 2345, из них **0** используются в коде |
+
+**Правило-ревью скиллом `r8-analyzer`** (Google, Apache-2.0) — только rule-level, без правки
+`settings.gradle` (Path B потребовал бы временно прописать R8 9.4.34+, чего мы не делали,
+поэтому скор-метрики не измерялись). Результат:
+
+| Находка | Что это значит для шага включения |
+|---|---|
+| `android.enableR8.fullMode=false` в `gradle.properties` | **Отсутствует** → full mode включён (AGP 8+ по умолчанию), менять не нужно |
+| `-keep public class * extends ...AppGlideModule` | **Избыточно**: Glide поставляет consumer-правило `-keep class * extends AppGlideModule { <init>(...); }` |
+| `-keep class ...GeneratedAppGlideModuleImpl { *; }` | **Избыточно**: класс наследует `AppGlideModule` (проверено `javap`: `AppGlideModule extends LibraryGlideModule implements AppliesOptions`), уже покрыт правилом Glide |
+| `-keep @...GlideModule class * extends ...AppGlideModule` | **Избыточно**: рефлексия Glide идёт по интерфейсу `GlideModule` |
+| `-dontoptimize` (из `proguard-android.txt`) | Оставлено осознанно на первый шаг; `-optimize` — техдолг №31 |
+
+То есть при включении правил нужно **меньше**, чем было в файле: дубли Glide-правил не
+добавлять. Прогона на устройстве не было — техдолг **№29** (пилот на одном устройстве).
+
+### 4. Побочная находка (безопасность)
+
+`PluginApiService` в манифесте — `android:exported="true"` **без `android:permission`**:
+любой процесс на устройстве может вызвать `queryConfig`/`setAppPreference`
+(`queryPrivilegedConfig` защищён `apiKey`). Соответствует исходному дизайну HMDM, но
+подлежит пересмотру — техдолг **№30** (решение владельца: правка может отсечь развёрнутые плагины).
+
+### 5. Kotlin — решение «не переводим»
+
+Проверено по коду: **102 файла / ~20 300 строк Java**, Kotlin-файлов **0**; Java 8,
+`minSdk 16`, **AGP 8.1.2**, Gradle 8.5, тестов 3 unit + 1 instrumented. Kotlin-runtime в APK
+уже есть (транзитивно через OkHttp 4.12), но это не даёт выгоды без поднятия версий сборки и
+тестового покрытия. Отдельно: `lib` — публичная AAR для чужих приложений (смена языка =
+дополнительное обязательство по бинарной совместимости). **Условие пересмотра:** тесты на
+чистую логику + решение по версионированию AIDL/AAR; пилот — WorkManager-воркеры и
+`BackgroundRunner`. Зафиксировано в `.clinerules/01-android-client.md` §1.4.4.
+
+
+### 6. Агент-скиллы установлены (9 шт.)
+
+`npx.cmd -y skills@latest add <repo> -a cline -y -s <ids>` → `.agents/skills/**`,
+манифест `skills-lock.json` (коммит + хеш каждого скилла):
+
+| Скилл | Источник | Лицензия |
+|---|---|---|
+| `r8-analyzer` | `android/skills` | Apache-2.0 |
+| `android-intent-security` | `android/skills` | Apache-2.0 |
+| `android-permissions-security` | `android/skills` | Apache-2.0 |
+| `android-pentesting-skill` | DragonJAR | Apache-2.0 |
+| `android-workmanager-notifications` | krutikJain | **нет LICENSE** |
+| `android-networking-retrofit-okhttp` | krutikJain | **нет LICENSE** |
+| `android-viewsystem-foundations` | krutikJain | **нет LICENSE** |
+| `android-security-best-practices` | krutikJain | **нет LICENSE** |
+| (`modern-web-guidance` — ранее) | GoogleChrome | Apache-2.0 |
+
+**Amplicode/spring-skills — исключён** (требует IntelliJ Spring MCP, нет LICENSE, правила JPA
+противоречат «схему меняет только Flyway»). Взамен усилено правило `02` вручную (§6a).
+`krutikJain/*` — только как чек-лист, код оттуда не копировать (нет LICENSE).
+
+### 7. Правила обновлены
+
+| Файл | Что добавлено |
+|---|---|
+| `00-project-rules.md` | §3 п.4 (Android: сверить §1.4/§1.4.5/§3a; минификация — **отдельным шагом**), карта файлов + `.agents/skills/**` |
+| `01-android-client.md` | **§1.4** (R8: статус «не включено», требования к шагу, порядок проверки, «что нельзя», **§1.4.4** Kotlin, **§1.4.5** разбор находки), **§1.5** (когда обращаться к Android-скиллам), чек-лист скорректирован |
+| `02-server-backend.md` | **§6a** (DTO / JPA-сущности / Spring-Security — заменитель отклонённого скилла), +3 пункта чек-листа |
+| `04-security-mdm.md` | **§3a** (скиллы безопасности + приоритет правил над скиллом + точка внимания `PluginApiService`), **§3b** (минификация — статус «не включена»; обфускация не заменяет проверки), чек-лист скорректирован |
+| `techContext.md` | §1.2 (Java 8/Kotlin «не используем», AGP 8.1.2, статус R8), §2 (Node 22.23.5, Python для r8-analyzer), §3.3 (команды), **§7** (реестр скиллов) |
+| `progress.md` | техдолг **№29** (R8: включение после пилота), **№30** (`PluginApiService` exported без permission), **№31** (`-optimize` — после R8) |
+
+**Проверено:** `git status` — изменения только в правилах и Memory Bank + новые скиллы;
+Android-сборка **не изменена** (пробные правки откачены). Секреты не читались и не выводились.
+
+**Дальше (по приоритету):**
+1. Коммит: скиллы + правила + Memory Bank (R8-шаг сюда не входит).
+2. **Пилот R8 на одном устройстве** — затем включение минификации (техдолг №29).
+3. Решение владельца по `PluginApiService` (№30).
+4. (После R8, позже) `proguard-android-optimize.txt` (№31).
 
 ---
 ## 0.0.62. Гигиена репозитория: `.gitignore` прятал код и не защищал ключ (2026-11-17)

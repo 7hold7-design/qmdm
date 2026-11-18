@@ -26,16 +26,17 @@
 
 | Параметр | Значение |
 |---|---|
-| Язык | **Java 8** (`sourceCompatibility = VERSION_1_8`) |
+| Язык | **Java 8** (`sourceCompatibility = VERSION_1_8`). **Kotlin не используется** — осознанное решение, см. `.clinerules/01-android-client.md` §1.4.4 |
 | Платформа | `compileSdk 34`, `minSdk 16`, `targetSdk 30` |
 | applicationId | `kz.qurity.mdm.launcher` |
-| Сборка | Gradle (Android Gradle Plugin) |
+| Сборка | Gradle 8.5 + **Android Gradle Plugin 8.1.2** |
 | Сеть | **Retrofit 2.9.0** + OkHttp 4.12.0, конвертер Jackson |
 | JSON | Jackson (core/annotations/databind 2.9.4) |
 | Фоновые задачи | **androidx.work (WorkManager) 2.9.0** (on-demand init; в Direct Boot стартует после разблокировки) |
 | MQTT | `org.eclipse.paho.client.mqttv3` 1.2.0 |
 | Прочее | **Glide 4.16.0** (загрузка изображений), ZXing 4.3.0 (QR), commons-io, JAX-B |
 | Библиотека для сторонних приложений | модуль `lib/` (AAR, MDM API, namespace `kz.qurity.mdm`) |
+| **Минификация release** | ⏳ **НЕ включена** (на 2026-11-18): `minifyEnabled false` во всех вариантах, конфигурация R8 не исполняется (в `proguard-rules.pro` — правило-пустышка). План включения — `.clinerules/01-android-client.md` §1.4: **пилот на одном устройстве** → включение (техдолг №29 в `progress.md`). Замер на пробной сборке: 8.65 → 4.76 MB, 2 dex → 1 |
 
 ### 1.3. Frontend (`frontend/`)
 
@@ -61,7 +62,8 @@
 - **Java 21** для backend: `C:\Program Files\Java\jdk-21.0.11`.
 - **Android SDK**: `C:\Users\Alexandr\AppData\Local\Android\Sdk` (задан в `qurity-mdm-android/local.properties`).
 - **Docker Desktop** + Docker Compose (весь стек).
-- Node.js 18+ (для frontend).
+- **Node.js 22.23.5** (установлен системно; frontend требует, `modern-web-guidance` — Node ≥ 22).
+- **Python + `protobuf ≥ 6.33.4`** — только для скилла `r8-analyzer` (анализ keep-правил); на сборку не влияет.
 
 ## 3. Команды сборки и запуска
 
@@ -331,6 +333,30 @@ $env:JAVA_HOME='C:\Program Files\Java\jdk-21.0.11'
 .\gradlew.bat :app:assembleMasterRelease               # сборка APK
 # Результат: app\build\outputs\apk\master\release\
 ```
+**Проверка R8-минификации — ТОЛЬКО после шага включения** (сейчас R8 не включён; план —
+`.clinerules/01-android-client.md` §1.4, техдолг №29):
+
+```powershell
+Set-Location 'c:\qmdm\qurity-mdm-android'
+.\gradlew.bat :app:assembleMasterRelease    # при включённом R8: minify + shrinkResources
+.\gradlew.bat :lib:assembleRelease          # AAR (проверка: proguard.txt внутри)
+
+# 1) все компоненты манифеста обязаны быть в mapping.txt как "<class> -> <class>"
+# 2) размер APK и число dex (ориентир по пробной сборке: ≈4.76 MB, 1 dex)
+Get-ChildItem app\build\outputs\apk\master\release\*.apk |
+    ForEach-Object { $_.Name + '  ' + [math]::Round($_.Length/1MB,2) + ' MB' }
+```
+
+> ⚠️ **Шаг включения требует прогона на одном пилотном устройстве** — unit-тестов на
+> клиентскую логику почти нет (3 unit + 1 instrumented). См. `.clinerules/01-android-client.md` §1.4.2.
+
+**Артефакты R8** появятся в `app\build\outputs\mapping\masterRelease\` только после
+включения минификации: `mapping.txt` (соответствия `оригинал -> обфусцированное имя`,
+нужен для `retrace` стектрейсов с киосков), `usage.txt` (что R8 удалил),
+`resources.txt` (что вырезал `shrinkResources`, секция `Unused resources are:`).
+Сейчас каталога нет — R8 не запускается.
+
+
 
 Установка Device Owner / отладка:
 
@@ -460,3 +486,26 @@ Backend читает параметры из `application.yml` с подстан
 - `activeContext.md` — текущий фокус работ.
 - `progress.md` — состояние работ и техдолг.
 - `.clinerules/04-security-mdm.md` — обязательные правила безопасности.
+
+## 7. Агент-скиллы (`.agents/skills/**`)
+
+Установлены навыки для агентов (источник истины — `skills-lock.json`; каталог `.agents/skills/**`
+коммитится — воспроизводимость у команды, секретов там нет; `.claude/` — junction на `.agents/`,
+исключён из индекса). Запускаются с правами агента — **читать перед применением**.
+
+| Скилл | Источник / лицензия | Назначение |
+|---|---|---|
+| `modern-web-guidance` | GoogleChrome, Apache-2.0 | нативный веб: диалоги, popover, CSS, доступность (`.clinerules/06`) |
+| `r8-analyzer` | `android/skills`, Apache-2.0 | анализ keep-правил R8, поиск избыточных/широких, влияние на размер |
+| `android-intent-security` | `android/skills`, Apache-2.0 | экспортированные компоненты, интенты, PendingIntent, Intent-redirect |
+| `android-permissions-security` | `android/skills`, Apache-2.0 | разрешения, `protectionLevel`, runtime-запросы |
+| `android-workmanager-notifications` | krutikJain, **без LICENSE** | WorkManager, `PeriodicWorkRequest`, constraints, уведомления |
+| `android-networking-retrofit-okhttp` | krutikJain, **без LICENSE** | Retrofit, интерцепторы OkHttp, таймауты, ошибки сети |
+| `android-viewsystem-foundations` | krutikJain, **без LICENSE** | View-система, Activity/Fragment, lifecycle (примеры могут быть Kotlin/Compose) |
+| `android-security-best-practices` | krutikJain, **без LICENSE** | обзор безопасности приложения |
+| `android-pentesting-skill` | DragonJAR, Apache-2.0 | аудит APK (jadx/apktool/Frida), статический анализ, supply-chain |
+
+**Эксплуатация:** `npx.cmd -y skills@latest list` (список), `... add <repo> -a cline -y -s <id>`
+(установка), `... update` (обновление). Скиллы `krutikJain/*` — **без LICENSE**: использовать
+как чек-лист, код оттуда в проект не переносить. См. `.clinerules/01-android-client.md` §1.5
+и `.clinerules/04-security-mdm.md` §3a.
