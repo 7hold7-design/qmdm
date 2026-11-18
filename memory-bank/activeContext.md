@@ -3,7 +3,86 @@
 > Живой документ. **Обновляется при каждой смене задачи.**
 > Отвечает на вопросы: что делаем прямо сейчас, какие решения приняты, что дальше.
 
-**Последнее обновление:** 2026-11-18 (§0.0.63 — **установлены 9 агент-скиллов** и обновлены правила `00–04`; **R8 — только аудит**: найдено, что конфигурация минификации «мёртвая» (правило-пустышка + `minifyEnabled false` во всех вариантах), снят замер на пробной сборке (APK **8.65 → 4.76 MB**, 2 dex → 1) — но правки **откачены**, включение отдельным шагом после пилота на одном устройстве (техдолг №29); **Kotlin — осознанно не переводим**. Ранее: §0.0.62 — **гигиена репозитория**: `.gitignore` защищал не то, что нужно; **UI-модернизация выполнена**: P0 IME-safe Enter, P1 все 8 модалок на нативный `<dialog>`, P2 стандартный скроллбар, P5 дубль импорта — `tsc`/`eslint`/build чисты, `legacy-scan` 10 → 2; §0.0.61 — **подключён инструмент Google Chrome Modern Web Guidance**; §0.0.60 — accessibility-сервис включается программно; §0.0.59 — APK B3.3 выкачен на test3)
+**Последнее обновление:** 2026-11-18 (§0.0.64 — **R8 включён и проверен на пилоте** (`RF8N90KMN9J`, SM-A315F): APK **8.65 → 4.79 MB**, 2 dex → 1, 22/22 теста, Device Owner жив; пилот нашёл **два реальных дефекта** — **Paho MQTT** (рефлексия + нет consumer-правил ⇒ `ExceptionInInitializerError`) и **Retrofit** (R8 full mode вырезал generic-подпись `Call<T>` ⇒ `Unable to create call adapter`), оба исправлены; добавлены `lib/consumer-rules.pro`, CI-проверки (AAR consumer rules, размер APK, `mapping.txt` артефактом 90 дней, unit-тесты); **раскатка на парк — решение владельца** (техдолг №32). Ранее: §0.0.63 — установлены 9 агент-скиллов и обновлены правила `00–04`; найден мёртвый конфиг R8 (правило-пустышка + `minifyEnabled false`), включение отложено до пилота; **Kotlin — осознанно не переводим**. Ранее: §0.0.62 — **гигиена репозитория**: `.gitignore` защищал не то, что нужно; **UI-модернизация выполнена**: P0 IME-safe Enter, P1 все 8 модалок на нативный `<dialog>`, P2 стандартный скроллбар, P5 дубль импорта — `tsc`/`eslint`/build чисты, `legacy-scan` 10 → 2)
+---
+
+## 0.0.64. R8 включён: пилот нашёл два дефекта конфигурации — оба исправлены (2026-11-18)
+
+**Задача:** включить минификацию release и проверить на тестовом устройстве (продолжение §0.0.63,
+где R8 был отложен «до пилота»). **Статус: включено, пилот пройден.**
+
+### 1. Что включено
+
+| Файл | Изменение |
+|---|---|
+| `app/build.gradle` (release) | `minifyEnabled true` + `shrinkResources true`; `proguard-android.txt` (`-dontoptimize`, техдолг №31) |
+| `app/proguard-rules.pro` | переписан: JSON-DTO, `LocationTable$Location`, AIDL `IMdmApi`, **Paho `logging.**`**, Glide, jackson `-dontwarn`, `SourceFile,LineNumberTable`, **правила Retrofit R8 full mode** |
+| `lib/consumer-rules.pro` (**новый**) | правила публичного API AAR |
+| `lib/build.gradle` | `consumerProguardFiles 'consumer-rules.pro'` |
+| `.github/workflows/ci.yml` | проверка `proguard.txt` в AAR, размер APK/dex, `mapping.txt` артефактом (90 дней), unit-тесты |
+
+### 2. Пилот нашёл два дефекта — статика их не видит
+
+**ДЕФЕКТ №1 — Paho MQTT.** `ExceptionInInitializerError`, MQTT не поднимался:
+
+```
+Caused by: java.util.MissingResourceException: Error locating the logging class
+    at s7.c.a(SourceFile:21)          ← обфусцированный LoggerFactory
+```
+
+Причина: `LoggerFactory` создаёт логгер **рефлексией** — `Class.forName("org/eclipse/paho/client/mqttv3/logging/JSR47Logger")`
+(подтверждено `javap -c`), а у Paho **нет consumer-правил** ⇒ R8 счёл `JSR47Logger`/`Logger`
+недостижимыми (в `mapping.txt` у обоих **нет ни одного члена**) и переименовал их. Строка в
+`Class.forName` осталась прежней → класс не найден. Фикс: `-keep class org.eclipse.paho.client.mqttv3.logging.** { *; }`
+(`keepnames` недостаточно). После фикса: `MQTT connection established`, `connect success!`.
+
+**ДЕФЕКТ №2 — Retrofit теряет generic-подпись `Call<T>`.** Все HTTP-вызовы падали локально:
+
+```
+Unable to create call adapter for interface x7.b      ← retrofit2.Call
+```
+
+Причина: **R8 full mode** (включён по умолчанию в AGP 8+) вырезает generic-подписи у
+классов возвращаемых типов, которые R8 не считает сохранёнными («strips generic signatures
+from return types if not kept»). Замер: в dex **до** R8 — `retrofit2/Call<`, **после** — 0 вхождений
+`Call<`; в `mapping.txt` у методов появился `com.android.tools.r8.residualsignature` с типом без
+generic. Retrofit 2.9.0 своих full-mode правил ещё не содержит. Фикс — продублированы правила
+из актуального `retrofit2.pro` (`-if interface * { @retrofit2.http.* public *** *(...); }` →
+`-keep,…,class <3>`, `retrofit2.Response`, `kotlin.coroutines.Continuation`) + `-keep interface
+kz.qurity.mdm.launcher.server.ServerService { *; }` **без** `allowobfuscation`.
+
+> Оба дефекта — **не ошибки правил как файла**, а следствие того, что конфигурация R8
+> никогда не исполнялась (см. §0.0.63). Поймать их можно **только прогоном на устройстве** —
+> что и оправдало решение «сначала пилот на одном устройстве».
+
+### 3. Результаты пилота (`RF8N90KMN9J`, SM-A315F, Android 12/API 31)
+
+| Проверка | Результат |
+|---|---|
+| APK | 8.65 → **4.79 MB**; 2 dex → **1** (`classes.dex` 4.32 MB) |
+| Компоненты манифеста | **21/21** класса сохранили имена (`activity-alias` в mapping нет — не класс) |
+| Unit-тесты | **22/22** (13 + 8 + 1) |
+| Device Owner | сохранён (`dpm list-owners`: DeviceOwner, Affiliated) |
+| Конфигурация | `Configuration updated`, `updateRemoteLogConfig(): result=0` |
+| MQTT | `MQTT connection established`, `MqttConnection connect success!` |
+| Retrofit | **0** ошибок `call adapter`; `Remote logger: unsent items: 10 → 0`, `Logs are uploaded` |
+| Локации | `Network location update: lat=…, lon=…` → выгрузка на сервер |
+| Артефакты/логи | уходят в очередь и на сервер (шло через Retrofit) |
+| `lib` AAR | `proguard.txt` внутри, содержит keep для `IMdmApi` |
+| Подпись | `apksigner`: SHA-256 идентичен установленному ⇒ обновление «поверх», Device Owner жив |
+
+Единственное предупреждение — «Failed to reset password minimums» (Samsung DPM:
+password quality ≥ 131072; `Utils.java:764` → WARN). **Предсуществующее, к R8 не относится.**
+
+### 4. Дальше
+
+1. **Раскатка на парк** — решение владельца (техдолг №32). `mapping.txt` хранить рядом с релизом.
+2. **Техдолг №31** — переход на `proguard-android-optimize.txt` (inline/девиртуализация): отдельный
+   шаг с повторным прогоном на устройстве (reflection-зависимый код).
+3. **Техдолг №30** — `PluginApiService` `exported="true"` без `android:permission` (решение владельца).
+
+Разбор дефектов — `.clinerules/01-android-client.md` §1.4.5 (а–д).
+
 ---
 
 ## 0.0.63. Агент-скиллы + правила; R8 — только аудит, включение отложено (2026-11-18)
@@ -13,6 +92,7 @@ Android-агента на Kotlin; (2) установить агент-скилл
 **Решение владельца по R8:** сначала **только скиллы + правила**, включение минификации —
 **отдельным шагом после пилота на одном устройстве**. Поэтому R8-изменения в сборке
 **не внесены** (пробные — откачены), зафиксирован план и разбор.
+> **Обновление:** шаг включения **выполнен** 2026-11-18 — см. §0.0.64 выше.
 
 ### 1. Главная находка: конфигурация R8 была «мёртвой»
 

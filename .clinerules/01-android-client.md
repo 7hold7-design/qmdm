@@ -79,18 +79,23 @@
 
 ---
 
-## 1.4. Минификация release-сборки (R8) — план включения и совместимость AAR
+## 1.4. Минификация release-сборки (R8) — включена после пилота
 
-> **Статус на 2026-11-18: НЕ ВКЛЮЧЕНО.** Решение владельца: сначала пилот на **одном**
-> тестовом устройстве, и только затем включение в сборку. Причина — разбор в §1.4.5:
-> `minifyEnabled` был `false` **во всех** вариантах, а `proguard-rules.pro` содержал
-> правило-пустышку, то есть конфигурация R8 **никогда не исполнялась**.
+> **Статус на 2026-11-18: ВКЛЮЧЕНО И ПРОВЕРЕНО НА ПИЛОТНОМ УСТРОЙСТВЕ.**
+> `minifyEnabled true` + `shrinkResources true` — только в `buildTypes.release`
+> (`app/build.gradle`). Прогон на тестовом устройстве **RF8N90KMN9J**
+> (Samsung SM-A315F, Android 12/API 31, Device Owner) пройден: enrollment,
+> sync конфигурации, MQTT-push, логи, локации, Device Owner сохранён.
+> APK **8.65 → 4.79 MB**, **два dex → один**.
 >
-> Ниже — требования к шагу включения. Пока шаг не выполнен, они обязательны к учёту
-> при **любой** правке `proguard-rules.pro`: файл читается R8 только при включённой
-> минификации, но готовить его нужно заранее.
+> **Пилот нашёл ДВА реальных дефекта конфигурации** — оба исправлены (§1.4.5).
+> Это подтверждает правило «пилот на одном устройстве до парка»: оба дефекта
+> проявились только на живом устройстве, статическая проверка их не видит.
+>
+> Ниже — требования к конфигурации, включая **два обязательных правила**,
+> без которых минификация ломает клиент (Paho и Retrofit).
 
-### 1.4.1. Требования к шагу включения
+### 1.4.1. Требования к конфигурации (обязательно к соблюдению)
 
 1. **`minifyEnabled true` + `shrinkResources true` — только в `buildTypes.release`.**
    В `debug` минификация остаётся выключенной: отладка на устройстве по стектрейсам
@@ -99,8 +104,9 @@
    «сходить на устройство» нельзя. Без этих атрибутов `RemoteLogger`, `ANRError`,
    `Log.getStackTraceString`, `e.printStackTrace()` дают нечитаемый стек.
    `-renamesourcefileattribute SourceFile` скрывает имя исходника, сохраняя строки.
+   **Проверено:** в `mapping.txt` номера строк присутствуют (`9:13:…:103:103`) — retrace рабочий.
 3. **`mapping.txt` обязан сохраняться** (`app/build/outputs/mapping/masterRelease/`):
-   CI-шаг **должен** класть его артефактом (ориентир — 90 дней). Порядок разбора
+   CI-шаг `Upload R8 mapping` кладёт его артефактом (90 дней). Порядок разбора
    инцидента: `retrace mapping.txt obfuscated-stacktrace.txt`. Артефакт **подлежит
    хранению рядом с релизом**, раскатанным на парк.
 4. **JSON-DTO обязаны сохранять имена.** DTO контура `/rest/**` лежат в
@@ -109,44 +115,67 @@
    обязательно; при добавлении DTO **вне** этого пакета (как `LocationTable.Location`
    в `@Body sendLocations`) — добавлять отдельное keep-правило.
    Иначе обфускация переименует геттеры, и сервер молча получит пустые поля.
+   **Проверено на пилоте:** `Configuration updated`, `DetailedInfo: data uploaded to server`.
 5. **AIDL и публичный API — keep.** `IMdmApi` (Stub/Proxy/DESCRIPTOR) и точки входа
    `lib`-модуля переименовывать нельзя: протокол Binder используется чужими процессами.
-6. **`lib` отдаёт consumer-правила.** Если минификация включается, `lib/consumer-rules.pro`
-   **должен** упаковываться в AAR (`consumerProguardFiles`). Сам `:lib` не минифицируется —
-   минификацию выполняет потребитель, и без этих правил его сборка сломает совместимость
-   с уже развёрнутым launcher.
+   **Проверено:** в `mapping.txt` `kz.qurity.mdm.IMdmApi -> kz.qurity.mdm.IMdmApi`
+   (имя сохранено), Stub/Proxy/_Parcel тоже.
+6. **`lib` отдаёт consumer-правила.** `lib/consumer-rules.pro` подключён через
+   `consumerProguardFiles` в `lib/build.gradle` и **упаковывается в AAR как
+   `proguard.txt`** (проверено: `tar -tf lib-release.aar` содержит `proguard.txt`).
+   Сам `:lib` не минифицируется — минификацию выполняет потребитель AAR, и без этих
+   правил его сборка сломает Binder-совместимость с уже развёрнутым launcher.
+   CI-шаг `Assemble lib (AAR) + verify consumer rules` падает, если файла нет
+   или в нём отсутствует keep для `IMdmApi`.
 7. **Файл правил: `proguard-android.txt`** (несёт `-dontoptimize`) — на первом шаге
    только shrink+obfuscate. Переход на `proguard-android-optimize.txt` — **отдельный,
-   более поздний шаг** с повторным прогоном полного цикла на устройстве.
+   более поздний шаг** с повторным прогоном полного цикла на устройстве (техдолг №31).
 8. **Библиотечные keep-правила не дублировать.** Проверять `proguard.txt` внутри
    AAR/jar (`tar -tf <aar>` / `tar -xf … META-INF/proguard/…`). Факт по проекту:
    consumer-правила **есть** у `glide` (`GlideModule`, `AppGlideModule{<init>}`, …),
-   `databinding-runtime`, `retrofit2`, `okhttp3`; **нет** у `jackson-databind`,
-   `okhttp3-integration` (Glide), `paho`, `zxing`. Дублирующие «на всякий случай»
-   правила не защищают, а запрещают R8 оптимизировать наш код.
+   `databinding-runtime`, `retrofit2`, `okhttp3`, `work-runtime`
+   (`-keep class * extends androidx.work.Worker` — поэтому наши воркеры сохранили имена!);
+   **нет** у `jackson-databind`, `okhttp3-integration` (Glide), `paho`, `zxing`.
+   Дублирующие «на всякий случай» правила не защищают, а запрещают R8 оптимизировать наш код.
 9. **`-dontwarn` — только осознанно**, с комментарием «почему». Заглушать предупреждения
    пачкой, чтобы «сборка прошла», запрещено: так маскируется реально вырезанный код.
+10. **R8 full mode вырезает generic-подписи** у НЕ сохранённых классов возвращаемых
+    типов (AGP 8+ включает full mode по умолчанию; `android.enableR8.fullMode` **не
+    задавать**). Это ломает Retrofit: `Call<T>` теряет тип, и `getGenericReturnType()`
+    возвращает «сырой» `Call` → `Unable to create call adapter`. Для сервисных
+    интерфейсов нужен **явный `-keep` с членами** и правила из актуального
+    `retrofit2.pro` (детали — §1.4.5, пункт «Retrofit»).
+11. **Рефлексию R8 не анализирует — нужен `-keep` целиком.** Если библиотека грузит
+    класс по имени (`Class.forName(<строка>)`), `keepnames` **недостаточно**: класс
+    должен сохраниться вместе с членами. Проверять отсутствие consumer-правил
+    у библиотеки (`paho` — нет) и добавлять `-keep` на весь рефлексивный пакет
+    (детали — §1.4.5, пункт «Paho»).
 
-### 1.4.2. Порядок проверки шага (после включения)
 
-Порядок обязателен — автотестов на клиентскую логику почти нет (3 unit + 1 instrumented),
+### 1.4.2. Порядок проверки (повторять при изменении правил)
+
+Порядок обязателен — автотестов на клиентскую логику почти нет (22 unit),
 поэтому единственная регрессионная сеть — сборка + прогон на устройстве.
 
 ```powershell
 cd qurity-mdm-android
 .\gradlew.bat :app:assembleMasterRelease          # R8: minify + shrinkResources
-.\gradlew.bat :app:testMasterReleaseUnitTest      # unit-тесты
+.\gradlew.bat :app:testMasterReleaseUnitTest      # 22 unit-теста
 .\gradlew.bat :lib:assembleRelease                # AAR + consumer-правила
 ```
 
 1. Сверить **все компоненты манифеста** с `mapping.txt` (activity/service/receiver/provider
    обязаны присутствовать как `<class> -> <class>`) — R8 не должен тронуть точки входа.
-2. Проверить `resources.txt`: среди «Unused resources» наших `res/` быть не должно,
-   кроме тех, что реально не используются.
-3. Размер APK и число dex — ориентир после включения: **≈4.76 MB, один `classes.dex`**
-   (до R8: 8.65 MB, два dex при `minSdk 16`). Значение измерено на локальной пробной
-   сборке (см. §1.4.5); при повторном включении — сравнить, а не доверять цифре.
-4. Прогнать полный цикл на **одном пилотном** устройстве: enrollment → sync конфигурации →
+   **(Кроме `activity-alias` — это запись манифеста, а не класс; в mapping её нет.)**
+   Проверено: **21 из 21** класса-компонента сохранили имена.
+2. Проверить `usage.txt` — какие классы/члены удалены; убедиться, что не вырезано
+   нужное (рефлексивно используемое).
+3. Размер APK и число dex — фактический ориентир: **4.79 MB, один `classes.dex`**
+   (до R8: 8.65 MB, два dex при `minSdk 16`). Сравнивать, а не доверять цифре.
+4. **Проверить dex на generic-подписи Retrofit** (регрессия, которую поймал пилот):
+   подстрока `Call<` в `classes.dex` должна присутствовать. Быстрее — открыть устройство
+   и убедиться, что в логах **нет** `Unable to create call adapter`.
+5. Прогнать полный цикл на **одном пилотном** устройстве: enrollment → sync конфигурации →
    push/команды → логи → локации → артефакты → очереди после ребута. Только после
    положительного результата — раскатка на парк.
 
@@ -156,10 +185,13 @@ cd qurity-mdm-android
   при единственном элементе правило не матчит ничего (проверено: правило-пустышка).
 - ❌ Ставить широкий `-keep class kz.qurity.** { *; }` «чтобы не падало» — это отключает
   и сжатие, и защиту кода (цель минификации теряется).
+- ❌ Убирать `-keep` для `org.eclipse.paho.client.mqttv3.logging.**` — MQTT перестанет
+  подключаться (`ExceptionInInitializerError` ⇒ парк остаётся без push). Разбор — §1.4.5.
+- ❌ Заменять `-keep interface ...ServerService` на `-keep,allowobfuscation` без
+  прогона: R8 full mode снова вырежет `Signature`, и Retrofit упадёт. Разбор — §1.4.5.
 - ❌ Включать `minifyEnabled` в `debug` или отключать минификацию ради «быстрой починки»
   без записи причины в этот файл и в `memory-bank/progress.md`.
-- ❌ Включать минификацию **сразу на парк** без прогона на одном пилотном устройстве:
-  конфигурация ранее не исполнялась ни разу, а автотестов на логику клиента почти нет.
+- ❌ Включать минификацию **сразу на парк** без прогона на одном пилотном устройстве.
 - ❌ Переходить на `proguard-android-optimize.txt` одновременно с другими изменениями:
   агрессивные inline/девиртуализация рядом с reflection (`SystemProperties`,
   `AppOpsManager.setMode`) выявляются только изолированным прогоном.
@@ -178,26 +210,95 @@ Kotlin-runtime уже присутствует в APK (транзитивно ч
 решение о версионировании публичного AIDL/AAR. Пилотная точка наименьшего риска при
 пересмотре — WorkManager-воркеры и `BackgroundRunner` (корутины + null-safety).
 
-### 1.4.5. Разбор находки: почему R8 не работал (2026-11-18)
+### 1.4.5. История и разбор дефектов (2026-11-18)
 
-Проведён аудит перед включением минификации (только чтение; пробные изменения откачены —
-включение отложено до пилота). Найдено:
+#### а) Почему R8 не работал до включения (аудит)
 
 | Факт | Значение | Вывод |
 |---|---|---|
 | `minifyEnabled` | `false` в `app.release`, `app.debug`, `lib.release` | R8 никогда не запускался |
 | `app/proguard-rules.pro:18` | `-keep class !kz.qurity.mdm.legacy.**{ *; }` | Ошибочно дважды: негатор `!` **исключает** имя из выборки (при единственном элементе правило не матчит ни один класс), а задуманное «keep всего, кроме legacy» **отключает** и сжатие, и защиту |
 | `app/proguard-rules.pro:19` | `-keep class kz.qurity.mdm.legacy.sdk.UpdateError` | **Мёртвое**: пакета `kz.qurity.mdm.legacy.**` нет (есть `launcher/util/LegacyUtils.java` — другой пакет) |
-| Файл правил | `proguard-android.txt` | Несёт `-dontoptimize` → даже при `minify=true` оптимизаций не было бы |
-| `SourceFile,LineNumberTable` | отсутствовали в правилах | Стектрейсы с киосков были бы нерасшифровываемыми |
+| Файл правил | `proguard-android.txt` | Несёт `-dontoptimize` → при `minify=true` оптимизаций нет (осознанно, техдолг №31) |
 
-**Пробная сборка** (локально: правила переписаны, собран release, затем изменения откачены):
-APK **8.65 → 4.76 MB**, **два dex → один**, все **34** компонента манифеста присутствуют в
-`mapping.txt`, **0** из 2345 удалённых `shrinkResources` ресурсов используются в коде.
-Вывод: конфигурация принципиально рабочая, но **прогона на устройстве не было** — отсюда
-решение «сначала пилот на одном устройстве».
+#### б) ДЕФЕКТ №1 — Paho MQTT (найден на устройстве)
 
-**Правило-ревью скиллом `r8-analyzer`** (только rule-level, без правки `settings.gradle`):
+**Симптом** (пилот `RF8N90KMN9J`): `ExceptionInInitializerError`, MQTT не поднимается:
+
+```
+java.lang.ExceptionInInitializerError
+    at org.eclipse.paho.android.service.f.k(SourceFile:247)
+Caused by: java.util.MissingResourceException: Error locating the logging class
+    at s7.c.a(SourceFile:21)
+```
+
+**Причина.** `org.eclipse.paho.client.mqttv3.logging.LoggerFactory` создаёт логгер
+**рефлексией**, беря имя класса из строки:
+
+```
+// javap -c LoggerFactory:
+static {}:  ldc "org/eclipse/paho/client/mqttv3/logging/JSR47Logger" → putstatic jsr47LoggerClassName
+getLogger(): Class.forName(jsr47LoggerClassName) → getMethod("initialise",…).invoke(…)
+```
+
+У Paho **нет consumer-правил** (`proguard.txt` внутри jar отсутствует — проверено).
+R8 видит в `JSR47Logger`/`Logger` только рефлексию ⇒ считает недостижимыми: в
+`mapping.txt` у обоих классов **нет ни одного члена** (`JSR47Logger -> s7.a`,
+`Logger -> s7.b`). Строка `Class.forName` осталась прежней ⇒ `ClassNotFoundException`
+⇒ `MissingResourceException` ⇒ `ExceptionInInitializerError` в `MqttAsyncClient.<clinit>`.
+
+**Исправление** (`app/proguard-rules.pro` §4): `-keep class org.eclipse.paho.client.mqttv3.logging.** { *; }`.
+`keepnames` здесь **недостаточно** — класс должен сохраниться целиком (имя + члены).
+
+**Подтверждение после фикса:** `MqttConnection Connecting {tcp://…:31000}` →
+`MQTT connection established` → `MqttConnection connect success!`
+
+#### в) ДЕФЕКТ №2 — Retrofit теряет generic-подпись `Call<T>`
+
+**Симптом**: все HTTP-вызовы падают локально — логи, detailed info, локации не уходят:
+
+```
+Unable to create call adapter for interface x7.b      ← x7.b = retrofit2.Call
+    for method a.g                                    ← a.g = ServerService.getServerConfig
+```
+
+**Причина.** Retrofit читает возвращаемый тип через `method.getGenericReturnType()`.
+У нашего интерфейса **вырезан атрибут `Signature`**: в `mapping.txt` у методов
+появляется `com.android.tools.r8.residualsignature` с типом **без generic** (`(…)Lx7/b;`).
+Замер напрямую:
+
+| Сборка | Строки `Call<` в dex |
+|---|---|
+| до R8 (production) | **есть** в каждом dex (`retrofit2/Call<L…`) |
+| после R8 (дефект) | **0** во всём dex |
+
+`DefaultCallAdapterFactory` принимает только `ParameterizedType`, «сырой» `Call` — нет.
+
+**Почему `-keepattributes Signature` в одиночку не помог:** `proguard-android.txt`
+**уже** содержит `Signature` (L24–31). Дело в другом: AGP 8+ включает **R8 full mode
+по умолчанию**, а он «strips generic signatures from return types if not kept».
+Retrofit **2.9.0** этих правил ещё не содержит; они появились в его `retrofit2.pro`
+позже (проверено по upstream). Дословно из актуального файла:
+
+```
+# With R8 full mode generic signatures are stripped for classes that are not kept.
+-keep,allowoptimization,allowshrinking,allowobfuscation class kotlin.coroutines.Continuation
+# R8 full mode strips generic signatures from return types if not kept.
+-if interface * { @retrofit2.http.* public *** *(...); }
+-keep,allowoptimization,allowshrinking,allowobfuscation class <3>
+-keep,allowoptimization,allowshrinking,allowobfuscation class retrofit2.Response
+```
+
+**Исправление** (`app/proguard-rules.pro` §7): продублированы три правила выше плюс
+`-keep interface kz.qurity.mdm.launcher.server.ServerService { *; }` **без**
+`allowobfuscation` (явный keep ⇒ R8 сохраняет generic-подписи методов).
+
+**Подтверждение после фикса:** в dex `Call<` присутствует, интерфейс в `mapping.txt`
+под своим именем; на устройстве **0** ошибок `call adapter`, логи уходят:
+`Remote logger: unsent items: 10 → 0` / `Logs are uploaded`.
+
+#### г) Правило-ревью скиллом `r8-analyzer`
+
 - `android.enableR8.fullMode=false` в `gradle.properties` **отсутствует** → full mode включён
   (AGP 8+ по умолчанию), ничего менять не нужно;
 - keep-правила для `AppGlideModule` / `GeneratedAppGlideModuleImpl` / `@GlideModule`
@@ -205,7 +306,23 @@ APK **8.65 → 4.76 MB**, **два dex → один**, все **34** компо�
   LibraryGlideModule implements AppliesOptions` (проверено `javap`), поэтому сгенерированный
   класс уже попадает под правило Glide `-keep class * extends AppGlideModule { <init>(...); }`.
 
-Эти выводы применять при включении шага (техдолг №29 в `progress.md`).
+#### д) Итог пилота
+
+| Проверка | Результат |
+|---|---|
+| APK | 8.65 → **4.79 MB**; два dex → **один** |
+| Компоненты манифеста | **21 из 21** класса сохранили имена (+`activity-alias` — не класс) |
+| Unit-тесты | **22/22** (`AccessibilityServiceHelper` 13, `FileAccessPolicy` 8, `Example` 1) |
+| Device Owner | сохранён (`dpm list-owners`: DeviceOwner, Affiliated) |
+| Конфигурация | `Configuration updated`, `updateRemoteLogConfig(): result=0` |
+| MQTT | `MQTT connection established`, `connect success!` |
+| Retrofit | **0** ошибок `call adapter`; логи/инфо/локации уходят на сервер |
+| Локации | `Network location update: lat=…, lon=…` → выгрузка |
+| `lib` AAR | `proguard.txt` упакован внутрь, содержит keep для `IMdmApi` |
+
+Единственное предупреждение — «Failed to reset password minimums» (Samsung
+`DevicePolicyManager` требует password quality ≥ 131072; `Utils.java:764` обрабатывает
+это как WARN). **Предсуществующее поведение, не связано с R8.**
 
 ---
 

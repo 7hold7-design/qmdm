@@ -27,6 +27,13 @@ android {
         targetSdkVersion 28
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+
+        // Правила, которые :lib отдаёт ПОТРЕБИТЕЛЮ AAR (сторонним приложениям).
+        // Сам :lib не минифицируется (см. buildTypes.release ниже) — минификацию
+        // выполняет приложение-потребитель, и именно ему нужны эти правила,
+        // иначе R8 переименует AIDL-контракт и публичный API, сломав Binder-совместимость
+        // с уже развёрнутым launcher. См. .clinerules/01-android-client.md §1.4.1 п.6.
+        consumerProguardFiles 'consumer-rules.pro'
     }
 
     buildTypes {

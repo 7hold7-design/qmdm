@@ -140,14 +140,63 @@ jobs:
       # ВАЖНО: модуль :lib — публикуемая AAR-библиотека (MDM API для сторонних
       # приложений), и :app от него НЕ зависит (settings.gradle: include ':app', ':lib').
       # Поэтому сборка одного :app его не проверяет — нужен отдельный шаг.
-      - name: Assemble lib (AAR)
+      #
+      # Проверка consumer-правил (R2, 2026-11-18): proguard.txt ОБЯЗАН лежать внутри
+      # AAR. Без него сборка приложения-потребителя с R8 переименует AIDL-контракт
+      # и публичный API, сломав Binder-совместимость с уже развёрнутым launcher
+      # (.clinerules/01-android-client.md §1.4.1 п.6). Шаг падает, если файла нет.
+      - name: Assemble lib (AAR) + verify consumer rules
         working-directory: qurity-mdm-android
-        run: ./gradlew :lib:assembleRelease --console=plain
+        run: |
+          ./gradlew :lib:assembleRelease --console=plain
+          AAR=$(ls lib/build/outputs/aar/lib-release.aar)
+          echo "AAR: $AAR"
+          unzip -l "$AAR" | grep -q 'proguard.txt' \
+            || { echo "::error::consumer-rules.pro не упакован в AAR (нет proguard.txt)"; exit 1; }
+          echo "consumer rules: OK"
+          unzip -p "$AAR" proguard.txt | grep -q 'kz.qurity.mdm.IMdmApi' \
+            || { echo "::error::proguard.txt не содержит keep для AIDL IMdmApi"; exit 1; }
 
-      # assembleMasterRelease запускает compileJava + lintVital (fatal) + упаковку APK.
-      - name: Assemble release (Java compile + lintVital + APK)
+      # assembleMasterRelease запускает compileJava + lintVital (fatal) + R8 (minify
+      # + shrinkResources) + упаковку APK.
+      - name: Assemble release (Java compile + lintVital + R8 + APK)
         working-directory: qurity-mdm-android
         run: ./gradlew :app:assembleMasterRelease --console=plain
+
+      # Минификация release включена 2026-11-18 (после пилота на одном устройстве).
+      # Размер APK и число dex — регрессионный ориентир: R8 даёт ≈4.8 MB и 1 dex
+      # (до включения: 8.65 MB, 2 dex). Значения печатаются, а не проверяются
+      # жёстко, потому что размер зависит от состава зависимостей.
+      - name: Report APK size and dex count
+        working-directory: qurity-mdm-android
+        run: |
+          APK=app/build/outputs/apk/master/release/app-master-release.apk
+          ls -lh "$APK"
+          echo "APK size (bytes): $(stat -c%s "$APK")"
+          echo "dex files in APK: $(unzip -l "$APK" | grep -c 'classes.*\.dex')"
+
+      # mapping.txt — обязательный артефакт разбора инцидентов с киосков:
+      #   retrace app-master-release-mapping.txt obfuscated-stacktrace.txt
+      # Без него стектрейсы с парка нечитаемы (SourceFile,LineNumberTable сохранены,
+      # имена скрыты -renamesourcefileattribute SourceFile). См. §1.4.1 п.3.
+      # mapping.txt содержит соответствия оригинальным именам — публиковать
+      # в открытых источниках нельзя, только как артефакт сборки.
+      - name: Upload R8 mapping (retrace artifacts)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-r8-mapping
+          path: |
+            qurity-mdm-android/app/build/outputs/mapping/masterRelease/mapping.txt
+            qurity-mdm-android/app/build/outputs/mapping/masterRelease/usage.txt
+          retention-days: 90
+          if-no-files-found: warn
+
+      # Unit-тесты клиента (3 шт.: AccessibilityServiceHelper × 13 кейсов и др.).
+      # Запускаются отдельно от assemble: тесты не входят в сборку APK.
+      - name: Unit tests (Android)
+        working-directory: qurity-mdm-android
+        run: ./gradlew :app:testMasterReleaseUnitTest --console=plain
 
       # Полный Android Lint — БЛОКИРУЮЩИЙ (техдолг №18 закрыт 2026-11-13).
       #
