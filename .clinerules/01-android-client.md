@@ -514,6 +514,55 @@ Retrofit **2.9.0** этих правил ещё не содержит; они п
 
 ---
 
+## 1.6. Форк и лицензии: где чей код (2026-11-18)
+
+> **Контекст.** Android-клиент — форк Headwind MDM, а внутри него лежит **vendored-форк
+> Eclipse Paho**. В одном Java-пакете `org.eclipse.paho.android.service` соседствуют
+> **три правообладателя и две лицензии**. Без явного правила при следующем обновлении
+> легко перелицензировать чужой код (или потерять обязательное уведомление).
+
+### 1.6.1. Правило одной строкой
+
+**Apache-шапка «Qurity MDM» ставится только на наши файлы. Чужие лицензии не перекрываются.**
+
+| Код | Лицензия | Что можно | Что нельзя |
+|---|---|---|---|
+| Наш код (`kz.qurity.*`) | Apache-2.0, `Copyright (C) 2026 Qurity MDM` | шапка Qurity | — |
+| Форк Headwind MDM (Apache-2.0) | Apache-2.0, `Copyright (C) 2019 Headwind Solutions LLC` **сохраняется** | добавить строку `Modified by Qurity MDM` | **заменять** copyright Headwind на свой |
+| Форк Eclipse Paho (`org.eclipse.paho.*`) | **EPL-1.0 / EDL-1.0**, IBM | добавить `Modified by Qurity MDM` | **ставить** Apache-шапку Qurity; удалять заголовок IBM |
+| `com.github.anrwatchdog` | **MIT**, Salomon BRYS | MIT-уведомление | ставить copyright Qurity / Apache-шапку |
+
+### 1.6.2. Почему это не «бюрократия», а конкретные риски
+
+1. **Apache-2.0 §4(b)** требует: *«You must cause any modified files to carry prominent
+   notices stating that You changed the files»*. Файлы Headwind у нас **все изменены** —
+   проверено: файлов с оригинальным брендингом upstream (`h-mdm.com`) в `app/src`+`lib/src`
+   **0**, с нашим (`qurity.kz`) — **88**. Значит строка `Modified by Qurity MDM` обязана
+   быть в каждом, где стоит copyright Headwind.
+2. **EPL-1.0 §3** требует того же для производных работ. У Paho-файлов **нельзя**
+   заменить заголовок IBM на Apache: так произведение становится «перелицензированным»,
+   что неверно. Поэтому §1.4 «Что нельзя делать» и R8-правила Paho-пакета — не
+   взаимоисключающие: код остаётся под EPL, а keep-правило в `proguard-rules.pro` — это
+   сборочная настройка, а не лицензионный акт.
+3. **MIT** требует сохранять уведомление об авторстве: `ANRError.java` его **терял**
+   (в соседнем `ANRWatchDog.java` оно есть) — исправлено, добавлено MIT-уведомление.
+
+### 1.6.3. Где искать правду по конкретному файлу
+
+| Вопрос | Где ответ |
+|---|---|
+| Чей это код в MQTT-стеке, что патчили, что pristine | `app/src/main/java/org/eclipse/paho/android/service/FORK-NOTES.md` |
+| Атрибуция лицензий (Paho EPL, ANRWatchDog MIT, форк Headwind) | `qurity-mdm-android/NOTICE` |
+| Общая лицензия проекта (наши файлы) | `qurity-mdm-android/LICENSE` (Apache-2.0) |
+
+### 1.6.4. Правило при правке чужого файла
+
+Добавляя изменения в файл с чужой шапкой (EPL или Apache-Headwind), **сначала** убедиться,
+что в шапке есть строка `Modified by Qurity MDM … (see NOTICE)`; если её нет — добавить
+её **в том же изменении**. Это же требование действует для XML/AIDL.
+
+---
+
 ## 2. Правила кода (Java, Android)
 
 1. **Совместимость:** Java 8 (`sourceCompatibility = VERSION_1_8`), `minSdk 16`.
@@ -617,3 +666,7 @@ Retrofit **2.9.0** этих правил ещё не содержит; они п
       полный прогон на пилотном устройстве — только для шага **включения** минификации.
 - [ ] При правке экспортированного `PluginApiService`/AIDL — проверка владельца пакета
       сохранена (`PluginApiAccessPolicy`, §1.4.5 «ж»), тесты политики проходят.
+- [ ] Лицензии не нарушены (§1.6): в новом файле — шапка Qurity (Apache-2.0);
+      в чужом файле с чужой лицензией (Paho EPL, ANRWatchDog MIT) — Apache-шапка **не**
+      поставлена, оригинальный copyright сохранён, при наличии правок — строка
+      `Modified by Qurity MDM … (see NOTICE)`; атрибуция в `NOTICE` обновлена.

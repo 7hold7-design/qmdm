@@ -12,6 +12,9 @@
  *
  *   Contributors:
  *     James Sutton - Removing SQL Injection vunerability (bug 467378)
+ *
+ * Modified by Qurity MDM: Direct Boot support, ping scheduling (Alarm/Worker),
+ * remote logging and other changes for Qurity MDM (see NOTICE).
  */
 package org.eclipse.paho.android.service;
 

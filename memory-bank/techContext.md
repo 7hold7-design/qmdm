@@ -33,7 +33,7 @@
 | Сеть | **Retrofit 2.9.0** + OkHttp 4.12.0, конвертер Jackson |
 | JSON | Jackson (core/annotations/databind 2.9.4) |
 | Фоновые задачи | **androidx.work (WorkManager) 2.9.0** (on-demand init; в Direct Boot стартует после разблокировки) |
-| MQTT | `org.eclipse.paho.client.mqttv3` 1.2.0 |
+| MQTT | `org.eclipse.paho.client.mqttv3` 1.2.0 (клиент) / **1.2.5** (backend). В клиенте — **vendored-форк** `org.eclipse.paho.android.service` (16 файлов, **EPL-1.0/EDL-1.0**, не Apache-2.0): Direct Boot, `WorkerPingSender`, `PingDeathDetector`. Паспорт форка — `app/src/main/java/org/eclipse/paho/android/service/FORK-NOTES.md`; атрибуция — `NOTICE`; правила лицензий — `.clinerules/01-android-client.md` §1.6; техдолг №34 (апгрейд до 1.2.5, триггер — включение TLS) |
 | Прочее | **Glide 4.16.0** (загрузка изображений), ZXing 4.3.0 (QR), commons-io, JAX-B |
 | Библиотека для сторонних приложений | модуль `lib/` (AAR, MDM API, namespace `kz.qurity.mdm`) |
 | **Минификация release** | ✅ **ВКЛЮЧЕНА (shrink+obfuscate+optimize) 2026-11-18, проверена на устройстве** (`RF8N90KMN9J`): `minifyEnabled true` + `shrinkResources true` + `proguard-android-optimize.txt` в `buildTypes.release`. APK **8.65 → 4.44 MB**, dex **4426 → 3262 KB**, 1 dex. Дефекты, найденные пилотом (Paho MQTT, Retrofit `Call<T>`), исправлены; разбор — `.clinerules/01-android-client.md` §1.4.5. Обновление на устройство — `adb install -r` (техдолг №32 закрыт) |

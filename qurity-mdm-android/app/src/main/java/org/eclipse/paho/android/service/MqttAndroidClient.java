@@ -13,6 +13,9 @@
  *   Ian Craggs - Per subscription message handlers bug 466579
  *   Ian Craggs - ack control (bug 472172)
  *   
+ *
+ * Modified by Qurity MDM: Direct Boot support, ping scheduling (Alarm/Worker),
+ * remote logging and other changes for Qurity MDM (see NOTICE).
  */
 package org.eclipse.paho.android.service;
 

@@ -9,6 +9,9 @@
  *    http://www.eclipse.org/legal/epl-v10.html
  * and the Eclipse Distribution License is available at 
  *   http://www.eclipse.org/org/documents/edl-v10.php.
+ *
+ * Modified by Qurity MDM: Direct Boot support, ping scheduling (Alarm/Worker),
+ * remote logging and other changes for Qurity MDM (see NOTICE).
  */
 package org.eclipse.paho.android.service;
 
