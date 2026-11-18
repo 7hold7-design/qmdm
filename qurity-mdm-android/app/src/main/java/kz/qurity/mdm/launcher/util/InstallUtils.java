@@ -3,6 +3,7 @@
  * https://qurity.kz
  *
  * Copyright (C) 2019 Headwind Solutions LLC (http://h-sms.com)
+ * Modified by Qurity MDM: rebranded and modified for Qurity MDM (see NOTICE).
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
