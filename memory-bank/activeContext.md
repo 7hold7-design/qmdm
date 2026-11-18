@@ -32,7 +32,8 @@
 | XML | `separator_line.xml`, `activity_lock.xml`, `data_extraction_rules.xml` | **3** | шапка Qurity (комментарий **после** `<?xml?>`) |
 | — | чужие/EPL-pristine/уже с MIT | 9 | не тронуты |
 
-Итого правок: **129 файлов** (125 Java/AIDL + 3 XML + `NOTICE`/`FORK-NOTES.md`).
+Итого правок: **131 файл в 4 коммитах** — 126 Java/AIDL (40 наших + 81 Headwind + 5 Paho)
++ 3 XML + `NOTICE` + новый `FORK-NOTES.md`.
 
 **Отдельная находка (не придирка):** `ANRError.java` из MIT-библиотеки ANRWatchDog
 **терял уведомление об авторстве**, хотя в соседнем `ANRWatchDog.java` оно есть. Добавлено
@@ -60,9 +61,22 @@ Paho-файлы остаются под **EPL-1.0/EDL-1.0** (IBM), ANRWatchDog �
 31 error**, из них `MissingTranslation` — **24**, `Range` — **7** (все в
 `DatabaseMessageStore.java`). Комментарий **верен**, правка не требовалась.
 
-**Валидация:** штамповка выполнена скриптом (`temp/lic/stamp-headers.ps1`, в `.gitignore`)
-с dry-run-сверкой; кодировки проверены — **UTF-8 без BOM + CRLF** сохранены в правленых
-файлах. Сборка/тесты/lint — ниже (§ «Валидация»).
+**Валидация (после всех правок):** сборка `:app:assembleMasterRelease` → **EXIT=0**, APK
+**4.44 MB** (не изменился — комментарии в байткод не попадают); тесты
+`:app:testMasterReleaseUnitTest` → **32/32, failures=0, errors=0**; `:app:lintMasterRelease`
+→ **EXIT=0** (baseline не сдвинулся). Штамповка выполнялась скриптом
+(`temp/lic/stamp-headers.ps1`, каталог в `.gitignore`) с **dry-run-сверкой** категорий до
+записи; кодировки проверены — **UTF-8 без BOM + CRLF** сохранены во всех правленых файлах
+(это важно: PowerShell 5.1 портит кодировку при прямой записи).
+
+**Коммиты (раздельно — юридическая ценность отделена от массовых пометок):**
+
+| # | Коммит | Состав |
+|---|---|---|
+| 1 | `5bffdb5` | `NOTICE` + новый `FORK-NOTES.md` |
+| 2 | `5e6e2f6` | наши файлы: 40 Java/AIDL + 3 XML (в т.ч. `ANRError.java` — MIT) |
+| 3 | `70e730c` | 81 Headwind-файл — строка `Modified by Qurity MDM` |
+| 4 | `2d8ac83` | 5 EPL-файлов Paho + §1.6 правил + техдолг №34 + Memory Bank |
 
 ---
 
