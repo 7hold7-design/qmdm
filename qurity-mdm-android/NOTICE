@@ -8,3 +8,85 @@ Headwind MDM: Open Source Android Mobile Device Management Software
 Project website: https://h-mdm.com
 
 (c) 2019 Headwind Solutions LLC (http://www.h-sms.com)
+
+
+-------------------------------------------------------------------------
+Qurity MDM (fork of Headwind MDM)
+-------------------------------------------------------------------------
+
+Qurity MDM: Open Source Android Mobile Device Management Software
+Project website: https://qurity.kz
+
+(c) 2026 Qurity MDM
+
+This product is a modified fork of Headwind MDM. Files carrying the
+"Qurity MDM" header are distributed under the Apache License, Version 2.0
+and have been changed; the original copyright notice of Headwind Solutions
+LLC is preserved in every such file, as required by section 4 of the
+Apache License, Version 2.0.
+
+The complete list of files changed by Qurity MDM within the vendored
+MQTT stack is maintained in:
+    app/src/main/java/org/eclipse/paho/android/service/FORK-NOTES.md
+
+
+-------------------------------------------------------------------------
+Eclipse Paho MQTT Android Service (vendored, modified)
+-------------------------------------------------------------------------
+
+The sources under
+    app/src/main/java/org/eclipse/paho/android/service/
+and the "org.eclipse.paho" artifacts bundled with this application are a
+modified copy of the Eclipse Paho MQTT Android Service.
+
+    Copyright (c) 1999, 2014, 2016 IBM Corp.
+    Copyright (c) 2009, 2010 Eurotech Ltd.
+
+    All rights reserved. This program and the accompanying materials
+    are made available under the terms of the Eclipse Public License v1.0
+    and Eclipse Distribution License v1.0 which accompany this distribution.
+
+    The Eclipse Public License is available at
+       http://www.eclipse.org/legal/epl-v10.html
+    and the Eclipse Distribution License is available at
+       http://www.eclipse.org/org/documents/edl-v10.php.
+
+NOTE: these files are NOT licensed under the Apache License, Version 2.0.
+They remain under the Eclipse Public License v1.0 / Eclipse Distribution
+License v1.0, and the original copyright notices are preserved. Qurity MDM
+has modified some of them (Android Direct Boot support, ping scheduling,
+remote logging); the affected files are marked "Modified by Qurity MDM"
+and listed in FORK-NOTES.md.
+
+
+-------------------------------------------------------------------------
+ANRWatchDog
+-------------------------------------------------------------------------
+
+Files under
+    app/src/main/java/com/github/anrwatchdog/
+
+are a copy of the ANRWatchDog library and are licensed under the MIT
+License:
+
+    The MIT License (MIT)
+
+    Copyright (c) 2016 Salomon BRYS
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy of
+    this software and associated documentation files (the "Software"), to deal in
+    the Software without restriction, including without limitation the rights to
+    use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+    the Software, and to permit persons to whom the Software is furnished to do so,
+    subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+    FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+    COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+    IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+    CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
