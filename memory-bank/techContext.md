@@ -36,7 +36,7 @@
 | MQTT | `org.eclipse.paho.client.mqttv3` 1.2.0 |
 | Прочее | **Glide 4.16.0** (загрузка изображений), ZXing 4.3.0 (QR), commons-io, JAX-B |
 | Библиотека для сторонних приложений | модуль `lib/` (AAR, MDM API, namespace `kz.qurity.mdm`) |
-| **Минификация release** | ✅ **ВКЛЮЧЕНА (shrink+obfuscate+optimize) 2026-11-18, проверена на пилоте** (`RF8N90KMN9J`): `minifyEnabled true` + `shrinkResources true` + `proguard-android-optimize.txt` в `buildTypes.release`. APK **8.65 → 4.44 MB**, dex **4426 → 3262 KB**, 1 dex. Дефекты, найденные пилотом (Paho MQTT, Retrofit `Call<T>`), исправлены; разбор — `.clinerules/01-android-client.md` §1.4.5. Раскатка на парк — техдолг №32 |
+| **Минификация release** | ✅ **ВКЛЮЧЕНА (shrink+obfuscate+optimize) 2026-11-18, проверена на устройстве** (`RF8N90KMN9J`): `minifyEnabled true` + `shrinkResources true` + `proguard-android-optimize.txt` в `buildTypes.release`. APK **8.65 → 4.44 MB**, dex **4426 → 3262 KB**, 1 dex. Дефекты, найденные пилотом (Paho MQTT, Retrofit `Call<T>`), исправлены; разбор — `.clinerules/01-android-client.md` §1.4.5. Обновление на устройство — `adb install -r` (техдолг №32 закрыт) |
 
 ### 1.3. Frontend (`frontend/`)
 
@@ -85,7 +85,7 @@
 1. **«Совместимость с развёрнутым парком» больше не аргумент.** Если для лучшего решения
    требуется новое поведение — его можно вводить; старые устройства не сломаются, потому что
    их нет. Раньше на этом основании **отклонялись** рабочие решения
-   (см. техдолги №30/№33 в `progress.md`).
+   (см. техдолги №30/№33 в `progress.md` — **оба закрыты**).
 2. **Переподписание клиента и сторонних приложений — выполнимо.** Плагины на тестовом
    устройстве подписаны **другими** ключами, чем лаунчер (`6792d5a8…`/`ec33ae88…` против
    `c8a2e9bc…`), но так как парка нет — их можно переподписать и переустановить.

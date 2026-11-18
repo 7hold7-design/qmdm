@@ -214,28 +214,39 @@ public class QurityMDM {
             mdmConnected = true;
 
             Bundle data = null;
+            boolean authRequired = false;
             try {
                 version = mdmService.getVersion();
                 if (version > MDMService.INITIAL_VERSION && apiKey != null) {
                     data = mdmService.queryConfig(apiKey);
                 } else {
+                    // Без ключа конфигурацию отдаёт только процессу самого лаунчера
+                    // (техдолг №33). Стороннему приложению launcher вернёт null —
+                    // это не сбой, а требование вызвать setApiKey().
                     data = mdmService.queryConfig();
+                    authRequired = (data == null);
                 }
 
-                // NPE can be here! queryConfig() may return null if Qurity MDM
-                // is not configured. Not sure how to handle this, though
-                serverHost = data.getString(MDMService.KEY_SERVER_HOST);
-                secondaryServerHost = data.getString(MDMService.KEY_SECONDARY_SERVER_HOST);
-                serverPath = data.getString(MDMService.KEY_SERVER_PATH);
-                deviceId = data.getString(MDMService.KEY_DEVICE_ID);
-                custom1 = data.getString(MDMService.KEY_CUSTOM_1);
-                custom2 = data.getString(MDMService.KEY_CUSTOM_2);
-                custom3 = data.getString(MDMService.KEY_CUSTOM_3);
-                // null / false values for older launcher API versions or wrong API key
-                isManaged = data.getBoolean(MDMService.KEY_IS_MANAGED);
-                isKiosk = data.getBoolean(MDMService.KEY_IS_KIOSK);
-                imei = data.getString(MDMService.KEY_IMEI);
-                serial = data.getString(MDMService.KEY_SERIAL);
+                if (data == null) {
+                    if (authRequired) {
+                        android.util.Log.w(Const.LOG_TAG, "Qurity MDM configuration requires an API key. "
+                                + "Call QurityMDM.setApiKey(\"<key>\") before connect(): unauthenticated "
+                                + "queryConfig() is available to the launcher process only.");
+                    }
+                } else {
+                    serverHost = data.getString(MDMService.KEY_SERVER_HOST);
+                    secondaryServerHost = data.getString(MDMService.KEY_SECONDARY_SERVER_HOST);
+                    serverPath = data.getString(MDMService.KEY_SERVER_PATH);
+                    deviceId = data.getString(MDMService.KEY_DEVICE_ID);
+                    custom1 = data.getString(MDMService.KEY_CUSTOM_1);
+                    custom2 = data.getString(MDMService.KEY_CUSTOM_2);
+                    custom3 = data.getString(MDMService.KEY_CUSTOM_3);
+                    // null / false values for older launcher API versions or wrong API key
+                    isManaged = data.getBoolean(MDMService.KEY_IS_MANAGED);
+                    isKiosk = data.getBoolean(MDMService.KEY_IS_KIOSK);
+                    imei = data.getString(MDMService.KEY_IMEI);
+                    serial = data.getString(MDMService.KEY_SERIAL);
+                }
             } catch (MDMException e) {
                 e.printStackTrace();
             }

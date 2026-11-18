@@ -5,7 +5,11 @@ package kz.qurity.mdm;
 
 interface IMdmApi {
     /**
-     * Get the MDM configuration (non-privileged, no sensitive info)
+     * Get the MDM configuration (non-privileged, no sensitive info).
+     *
+     * NOTE: available to the launcher process only (technical debt #33).
+     * External apps must use queryPrivilegedConfig(apiKey). Returns null
+     * when the caller is not allowed.
      */
     Bundle queryConfig();
 

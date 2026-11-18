@@ -80,6 +80,21 @@ public class PluginApiAccessPolicyTest {
     }
 
     @Test
+    public void queryConfigAllowedForOwnProcessOnly() {
+        // Техдолг №33: queryConfig() без ключа закрыт для сторонних приложений.
+        // Доступен только своему процессу (включая приложения с тем же sharedUserId).
+        assertTrue(PluginApiAccessPolicy.canCallQueryConfig(OWN_UID, OWN_UID));
+    }
+
+    @Test
+    public void queryConfigRejectedForForeignProcess() {
+        // Внешнее приложение обязано использовать queryPrivilegedConfig(apiKey).
+        assertFalse(PluginApiAccessPolicy.canCallQueryConfig(CALLER_UID, OWN_UID));
+        assertFalse(PluginApiAccessPolicy.canCallQueryConfig(0, OWN_UID));   // system uid
+        assertFalse(PluginApiAccessPolicy.canCallQueryConfig(1000, OWN_UID)); // system
+    }
+
+    @Test
     public void isCaseSensitive() {
         // Имена пакетов в Android регистрозависимы: «похожее» имя — не своё.
         assertFalse(PluginApiAccessPolicy.ownsPackage(

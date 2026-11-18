@@ -31,6 +31,10 @@ package kz.qurity.mdm.launcher.util;
  * компонент остаётся публичным (так задумано SDK), но распоряжаться чужим именем
  * больше нельзя.
  *
+ * <p><b>Отдельный случай — чтение конфигурации без ключа</b> ({@code queryConfig()},
+ * техдолг №33): там нет ни {@code packageId}, ни ключа, поэтому проверяется сама
+ * идентичность вызывающего — {@link #canCallQueryConfig(int, int)}.
+ *
  * <p>Логика вынесена в чистые функции (паттерн {@code FileAccessPolicy}), чтобы
  * проверяться unit-тестами без Android-runtime.
  */
@@ -62,6 +66,29 @@ public final class PluginApiAccessPolicy {
             return true;
         }
         return packageOwnedByCallerUid;
+    }
+
+    /**
+     * Разрешено ли читать конфигурацию MDM <b>без ключа</b>
+     * ({@code queryConfig()}, техдолг №33).
+     *
+     * <p><b>Почему это отдельная проверка.</b> У {@code queryConfig()} нет аргумента-ключа,
+     * поэтому проверить вызывающего «по секрету» невозможно — остаётся только его
+     * идентичность. Раньше метод отдавал любому приложению URL сервера, device ID и флаги
+     * (киоск/менеджмент); это не секреты, но и не публичные данные: по ним видно
+     * принадлежность устройства к MDM и адрес управляющего сервера.
+     *
+     * <p><b>Решение.</b> Без ключа конфигурацию читает только наш же процесс
+     * ({@code callingUid == ownUid}). Приложение, объявившее тот же
+     * {@code android:sharedUserId} и подписанное нашим ключом, попадает в тот же UID —
+     * для него доступ сохраняется (это и есть «семейный» доступ).
+     *
+     * <p><b>Аутентифицированный путь остался один:</b> {@code queryPrivilegedConfig(apiKey)} —
+     * те же поля плюс IMEI/serial при верном ключе. Потребителям SDK нужно задать ключ
+     * ({@code QurityMDM.setApiKey}).
+     */
+    public static boolean canCallQueryConfig(int callingUid, int ownUid) {
+        return callingUid == ownUid;
     }
 
     /**

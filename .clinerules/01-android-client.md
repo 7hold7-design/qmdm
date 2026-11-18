@@ -447,11 +447,44 @@ Retrofit **2.9.0** этих правил ещё не содержит; они п
 потребителей **невидима**. Проверено также, что внешние вызовы идут именно через `lib`,
 а не через прямой `IMdmApi`.
 
-**Что осталось:** `queryConfig()` по-прежнему отдаёт несекретную конфигурацию любому
-приложению (URL сервера, device ID, флаги), а `queryPrivilegedConfig(apiKey)` — IMEI/serial
-по ключу. Это исходный дизайн HMDM. **Закрыть его можно прямо сейчас** — парка нет,
-достаточно переподписать/обновить плагины на тестовом устройстве; **решение владельца**
-(техдолг №33).
+**Что осталось:** `queryPrivilegedConfig(apiKey)` — единственный аутентифицированный путь
+(отдаёт IMEI/serial при верном ключе). Чтение **без ключа** (`queryConfig()`) **закрыто
+2026-11-18** (техдолг №33): доступно только своему процессу, внешним потребителям — `null`
+и запись в лог с требованием использовать `queryPrivilegedConfig(apiKey)`.
+
+#### з) Техдолг №33 — `queryConfig()` закрыт, потому что им никто не пользуется
+
+**Сделано 2026-11-18.** Перед закрытием проверено, **используется ли метод вообще** —
+не по документации, а по факту:
+
+| Проверка | Результат |
+|---|---|
+| dex приложений на устройстве (`kz.qurity.shumomer`, `kz.qurity.qinfonit`, `kz.qrity.m3` — APK скачаны, строки искались в dex) | **нет** ни одного вхождения `IMdmApi`, `MDMService`, `QurityMDM`, `queryConfig`, `queryPrivilegedConfig`, `queryAppPreference`, `SERVER_HOST`, `MDMException` |
+| наш `app` | единственная ссылка на `IMdmApi` — **серверная** сторона (`PluginApiService`), потребителей нет |
+| SDK (`lib`) | `queryConfig()` без ключа вызывается **только** как fallback при `apiKey == null`; основной путь — `queryConfig(apiKey)` → `queryPrivilegedConfig(apiKey)` |
+
+Вывод: **живых потребителей нет**, закрытие ничего не ломает.
+
+**Что сделано:**
+
+1. `PluginApiAccessPolicy.canCallQueryConfig(callingUid, ownUid)` — доступ к чтению
+   без ключа только для **своего** UID (включая приложения с тем же `sharedUserId`
+   и нашей подписью). Это единственная возможная проверка: у метода нет ни `packageId`,
+   ни ключа — то есть нет параметра, по которому можно аутентифицировать вызывающего.
+2. `PluginApiService.queryConfig()` возвращает `null` чужому процессу и пишет `WARN`
+   с подсказкой «используйте `queryPrivilegedConfig(apiKey)`».
+3. **AIDL-метод не удалён** — удаление изменило бы Binder-транзакцию (`TRANSACTION_queryConfig`),
+   то есть сломало бы совместимость уже собранных AAR у потребителей.
+4. `lib` сделан **null-safe**: раньше в `QurityMDM.onMDMConnected()` стоял признанный
+   NPE-риск (комментарий «NPE can be here!»), теперь `null` обрабатывается и в лог
+   пишется понятная причина.
+
+**Тесты:** политика **8 → 10** (`queryConfigAllowedForOwnProcessOnly`,
+`queryConfigRejectedForForeignProcess`), всего **32/32**.
+
+**Пилот (`RF8N90KMN9J`):** `0` FATAL, `0` `call adapter`, `0` отказов политики
+(плагины не зовут AIDL — ожидаемо), MQTT `connect success!`, `Configuration updated`,
+`Serial number: RF8N90KMN9J`, `Logs are uploaded`, локации уходят, Device Owner сохранён.
 
 ---
 

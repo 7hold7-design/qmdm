@@ -71,11 +71,11 @@ public class PluginApiService extends Service {
         /**
          * Проверка, что вызов действует от имени «своего» пакета (техдолг №30).
          *
-         * <p>Сервис экспортирован (так задумано SDK: плагины подключаются неявным
-         * интентом с {@code setPackage(Const.PACKAGE)}) и подписаны они другими
-         * сертификатами — поэтому {@code protectionLevel="signature"} отсечёт парк.
-         * Зато {@code packageId} приходит аргументом, и без проверки любое приложение
-         * могло писать настройки за другое. Легитимные потребители передают
+         * <p>Сервис экспортирован (так задумано SDK: приложения подключаются неявным
+         * интентом с {@code setPackage(Const.PACKAGE)}), а подписи у сторонних
+         * потребителей свои — поэтому {@code protectionLevel="signature"} отсечёт их
+         * молча. Зато {@code packageId} приходит аргументом, и без проверки любое
+         * приложение могло писать настройки за другое. Легитимные потребители передают
          * {@code context.getPackageName()}, так что проверка для них невидима.
          */
         private boolean mayActFor(String packageId, String method) {
@@ -101,8 +101,22 @@ public class PluginApiService extends Service {
             return 113;
         }
 
+        /**
+         * Чтение конфигурации <b>без ключа</b> (техдолг №33).
+         *
+         * <p>Закрыт для сторонних приложений: метод отдавал URL сервера, device ID
+         * и флаги киоска/менеджмента кому угодно. Теперь — только нашему процессу
+         * (в т.ч. приложениям с тем же {@code sharedUserId} и подписью), а внешним
+         * потребителям остаётся аутентифицированный {@link #queryPrivilegedConfig(String)}.
+         */
         @Override
         public Bundle queryConfig() {
+            final int callingUid = Binder.getCallingUid();
+            if (!PluginApiAccessPolicy.canCallQueryConfig(callingUid, Process.myUid())) {
+                Log.w(Const.LOG_TAG, "PluginApiService.queryConfig rejected: caller uid "
+                        + callingUid + " must use queryPrivilegedConfig(apiKey)");
+                return null;
+            }
             return queryPrivilegedConfig(null);
         }
 

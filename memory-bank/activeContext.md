@@ -3,9 +3,62 @@
 > Живой документ. **Обновляется при каждой смене задачи.**
 > Отвечает на вопросы: что делаем прямо сейчас, какие решения приняты, что дальше.
 
-**Последнее обновление:** 2026-11-18 (§0.0.66 — **уточнён контекст стенда: парка устройств НЕТ**, в работе **одно тестовое** (`RF8N90KMN9J`), обновления клиентской и серверной части разрешены (канон — `techContext.md` §3.0); это **сняло блокеры**: техдолг **№32** стал необязательной проверкой автообновления по панели, **№33** — **разблокирован** (парка нет ⇒ переподписать 3 плагина выполнимо). Ранее: §0.0.65 — **техдолги №30 и №31 закрыты**: (1) **№31** — release переведён на `proguard-android-optimize.txt`, оптимизации R8 включены: APK **4.79 → 4.44 MB**, dex **4426 → 3262 KB (−26 %)**, активного `-dontoptimize` нет, пилот на `RF8N90KMN9J` — **0 FATAL**, reflection-пути работают; (2) **№30** — в `PluginApiService` добавлена проверка владельца пакета (`util/PluginApiAccessPolicy` + `Binder.getCallingUid()`/`getPackagesForUid`), закрыта реальная уязвимость «запись настроек за другое приложение»; `protectionLevel="signature"`/permission **не применены** — на парке подписи плагинов разные (`6792d5a8…`/`ec33ae88…` против лаунчера `c8a2e9bc…`), это отсекло бы парк; тесты **30/30**. Ранее: §0.0.64 — **R8 включён и проверен на пилоте**: APK **8.65 → 4.79 MB**, пилот нашёл **два реальных дефекта** — **Paho MQTT** (рефлексия ⇒ `ExceptionInInitializerError`) и **Retrofit** (R8 full mode вырезал `Call<T>` ⇒ `Unable to create call adapter`), оба исправлены. Ранее: §0.0.63 — 9 агент-скиллов, правила `00–04`, мёртвый конфиг R8; **Kotlin — осознанно не переводим**. Ранее: §0.0.62 — гигиена репозитория + UI-модернизация (`<dialog>`, IME-safe Enter, скроллбар).
+**Последнее обновление:** 2026-11-18 (§0.0.67 — **техдолги №32 и №33 закрыты** (решение владельца): №32 — обновление APK на тестовое устройство через **`adb install -r`**; №33 — **`queryConfig()` закрыт** (доступен только своему процессу, внешним — `queryPrivilegedConfig(apiKey)`), при этом **доказано фактами**, что им никто не пользуется (в dex всех трёх приложений на устройстве нет ссылок на AIDL/`lib`); `lib` стал null-safe; тесты **32/32**, пилот — 0 FATAL. Ранее: §0.0.66 — парка устройств НЕТ; §0.0.65 — техдолги №30/№31 закрыты: (1) **№31** — release переведён на `proguard-android-optimize.txt`, оптимизации R8 включены: APK **4.79 → 4.44 MB**, dex **4426 → 3262 KB (−26 %)**, активного `-dontoptimize` нет, пилот на `RF8N90KMN9J` — **0 FATAL**, reflection-пути работают; (2) **№30** — в `PluginApiService` добавлена проверка владельца пакета (`util/PluginApiAccessPolicy` + `Binder.getCallingUid()`/`getPackagesForUid`), закрыта реальная уязвимость «запись настроек за другое приложение»; `protectionLevel="signature"`/permission **не применены** — на парке подписи плагинов разные (`6792d5a8…`/`ec33ae88…` против лаунчера `c8a2e9bc…`), это отсекло бы парк; тесты **30/30**. Ранее: §0.0.64 — **R8 включён и проверен на пилоте**: APK **8.65 → 4.79 MB**, пилот нашёл **два реальных дефекта** — **Paho MQTT** (рефлексия ⇒ `ExceptionInInitializerError`) и **Retrofit** (R8 full mode вырезал `Call<T>` ⇒ `Unable to create call adapter`), оба исправлены. Ранее: §0.0.63 — 9 агент-скиллов, правила `00–04`, мёртвый конфиг R8; **Kotlin — осознанно не переводим**. Ранее: §0.0.62 — гигиена репозитория + UI-модернизация (`<dialog>`, IME-safe Enter, скроллбар).
 ---
 
+
+## 0.0.67. Техдолги №32 и №33 закрыты: `adb install -r` + `queryConfig()` закрыт (2026-11-18)
+
+**Решения владельца:** «№32 adb install -r; №33 закрывать `queryConfig()`».
+Вопрос перед закрытием: используется ли метод сейчас — проверено, **не используется**.
+
+### 1. Как проверялось, что `queryConfig()` не нужен (главное здесь)
+
+Не по документации, а по факту — **в dex приложений, установленных на устройстве**:
+
+| Проверка | Результат |
+|---|---|
+| APK скачаны с устройства (`kz.qurity.shumomer` 0.26 MB, `kz.qurity.qinfonit` 2.51 MB, `kz.qrity.m3` 206 MB) и dex просмотрены на строки | **нет** вхождений `kz/qurity/mdm/IMdmApi`, `MDMService`, `QurityMDM`, `queryConfig`, `queryPrivilegedConfig`, `queryAppPreference`, `setAppPreference`, `SERVER_HOST`, `MDMException`, `qurity.mdm.action.Connect` |
+| наш `app` | `IMdmApi` встречается **только** как серверная сторона (`PluginApiService`); потребителей нет |
+| SDK (`lib`) | `queryConfig()` (без ключа) — только fallback при `apiKey == null`; основной путь `queryConfig(apiKey)` → `queryPrivilegedConfig(apiKey)` |
+
+**Вывод:** живых потребителей нет → закрытие ничего не ломает. Это тот случай, когда
+«а вдруг кто-то использует» заменяется фактом.
+
+### 2. №33 — что сделано
+
+1. `PluginApiAccessPolicy.canCallQueryConfig(callingUid, ownUid)` — чтение без ключа
+   только своему процессу. Другой проверки быть не может: у метода **нет** ни `packageId`,
+   ни ключа, то есть нет параметра для аутентификации вызывающего.
+2. `PluginApiService.queryConfig()` → `null` чужому процессу + `WARN` с подсказкой
+   «используйте `queryPrivilegedConfig(apiKey)`».
+3. **AIDL-метод сохранён.** Удаление изменило бы `TRANSACTION_queryConfig` — то есть
+   сломало бы совместимость уже собранных AAR.
+4. `lib` стал **null-safe**: раньше в `QurityMDM.onMDMConnected()` стоял признанный
+   в комментарии NPE-риск («NPE can be here!»), теперь `null` обрабатывается, и в лог
+   попадает понятная причина, а не падение.
+5. AIDL-контракт и Javadoc обновлены: у `queryConfig()` помечено «launcher process only».
+
+### 3. №32 — что решено
+
+Обновление ставится на тестовое устройство через **`adb install -r`** (проверено:
+`Success`, Device Owner сохранён). Загрузка APK в панель и подъём
+`versionName`/`versionCode` (5.25/14250 → 5.26/14260) нужны **только** для проверки
+автообновления через панель (`InstallUtils.areVersionsEqual`) — сейчас не требуются.
+
+### 4. Проверки
+
+| Проверка | Результат |
+|---|---|
+| `:app:testMasterReleaseUnitTest` | **32/32** (политика **8 → 10**: `queryConfigAllowedForOwnProcessOnly`, `queryConfigRejectedForForeignProcess`) |
+| `:app:assembleMasterRelease` | BUILD SUCCESSFUL; APK **4.44 MB** |
+| `:app:lintMasterRelease` | BUILD SUCCESSFUL |
+| `:lib:assembleRelease` | BUILD SUCCESSFUL |
+| Пилот `RF8N90KMN9J` | **0** FATAL/init/link-ошибок; **0** `call adapter`; **0** отказов политики (плагины AIDL не зовут); MQTT `connect success!`; `Configuration updated`; `Serial number: RF8N90KMN9J`; `Logs are uploaded`; локации уходят; Device Owner сохранён; `PluginApiService` запущен |
+
+Разбор — `.clinerules/01-android-client.md` §1.4.5 «з», `.clinerules/04-security-mdm.md` §3a.
+
+---
 
 ## 0.0.66. Уточнение контекста стенда: парка устройств НЕТ (2026-11-18)
 
@@ -52,10 +105,9 @@
 
 ### 4. Дальше
 
-1. **Владельцу:** решить по **№33** — закрывать ли `queryConfig()` (переподписать 3 плагина).
-2. **Владельцу:** нужна ли проверка **автообновления через панель** (№32 — поднять версию
-   и загрузить APK), или достаточно `adb install -r` на тестовое устройство.
-3. Проверки на устройстве — как обычно: `assembleMasterRelease` → `install -r` → логи.
+1. **Владельцу:** №32 и №33 закрыты (2026-11-18) — APK ставится через `adb install -r`,
+   `queryConfig()` закрыт. Отдельных решений не требуется.
+2. Проверки на устройстве — как обычно: `assembleMasterRelease` → `install -r` → логи.
 
 ---
 
