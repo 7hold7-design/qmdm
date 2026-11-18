@@ -57,6 +57,52 @@
 }
 
 @layer components {
+  /*
+   * Нативные диалоги (`<dialog>` + showModal()).
+   *
+   * Браузер даёт inert-фон, focus-trap, top-layer, закрытие по Esc/back-gesture
+   * и возврат фокуса — вручную это повторять не нужно. Здесь — только геометрия
+   * и оформление, двумя вариантами:
+   *
+   * 1. `is-card` — диалог сам является карточкой (`background`, `border-radius`,
+   *    `box-shadow`, `overflow: auto`). Так сделаны модалки, у которых нет
+   *    собственной прокрутки: подтверждения, QR, формы пользователей.
+   *    Оформление живёт здесь, а не на внутреннем `div`, потому что `overflow`
+   *    обрезает тень **дочерних** элементов, а своя `box-shadow` — нет.
+   * 2. Без модификатора — диалог прозрачный контейнер, а карточку рисует
+   *    внутренний `div` со своей раскладкой (шапка/скролл-тело/подвал,
+   *    `max-h-[90vh]`): так удобнее длинным формам. `overflow: visible` нужен,
+   *    чтобы тень этой карточки не обрезалась.
+   *
+   * Ширину задаём здесь, предел — утилитой `max-w-*` на самом `<dialog>`;
+   * центрирует UA-стиль `showModal()` (`inset: 0` + `margin: auto`).
+   * `display` НЕ переопределяем — им управляет открытое/закрытое состояние
+   * (гайд `dialog`: «DON'T set display on dialog unconditionally»).
+   */
+  dialog.modal-dialog {
+    width: min(100%, calc(100vw - 2rem)); /* прежний gutter `p-4` у оверлея */
+    max-height: calc(100dvh - 2rem);
+    padding: 0;
+    border: none;
+    background: transparent;
+    overflow: visible;
+    /* MANDATORY по гайду: прокрутка внутри диалога не «протекает» на страницу */
+    overscroll-behavior: contain;
+  }
+
+  dialog.modal-dialog.is-card {
+    border-radius: 1rem; /* rounded-2xl */
+    background: #fff;
+    box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25); /* shadow-2xl */
+    overflow: auto;
+  }
+
+  dialog.modal-dialog::backdrop {
+    background: rgb(0 0 0 / 0.5); /* заменяет прежний bg-black/50 */
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+
   /* Карточки */
   .card {
     background-color: white;
@@ -110,25 +156,44 @@
   }
 }
 
-/* Кастомный скроллбар */
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+/* Кастомный скроллбар.
+ * Сначала — стандартные свойства `scrollbar-color` (Baseline newly available:
+ * Chrome 121 / Safari 26.2), затем WebKit-псевдоэлементы как fallback внутри
+ * `@supports not (scrollbar-color: auto)`. Убирать fallback нельзя: целевые
+ * браузеры проекта (Vite `build.target` = chrome107 / safari16) стандартное
+ * свойство ещё не поддерживают, и без fallback скроллбар станет системным. */
+:root {
+  --scrollbar-thumb: #9ca3af;
+  --scrollbar-thumb-hover: #6b7280;
+  --scrollbar-track: #f3f4f6;
 }
 
-::-webkit-scrollbar-track {
-  background: #f3f4f6;
-  border-radius: 0.5rem;
+* {
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
-::-webkit-scrollbar-thumb {
-  background: #9ca3af;
-  border-radius: 0.5rem;
-  border: 2px solid #f3f4f6;
-}
+@supports not (scrollbar-color: auto) {
+  /* `scrollbar-width` не умеет 10px — в новых браузерах остаётся нативный
+   * размер, а здесь сохраняем прежнюю толщину 10px. */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
 
-::-webkit-scrollbar-thumb:hover {
-  background: #6b7280;
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+    border-radius: 0.5rem;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 0.5rem;
+    border: 2px solid var(--scrollbar-track);
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
 }
 /* Кастомный LOGO */
 .login-logo {

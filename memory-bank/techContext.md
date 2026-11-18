@@ -80,7 +80,7 @@ docker compose up -d --build backend                      # пересобрат
 |---|---|
 | Сервер | `hmdm@192.168.2.100` (он же `hmdm.qrity.kz`), SSH-ключ `c:\qmdm\.ssh\id_ed25519`, `sudo` без пароля |
 | Каталог | `/home/hmdm/qmdm` (Ubuntu, Docker 29.3.0, **Compose v5.1.0**, buildx) |
-| Git | каталог **не** git-репозиторий — код копируется (scp/rsync/tar) |
+| Git (прод-контур) | каталог на сервере — **не** git-репозиторий: код копируется (scp/rsync/tar). Репозиторий живёт **локально** (`c:\qmdm`, ветка `main`, remote `origin`); см. §3.1b |
 | Сборка | `build.network: host`; публикация — только **443** (HTTPS) |
 
 > ✅ **Доступ (проверено 2026-11-15): SSH `192.168.2.100:22` восстановлен** — `ssh -i c:\qmdm\.ssh\id_ed25519 hmdm@192.168.2.100`.
@@ -220,6 +220,41 @@ bash /tmp/p0deploy/rollback.sh 20261116_142342
 (`docker tag qmdm-backend:latest qmdm-backend:predeploy_<stamp>`) → перенос файлов с
 **LF-нормализацией** → сборка → `up -d --no-deps` → проверка health/миграций. Полный
 разбор — `activeContext.md` §0.0.38. Диск прода ~86% занят — контролировать.
+
+### 3.1b. Git-репозиторий (локально) — правила гигиены
+
+| Параметр | Значение |
+|---|---|
+| Расположение | `c:\qmdm` — **локальный** git-репозиторий (не на прод-сервере), ветка `main`, remote `origin` |
+| Окружение | Windows, **CRLF**: `core.autocrlf = true`; файла `.gitattributes` **нет** — при `git add` git предупреждает «LF will be replaced by CRLF» (это нормально, не ошибка) |
+| Секреты | `.env`, `*.env`, `mosquitto/config/passwd*`, `local.properties`, `*.jks`, `*.keystore`, `*.pem`, `device.csv`, **`.ssh/`** — обязаны быть в `.gitignore` |
+
+**Обязательные правила (проверено 2026-11-17, см. `activeContext.md` §0.0.62):**
+
+1. **Широкие шаблоны секретов ловят код.** `*token*` скрывал от git рабочие исходники
+   (`ArtifactUploadTokenService.java` и тест) — заменён на явный список носителей токенов
+   (`*.token`, `token.json`, …) с комментарием в `.gitignore`. При добавлении шаблона
+   секрета — **проверять, что он не матчит `*.java`/`*.ts`** под `src/`.
+2. **Никогда `git add -A` без проверки.** Порядок: `git add -A --dry-run` →
+   `git diff --cached --name-only` → убедиться, что нет `.ssh`, `.env`, `passwd`,
+   `local.properties`, `node_modules`, `build/`, `.claude/`.
+3. **`.claude/` игнорируется.** `.claude/skills/modern-web-guidance` — junction на
+   `.agents/skills/modern-web-guidance`; источник истины — **`.agents/skills/**`**.
+4. **Секреты в истории.** При обнаружении секрета в истории — сообщить владельцу, не
+   удалять самому (`04-security-mdm.md` §9). Теневые ссылки Cline
+   (`refs/cline/checkpoints/**`) **могут** содержать снимки untracked-файлов и не являются
+   ветками проекта.
+5. **Прод — не репозиторий.** Код на `192.168.2.100` копируется (scp/rsync/tar, §3.1a);
+   `git push` прод не обновляет.
+
+```powershell
+# Проверка перед коммитом (Windows PowerShell)
+git add -A --dry-run                                  # что попадёт
+git diff --cached --name-only                         # ревизия списка глазами
+git check-ignore -v .ssh/id_ed25519 .env              # должны подтвердиться как ignored
+git status --porcelain                                # ожидаем пусто после коммита
+```
+
 
 ### 3.2. Backend (локально)
 

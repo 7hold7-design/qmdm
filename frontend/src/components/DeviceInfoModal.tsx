@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import {
   X, Smartphone, Cpu, Battery, Wifi, MapPin, Activity, Signal, Clock, FileSpreadsheet, FileText,
 } from 'lucide-react';
@@ -14,6 +14,7 @@ import type {
 import { buildInfoRows } from '../utils/buildInfoRows';
 import { exportToCsv, makeExportFilename } from '../utils/exportCsv';
 import { exportToPdf } from '../utils/exportPdf';
+import { useModalDialog } from '../hooks/useModalDialog';
 
 interface DeviceInfoModalProps {
   isOpen: boolean;
@@ -326,6 +327,8 @@ function DetailedInfoBlock({ info, index }: { info: DetailedInfo; index?: number
 export default function DeviceInfoModal({
   isOpen, onClose, deviceInfo, detailedInfo, deviceName,
 }: DeviceInfoModalProps) {
+  const titleId = useId();
+  const dialogRef = useModalDialog<HTMLDialogElement>(onClose, isOpen);
   const items: DetailedInfo[] = useMemo(() => {
     if (!detailedInfo) return [];
     if (Array.isArray(detailedInfo)) return detailedInfo;
@@ -356,16 +359,14 @@ export default function DeviceInfoModal({
   const canExport = hasLegacy || hasDetailed;
 
   return (
-    <div
-      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
-      onClick={onClose}
+    <dialog
+      ref={dialogRef}
+      className="modal-dialog max-w-3xl"
+      aria-labelledby={titleId}
     >
-      <div
-        className="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[90vh] overflow-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="bg-white max-h-[90vh] flex flex-col">
         <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex justify-between items-center z-10">
-          <h2 className="text-xl font-bold text-gray-900">
+          <h2 id={titleId} className="text-xl font-bold text-gray-900">
             Детальная информация устройства
             {deviceName ? ` — ${deviceName}` : ''}
           </h2>
@@ -390,16 +391,16 @@ export default function DeviceInfoModal({
               PDF
             </button>
           <button
-            onClick={onClose}
+            onClick={() => dialogRef.current?.close()}
             className="p-1 hover:bg-gray-100 rounded-lg transition-colors"
             title="Закрыть"
           >
             <X className="w-5 h-5 text-gray-500" />
           </button>
         </div>
-       </div>
+        </div>
 
-        <div className="p-6 space-y-8">
+        <div className="p-6 space-y-8 overflow-auto">
           {!hasLegacy && !hasDetailed && (
             <p className="text-gray-500">Нет данных</p>
           )}
@@ -426,6 +427,6 @@ export default function DeviceInfoModal({
           )}
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

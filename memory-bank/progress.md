@@ -17,14 +17,16 @@
 | Backend (REST /rest для Android) | ✅ Работает | Enrollment, sync, приёмы логов/**локаций**/инфо, подтверждения команд, **HMAC-SHA256 подпись**; геолокация сохраняется в `device_locations` (V22); **артефакты B3** (`/rest/artifacts/declare|upload`, `/rest/plugins/devicefiles/**`) — приём содержимого выведен из HMAC-проверки (бинарное тело), авторизация одноразовым токеном |
 | Тесты backend | ✅ Есть | **224 теста** (JUnit 5 + Mockito): подпись HMAC (валидатор + фильтр), санитизация `mainApp`/`lockMessage`, маппинг команд, **событийный слой SSE**, **аудит-сервис**, **отчёты** (CSV), **геолокация**, **настройки + обработчик ошибок + пользователи**, **compliance-оценка** (`ComplianceEvaluator`), **ретеншен логов**, **геозоны и оповещения** (`GeofenceEvaluator` 14, `GeofenceMonitorServiceTest` 11, `AlertSettingsServiceTest` 8), **артефакты B3** (`ArtifactServiceTest` 11, `LocalArtifactStorageTest` 6, `ArtifactUploadTokenServiceTest` 5, `DeviceFileServiceTest` 9), **Contract Guard** (`ApiSurfaceSnapshotTest`, `BuildInfoContractTest`) |
 | CI (GitHub Actions) | ✅ Есть | `.github/workflows/ci.yml`: backend (compile + test + bootJar), frontend (`npm ci` + **typecheck:all** + lint **блокирующий** + build), android (:lib assemble + :app assemble/lintVital; полный lint — информационно) |
-| Инструменты разработки фронтенда | ✅ **Modern Web Guidance подключён (2026-11-17)** | Скилл Google Chrome `modern-web-guidance@1.0.1` в **`.agents/skills/modern-web-guidance`** (211 файлов, ~210 гайдов, Apache-2.0, установлен через `npx skills`), манифест `skills-lock.json`; правило **`.clinerules/06-frontend-modern-web.md`** обязывает `search`/`retrieve` перед UI-кодом и отдаёт приоритет нативным веб-стандартам. **Node 22.23.5 установлен системно** (`winget`, §0.0.61-бис). Находок `legacy-scan`: **10 → 7** после чистки мёртвого CSS. См. `activeContext.md` §0.0.61, §0.0.61-бис |
+| Инструменты разработки фронтенда | ✅ **Modern Web Guidance подключён (2026-11-17)** | Скилл Google Chrome `modern-web-guidance@1.0.1` в **`.agents/skills/modern-web-guidance`** (211 файлов, ~210 гайдов, Apache-2.0, установлен через `npx skills`), манифест `skills-lock.json`; правило **`.clinerules/06-frontend-modern-web.md`** обязывает `search`/`retrieve` перед UI-кодом и отдаёт приоритет нативным веб-стандартам. **Node 22.23.5 установлен системно** (`winget`, §0.0.61-бис). Находок `legacy-scan`: **10 → 2** (мёртвый CSS + IME-safe Enter + скроллбар). См. `activeContext.md` §0.0.61, §0.0.61-бис |
+| UI-модернизация панели | ✅ **Выполнена 2026-11-17 (P0/P1/P2/P5)** | **P0:** IME-safe Enter — `utils/keyboard.ts` (`onEnterSubmit` проверяет `nativeEvent.isComposing`; в `@types/react` свойства нет, только deprecated `keyCode`) в `AlertSettingsForm` и `DeviceLogs` — реальный дефект: при вводе иероглифов Enter отправлял форму недонабранным. **P1:** все **8** модалок → нативный `<dialog>` + `showModal()` (+ `hooks/useModalDialog.ts`, CSS `dialog.modal-dialog` + `::backdrop` + `overscroll-behavior: contain`): появились inert-фон, удержание фокуса, top-layer, `Esc`/back-gesture, возврат фокуса (было: 0 `role="dialog"`, 0 обработчиков `Esc`). `role`/`aria-modal`/focus-trap/`Esc`-обработчик намеренно НЕ добавлены (гайд запрещает). **P2:** стандартные `scrollbar-color`/`scrollbar-width` + WebKit-fallback под `@supports not`. **P5:** убран дубль `import './index.css'` из `App.tsx`. Условия безопасности сохранены (`closedby` не `any`; `autoFocus` на «Отмене» при удалении). Проверено: `tsc` 0, `eslint` 0, build OK. См. `activeContext.md` §0.0.61-бис |
+| Гигиена репозитория | ✅ **Исправлена 2026-11-17** | `.gitignore` **не отслеживался** — репозиторий был без защиты; широкий `*token*` **прятал рабочие исходники** (`ArtifactUploadTokenService.java` + тест, 2 файла Paho), `.ssh/id_ed25519` не игнорировался, `.claude/` дублировал `.agents/` (junction), android `/build` вместо `build/` давал 1502 артефакта. Итог: untracked 2506 → 0, два коммита (`d61ffd1`, `b83eeb0`). См. `activeContext.md` §0.0.62 |
 | Мёртвый CSS во фронтенде | ✅ **Вычищен 2026-11-17** | Удалены `styles/globals.css`, `styles/theme.css`, `App.css` — **никем не импортировались**. Попутно найдена и устранена **реальная поломка**: `animate-pulse-slow` (используется в `Login.tsx`) был определён только в мёртвом файле → анимация не работала; перенесён в `index.css` как утилита Tailwind 4. Проверено: класс в собранном CSS 3 вхождения (было 0) |
 | Блокировка устройства | ✅ Работает | Команды lock/unlock, **причина блокировки per-device** (`devices.lock_message`), идемпотентный показ экрана (без мигания и «too many start request»), динамический текст через `setDeviceOwnerLockScreenInfo` |
 | Сброс PIN / factory reset | ✅ Работает (Direct Boot) | `RESET_PASSWORD` (reset-token) и `WIPE_DEVICE` (`dpm.wipeData`) выполняются в locked-режиме; опасные команды ограничены `ROLE_ADMIN` + аудит-лог; подтверждение в панели (для wipe — слово `СБРОС`). **Фикс:** reset-token больше не уничтожается повторной выдачей (`initPasswordReset` идемпотентен) |
 | Киоск-политики (lock task) | ✅ Работает | Исправлена маска `setLockTaskFeatures`; блокировка клавиши Recents; поле «Основное приложение» (`mainApp`) доступно в панели |
 | Панель: валидация `mainApp` | ✅ Работает | Bean-validation на DTO + `sanitizeMainApp` в сервисе; ошибки — 400 с единым форматом |
 | Backend (MQTT-публикация) | ✅ Работает | Команды через `MqttPublisher` |
-| PostgreSQL + Flyway | ✅ Работает | V1..V28 в репозитории (прод: V24 `success=true`; **V25–V28 ещё не выкачены**); следующий номер — V29 |
+| PostgreSQL + Flyway | ✅ Работает | V1..V28 в репозитории; на проде **V25–V28 применены** (`success=true`, выкатка B3 2026-11-17, см. `activeContext.md` §0.0.58); следующий свободный номер — **V29** |
 | Redis / RabbitMQ | ✅ Подняты | Кэш и потоки `device.commands`/`device.events` |
 | Frontend (панель) | ✅ Работает | Dashboard, устройства, конфигурации, логи, push, группы; **живое обновление через SSE** (`api/events.ts` + индикатор «Live» в `MainLayout`), polling — только страховка; **геозоны и оповещения** (`/geofences` с картой-редактором, `/alerts` с фильтрами/подтверждением); **слой геозон на карте трека устройства** (B2.5 — показываются только зоны, применимые к устройству); **`tsc` чист (0 ошибок)**, `npm run lint` — **0 проблем** (было 89), скрипт `npm run typecheck` |
 | Android-клиент | ✅ Работает | Лаунчер, киоск, конфигурации, WorkManager-задачи, MQTT; **Direct Boot** — push-канал и `reboot` работают в locked-режиме; **краш после `USER_UNLOCKED` устранён** (NPE в `LocationSender`); **NPE в `SimChangedReceiver` устранён** (проверено на живом устройстве) |
@@ -269,6 +271,8 @@
 | 23 | **Боевой каталог был «отстающим» от репозитория (до MapStruct §0.0.33)** | ✅ **Устранено 2026-11-14.** На сервере отсутствовали **12 мапперов** (`mapper/*` было 6 из 18) и `DeviceService` был ручной версии → сборка падала. Сверка MD5-манифестов (209 ↔ 221) показала: лишних файлов на сервере нет, дрейф только «не хватает/старее». Выложены 12 мапперов + 2 сервиса. **Процедурная рекомендация:** после каждой выкладки обновлять список серверных файлов, чтобы дрейф не копился |
 | — | ~~Ошибки `tsc` во frontend (42/16)~~ | ✅ **Устранено 2026-11-11** — см. `activeContext.md` §0.0.3. Добавлен `npm run typecheck`
 | — | ~~Профилактика черновиков~~ | ✅ **Сделано 2026-11-11** — созданы `.gitignore` (корень) и `frontend/.gitignore` (секреты, сборка, черновики, логи); `tsconfig.tsbuildinfo` убран из индекса git; см. `activeContext.md` §0.0.5 |
+| 26 | **`.gitignore` не отслеживался и защищал не то, что нужно** | ✅ **Закрыто 2026-11-17 (коммиты `d61ffd1` + `b83eeb0`).** (а) Корневой `.gitignore` **не был в индексе** — репозиторий вообще без защиты; (б) широкий шаблон `*token*` **прятал от git рабочие исходники**: `ArtifactUploadTokenService.java` (+ его тест, оба выкачены на прод в B3), 2 файла Eclipse Paho в Android-клиенте, гайд скилла; заменён на явный список носителей токенов; (в) `.ssh/id_ed25519` **не игнорировался** — добавлен `.ssh/` (ключ на `origin` не ушёл: проверено `git rev-list origin/main --objects`); (г) `.claude/` дублировал `.agents/` (junction → 210 дублей); (д) `qurity-mdm-android/.gitignore` имел `/build` вместо `build/` → 1502 артефакта сборки. Итог: untracked 2506 → 0. См. `activeContext.md` §0.0.62 |
+| 27 | **Секрет присутствует в локальных теневых refs Cline** | ⚠️ **Открыто, требует решения владельца (2026-11-17).** Приватный ключ `.ssh/id_ed25519` (blob 399 Б) присутствует **только** в `refs/cline/checkpoints/**` (57 ссылок — checkpoint-снимки инструмента, **не** ветки проекта). В `HEAD` и **`origin/main` его нет** (на удалённый репозиторий не ушёл), истории `-- .ssh` нет. Агент **не** удаляет ссылки и **не** ротирует ключ сам (`04-security-mdm.md` §9): решение — за владельцем (`git update-ref -d refs/cline/checkpoints/<...>` + `git gc --prune=now` либо удаление/ротация ключа). См. `activeContext.md` §0.0.62 |
 
 ---
 
@@ -311,7 +315,14 @@
 - [x] ~~**Мёртвый CSS**~~ ✅ **Устранён 2026-11-17** (§0.0.61-бис): удалены `styles/globals.css`,
       `styles/theme.css`, `App.css` (никем не импортировались); `animate-pulse-slow` перенесён
       в `index.css` — **анимация на экране входа заработала** (была сломана).
-- [ ] **Модернизация фронтенда по находкам `legacy-scan`** — план готов (§0.0.61-бис, §4),
+- [x] **Модернизация фронтенда по находкам `legacy-scan`** — **выполнено 2026-11-17**
+      (§0.0.61-бис): **P0** IME-safe Enter (`utils/keyboard.ts`, `nativeEvent.isComposing`),
+      **P1** все 8 модалок на нативный `<dialog>` + `showModal()` (`hooks/useModalDialog.ts`,
+      CSS `dialog.modal-dialog`/`::backdrop`/`overscroll-behavior: contain`), **P2** стандартный
+      `scrollbar-color` + WebKit-fallback под `@supports not`, **P5** дубль `import './index.css'`
+      из `App.tsx`. `tsc` 0, `eslint` 0, build OK; `legacy-scan` **10 → 2** (осталось: `icons`
+      — фильтр логотипа, и `js` — `toSorted()` в `utils/track.ts`, сознательно не правится:
+      `lib: ES2022` согласован с `build.target` chrome107/firefox104).
       **ожидает решения владельца**:
       - **P0** `ime-safe-enter-submit` — `AlertSettingsForm.tsx:226`, `DeviceLogs.tsx:228`:
         нет проверки `event.isComposing` → ломается IME-ввод; **риск низкий, можно делать сразу**;
@@ -564,21 +575,27 @@
       (например 5.26 / 14260), пересобрать APK, загрузить в панель
       (`/api/files/upload-apk-info` + `POST /api/applications/{id}/versions`), привязать версию
       к конфигурации. Решение владельца.
-- [ ] **Включить accessibility-сервис на остальных устройствах парка** — обязательный шаг
-      развёртывания для снимка экрана: программно он нигде не включается (вызовов
-      `autoSetAccessibilityPermission` в коде нет, и вызывать его нельзя — перезаписывает
-      список сервисов целиком). Без него `requestScreenshot` → `FAILED`;
-      `listFiles`/`pullFile` работают.
-- [ ] **G10** — собственный агент удалённого управления (отдельный ADR, после B3).
-- [ ] **B3.4 — панель:** вкладка «Артефакты» в карточке устройства, файловый браузер по `LIST_FILES`,
-      дизейбл кнопок по `apiLevel`, диалог подтверждения, форма настроек ретеншена/лимита.
+- [ ] **Accessibility-сервис на парке: выдать `WRITE_SECURE_SETTINGS`** — обязательный шаг
+      развёртывания для снимка экрана. Уточнено 2026-11-17 (§0.0.60): сервис **включается
+      программно** — `AccessibilityServiceHelper.ensureEnabled` вызывается из
+      `MainActivity.startServices`, `ServiceHelper.startServices` и
+      `ConfigUpdater.updateRemoteLogConfig` (самовосстановление на каждой синхронизации),
+      список сервисов при этом **объединяется** (не перезаписывается — эталон
+      `AccessibilityServiceHelper.addComponent`, 13 тестов). Прежнее утверждение «программно
+      он нигде не включается» **устарело**: `SystemUtils.autoSetAccessibilityPermission` был
+      исправлен (был дефект — писал одну строку вместо списка и сносил чужие сервисы).
+      Осталось **только** выдать разрешение при провижининге (см. пункт ниже) и раскатать
+      APK. Без `WRITE_SECURE_SETTINGS` приложение не падает — `ensureEnabled` возвращает
+      `false`, пишется `WARN`, `MainActivity` показывает диалог ручного включения;
+      `listFiles`/`pullFile` работают и без сервиса.
 - [ ] **G10 — удалённое управление (remote control):** **свой агент** на новых технологиях
       (aPuppet-код **не копируем**: LICENSE отсутствует, `github.com/h-mdm/apuppet-android` снят,
       `apuppet.org` перешёл к Perforce Puppet). Выполнять **после приёмки B3**. Нужен ADR по
       транспорту (WebRTC/Janus либо свой MJPEG-контур) и хосту/портам.
-- [ ] Спринт B (P1 из `competitive-analysis.md`) — **осталось:** B3.2–B3.4 (remote support),
-      G10, G13 (аналитика таймсерий). Compliance (B1.1), ретеншен логов (B4),
-      версионирование/Contract Guard (B5′) и геозоны с оповещениями (B2 + B2.5) — **выполнены**.
+- [ ] Спринт B (P1 из `competitive-analysis.md`) — **осталось:** G10 (remote control),
+      G13 (аналитика таймсерий). **Выполнены:** B3.1–B3.4 (remote support: сервер + Android +
+      панель, приёмка на `test3` — §0.0.58/§0.0.59), B1.1 (compliance), B4 (ретеншен логов),
+      B5′ (версионирование/Contract Guard), B2 + B2.5 (геозоны с оповещениями).
 - [ ] Multi-tenant режим (если потребуется).
 
 ---

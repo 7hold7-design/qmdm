@@ -3,9 +3,106 @@
 > Живой документ. **Обновляется при каждой смене задачи.**
 > Отвечает на вопросы: что делаем прямо сейчас, какие решения приняты, что дальше.
 
-**Последнее обновление:** 2026-11-17 (§0.0.61 — **подключён инструмент Google Chrome Modern Web Guidance**: скилл в `.agents/skills/`, правило `.clinerules/06-frontend-modern-web.md`, первый `legacy-scan` нашёл 10 возможностей модернизации; §0.0.60 — accessibility-сервис включается программно; §0.0.59 — APK B3.3 выкачен на test3)
+**Последнее обновление:** 2026-11-17 (§0.0.62 — **гигиена репозитория**: `.gitignore` защищал не то, что нужно; **UI-модернизация выполнена**: P0 IME-safe Enter, P1 все 8 модалок на нативный `<dialog>`, P2 стандартный скроллбар, P5 дубль импорта — `tsc`/`eslint`/build чисты, `legacy-scan` 10 → 2; §0.0.61 — **подключён инструмент Google Chrome Modern Web Guidance**; §0.0.60 — accessibility-сервис включается программно; §0.0.59 — APK B3.3 выкачен на test3)
 
 ---
+## 0.0.62. Гигиена репозитория: `.gitignore` прятал код и не защищал ключ (2026-11-17)
+
+**Задача (владелец):** продолжение утверждённого плана — Этап 1 (гигиена репозитория) →
+Этап 2 (актуализация документации) → Этап 3 (UI: P0/P1/P2).
+
+**Контекст:** в репозитории был **один** коммит (`557b6ac`), а рабочее дерево накопило всю
+работу Sprint 7 / Sprint B — 2506 неотслеживаемых путей. Корневой `.gitignore` **не был
+отслеживаемым** (репозиторий без защиты). Разбор находок перед коммитом:
+
+### Находка 1 (критично) — широкий шаблон `*token*` прятал исходники
+
+Шаблон матчит **любой** путь со словом `token`, в том числе исходный код, работающий на
+боевом контуре. Были скрыты от git:
+
+| Файл | Что это |
+|---|---|
+| `backend/src/main/java/com/qmdm/service/artifact/ArtifactUploadTokenService.java` | **исходник B3** (одноразовые токены выгрузки) |
+| `backend/src/test/java/com/qmdm/service/artifact/ArtifactUploadTokenServiceTest.java` | **тест** B3 |
+| `qurity-mdm-android/app/src/main/java/org/eclipse/paho/android/service/MqttTokenAndroid.java` | исходник Android |
+| `.../MqttDeliveryTokenAndroid.java` | исходник Android |
+| `.agents/skills/modern-web-guidance/guides/css/design-token-reactivity.md` | гайд скилла |
+
+**Исправление:** `*token*` заменён на **явный список** носителей токенов
+(`*.token`, `token.json`, `token.txt`, `*.token.json`, `*tokens.json`, `*token*.env`)
+с комментарием-предупреждением «не заменять на широкий шаблон». Правило про секреты
+не должно удалять код из репозитория. Широкие шаблоны `*-secret*` и `credentials*`
+проверены: **ничего нужного не скрывают** — оставлены как есть.
+
+### Находка 2 (критично) — `.ssh/id_ed25519` не игнорировался
+
+Приватный SSH-ключ был виден git как untracked. Проверено по метаданным (значение **не
+читалось и не выводилось**):
+
+- добавлен `.ssh/` в `.gitignore`;
+- `git rev-list origin/main --objects` → ключа **нет** (на удалённый репозиторий не ушёл);
+- `git rev-list HEAD --objects` → **нет**;
+- ключ присутствует **только** в теневых ссылках Cline `refs/cline/checkpoints/**`
+  (57 ссылок, blob 399 Б) — это локальные чекпоинты инструмента, не ветки проекта.
+
+> **Требуется решение владельца:** удалять ли `refs/cline/checkpoints/**`
+> (и с ними локальный объект ключа). Ротация ключа — **тоже решение владельца**
+> (`04-security-mdm.md` §9). Агент файлы не удаляет сам.
+
+### Находка 3 — `.claude/skills/modern-web-guidance` был дублем
+
+`fsutil reparsepoint query` показал: `.claude/skills/modern-web-guidance` — **junction**
+на `.agents/skills/modern-web-guidance` (создан установщиком скилла для Claude Code).
+Git junction не понимает и видел **210 дублей** одного скилла. Исправление: `.claude/`
+целиком в `.gitignore` (**источник истины — `.agents/skills/**`**, см. §0.0.61).
+
+### Находка 4 — `qurity-mdm-android/app/build/` не игнорировался
+
+В `qurity-mdm-android/.gitignore` был `/build` (с ведущим слэшем) — игнорировал **только
+корневой** `build`. Каталог сборки модуля `app/build/` (`build/` без слэша нужен на любом
+уровне) давал **1502 файла** в `git status`. Исправление: `/build` → `build/`,
+добавлены `app/debug`, `app/*.iml`.
+
+### Находка 5 — мусор и мёртвые черновики
+
+Добавлены в игнор: `*.pid`, `build*.txt`, `test-out.txt` (это `frontend/build.pid`,
+`frontend/build2.txt`, `backend/test-out.txt`).
+
+> **Важно:** `frontend/nginx.prod.conf` — **НЕ игнорируется и закоммичен**: по решению
+> владельца он нужен для прода (это ingress-конфигурация на прод-контуре).
+> `frontend/qmdm_routes.conf` тоже **закоммичен** — он требуется `frontend/Dockerfile`
+> (`COPY qmdm_routes.conf …`) и до этого вообще не отслеживался.
+
+### Результат
+
+| Показатель | Было | Стало |
+|---|---|---|
+| untracked-путей | 2506 | **0** (рабочее дерево чистое) |
+| `.gitignore` под версионированием | нет | **да** |
+| Исходники, скрытые `*token*` | 5 файлов | 0 |
+| Секреты в добавляемых файлах | — | не добавлялись |
+
+**Коммиты** (два, чтобы защита шла до кода):
+1. `d61ffd1` `chore(git): track .gitignore files; secure secrets coverage`
+   (корневой + android + frontend + backend `.gitignore`).
+2. `b83eeb0` `code: bring repository in sync with working tree`
+   (848 путей: `A` 794 / `M` 46 / `D` 8 — backend, android, frontend, memory-bank,
+   `.clinerules`, `.agents`, `skills-lock.json`, инфраструктура).
+
+**Удалено как мёртвое:** `application.yml_old`, `frontend/Dockerfile_old`,
+`frontend/nginx.conf_old`, `frontend/src/App.css`, `frontend/src/layouts/Layout.tsx`,
+`frontend/tsconfig.tsbuildinfo`; `backend/.../hmdm/DeviceApiController.java`,
+`backend/.../dto/auth/RegisterRequest.java` (устаревшая публичная регистрация).
+
+**Проверки перед коммитом (без чтения значений секретов):** `git add -A --dry-run` →
+опасных путей нет; `git diff --cached --name-only` → ни `.ssh`, ни `.claude`, ни
+`node_modules`, ни `build/`; имена ключей в `android/app/build.gradle` читаются из
+`local.properties` (fallback — плейсхолдеры `dev-only-change-me`); `.env.example` содержит
+только **имена** переменных и URL-подобные значения; `mosquitto.conf` — `password_file`
+(путь, не пароль).
+
+---
+
 ## 0.0.61. Подключён Modern Web Guidance (Google Chrome) для фронтенда (2026-11-17)
 
 **Задача (владелец):** подключить и настроить в проекте Google Chrome Modern Web Guidance
@@ -249,13 +346,58 @@ composing characters» не отправлять; и `preventDefault()` — ин
 - Остальные «модернизации» из ~210 гайдов — только под конкретную задачу
   («не переписывать ради переписывания», §3 правила 06).
 
+#### P1. Модалки на нативный `<dialog>` (выполнено 2026-11-17)
+
+**Было:** 8 самописных модалок на `div fixed inset-0` + `bg-black/50`, **0** `role="dialog"`,
+**0** `aria-modal`, **0** обработчиков `Escape`, закрытие по клику вне — вручную через
+`onClick` на оверлее + `stopPropagation()` на карточке.
+
+**Стало:** все 8 переведены на `<dialog>` + `showModal()` (гайд `dialog`,
+`platform-controls-dismiss-dialog`, `light-dismiss-a-dialog`). Появилось то, что браузер
+даёт бесплатно и что было потеряно: **inert-фон, удержание фокуса, top-layer, закрытие по
+`Esc`** (и back-gesture на мобильных), **возврат фокуса на кнопку-инициатора**.
+
+Инфраструктура (переиспользуется всеми модалками):
+
+| Файл | Назначение |
+|---|---|
+| `hooks/useModalDialog.ts` | `showModal()` при монтировании, `close` → `onClose` родителя; параметр `open` — для всегда смонтированных (`DeviceInfoModal`) |
+| `index.css` → `dialog.modal-dialog` / `.is-card` | Геометрия + `::backdrop` (`rgb(0 0 0 / 0.5)`) + **`overscroll-behavior: contain`** (Шаг MANDATORY гайда: без него прокрутка «протекает» на страницу) |
+
+**Сознательно НЕ добавлено** (гайд прямо запрещает): `role="dialog"`, `aria-modal`,
+focus-trap, обработчик `Escape`, блокировка скролла через `overflow: hidden` на `body`.
+
+**Требования безопасности сохранены** (`04-security-mdm.md` §3): диалоги **не** получили
+`closedby="any"` — случайный клик по фону не должен отменять подтверждение; у
+`ConfirmDeleteUserModal` (удаление учётной записи) `autoFocus` стоит на **безопасном**
+действии («Отмена»), чтобы случайный Enter не удалил администратора. Форма вторична —
+требования безопасности первичны.
+
+**Переведены:** `ConfirmDeleteUserModal`, `PasswordResetModal`, `UserFormModal`,
+`QrCodeModal`, `DeviceFormModal`, `DeviceInfoModal`, `ImportDevicesModal`,
+`GeofenceFormModal`. Проверено: **`tsc` 0 ошибок, `eslint` 0 проблем**, сборка успешна;
+в бандле — `modal-dialog`, `::backdrop`, `overscroll-behavior`, `showModal` (см. ниже).
+
+#### P2. Скроллбар (выполнено 2026-11-17)
+
+Было: только `::-webkit-scrollbar*` (WebKit-only). Добавлены **стандартные**
+`scrollbar-color` / `scrollbar-width` (`:root` + `*`), а WebKit-псевдоэлементы **сохранены**
+как fallback внутри `@supports not (scrollbar-color: auto)`. Fallback обязателен: целевые
+браузеры проекта (`build.target` = chrome107 / safari16) стандартного свойства ещё не
+поддерживают, без него скроллбар стал бы системным. Цвета вынесены в CSS-переменные.
+
+#### P5. Мелкая гигиена (выполнено 2026-11-17)
+
+`App.tsx` больше не дублирует `import './index.css'` (он же подключён в `main.tsx`).
+Порядок CSS-слоёв сохранён (проверено по собранному бандлу: leaflet → index.css).
+
 ### Что нужно от владельца
 
-1. **P0 — можно делать сразу** (реальный дефект, риск низкий); ждёт подтверждения, т.к. это
-   правка UI-поведения.
-2. **P1 (диалоги)** — подтвердить приоритет и порядок (по одной модалке за раз, с проверкой доступности).
-3. **P4** — решение по `lib: ES2023` в `tsconfig.app.json`.
-4. **P2/P3** — визуальные; сейчас или отложить.
+1. **P0 — выполнено** (IME-safe Enter, реальный дефект); ждёт проверки в UI.
+2. **P1 — выполнено** для всех 8 модалок; ждёт ручной проверки доступности (Tab/Esc/скринридер).
+3. **P4** — решение по `lib: ES2023` в `tsconfig.app.json` (рекомендация: **не поднимать**,
+   см. §0.0.61-бис: `lib` служит барьером и согласован с `build.target`).
+
 
 ---
 

@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { X, Save, Plus, Cpu } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useGroups } from '../api/groups';
 import { useConfigurations } from '../api/configurations';
 import { useCreateDevice, useUpdateDevice } from '../api/devices';
 import type { Device, DeviceRequest } from '../types';
+import { useModalDialog } from '../hooks/useModalDialog';
 
 interface Props {
   mode: 'create' | 'edit';
@@ -101,6 +102,8 @@ function formFromDevice(device: Device, info: Record<string, InfoValue>, props: 
 }
 
 export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Props) {
+  const titleId = useId();
+  const dialogRef = useModalDialog<HTMLDialogElement>(onClose);
   const { data: groups } = useGroups();
   const { data: configurations } = useConfigurations();
   const createMut = useCreateDevice();
@@ -162,13 +165,13 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col">
+    <dialog ref={dialogRef} className="modal-dialog max-w-2xl" aria-labelledby={titleId}>
+      <div className="bg-white rounded-2xl shadow-2xl max-h-[90vh] flex flex-col">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 flex-shrink-0">
-          <h2 className="text-lg font-semibold text-gray-900">
+          <h2 id={titleId} className="text-lg font-semibold text-gray-900">
             {mode === 'create' ? 'Новое устройство' : `Редактировать: ${device?.name || device?.deviceId}`}
           </h2>
-          <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded">
+          <button onClick={() => dialogRef.current?.close()} className="p-1 hover:bg-gray-100 rounded">
             <X className="w-5 h-5 text-gray-500" />
           </button>
         </div>
@@ -304,7 +307,7 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
           <div className="flex justify-end gap-3 px-6 py-4 border-t border-gray-100 bg-gray-50 flex-shrink-0">
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => dialogRef.current?.close()}
               disabled={saving}
               className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-100 disabled:opacity-50"
             >
@@ -321,6 +324,6 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
           </div>
         </form>
       </div>
-    </div>
+    </dialog>
   );
 }

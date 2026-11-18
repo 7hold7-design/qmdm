@@ -302,10 +302,10 @@ Found 10 modernization opportunities across 4 guides
 
 | Guide | Находок | Где | Решение |
 |---|---|---|---|
-| `customize-scrollbar-color-and-thickness` | 6 | `index.css:98,108,114`; `globals.css:29,39,45` | **частично устранено** (см. ниже) |
-| `ime-safe-enter-submit` | 2 | `settings/AlertSettingsForm.tsx:226`; `pages/DeviceLogs.tsx:228` | **открыто** — реальный дефект |
-| `icons` | 1 | `index.css:118` (`.login-logo`) | **открыто** |
-| `js` | 1 | `utils/track.ts:50` (`[...points].sort(...)`) | **открыто** |
+| `customize-scrollbar-color-and-thickness` | 6 | `index.css:98,108,114`; `globals.css:29,39,45` | **устранено** (см. ниже) |
+| `ime-safe-enter-submit` | 2 | `settings/AlertSettingsForm.tsx:226`; `pages/DeviceLogs.tsx:228` | **устранено** — реальный дефект |
+| `icons` | 1 | `index.css:118` (`.login-logo`) | **открыто** — сознательно |
+| `js` | 1 | `utils/track.ts:50` (`[...points].sort(...)`) | **открыто** — сознательно |
 
 **Устранено в тот же день (мёртвый CSS):** `styles/globals.css` и `styles/theme.css`
 **никем не импортировались** (`App.tsx`/`main.tsx` подключают только `index.css`) и удалены
@@ -315,25 +315,48 @@ Found 10 modernization opportunities across 4 guides
 как утилита Tailwind 4 (`@theme { --animate-pulse-slow: … ; @keyframes pulse-slow { … } }`).
 **Это была реальная поломка:** анимация «пятен» на экране входа не работала.
 
-**Перепроверка после правки — 7 находок (10 → 7):**
+**Устранено в тот же день (P0/P1/P2/P5, §0.0.61-бис):**
+
+| Что | Как |
+|---|---|
+| **P0** `ime-safe-enter-submit` (2) | `utils/keyboard.ts`: `onEnterSubmit` проверяет **`event.nativeEvent.isComposing`** (в `@types/react` у `KeyboardEvent` свойства нет — только deprecated `keyCode`) и вызывает `preventDefault()` перед `submit`. Применён в `AlertSettingsForm` (`onAdd`) и `DeviceLogs` (`applyFilters`) |
+| **P1** диалоги (не находилось сканом) | Все **8** модалок → `<dialog>` + `showModal()`: `hooks/useModalDialog.ts`, CSS `dialog.modal-dialog` (+ `.is-card`), `::backdrop`, **`overscroll-behavior: contain`** (Шаг MANDATORY гайда) |
+| **P2** `customize-scrollbar-color-and-thickness` (3) | Стандартные `scrollbar-color`/`scrollbar-width` (`:root` + `*`) + WebKit-псевдоэлементы **сохранены** как fallback под `@supports not (scrollbar-color: auto)` |
+| **P5** | Убран дубль `import './index.css'` из `App.tsx` (подключён в `main.tsx`) |
+
+**Перепроверка после правок — 2 находки (10 → 2):**
 
 ```
-Found 7 modernization opportunities across 4 guides
-* customize-scrollbar-color-and-thickness (3 findings)  → index.css:114,124,130
-* icons (1 finding)                                     → index.css:134
-* ime-safe-enter-submit (2 findings)                    → AlertSettingsForm.tsx:226, DeviceLogs.tsx:228
-* js (1 finding)                                        → utils/track.ts:50
+Found 2 modernization opportunities across 2 guides
+* icons (1 finding)   → index.css (`.login-logo`)
+* js (1 finding)      → utils/track.ts:50
 ```
 
-Ушли ровно 3 находки из удалённого `globals.css` — ожидаемый результат, остальные
-осознанно не правились в рамках этой задачи (план — `activeContext.md` §0.0.61).
+Оба остатка **оставлены осознанно** и это не дефект:
 
-> **Дополнительно найдено (доступность):** ни одна из 8 модалок
+- **`icons`** (`.login-logo`): цепочка `filter: invert() sepia() saturate() hue-rotate()`
+  перекрашивает **растровый/векторный логотип под фирменный цвет**. Гайд сам исключает
+  такие случаи (`dropWhen`: фильтр применяется «not to recolor an icon»). Перевод на
+  CSS-mask здесь **ухудшил бы** результат: маска даёт одноцветную заливку, а логотипу нужен
+  многоцветный фирменный вид с `drop-shadow`.
+- **`js`** (`utils/track.ts:50`): `toSorted()` **сознательно не применён** — он Baseline с
+  июля 2023 (Chrome 110 / Firefox 115 / Safari 16.4), а `build.target` проекта =
+  **chrome107 / firefox104**, и `esbuild` синтаксис транспилирует, но методы **не
+  полифилит**; `lib: ES2022` намеренно служит барьером (см. §6.3-бис ниже).
+
+Ушли 3 находки из удалённого `globals.css`, 2 — `ime-safe-enter-submit`, 3 — скроллбар:
+**ожидаемый результат**. Остальные находки скана «погашены» правкой, а не подгонкой под
+статический анализатор.
+
+> **Дополнительно найдено (доступность) — устранено в P1.** До правки ни одна из 8 модалок
 > (`DeviceFormModal`, `DeviceInfoModal`, `ImportDevicesModal`, `QrCodeModal`,
 > `geofence/GeofenceFormModal`, `users/ConfirmDeleteUserModal`, `users/PasswordResetModal`,
-> `users/UserFormModal`) не имеет `role="dialog"`/`aria-modal`, и в проекте **ноль**
-> обработчиков `Escape` при **21** самописном оверлее `fixed inset-0`. Это кандидат
-> на миграцию к `<dialog>` + `showModal()` (см. §3 и план).
+> `users/UserFormModal`) не имела `role="dialog"`/`aria-modal`, и в проекте было **ноль**
+> обработчиков `Escape` при **21** самописном оверлее `fixed inset-0`. Теперь все 8 —
+> нативный `<dialog>`: семантику, `Esc`, inert-фон, удержание фокуса и возврат фокуса
+> предоставляет браузер (и именно поэтому `role`/`aria-modal`/focus-trap добавлять нельзя).
+> В собранном JS осталось 13 вхождений `fixed inset-0` — это **не** модалки: панели,
+> drop-зоны и оверлеи внутри страниц (§3, правило «не переписывать ради переписывания»).
 
 > **Дополнительно (совместимость рантайма) — проверено 2026-11-17.** Находка `js`
 > (`toSorted()`) выявила важную вещь, которую нельзя пропустить: **`lib` в `tsconfig`
@@ -359,6 +382,46 @@ Found 7 modernization opportunities across 4 guides
 >   решении о минимальных поддерживаемых браузерах. Само по себе «обновить до свежего ES» —
 >   не цель: в проекте **0** использований ES2023-методов (`toSorted`/`toReversed`/`findLast`
 >   /`findLastIndex`), поэтому пользы нет, а барьер теряется.
+>
+> **Итог по P4 (2026-11-17):** `lib` и `build.target` **оставлены без изменений** —
+> решение зафиксировано, правка не требуется.
+
+---
+
+## 6a. Нативные диалоги `<dialog>` — применённый стандарт (2026-11-17)
+
+Все модальные окна панели переведены на `<dialog>` + `showModal()`. Это **обязательный**
+паттерн для нового UI: самописные оверлеи (`div fixed inset-0` + `z-index` + ручной overlay)
+**не добавлять**.
+
+| Обязательно | Запрещено |
+|---|---|
+| `<dialog>` + `showModal()` | `show()` или атрибут `open` (модальное поведение теряется) |
+| `aria-labelledby` на видимый заголовок (`id` из `useId()`) | `role="dialog"`, `aria-modal` — нативный диалог их уже даёт |
+| `overscroll-behavior: contain` на `dialog:modal` и `::backdrop` | focus-trap, обработчик `Esc`, `inert` вручную |
+| `::backdrop` для затемнения (`rgb(0 0 0 / 0.5)`) | `overflow: hidden` / `position: fixed` на `html`/`body` |
+| `<form method="dialog">` или `command="close"` для закрытия | переопределение `display` у `dialog` вне `[open]` |
+| `autoFocus` на **безопасном** действии в опасных подтверждениях | `closedby="any"` там, где подтверждение не должно отменяться кликом по фону |
+
+**Инфраструктура в проекте:**
+
+| Артефакт | Назначение |
+|---|---|
+| `frontend/src/hooks/useModalDialog.ts` | `showModal()` при монтировании + `close` → `onClose`; второй параметр `open` — для компонентов, которые всегда смонтированы (`DeviceInfoModal`) |
+| `frontend/src/index.css` → `dialog.modal-dialog` | Геометрия + `::backdrop` + `overscroll-behavior`; модификатор `.is-card` — диалог сам рисует карточку (без вложенной прокрутки) |
+| `frontend/src/utils/keyboard.ts` → `onEnterSubmit` | Enter-обработчики: проверка **`event.nativeEvent.isComposing`** (IME) + `preventDefault()` |
+
+**Два варианта раскладки (осознанный выбор, не случайность):**
+
+1. **`.is-card`** — диалог сам карточка (`background`/`border-radius`/`box-shadow`/`overflow: auto`).
+   Короткие модалки: подтверждения, QR, формы пользователей. Оформление на `<dialog>`, потому
+   что `overflow` обрезает тень **дочерних** элементов, а своя `box-shadow` — нет.
+2. **Без модификатора** — диалог прозрачный контейнер, карточку рисует внутренний `div` со
+   своей раскладкой (шапка / скролл-тело / подвал, `max-h-[90vh]`). Удобно длинным формам.
+
+**Безопасность (`04-security-mdm.md` §3) первична:** смена механики диалога **не отменяет**
+требование подтверждения опасных операций. Ширину диалога задаёт `dialog.modal-dialog`
+(`width: min(100%, 100vw - 2rem)`), а предел — утилита `max-w-*` на самом `<dialog>`.
 
 
 

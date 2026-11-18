@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { X, KeyRound } from 'lucide-react';
 import { USER_FIELD_CLS, MIN_PASSWORD_LENGTH } from './roles';
+import { useModalDialog } from '../../hooks/useModalDialog';
 
 interface PasswordResetModalProps {
   /** Логин учётной записи, для которой выполняется сброс. */
@@ -23,18 +24,20 @@ export default function PasswordResetModal({
 }: PasswordResetModalProps) {
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
+  const titleId = useId();
+  const dialogRef = useModalDialog<HTMLDialogElement>(onClose);
 
   const tooShort = password.length < MIN_PASSWORD_LENGTH;
   const mismatch = password !== repeat;
 
   return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm">
+    <dialog ref={dialogRef} className="modal-dialog is-card max-w-sm" aria-labelledby={titleId}>
+      <div className="bg-white rounded-2xl shadow-2xl">
         <div className="flex items-center justify-between p-5 border-b border-gray-100">
-          <h2 className="text-lg font-semibold text-gray-900 inline-flex items-center">
+          <h2 id={titleId} className="text-lg font-semibold text-gray-900 inline-flex items-center">
             <KeyRound className="w-5 h-5 mr-2 text-amber-500" /> Сброс пароля
           </h2>
-          <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded">
+          <button onClick={() => dialogRef.current?.close()} className="p-1 hover:bg-gray-100 rounded">
             <X className="w-5 h-5 text-gray-500" />
           </button>
         </div>
@@ -84,7 +87,7 @@ export default function PasswordResetModal({
           <div className="flex justify-end space-x-2 pt-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => dialogRef.current?.close()}
               className="px-4 py-2 text-gray-700 hover:bg-gray-100 rounded-lg"
             >
               Отмена
@@ -99,6 +102,6 @@ export default function PasswordResetModal({
           </div>
         </form>
       </div>
-    </div>
+    </dialog>
   );
 }

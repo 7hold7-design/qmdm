@@ -1,9 +1,10 @@
-import React, { useRef, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import { X, Upload, AlertTriangle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useImportDevices } from '../api/devices';
 import { getApiErrorMessage } from '../utils/apiError';
 import type { DeviceRequest, ImportResult } from '../types';
+import { useModalDialog } from '../hooks/useModalDialog';
 
 interface Props {
   onClose: () => void;
@@ -29,6 +30,8 @@ tablet-002,Tablet #2,Galaxy Tab A,Samsung,123456789012346,SN124ABC,Test Group,Te
 export default function ImportDevicesModal({ onClose }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const importMut = useImportDevices();
+  const titleId = useId();
+  const dialogRef = useModalDialog<HTMLDialogElement>(onClose);
   const [file, setFile] = useState<File | null>(null);
   const [text, setText] = useState('');
   const [format, setFormat] = useState<'json' | 'csv'>('json');
@@ -77,14 +80,14 @@ export default function ImportDevicesModal({ onClose }: Props) {
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col">
+    <dialog ref={dialogRef} className="modal-dialog max-w-2xl" aria-labelledby={titleId}>
+      <div className="bg-white rounded-2xl shadow-2xl max-h-[90vh] flex flex-col">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 flex-shrink-0">
           <div>
-            <h2 className="text-lg font-semibold text-gray-900">Импорт устройств</h2>
+            <h2 id={titleId} className="text-lg font-semibold text-gray-900">Импорт устройств</h2>
             <p className="text-xs text-gray-500 mt-0.5">JSON или CSV. Upsert по deviceId.</p>
           </div>
-          <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded">
+          <button onClick={() => dialogRef.current?.close()} className="p-1 hover:bg-gray-100 rounded">
             <X className="w-5 h-5 text-gray-500" />
           </button>
         </div>
@@ -181,7 +184,7 @@ export default function ImportDevicesModal({ onClose }: Props) {
 
         <div className="flex justify-end gap-3 px-6 py-4 border-t border-gray-100 bg-gray-50 flex-shrink-0">
           <button
-            onClick={onClose}
+            onClick={() => dialogRef.current?.close()}
             disabled={importMut.isPending}
             className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-100 disabled:opacity-50"
           >
@@ -197,6 +200,6 @@ export default function ImportDevicesModal({ onClose }: Props) {
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

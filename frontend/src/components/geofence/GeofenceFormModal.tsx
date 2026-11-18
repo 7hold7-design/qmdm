@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type React from 'react';
 import { X, Plus, Trash2, Loader2, Save, MapPin } from 'lucide-react';
 import type { Geofence, GeofenceKind, GeofencePoint } from '../../types';
@@ -6,6 +7,7 @@ import { useConfigurations } from '../../api/configurations';
 import { useMapTileConfig } from '../../api/settings';
 import GeofenceMapEditor from './GeofenceMapEditor';
 import { FIELD_CLS, CHECKBOX_CLS, LABEL_CLS, HINT_CLS } from './formStyles';
+import { useModalDialog } from '../../hooks/useModalDialog';
 
 /**
  * Форма создания/изменения геозоны (B2).
@@ -53,6 +55,8 @@ export default function GeofenceFormModal({
   const { data: groups } = useGroups();
   const { data: configurations } = useConfigurations();
   const tiles = useMapTileConfig();
+  const titleId = useId();
+  const dialogRef = useModalDialog<HTMLDialogElement>(onClose);
 
   const kind: GeofenceKind = value.kind ?? 'CIRCLE';
   const points: GeofencePoint[] = value.points ?? [];
@@ -85,13 +89,17 @@ export default function GeofenceFormModal({
     onChange({ ...value, points: points.filter((_, i) => i !== index) });
 
   return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-start justify-center p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl my-6">
+    <dialog
+      ref={dialogRef}
+      className="modal-dialog max-w-3xl"
+      aria-labelledby={titleId}
+    >
+      <div className="bg-white rounded-2xl shadow-2xl">
         <div className="flex items-center justify-between p-5 border-b border-gray-100">
-          <h2 className="text-lg font-semibold text-gray-900">
+          <h2 id={titleId} className="text-lg font-semibold text-gray-900">
             {editing ? 'Изменить геозону' : 'Новая геозона'}
           </h2>
-          <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded">
+          <button onClick={() => dialogRef.current?.close()} className="p-1 hover:bg-gray-100 rounded">
             <X className="w-5 h-5 text-gray-500" />
           </button>
         </div>
@@ -209,7 +217,7 @@ export default function GeofenceFormModal({
           <div className="flex justify-end space-x-2 pt-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => dialogRef.current?.close()}
               className="px-4 py-2 text-gray-700 hover:bg-gray-100 rounded-lg"
             >
               Отмена
@@ -230,7 +238,7 @@ export default function GeofenceFormModal({
           </div>
         </form>
       </div>
-    </div>
+    </dialog>
   );
 }
 

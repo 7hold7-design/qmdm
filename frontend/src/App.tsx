@@ -10,7 +10,7 @@ import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Devices from './pages/Devices';
 import DeviceDetail from './pages/DeviceDetail';
-import './index.css';
+// index.css подключён в main.tsx — здесь повторять импорт не нужно (см. §P5 плана).
 import Configurations from './pages/Configurations';
 import ConfigurationForm from './pages/ConfigurationForm';
 import Applications from './pages/Applications';

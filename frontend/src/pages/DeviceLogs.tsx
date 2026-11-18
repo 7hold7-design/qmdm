@@ -6,6 +6,7 @@ import { Search, RefreshCw, Trash2, X, Filter } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useDeviceLogs, usePurgeDeviceLogs, type DeviceLogEntry } from '../api/deviceLogs';
 import { useDevices } from '../api/devices';
+import { onEnterSubmit } from '../utils/keyboard';
 
 const levelConfig: Record<number, { name: string; cls: string }> = {
   5: { name: 'VERBOSE', cls: 'bg-gray-100 text-gray-500 ring-gray-500/10' },
@@ -225,7 +226,7 @@ export default function DeviceLogs() {
                 type="text"
                 value={form.search}
                 onChange={(e) => setForm({ ...form, search: e.target.value })}
-                onKeyDown={(e) => { if (e.key === 'Enter') applyFilters(); }}
+                onKeyDown={(e) => onEnterSubmit(e, applyFilters)}
                 placeholder="Подстрока в сообщении..."
                 className="block w-full pl-9 rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5"
               />

@@ -1,7 +1,9 @@
+import { useId } from 'react';
 import type React from 'react';
 import { X } from 'lucide-react';
 import type { PanelUser, PanelUserCreateRequest, PanelUserUpdateRequest } from '../../types';
 import { ROLE_OPTIONS, MIN_PASSWORD_LENGTH, USER_FIELD_CLS, USER_CHECKBOX_CLS } from './roles';
+import { useModalDialog } from '../../hooks/useModalDialog';
 
 interface UserFormModalProps {
   /** {@code null} — создание новой учётной записи; иначе — редактирование. */
@@ -32,6 +34,8 @@ export default function UserFormModal({
   onSubmit,
 }: UserFormModalProps) {
   const roles = editing ? (editForm.roles ?? []) : createForm.roles;
+  const titleId = useId();
+  const dialogRef = useModalDialog<HTMLDialogElement>(onClose);
 
   const toggleRole = (role: string) => {
     const next = roles.includes(role) ? roles.filter((r) => r !== role) : [...roles, role];
@@ -43,13 +47,12 @@ export default function UserFormModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md">
-        <div className="flex items-center justify-between p-5 border-b border-gray-100">
-          <h2 className="text-lg font-semibold text-gray-900">
+    <dialog ref={dialogRef} className="modal-dialog is-card max-w-md" aria-labelledby={titleId}>
+      <div className="flex items-center justify-between p-5 border-b border-gray-100">
+          <h2 id={titleId} className="text-lg font-semibold text-gray-900">
             {editing ? 'Изменить пользователя' : 'Новый пользователь'}
           </h2>
-          <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded">
+          <button onClick={() => dialogRef.current?.close()} className="p-1 hover:bg-gray-100 rounded">
             <X className="w-5 h-5 text-gray-500" />
           </button>
         </div>
@@ -167,7 +170,7 @@ export default function UserFormModal({
           <div className="flex justify-end space-x-2 pt-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => dialogRef.current?.close()}
               className="px-4 py-2 text-gray-700 hover:bg-gray-100 rounded-lg"
             >
               Отмена
@@ -181,7 +184,6 @@ export default function UserFormModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </dialog>
   );
 }

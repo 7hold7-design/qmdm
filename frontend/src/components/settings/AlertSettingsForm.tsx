@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Save, Loader2, ShieldAlert, Mail, Webhook, Info, Plus, Trash2 } from 'lucide-react';
 import type { AlertSettings } from '../../types';
 import { FIELD_CLS, LABEL_CLS, HINT_CLS } from '../geofence/formStyles';
+import { onEnterSubmit } from '../../utils/keyboard';
 
 /**
  * Форма настроек оповещений (B2).
@@ -222,12 +223,7 @@ function RecipientsEditor({
           value={draft}
           disabled={disabled}
           onChange={(e) => onDraftChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              onAdd();
-            }
-          }}
+          onKeyDown={(e) => onEnterSubmit(e, onAdd)}
           placeholder="security@company.kz"
           className={FIELD_CLS}
         />

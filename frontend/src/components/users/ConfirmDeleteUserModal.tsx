@@ -1,3 +1,6 @@
+import { useId } from 'react';
+import { useModalDialog } from '../../hooks/useModalDialog';
+
 interface ConfirmDeleteUserModalProps {
   username: string;
   deleting: boolean;
@@ -10,6 +13,12 @@ interface ConfirmDeleteUserModalProps {
  *
  * Удаление администратора — операция с высоким риском (потеря доступа к панели),
  * поэтому подтверждение вынесено в отдельное явное окно, а не «в один клик».
+ *
+ * Реализовано нативным `<dialog>`: браузер сам даёт inert-фон, удержание фокуса,
+ * top-layer и закрытие по Esc/back-gesture. Подтверждение **не отменяется** —
+ * требование `04-security-mdm.md` первично, форма вторична: `closedby` оставлен
+ * по умолчанию (`closerequest`), а первым в фокус ставится безопасное действие
+ * («Отмена»), чтобы случайный Enter не удалил учётную запись.
  */
 export default function ConfirmDeleteUserModal({
   username,
@@ -17,10 +26,15 @@ export default function ConfirmDeleteUserModal({
   onClose,
   onConfirm,
 }: ConfirmDeleteUserModalProps) {
+  const titleId = useId();
+  const dialogRef = useModalDialog<HTMLDialogElement>(onClose);
+
   return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6">
-        <h2 className="text-lg font-semibold text-gray-900 mb-2">Удалить пользователя?</h2>
+    <dialog ref={dialogRef} className="modal-dialog is-card max-w-sm" aria-labelledby={titleId}>
+      <div className="p-6">
+        <h2 id={titleId} className="text-lg font-semibold text-gray-900 mb-2">
+          Удалить пользователя?
+        </h2>
         <p className="text-sm text-gray-600 mb-4">
           Учётная запись <strong>{username}</strong> будет удалена.
           Пользователь потеряет доступ к панели.
@@ -28,8 +42,9 @@ export default function ConfirmDeleteUserModal({
         <div className="flex justify-end space-x-2">
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => dialogRef.current?.close()}
             className="px-4 py-2 text-gray-700 hover:bg-gray-100 rounded-lg"
+            autoFocus
           >
             Отмена
           </button>
@@ -43,6 +58,6 @@ export default function ConfirmDeleteUserModal({
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

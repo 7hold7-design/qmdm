@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { apiClient } from '../api/client';
 import { X, Printer } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useModalDialog } from '../hooks/useModalDialog';
 
 interface QrCodeModalProps {
   deviceId: string;
@@ -13,6 +14,8 @@ interface QrCodeModalProps {
 export function QrCodeModal({ deviceId, deviceName, onClose }: QrCodeModalProps) {
   const [payload, setPayload] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const titleId = useId();
+  const dialogRef = useModalDialog<HTMLDialogElement>(onClose);
 
   useEffect(() => {
     const fetchPayload = async () => {
@@ -66,11 +69,11 @@ export function QrCodeModal({ deviceId, deviceName, onClose }: QrCodeModalProps)
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={onClose}>
-      <div className="bg-white rounded-xl p-6 w-full max-w-sm flex flex-col items-center" onClick={e => e.stopPropagation()}>
+    <dialog ref={dialogRef} className="modal-dialog is-card max-w-sm" aria-labelledby={titleId}>
+      <div className="p-6 flex flex-col items-center">
         <div className="w-full flex justify-between items-center mb-6">
-          <h2 className="text-xl font-bold text-gray-800">Развертывание</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
+          <h2 id={titleId} className="text-xl font-bold text-gray-800">Развертывание</h2>
+          <button onClick={() => dialogRef.current?.close()} className="text-gray-400 hover:text-gray-600">
             <X className="w-6 h-6" />
           </button>
         </div>
@@ -104,6 +107,6 @@ export function QrCodeModal({ deviceId, deviceName, onClose }: QrCodeModalProps)
           <div className="py-20 text-red-500">Ошибка загрузки данных</div>
         )}
       </div>
-    </div>
+    </dialog>
   );
 }
