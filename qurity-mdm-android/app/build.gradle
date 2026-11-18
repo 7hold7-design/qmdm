@@ -145,15 +145,20 @@ android {
             // то есть конфигурация R8 никогда не проверялась. `-dontwarn` и keep-правила
             // расставлены по факту (JSON-DTO, AIDL, Paho, SourceFile/LineNumberTable).
             //
-            // Файл proguard-android.txt (а не -optimize) выбран осознанно: он несёт
-            // -dontoptimize → на этом шаге только shrink+obfuscate, без агрессивных
-            // inline/девиртуализации, ломающих reflection-зависимый код (техдолг №31).
+            // Файл правил: proguard-android-optimize.txt (техдолг №31 закрыт 2026-11-18).
+            // Ранее стоял proguard-android.txt, который несёт -dontoptimize → работали
+            // только shrink+obfuscate. Теперь включены и настоящие оптимизации R8
+            // (-optimizations !code/simplification/arithmetic,!code/simplification/cast,
+            // !field/*,!class/merging/*  -optimizationpasses 5  -allowaccessmodification).
+            // Пилот на RF8N90KMN9J пройден: APK 4.79 → 4.44 MB, dex 4426 → 3262 KB (−26%),
+            // 0 ошибок, reflection-зависимые пути (SystemProperties / getSubscriberId /
+            // setMode) и AIDL продолжают работать. См. .clinerules/01 §1.4.5.
             minifyEnabled true
             // Удаление res-ресурсов без ссылок в коде. Безопасно здесь: доступ по имени
             // есть только к ресурсам framework (getIdentifier("status_bar_height",...)),
             // а сами сертификаты лежат в assets/ (shrinkResources работает с res/).
             shrinkResources true
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             debuggable false
             // Подпись — только если keystore доступен (локальная сборка).
             // В CI ключа нет => APK соберётся неподписанным (проверяем компиляцию/lint).

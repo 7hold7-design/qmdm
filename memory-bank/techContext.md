@@ -36,7 +36,7 @@
 | MQTT | `org.eclipse.paho.client.mqttv3` 1.2.0 |
 | Прочее | **Glide 4.16.0** (загрузка изображений), ZXing 4.3.0 (QR), commons-io, JAX-B |
 | Библиотека для сторонних приложений | модуль `lib/` (AAR, MDM API, namespace `kz.qurity.mdm`) |
-| **Минификация release** | ✅ **ВКЛЮЧЕНА 2026-11-18 и проверена на пилоте** (`RF8N90KMN9J`): `minifyEnabled true` + `shrinkResources true` в `buildTypes.release`. APK **8.65 → 4.79 MB**, 2 dex → 1. Пилот нашёл 2 дефекта (Paho MQTT, Retrofit `Call<T>`) — исправлены; разбор — `.clinerules/01-android-client.md` §1.4.5. Раскатка на парк — техдолг №32; `proguard-android-optimize.txt` — техдолг №31 |
+| **Минификация release** | ✅ **ВКЛЮЧЕНА (shrink+obfuscate+optimize) 2026-11-18, проверена на пилоте** (`RF8N90KMN9J`): `minifyEnabled true` + `shrinkResources true` + `proguard-android-optimize.txt` в `buildTypes.release`. APK **8.65 → 4.44 MB**, dex **4426 → 3262 KB**, 1 dex. Дефекты, найденные пилотом (Paho MQTT, Retrofit `Call<T>`), исправлены; разбор — `.clinerules/01-android-client.md` §1.4.5. Раскатка на парк — техдолг №32 |
 
 ### 1.3. Frontend (`frontend/`)
 
@@ -333,32 +333,47 @@ $env:JAVA_HOME='C:\Program Files\Java\jdk-21.0.11'
 .\gradlew.bat :app:assembleMasterRelease               # сборка APK
 # Результат: app\build\outputs\apk\master\release\
 ```
-**Проверка R8-минификации** (R8 включён 2026-11-18, план — `.clinerules/01-android-client.md` §1.4):
+**Проверка R8-минификации** (R8 включён 2026-11-18, оптимизации — техдолг №31 закрыт;
+порядок — `.clinerules/01-android-client.md` §1.4):
 
 ```powershell
 Set-Location 'c:\qmdm\qurity-mdm-android'
-.\gradlew.bat :app:assembleMasterRelease    # R8: minify + shrinkResources
-.\gradlew.bat :app:testMasterReleaseUnitTest # 22 unit-теста
-.\gradlew.bat :lib:assembleRelease          # AAR (проверка: proguard.txt внутри)
+.\gradlew.bat :app:assembleMasterRelease     # R8: minify + shrinkResources + optimize
+.\gradlew.bat :app:testMasterReleaseUnitTest # 30 unit-тестов
+.\gradlew.bat :app:lintMasterRelease         # lint (обязателен при оптимизациях)
+.\gradlew.bat :lib:assembleRelease           # AAR (проверка: proguard.txt внутри)
 
 # 1) все компоненты манифеста обязаны быть в mapping.txt как "<class> -> <class>"
 #    (кроме activity-alias — это запись манифеста, а не класс)
-# 2) размер APK и число dex (факт после включения: 4.79 MB, 1 dex)
+# 2) оптимизации включены: активного -dontoptimize быть не должно
+#    (искать регуляркой ^\s*-dontoptimize — в файле есть КОММЕНТАРИЙ с этим словом!)
+Select-String app\build\outputs\mapping\masterRelease\configuration.txt -Pattern '^\s*-dontoptimize'
+Select-String app\build\outputs\mapping\masterRelease\configuration.txt -Pattern 'optimizationpasses|allowaccessmodification'
+# 3) размер APK и число dex (факт после включения: 4.44 MB, 1 dex)
 Get-ChildItem app\build\outputs\apk\master\release\*.apk |
     ForEach-Object { $_.Name + '  ' + [math]::Round($_.Length/1MB,2) + ' MB' }
 ```
 
-> ⚠️ При **изменении** keep-правил обязателен прогон на одном пилотном устройстве:
-> автотестов на клиентскую логику мало (22 unit), а дефекты вида «R8 вырезал
-> рефлексивный класс» или «R8 full mode снял generic-подпись `Call<T>`» видны
-> **только** на живом устройстве. См. §1.4.2 и разбор §1.4.5.
+> ⚠️ При **изменении** keep-правил или файла правил обязателен прогон на одном пилотном
+> устройстве: автотестов на клиентскую логику немного (**30 unit**), а дефекты вида
+> «R8 вырезал рефлексивный класс», «R8 full mode снял generic-подпись `Call<T>`» или
+> «оптимизация сломала reflection к `SystemProperties`» видны **только** на живом
+> устройстве. См. §1.4.2 и разбор §1.4.5 («е» — оптимизации, «ж» — AIDL).
 
 **Артефакты R8** — в `app\build\outputs\mapping\masterRelease\`: `mapping.txt`
 (соответствия `оригинал -> обфусцированное имя`, нужен для `retrace` стектрейсов с киосков),
 `usage.txt` (что R8 удалил), `configuration.txt` (объединённые правила, включая
-consumer-правила библиотек). Отдельного `resources.txt` AGP при `shrinkResources`
-в этот каталог не кладёт. `mapping.txt` обязан храниться рядом с релизом, раскатанным
-на парк; CI кладёт его артефактом на 90 дней.
+consumer-правила библиотек; **здесь же проверяется, что оптимизации включены** —
+нет активного `-dontoptimize`, есть `-optimizationpasses 5`/`-allowaccessmodification`).
+Отдельного `resources.txt` AGP при `shrinkResources` в этот каталог не кладёт.
+`mapping.txt` обязан храниться рядом с релизом, раскатанным на парк; CI кладёт его
+артефактом на 90 дней.
+
+> **Замечание по оптимизациям (техдолг №31, закрыт):** включённый R8 может **заинлайнить**
+> наши небольшие утилитные классы — они исчезают из `mapping.txt` как отдельные классы
+> (пример: `PluginApiAccessPolicy -> R8$$REMOVED$$CLASS$$1077`). Это **нормальный** результат
+> оптимизации, а не ошибка конфигурации: использовать `mapping.txt` как «список классов проекта»
+> нельзя.
 
 
 

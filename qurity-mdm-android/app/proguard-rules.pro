@@ -3,11 +3,24 @@
 # Назначение: минификация release-сборки (shrink + obfuscate) — client-side
 # защита кода и уменьшение размера APK (.clinerules/01-android-client.md §1.4).
 #
-# ВАЖНО: release использует proguard-android.txt, который содержит -dontoptimize.
-# Оптимизация ВЫКЛЮЧЕНА осознанно: переход на proguard-android-optimize.txt —
-# отдельный, более поздний шаг (техдолг №31): агрессивный inline и девиртуализация
-# ломают reflection-зависимый код, который в проекте есть (SystemProperties,
-# AppOpsManager.setMode, TelephonyManager.getSubscriberId).
+# ВАЖНО: release использует proguard-android-optimize.txt (с 2026-11-18, техдолг №31
+# закрыт). Ранее применялся proguard-android.txt, который несёт -dontoptimize:
+# работали только shrink+obfuscate. Теперь включены и оптимизации R8
+# (-optimizations !code/simplification/arithmetic,!code/simplification/cast,
+# !field/*,!class/merging/*  -optimizationpasses 5  -allowaccessmodification).
+#
+# Почему это безопасно в нашем коде: вся рефлексия в проекте направлена на КЛАССЫ
+# FRAMEWORK, которые R8 не минифицирует и не переименовывает —
+#   * DeviceInfoProvider: Class.forName("android.os.SystemProperties"),
+#     Class.forName("android.telephony.TelephonyManager").getMethod("getSubscriberId", ...)
+#   * SystemUtils: AppOpsManager.class.getDeclaredMethod("setMode", ...)
+#   * Utils.isMobileDataEnabled: Class.forName(cm.getClass().getName()) — имя класса
+#     берётся в рантайме у framework-объекта, а не из строковой константы, которая
+#     могла бы «протухнуть» после переименования;
+#   * Paho/Jackson/Retrofit — закрыты keep-правилами ниже и их consumer-правилами.
+# Оптимизация опасна там, где переименование строковой константы расходится с кодом:
+# этот класс дефектов мы уже поймали на R8-пилоте (Paho logging, см. §4) и он
+# остаётся под keep. Полный прогон на устройстве обязателен (см. §1.4.2).
 #
 # ─────────────────────────────────────────────────────────────────────────────
 # История: до 2026-11-18 minifyEnabled был false, а в этом файле стояло правило

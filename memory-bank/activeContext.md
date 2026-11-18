@@ -3,7 +3,113 @@
 > Живой документ. **Обновляется при каждой смене задачи.**
 > Отвечает на вопросы: что делаем прямо сейчас, какие решения приняты, что дальше.
 
-**Последнее обновление:** 2026-11-18 (§0.0.64 — **R8 включён и проверен на пилоте** (`RF8N90KMN9J`, SM-A315F): APK **8.65 → 4.79 MB**, 2 dex → 1, 22/22 теста, Device Owner жив; пилот нашёл **два реальных дефекта** — **Paho MQTT** (рефлексия + нет consumer-правил ⇒ `ExceptionInInitializerError`) и **Retrofit** (R8 full mode вырезал generic-подпись `Call<T>` ⇒ `Unable to create call adapter`), оба исправлены; добавлены `lib/consumer-rules.pro`, CI-проверки (AAR consumer rules, размер APK, `mapping.txt` артефактом 90 дней, unit-тесты); **раскатка на парк — решение владельца** (техдолг №32). Ранее: §0.0.63 — установлены 9 агент-скиллов и обновлены правила `00–04`; найден мёртвый конфиг R8 (правило-пустышка + `minifyEnabled false`), включение отложено до пилота; **Kotlin — осознанно не переводим**. Ранее: §0.0.62 — **гигиена репозитория**: `.gitignore` защищал не то, что нужно; **UI-модернизация выполнена**: P0 IME-safe Enter, P1 все 8 модалок на нативный `<dialog>`, P2 стандартный скроллбар, P5 дубль импорта — `tsc`/`eslint`/build чисты, `legacy-scan` 10 → 2)
+**Последнее обновление:** 2026-11-18 (§0.0.65 — **техдолги №30 и №31 закрыты**: (1) **№31** — release переведён на `proguard-android-optimize.txt`, оптимизации R8 включены: APK **4.79 → 4.44 MB**, dex **4426 → 3262 KB (−26 %)**, активного `-dontoptimize` нет, пилот на `RF8N90KMN9J` — **0 FATAL**, reflection-пути работают; (2) **№30** — в `PluginApiService` добавлена проверка владельца пакета (`util/PluginApiAccessPolicy` + `Binder.getCallingUid()`/`getPackagesForUid`), закрыта реальная уязвимость «запись настроек за другое приложение»; `protectionLevel="signature"`/permission **не применены** — на парке подписи плагинов разные (`6792d5a8…`/`ec33ae88…` против лаунчера `c8a2e9bc…`), это отсекло бы парк; тесты **30/30**. Ранее: §0.0.64 — **R8 включён и проверен на пилоте**: APK **8.65 → 4.79 MB**, пилот нашёл **два реальных дефекта** — **Paho MQTT** (рефлексия ⇒ `ExceptionInInitializerError`) и **Retrofit** (R8 full mode вырезал `Call<T>` ⇒ `Unable to create call adapter`), оба исправлены. Ранее: §0.0.63 — 9 агент-скиллов, правила `00–04`, мёртвый конфиг R8; **Kotlin — осознанно не переводим**. Ранее: §0.0.62 — гигиена репозитория + UI-модернизация (`<dialog>`, IME-safe Enter, скроллбар).
+---
+
+
+## 0.0.65. Техдолги №30 и №31 закрыты: оптимизации R8 + проверка владельца пакета в AIDL (2026-11-18)
+
+**Задача:** закрыть оба техдолга, найденных при включении R8 (§0.0.64): **№31** — оптимизации
+не включены (`proguard-android.txt` несёт `-dontoptimize`), **№30** — `PluginApiService`
+экспортирован без `android:permission`. **Статус: оба закрыты, пилот пройден.**
+
+### 1. Техдолг №31 — включены оптимизации R8
+
+Отдельный шаг (как и требуется правилами: не «мимоходом» с другими правками), т.к. в проекте
+есть reflection-зависимый код, а агрессивная оптимизация ломает именно такие ветки.
+
+| Проверка | shrink+obfuscate | **+ optimize** |
+|---|---|---|
+| APK | 4.79 MB | **4.44 MB** |
+| dex | 4426 KB | **3262 KB (−26 %)** |
+| Активный `-dontoptimize` | есть | **нет** (только `-dontnote`/`-dontwarn`) |
+| Компоненты манифеста | 21/21 | **21/21** |
+| Unit-тесты | 22/22 | **30/30** |
+| Устройство | ✅ | ✅ **0 FATAL** |
+
+**Изменение:** `app/build.gradle` → `buildTypes.release.proguardFiles` =
+`getDefaultProguardFile('proguard-android-optimize.txt')`. Проверка эффекта — **только**
+по `app/build/outputs/mapping/masterRelease/configuration.txt`: там появились
+`-optimizationpasses 5` и `-allowaccessmodification`. **Важная деталь проверки:**
+`-dontoptimize` встречается в файле как **комментарий** (в `proguard-rules.pro`), поэтому
+искать надо регуляркой `^\s*-dontoptimize`, а не подстрокой — иначе проверка ложно «находит»
+отключённую оптимизацию.
+
+**Почему это безопасно (проверено по коду):** вся рефлексия проекта направлена на
+**framework-классы**, которые R8 не переименовывает и не удаляет:
+
+| Место | Reflection | Почему не ломается |
+|---|---|---|
+| `DeviceInfoProvider` | `Class.forName("android.os.SystemProperties")`, `getMethod("getSubscriberId")` | Имя — строковая константа фреймворка |
+| `SystemUtils` | `AppOpsManager.class.getDeclaredMethod("setMode", …)` | Класс по `.class` (ссылка видна R8) |
+| `Utils.isMobileDataEnabled` | `Class.forName(cm.getClass().getName())` | Имя берётся **в рантайме**, а не из константы |
+| Paho MQTT | `Class.forName("…logging.JSR47Logger")` | Закрыт `-keep` (§0.0.64) |
+| Retrofit | `getGenericReturnType()` | Закрыт `-keep` + правила full mode (§0.0.64) |
+
+**Факт работы оптимизатора** виден в `mapping.txt`: `PluginApiAccessPolicy` (новый класс,
+см. ниже) переименован в `R8$$REMOVED$$CLASS$$1077` — он **заинлайнен** в `PluginApiService`
+(методы видны как `d`). До №31 это было невозможно.
+
+**Откат:** `e0a34f8` (baseline shrink+obfuscate).
+
+### 2. Техдолг №30 — проверка владельца пакета в `PluginApiService`
+
+**Сначала исключены «очевидные» решения — по факту с живого парка.** Подписи APK
+(снято `apksigner` с устройств):
+
+| Пакет | Назначение | SHA-256 (начало) |
+|---|---|---|
+| `kz.qurity.mdm.launcher` | лаунчер | `c8a2e9bc…` |
+| `kz.qurity.shumomer`, `kz.qurity.qinfonit` | плагины | `6792d5a8…` |
+| `kz.qrity.m3` | плагин | `ec33ae88…` |
+
+Подписи **разные** ⇒ `protectionLevel="signature"` отсечёт парк. Объявленный permission
+с `protectionLevel="normal"` — тоже: уже установленные плагины его не запрашивают и получат
+`SecurityException` при `bindService`. Оба варианта требуют **переподписания и обновления
+всех плагинов** — решение владельца, в этой задаче не принималось.
+
+**Найдена и закрыта реальная уязвимость.** Методы API действуют «от имени» пакета, который
+приходит **аргументом** (`log`, `queryAppPreference`, `setAppPreference`, `commitAppPreferences`),
+а сервис его не проверял — любое приложение на устройстве могло записать настройки за другое
+(например, подменить прокси-URL через `setAppPreference("com.bank.app", "proxy", "http://…")`)
+или приписать чужие записи в журнал панели.
+
+**Решение:** `util/PluginApiAccessPolicy` — чистые функции + **8 unit-тестов** (паттерн
+`FileAccessPolicy`): вызов разрешён, только если `packageId` принадлежит UID вызывающего
+(`Binder.getCallingUid()` + `getPackagesForUid()`); вызов из своего процесса разрешён явно.
+Применено во всех четырёх методах. Фиксация факта отказа — через `Log.w` **без** `packageId`
+(недоверенный ввод).
+
+**Почему это не ломает парк:** публичный API библиотеки (`MDMService.Preferences.get/set/apply`,
+`MDMService.Log.*`) **не принимает** `packageId` — всегда подставляет
+`instance.context.getPackageName()`. Проверка для легитимных потребителей **невидима**,
+обновление уже развёрнутых плагинов **не требуется**. Проверено, что внешние вызовы идут
+именно через `lib`, а не через прямой `IMdmApi`.
+
+**Осталось решением владельца:** `queryConfig()` по-прежнему отдаёт любому приложению
+**несекретную** конфигурацию (URL сервера, device ID, флаги); `queryPrivilegedConfig(apiKey)` —
+IMEI/serial по ключу. Это исходный дизайн HMDM; закрывается только переподписанием плагинов.
+
+### 3. Проверки
+
+| Проверка | Результат |
+|---|---|
+| `:app:assembleMasterRelease` | BUILD SUCCESSFUL; APK **4.44 MB**, 1 dex |
+| `:app:testMasterReleaseUnitTest` | **30/30** (13 + 8 + 1 + **8** новых) |
+| `:app:lintMasterRelease` | BUILD SUCCESSFUL |
+| `:lib:assembleRelease` | BUILD SUCCESSFUL |
+| Компоненты манифеста | **21/21** (единственный «MISSING» — `activity-alias` `LauncherAlias`, не класс) |
+| Пилот `RF8N90KMN9J` | **0** `FATAL`/`ExceptionInInitializerError`/`NoSuchMethodError`/`VerifyError`; **0** `call adapter`; `Serial number: RF8N90KMN9J` (reflection жив); MQTT `connect success!`; `Logs are uploaded`; `SendDeviceInfo… (HTTP 200)`; локации уходят; Device Owner сохранён (`DeviceOwner, Affiliated`) |
+
+### 4. Дальше
+
+1. **Раскатка на парк** — решение владельца (техдолг №32). `mapping.txt` хранить рядом с релизом.
+2. **№30 (остаток, решение владельца)** — закрывать ли `queryConfig()` для посторонних:
+   требует переподписания плагинов.
+3. Возможные шаги оптимизации: `-optimizations` тоньше текущего, R8 full mode уже включён.
+
+Разбор — `.clinerules/01-android-client.md` §1.4.5 «е» (№31) и «ж» (№30).
+
 ---
 
 ## 0.0.64. R8 включён: пилот нашёл два дефекта конфигурации — оба исправлены (2026-11-18)

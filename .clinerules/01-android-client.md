@@ -81,12 +81,18 @@
 
 ## 1.4. Минификация release-сборки (R8) — включена после пилота
 
-> **Статус на 2026-11-18: ВКЛЮЧЕНО И ПРОВЕРЕНО НА ПИЛОТНОМ УСТРОЙСТВЕ.**
+> **Статус на 2026-11-18: ВКЛЮЧЕНО (включая оптимизации) И ПРОВЕРЕНО НА ПИЛОТНОМ УСТРОЙСТВЕ.**
 > `minifyEnabled true` + `shrinkResources true` — только в `buildTypes.release`
-> (`app/build.gradle`). Прогон на тестовом устройстве **RF8N90KMN9J**
+> (`app/build.gradle`), файл правил — **`proguard-android-optimize.txt`** (техдолг №31 закрыт).
+> Прогон на тестовом устройстве **RF8N90KMN9J**
 > (Samsung SM-A315F, Android 12/API 31, Device Owner) пройден: enrollment,
 > sync конфигурации, MQTT-push, логи, локации, Device Owner сохранён.
-> APK **8.65 → 4.79 MB**, **два dex → один**.
+>
+> | Шаг | APK | dex | Компоненты | Тесты | Устройство |
+> |---|---|---|---|---|---|
+> | до R8 | 8.65 MB / 2 dex | — | — | 22/22 | — |
+> | shrink+obfuscate | 4.79 MB / 1 dex | 4426 KB | 21/21 | 22/22 | ✅ |
+> | **+ optimize (№31)** | **4.44 MB** | **3262 KB (−26 %)** | **21/21** | **30/30** | ✅ **0 FATAL** |
 >
 > **Пилот нашёл ДВА реальных дефекта конфигурации** — оба исправлены (§1.4.5).
 > Это подтверждает правило «пилот на одном устройстве до парка»: оба дефекта
@@ -127,9 +133,17 @@
    правил его сборка сломает Binder-совместимость с уже развёрнутым launcher.
    CI-шаг `Assemble lib (AAR) + verify consumer rules` падает, если файла нет
    или в нём отсутствует keep для `IMdmApi`.
-7. **Файл правил: `proguard-android.txt`** (несёт `-dontoptimize`) — на первом шаге
-   только shrink+obfuscate. Переход на `proguard-android-optimize.txt` — **отдельный,
-   более поздний шаг** с повторным прогоном полного цикла на устройстве (техдолг №31).
+7. **Файл правил: `proguard-android-optimize.txt`** (техдолг №31 закрыт 2026-11-18).
+   В отличие от `proguard-android.txt` он **не несёт** `-dontoptimize`, поэтому включает
+   настоящие оптимизации R8 (`-optimizations ... -optimizationpasses 5
+   -allowaccessmodification`) — в `mapping/.../configuration.txt` активного `-dontoptimize`
+   **нет**. Эффект: dex **4426 → 3262 KB**, APK **4.79 → 4.44 MB**.
+   **Условие безопасности:** вся рефлексия в проекте направлена на **framework-классы**
+   (`android.os.SystemProperties`, `TelephonyManager.getSubscriberId`,
+   `AppOpsManager.setMode`) и `Utils.isMobileDataEnabled` берёт имя класса в рантайме
+   (`cm.getClass().getName()`), а не из строковой константы, которая могла бы «протухнуть»
+   при переименовании. Оптимизированная сборка проверена на пилоте (§1.4.5, пункт «е»).
+   Возврат к `proguard-android.txt` — только с записью причины в этот файл и `progress.md`.
 8. **Библиотечные keep-правила не дублировать.** Проверять `proguard.txt` внутри
    AAR/jar (`tar -tf <aar>` / `tar -xf … META-INF/proguard/…`). Факт по проекту:
    consumer-правила **есть** у `glide` (`GlideModule`, `AppGlideModule{<init>}`, …),
@@ -154,13 +168,14 @@
 
 ### 1.4.2. Порядок проверки (повторять при изменении правил)
 
-Порядок обязателен — автотестов на клиентскую логику почти нет (22 unit),
+Порядок обязателен — автотестов на клиентскую логику немного (**30 unit**),
 поэтому единственная регрессионная сеть — сборка + прогон на устройстве.
 
 ```powershell
 cd qurity-mdm-android
-.\gradlew.bat :app:assembleMasterRelease          # R8: minify + shrinkResources
-.\gradlew.bat :app:testMasterReleaseUnitTest      # 22 unit-теста
+.\gradlew.bat :app:assembleMasterRelease          # R8: minify + shrinkResources + optimize
+.\gradlew.bat :app:testMasterReleaseUnitTest      # 30 unit-тестов
+.\gradlew.bat :app:lintMasterRelease              # lint (обязателен при оптимизациях)
 .\gradlew.bat :lib:assembleRelease                # AAR + consumer-правила
 ```
 
@@ -170,14 +185,25 @@ cd qurity-mdm-android
    Проверено: **21 из 21** класса-компонента сохранили имена.
 2. Проверить `usage.txt` — какие классы/члены удалены; убедиться, что не вырезано
    нужное (рефлексивно используемое).
-3. Размер APK и число dex — фактический ориентир: **4.79 MB, один `classes.dex`**
-   (до R8: 8.65 MB, два dex при `minSdk 16`). Сравнивать, а не доверять цифре.
-4. **Проверить dex на generic-подписи Retrofit** (регрессия, которую поймал пилот):
+3. **Проверить `configuration.txt`:** активного `-dontoptimize` быть не должно
+   (допустимы только `-dontnote`/`-dontwarn`), должны присутствовать
+   `-optimizationpasses 5` и `-allowaccessmodification`. Это единственное доказательство,
+   что оптимизации действительно включены (в `build.gradle` этого не видно).
+4. Размер APK и число dex — фактический ориентир: **4.44 MB, один `classes.dex`**
+   (baseline после shrink+obfuscate: 4.79 MB; до R8: 8.65 MB, два dex при `minSdk 16`).
+   Сравнивать, а не доверять цифре.
+5. **Проверить dex на generic-подписи Retrofit** (регрессия, которую поймал пилот):
    подстрока `Call<` в `classes.dex` должна присутствовать. Быстрее — открыть устройство
    и убедиться, что в логах **нет** `Unable to create call adapter`.
-5. Прогнать полный цикл на **одном пилотном** устройстве: enrollment → sync конфигурации →
+6. Прогнать полный цикл на **одном пилотном** устройстве: enrollment → sync конфигурации →
    push/команды → логи → локации → артефакты → очереди после ребута. Только после
    положительного результата — раскатка на парк.
+7. **При включённых оптимизациях** отдельно смотреть пути, зависящие от **строковых имён**:
+   `Serial number:` (reflection к `SystemProperties`), отсутствие
+   `ExceptionInInitializerError`/`NoSuchMethodError`/`VerifyError`/`IncompatibleClassChangeError`
+   (инлайн и девиртуализация ломают именно их), и что AIDL-сервис отвечает плагинам.
+   Ориентир прогона №31: **0** ошибок, `Serial number: RF8N90KMN9J` присутствует,
+   MQTT `connect success!`, `Logs are uploaded`.
 
 ### 1.4.3. Что нельзя делать
 
@@ -192,9 +218,14 @@ cd qurity-mdm-android
 - ❌ Включать `minifyEnabled` в `debug` или отключать минификацию ради «быстрой починки»
   без записи причины в этот файл и в `memory-bank/progress.md`.
 - ❌ Включать минификацию **сразу на парк** без прогона на одном пилотном устройстве.
-- ❌ Переходить на `proguard-android-optimize.txt` одновременно с другими изменениями:
+- ❌ Переходить на `proguard-android-optimize.txt` **одновременно** с другими изменениями:
   агрессивные inline/девиртуализация рядом с reflection (`SystemProperties`,
-  `AppOpsManager.setMode`) выявляются только изолированным прогоном.
+  `AppOpsManager.setMode`) выявляются только изолированным прогоном. Переход выполнен
+  отдельным шагом (техдолг №31) — так и повторять при будущих изменениях файла правил.
+- ❌ Возвращать `proguard-android.txt` (`-dontoptimize`) «чтобы не рисковать»: оптимизации
+  проверены на пилоте (§1.4.5 «е»), возврат = потеря **26 %** кода dex без причины.
+- ❌ Возвращать результат оптимизации без повторной проверки `configuration.txt`: кэш Gradle
+  может скрыть, что файл правил снова стал неоптимизирующим.
 
 ### 1.4.4. Kotlin — осознанное решение «не переводим» (2026-11-18)
 
@@ -219,7 +250,7 @@ Kotlin-runtime уже присутствует в APK (транзитивно ч
 | `minifyEnabled` | `false` в `app.release`, `app.debug`, `lib.release` | R8 никогда не запускался |
 | `app/proguard-rules.pro:18` | `-keep class !kz.qurity.mdm.legacy.**{ *; }` | Ошибочно дважды: негатор `!` **исключает** имя из выборки (при единственном элементе правило не матчит ни один класс), а задуманное «keep всего, кроме legacy» **отключает** и сжатие, и защиту |
 | `app/proguard-rules.pro:19` | `-keep class kz.qurity.mdm.legacy.sdk.UpdateError` | **Мёртвое**: пакета `kz.qurity.mdm.legacy.**` нет (есть `launcher/util/LegacyUtils.java` — другой пакет) |
-| Файл правил | `proguard-android.txt` | Несёт `-dontoptimize` → при `minify=true` оптимизаций нет (осознанно, техдолг №31) |
+| Файл правил | `proguard-android.txt` | Несёт `-dontoptimize` → при `minify=true` оптимизаций нет (исправлено техдолгом №31, см. пункт «е») |
 
 #### б) ДЕФЕКТ №1 — Paho MQTT (найден на устройстве)
 
@@ -323,6 +354,89 @@ Retrofit **2.9.0** этих правил ещё не содержит; они п
 Единственное предупреждение — «Failed to reset password minimums» (Samsung
 `DevicePolicyManager` требует password quality ≥ 131072; `Utils.java:764` обрабатывает
 это как WARN). **Предсуществующее поведение, не связано с R8.**
+
+#### е) Техдолг №31 — переход на оптимизации (`proguard-android-optimize.txt`)
+
+**Сделано 2026-11-18**, отдельным шагом (как и требуется: не «мимоходом» с другими правками).
+
+**Что изменилось:** `app/build.gradle` → `buildTypes.release.proguardFiles` теперь
+`getDefaultProguardFile('proguard-android-optimize.txt')`. В `configuration.txt` появились
+`-optimizationpasses 5` и `-allowaccessmodification`, активного `-dontoptimize` **нет**
+(встречается только в комментарии `proguard-rules.pro`, что проверяется регуляркой
+`^\s*-dontoptimize`, а не подстрокой — иначе проверка ложно срабатывает на комментарий).
+
+| Проверка | shrink+obfuscate | + optimize (№31) |
+|---|---|---|
+| APK | 4.79 MB | **4.44 MB** |
+| dex | 4426 KB | **3262 KB (−26 %)** |
+| `-dontoptimize` активный | есть | **нет** |
+| Компоненты манифеста | 21/21 | **21/21** |
+| Unit-тесты | 22/22 | **30/30** |
+| Устройство (пилот) | ✅ | ✅ **0 FATAL** |
+
+**Почему безопасно (проверено по коду, а не «на глаз»):** вся рефлексия проекта работает
+с framework-классами, которые R8 не переименовывает и не удаляет:
+
+| Место | Reflection | Почему оптимизация не ломает |
+|---|---|---|
+| `DeviceInfoProvider` | `Class.forName("android.os.SystemProperties")`, `TelephonyManager.getMethod("getSubscriberId", …)` | Имя класса — строковая константа **фреймворка**; R8 его не переименовывает |
+| `SystemUtils` | `AppOpsManager.class.getDeclaredMethod("setMode", …)` | Класс берётся по `.class` (R8 видит ссылку), метод фреймворка сохраняется |
+| `Utils.isMobileDataEnabled` | `Class.forName(cm.getClass().getName())` | Имя берётся **в рантайме** у объекта, а не из константы, которая могла бы «протухнуть» |
+| Paho MQTT | `Class.forName("…logging.JSR47Logger")` | Закрыт `-keep class org.eclipse.paho.client.mqttv3.logging.** { *; }` (§1.4.5 «б») |
+| Retrofit | `method.getGenericReturnType()` | Закрыт `-keep interface …ServerService { *; }` + правила full mode (§1.4.5 «в») |
+
+**Проверено на устройстве (`RF8N90KMN9J`):** `0` ошибок `FATAL`/`ExceptionInInitializerError`/
+`NoSuchMethodError`/`VerifyError`/`IncompatibleClassChangeError`; `Serial number: RF8N90KMN9J`
+(reflection к `SystemProperties` работает); MQTT `connect success!`; `Logs are uploaded`;
+`SendDeviceInfo: device info sent successfully (HTTP 200)`; Device Owner сохранён.
+Видимое подтверждение работы оптимизатора: `PluginApiAccessPolicy` в `mapping.txt`
+переименован в `R8$$REMOVED$$CLASS$$1077` — класс заинлайнен (методы видны как `d`
+в `PluginApiService`), что до №31 было невозможно.
+
+**Откат:** вернуть `proguard-android.txt` в `build.gradle` (baseline для отката —
+коммит `e0a34f8`). Откат — только с записью причины (§1.4.3).
+
+#### ж) Техдолг №30 — `PluginApiService` (exported AIDL): проверка владельца пакета
+
+**Сделано 2026-11-18.** Сервис **остаётся** `exported="true"` — так задумано SDK:
+сторонние плагины подключаются неявным интентом
+(`kz.qurity.mdm.action.Connect` + `setPackage(Const.PACKAGE)`).
+
+**Почему `protectionLevel="signature"` и permission НЕ применены** (проверено на живом
+парке — это ключевой факт, а не предположение):
+
+| Пакет | Назначение | Подпись (SHA-256) |
+|---|---|---|
+| `kz.qurity.mdm.launcher` | лаунчер | `c8a2e9bc…` |
+| `kz.qurity.shumomer` / `kz.qurity.qinfonit` | плагины | `6792d5a8…` |
+| `kz.qrity.m3` | плагин | `ec33ae88…` |
+
+Все три подписи **разные** ⇒ `protectionLevel="signature"` отсечёт весь парк.
+Объявленный permission с `protectionLevel="normal"` — тоже: уже установленные приложения
+его не запрашивают и получат `SecurityException` при `bindService`. Оба варианта требуют
+**переподписания и обновления всех плагинов** — решение владельца, а не «находка в коде».
+
+**Что закрыто (реальная уязвимость):** методы API действуют «от имени» пакета, который
+приходит **аргументом**, и сервис его не проверял — любое приложение на устройстве могло
+вызвать `setAppPreference("<чужой пакет>", attr, value)` (например, подменить приложению
+прокси-URL) или через `log(...)` приписать ему записи в журнале панели.
+
+**Решение:** `util/PluginApiAccessPolicy` (чистые функции + **8** unit-тестов, паттерн
+`FileAccessPolicy`) — вызов разрешён, только если `packageId` принадлежит UID вызывающего
+(`Binder.getCallingUid()` + `getPackagesForUid`). Применено в `log`, `queryAppPreference`,
+`setAppPreference`, `commitAppPreferences`. Вызов из своего процесса разрешён явно
+(`callingUid == Process.myUid()`).
+
+**Почему это не ломает парк:** публичный API библиотеки (`MDMService.Preferences.get/set/apply`,
+`MDMService.Log.*`) **не принимает** `packageId` — он всегда подставляет
+`instance.context.getPackageName()`. Проверка для легитимных потребителей **невидима**
+и не требует обновления уже развёрнутых плагинов. Проверено также, что внешние вызовы
+идут именно через `lib`, а не через прямой `IMdmApi`.
+
+**Что осталось владельцу:** `queryConfig()` по-прежнему отдаёт несекретную конфигурацию
+любому приложению (URL сервера, device ID, флаги), а `queryPrivilegedConfig(apiKey)` —
+IMEI/serial по ключу. Это исходный дизайн HMDM; закрывать его можно только переподписанием
+плагинов (см. таблицу выше) — **отдельное решение**, зафиксировано в `progress.md` №30.
 
 ---
 
@@ -447,7 +561,11 @@ Retrofit **2.9.0** этих правил ещё не содержит; они п
 - [ ] Системные настройки меняются **объединением**, а не перезаписью
       (`AccessibilityServiceHelper.addComponent` — эталон; см. §2.13).
 - [ ] Минификация release не сломана: `.\gradlew.bat :app:assembleMasterRelease` проходит,
-      все компоненты манифеста присутствуют в `mapping.txt`, новые DTO попали под keep-правило
-      (§1.4; **актуально после включения R8** — до этого шага проверка не требуется).
+      все компоненты манифеста присутствуют в `mapping.txt`, новые DTO попали под keep-правило,
+      в `configuration.txt` нет активного `-dontoptimize` (§1.4).
+- [ ] Тесты и lint проходят: `.\gradlew.bat :app:testMasterReleaseUnitTest`,
+      `.\gradlew.bat :app:lintMasterRelease` (при включённых оптимизациях lint обязателен).
 - [ ] При правке `proguard-rules.pro` — сверка с §1.4.1 (требования) и §1.4.5 (находки);
       полный прогон на пилотном устройстве — только для шага **включения** минификации.
+- [ ] При правке экспортированного `PluginApiService`/AIDL — проверка владельца пакета
+      сохранена (`PluginApiAccessPolicy`, §1.4.5 «ж»), тесты политики проходят.

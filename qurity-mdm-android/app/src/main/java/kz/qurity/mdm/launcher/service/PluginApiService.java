@@ -21,8 +21,10 @@ package kz.qurity.mdm.launcher.service;
 
 import android.app.Service;
 import android.content.Intent;
+import android.os.Binder;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.os.Process;
 import android.util.Log;
 
 import androidx.annotation.Nullable;
@@ -34,6 +36,7 @@ import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.RemoteLogItem;
 import kz.qurity.mdm.launcher.pro.ProUtils;
 import kz.qurity.mdm.launcher.util.DeviceInfoProvider;
+import kz.qurity.mdm.launcher.util.PluginApiAccessPolicy;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
 import kz.qurity.mdm.launcher.util.Utils;
 
@@ -64,6 +67,33 @@ public class PluginApiService extends Service {
     }
 
     private final IMdmApi.Stub mBinder = new IMdmApi.Stub() {
+
+        /**
+         * Проверка, что вызов действует от имени «своего» пакета (техдолг №30).
+         *
+         * <p>Сервис экспортирован (так задумано SDK: плагины подключаются неявным
+         * интентом с {@code setPackage(Const.PACKAGE)}) и подписаны они другими
+         * сертификатами — поэтому {@code protectionLevel="signature"} отсечёт парк.
+         * Зато {@code packageId} приходит аргументом, и без проверки любое приложение
+         * могло писать настройки за другое. Легитимные потребители передают
+         * {@code context.getPackageName()}, так что проверка для них невидима.
+         */
+        private boolean mayActFor(String packageId, String method) {
+            final int callingUid = Binder.getCallingUid();
+            final String[] packagesForUid = PluginApiService.this.getPackageManager()
+                    .getPackagesForUid(callingUid);
+            final boolean allowed = PluginApiAccessPolicy.canActForPackage(
+                    callingUid,
+                    Process.myUid(),
+                    packageId,
+                    PluginApiAccessPolicy.ownsPackage(packagesForUid, packageId));
+            if (!allowed) {
+                // Не пишем сам packageId в лог (недоверенный ввод, 04-security-mdm.md §1.2).
+                Log.w(Const.LOG_TAG, "PluginApiService." + method
+                        + " rejected: caller uid " + callingUid + " does not own the requested package");
+            }
+            return allowed;
+        }
 
         @Override
         public int getVersion() {
@@ -115,6 +145,9 @@ public class PluginApiService extends Service {
 
         @Override
         public void log(long timestamp, int level, String packageId, String message) {
+            if (!mayActFor(packageId, "log")) {
+                return;
+            }
             Log.i(Const.LOG_TAG, "Got a log item from " + packageId);
             RemoteLogItem item = new RemoteLogItem();
             item.setTimestamp(timestamp);
@@ -126,6 +159,9 @@ public class PluginApiService extends Service {
 
         @Override
         public String queryAppPreference(String packageId, String attr) {
+            if (!mayActFor(packageId, "queryAppPreference")) {
+                return null;
+            }
             SettingsHelper settingsHelper = SettingsHelper.getInstance(PluginApiService.this);
             if ( settingsHelper.getConfig() == null ) {
                 // This shouldn't happen!
@@ -136,6 +172,9 @@ public class PluginApiService extends Service {
 
         @Override
         public boolean setAppPreference(String packageId, String attr, String value) {
+            if (!mayActFor(packageId, "setAppPreference")) {
+                return false;
+            }
             SettingsHelper settingsHelper = SettingsHelper.getInstance(PluginApiService.this);
             if ( settingsHelper.getConfig() == null ) {
                 // This shouldn't happen!
@@ -146,6 +185,9 @@ public class PluginApiService extends Service {
 
         @Override
         public void commitAppPreferences(String packageId) {
+            if (!mayActFor(packageId, "commitAppPreferences")) {
+                return;
+            }
             SettingsHelper settingsHelper = SettingsHelper.getInstance(PluginApiService.this);
             if ( settingsHelper.getConfig() == null ) {
                 // This shouldn't happen!
