@@ -328,7 +328,9 @@ export default function DeviceInfoModal({
   isOpen, onClose, deviceInfo, detailedInfo, deviceName,
 }: DeviceInfoModalProps) {
   const titleId = useId();
-  const dialogRef = useModalDialog<HTMLDialogElement>(onClose, isOpen);
+  // Окно просмотра телеметрии — светлый откат сохранён, как было у прежнего
+  // оверлея (`onClick={onClose}` на фоне).
+  const dialogRef = useModalDialog<HTMLDialogElement>(onClose, isOpen, true);
   const items: DetailedInfo[] = useMemo(() => {
     if (!detailedInfo) return [];
     if (Array.isArray(detailedInfo)) return detailedInfo;
@@ -363,6 +365,7 @@ export default function DeviceInfoModal({
       ref={dialogRef}
       className="modal-dialog max-w-3xl"
       aria-labelledby={titleId}
+      closedby="any"
     >
       <div className="bg-white max-h-[90vh] flex flex-col">
         <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex justify-between items-center z-10">

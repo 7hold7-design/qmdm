@@ -15,7 +15,9 @@ export function QrCodeModal({ deviceId, deviceName, onClose }: QrCodeModalProps)
   const [payload, setPayload] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const titleId = useId();
-  const dialogRef = useModalDialog<HTMLDialogElement>(onClose);
+  // QR-код — информационное окно: светлый откат (клик по фону) сохранён, как было
+  // у прежнего оверлея (`onClick={onClose}`).
+  const dialogRef = useModalDialog<HTMLDialogElement>(onClose, true, true);
 
   useEffect(() => {
     const fetchPayload = async () => {
@@ -69,7 +71,12 @@ export function QrCodeModal({ deviceId, deviceName, onClose }: QrCodeModalProps)
   };
 
   return (
-    <dialog ref={dialogRef} className="modal-dialog is-card max-w-sm" aria-labelledby={titleId}>
+    <dialog
+      ref={dialogRef}
+      className="modal-dialog is-card max-w-sm"
+      aria-labelledby={titleId}
+      closedby="any"
+    >
       <div className="p-6 flex flex-col items-center">
         <div className="w-full flex justify-between items-center mb-6">
           <h2 id={titleId} className="text-xl font-bold text-gray-800">Развертывание</h2>
