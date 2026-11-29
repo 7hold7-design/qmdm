@@ -51,6 +51,18 @@ mosquitto/config/acl.txt
 mosquitto/data/
 mosquitto/log/
 
+# Данные OSRM (привязка трека к дорогам): датасеты — гигабайты, они не коммитятся.
+# Само приложение и скрипт подготовки — в репозитории (osrm/README.md).
+# Каталог сохраняется в git (`.gitkeep`), иначе docker создал бы его как root,
+# а bind-mount ./osrm/data при подготовке датасета требует записи.
+osrm/data/*
+!osrm/data/.gitkeep
+*.osm.pbf
+*.osrm
+*.osrm.mldgr
+*.osrm.partition
+*.osrm.cells
+
 # Данные устройства (могут содержать идентификаторы — считать чувствительными)
 device.csv
 

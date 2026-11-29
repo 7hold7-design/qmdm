@@ -1,0 +1,4 @@
+# Скрипты подготовки OSRM исполняются Linux-оболочкой внутри контейнера:
+# CRLF недопустим (sh падает с «set: Illegal option»). Держим LF всегда.
+osrm/prepare/*.sh text eol=lf
+*.sh text eol=lf
