@@ -3,12 +3,22 @@ import toast from 'react-hot-toast';
 import { useMapSettings, useUpdateMapSettings } from '../api/settings';
 import { useAlertSettings, useUpdateAlertSettings } from '../api/alertSettings';
 import { useArtifactSettings, useUpdateArtifactSettings } from '../api/artifacts';
+import { useRetentionSettings, useUpdateRetentionSettings } from '../api/retentionSettings';
+import { useTrackMatchingSettings, useUpdateTrackMatchingSettings } from '../api/trackMatchingSettings';
 import { getApiErrorMessage } from '../utils/apiError';
 import { useAuth } from '../contexts/auth';
 import MapSettingsForm from '../components/settings/MapSettingsForm';
 import AlertSettingsForm from '../components/settings/AlertSettingsForm';
 import ArtifactSettingsForm from '../components/settings/ArtifactSettingsForm';
-import type { AlertSettings, ArtifactSettings, MapSettings } from '../types';
+import RetentionSettingsForm from '../components/settings/RetentionSettingsForm';
+import TrackMatchingSettingsForm from '../components/settings/TrackMatchingSettingsForm';
+import type {
+  AlertSettings,
+  ArtifactSettings,
+  MapSettings,
+  RetentionSettings,
+  TrackMatchingSettings,
+} from '../types';
 
 /**
  * Раздел «Настройки» панели.
@@ -32,6 +42,30 @@ export default function SettingsPage() {
 
   const { data: artifactData, isLoading: artifactLoading, isError: artifactError } = useArtifactSettings();
   const updateArtifactMut = useUpdateArtifactSettings();
+
+  const { data: retentionData, isLoading: retentionLoading, isError: retentionError } = useRetentionSettings();
+  const updateRetentionMut = useUpdateRetentionSettings();
+
+  const { data: matchingData, isLoading: matchingLoading, isError: matchingError } = useTrackMatchingSettings();
+  const updateMatchingMut = useUpdateTrackMatchingSettings();
+
+  const handleSaveMatching = async (next: TrackMatchingSettings) => {
+    try {
+      await updateMatchingMut.mutateAsync(next);
+      toast.success('Настройки привязки трека сохранены');
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Не удалось сохранить настройки привязки'));
+    }
+  };
+
+  const handleSaveRetention = async (next: RetentionSettings) => {
+    try {
+      await updateRetentionMut.mutateAsync(next);
+      toast.success('Политики хранения сохранены');
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Не удалось сохранить политики хранения'));
+    }
+  };
 
   const handleSaveArtifacts = async (next: ArtifactSettings) => {
     try {
@@ -90,7 +124,7 @@ export default function SettingsPage() {
           </div>
         ) : (
           <MapSettingsForm
-            key={`${data.tilesUrl}|${data.maxNativeZoom}|${data.attribution}`}
+            key={`${data.kind}|${data.tilesUrl}|${data.styleUrl}|${data.maxNativeZoom}|${data.attribution}`}
             value={data}
             saving={updateMut.isPending}
             canEdit={isAdmin}
@@ -103,6 +137,37 @@ export default function SettingsPage() {
           Если источник недоступен из сети панели, карта покажет серый слой — данные трека
           в таблице ниже остаются корректными.
         </p>
+      </section>
+
+      <section className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 mt-6">
+        <header className="mb-4">
+          <h2 className="text-lg font-semibold text-gray-900">Привязка трека к дорогам</h2>
+          <p className="mt-1 text-sm text-gray-600">
+            «Притягивание» линии трека к дорожной сети, чтобы маршрут читался глазами.
+            Это представление, а не данные: координаты в БД не меняются, а привязка может
+            ошибаться (дворы, парковки, пешеходные зоны). Выключена по умолчанию.
+          </p>
+        </header>
+
+        {matchingLoading ? (
+          <div className="py-8 text-center text-gray-500">Загрузка...</div>
+        ) : matchingError || !matchingData ? (
+          <div className="flex items-start space-x-2 bg-amber-50 border border-amber-200 rounded-lg p-3">
+            <ShieldAlert className="h-4 w-4 text-amber-600 mt-0.5 flex-shrink-0" />
+            <p className="text-xs text-amber-800">
+              Не удалось загрузить настройки привязки. Действуют значения по умолчанию
+              (привязка выключена).
+            </p>
+          </div>
+        ) : (
+          <TrackMatchingSettingsForm
+            key={`${matchingData.enabled}|${matchingData.profile}|${matchingData.maxRadiusM}|${matchingData.simplifyToleranceM}`}
+            value={matchingData}
+            saving={updateMatchingMut.isPending}
+            canEdit={isAdmin}
+            onSubmit={handleSaveMatching}
+          />
+        )}
       </section>
 
       <section className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 mt-6">
@@ -167,6 +232,41 @@ export default function SettingsPage() {
         <p className="mt-6 text-xs text-gray-400">
           Каталог хранения артефактов задаётся на сервере переменной окружения и через панель
           не меняется: артефакты лежат отдельно от публично раздаваемых файлов.
+        </p>
+      </section>
+
+      <section className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 mt-6">
+        <header className="mb-4">
+          <h2 className="text-lg font-semibold text-gray-900">Хранение данных</h2>
+          <p className="mt-1 text-sm text-gray-600">
+            Сроки хранения телеметрии и журналов (ротация). Значение 0 — не удалять
+            автоматически. Для логов и подробной информации срок по умолчанию переопределяется
+            настройками конкретной конфигурации.
+          </p>
+        </header>
+
+        {retentionLoading ? (
+          <div className="py-8 text-center text-gray-500">Загрузка...</div>
+        ) : retentionError || !retentionData ? (
+          <div className="flex items-start space-x-2 bg-amber-50 border border-amber-200 rounded-lg p-3">
+            <ShieldAlert className="h-4 w-4 text-amber-600 mt-0.5 flex-shrink-0" />
+            <p className="text-xs text-amber-800">
+              Не удалось загрузить политики хранения. Действуют значения по умолчанию.
+            </p>
+          </div>
+        ) : (
+          <RetentionSettingsForm
+            key={Object.values(retentionData).join('|')}
+            value={retentionData}
+            saving={updateRetentionMut.isPending}
+            canEdit={isAdmin}
+            onSubmit={handleSaveRetention}
+          />
+        )}
+
+        <p className="mt-6 text-xs text-gray-400">
+          Ротация выполняется ночными задачами (03:30–05:55). Удаление телеметрии и журналов
+          фиксируется в аудите; факт очистки самого журнала аудита также записывается.
         </p>
       </section>
     </div>

@@ -1,5 +1,12 @@
+import { parseServerDate } from './date';
+
 export const formatDate = (date: string | Date): string => {
-  return new Date(date).toLocaleString('ru-RU', {
+  // Строки от сервера — «стенное» время без зоны: разбираем через `parseServerDate`,
+  // иначе `new Date('2026-11-20T19:25:23')` на части движков трактует значение по-разному
+  // для дат с временем и без (`parseServerDate` делает это единообразно).
+  const d = typeof date === 'string' ? parseServerDate(date) : date;
+  if (!d) return '—';
+  return d.toLocaleString('ru-RU', {
     year: 'numeric',
     month: 'long',
     day: 'numeric',
@@ -10,7 +17,8 @@ export const formatDate = (date: string | Date): string => {
 
 export const formatRelativeTime = (date: string | Date): string => {
   const now = new Date()
-  const past = new Date(date)
+  const past = typeof date === 'string' ? parseServerDate(date) : date
+  if (!past) return '—'
   const diffMs = now.getTime() - past.getTime()
   const diffMins = Math.floor(diffMs / 60000)
   const diffHours = Math.floor(diffMs / 3600000)

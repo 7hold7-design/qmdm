@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
 import { useDevices, useDeleteDevice } from '../api/devices'
 import { useGroups, useBulkAssignGroup } from '../api/groups'
@@ -91,6 +92,40 @@ export default function DevicesTable({
   const deleteMut = useDeleteDevice();
 
   const [menuOpenFor, setMenuOpenFor] = useState<string | null>(null);
+  /**
+   * Координаты выпадающего меню действий.
+   *
+   * Меню рисуется в портале с `position: fixed`, а не как `absolute` внутри ячейки:
+   * контейнер таблицы теперь прокручивается по горизонтали (`.table-scroll`,
+   * `overflow-x: auto`), а любой `overflow` у предка обрезает `absolute`-потомка.
+   * Портал + `fixed` выводят меню из системы координат таблицы, поэтому оно
+   * остаётся видимым на узких экранах (гайд `viewport-aware-dropdowns`, вариант
+   * без anchor-positioning — он у нас не Baseline).
+   */
+  const [menuAnchor, setMenuAnchor] = useState<{ right: number; top: number } | null>(null);
+  /** Устройство, для которого открыто меню действий (нужен полный объект: id → объект). */
+  const menuDevice = useMemo(
+    () => (menuOpenFor ? (devices ?? []).find((d) => d.id === menuOpenFor) ?? null : null),
+    [menuOpenFor, devices],
+  );
+  /**
+   * Меню действий закрывается по `Escape`. Прокрутка/изменение размеров сдвинули бы
+   * кнопку относительно меню (`fixed`-координаты посчитаны в момент открытия), поэтому
+   * закрываем и в этом случае — «висящее» меню хуже, чем повторное открытие.
+   */
+  useEffect(() => {
+    if (!menuOpenFor) return;
+    const close = () => { setMenuOpenFor(null); setMenuAnchor(null); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', close, true);
+    };
+  }, [menuOpenFor]);
   const [infoModalOpen, setInfoModalOpen] = useState(false);
   const [selectedDevice, setSelectedDevice] = useState<Device | null>(null);
   const [selectedInfo, setSelectedInfo] = useState<DeviceInfo | null>(null);
@@ -262,7 +297,18 @@ export default function DevicesTable({
         </div>
       )}
 
-      <div className="bg-white shadow-sm rounded-lg overflow-visible">
+      {/*
+        Горизонтальная прокрутка таблицы внутри контейнера (WCAG 1.4.10, гайд
+        `responsive-table`): страница не должна переполняться, а таблица обязана
+        оставаться читаемой на узком экране. `tabindex` + `role`/`aria-label` делают
+        прокрутку доступной с клавиатуры и понятной скринридеру.
+      */}
+      <div
+        className="bg-white shadow-sm rounded-lg table-scroll"
+        tabIndex={0}
+        role="region"
+        aria-label="Таблица устройств"
+      >
         <table className="min-w-full divide-y divide-gray-200">
           <thead className="bg-gray-50">
             <tr>
@@ -351,79 +397,33 @@ export default function DevicesTable({
                     {d ? formatDistanceToNow(d, { addSuffix: true, locale: ru }) : '—'}
                   </td>
 
-                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                    <div className="relative flex justify-end">
+                  <td className="px-4 py-4 whitespace-nowrap text-sm font-medium sm:px-6">
+                    <div className="flex justify-end">
                       <button
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
-                          setMenuOpenFor(menuOpenFor === device.id ? null : device.id);
+                          if (menuOpenFor === device.id) {
+                            setMenuOpenFor(null);
+                            setMenuAnchor(null);
+                            return;
+                          }
+                          // Координаты считаем от кнопки (`fixed`-позиционирование):
+                          // `right` — от правого края окна, чтобы меню не уезжало
+                          // за экран на телефоне.
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          setMenuAnchor({
+                            right: Math.max(8, window.innerWidth - rect.right),
+                            top: rect.bottom + 4,
+                          });
+                          setMenuOpenFor(device.id);
                         }}
-                        className="text-gray-400 hover:text-gray-600 p-2 rounded-full hover:bg-gray-100 transition-colors"
+                        aria-label={`Действия: ${device.name || device.deviceId}`}
+                        aria-expanded={menuOpenFor === device.id}
+                        className="touch-target text-gray-400 hover:text-gray-600 p-2 rounded-full hover:bg-gray-100 transition-colors"
                       >
                         <MoreVertical className="h-5 w-5" />
                       </button>
-
-                      {menuOpenFor === device.id && (
-                        <>
-                          <div
-                            className="fixed inset-0 z-10"
-                            onClick={(e) => { e.stopPropagation(); setMenuOpenFor(null); }}
-                          ></div>
-                          <div className="absolute right-0 mt-8 w-56 bg-white rounded-lg shadow-xl z-20 border border-gray-200 py-1 ring-1 ring-black ring-opacity-5">
-                            
-                            {/* --- ПУНКТ МЕНЮ ДЛЯ QR-КОДА --- */}
-                            {onShowQr && (
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setMenuOpenFor(null);
-                                  onShowQr({ 
-                                    id: device.deviceId, 
-                                    name: device.name || device.deviceId 
-                                  });
-                                }}
-                                className="w-full text-left px-4 py-3 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-700 flex items-center transition-colors"
-                              >
-                                <QrCode className="w-4 h-4 mr-3 text-blue-500" />
-                                QR-код для развертывания
-                              </button>
-                            )}
-                            {/* ------------------------------ */}
-
-                            <button
-                              onClick={(e) => handleInfoClick(e, device)}
-                              className="w-full text-left px-4 py-3 text-sm text-gray-700 hover:bg-indigo-50 hover:text-indigo-700 flex items-center transition-colors"
-                            >
-                              <Eye className="w-4 h-4 mr-3 text-indigo-500" />
-                              Детальная информация
-                            </button>
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setMenuOpenFor(null);
-                                setEditDevice(device);
-                              }}
-                              className="w-full text-left px-4 py-3 text-sm text-gray-700 hover:bg-emerald-50 hover:text-emerald-700 flex items-center transition-colors"
-                            >
-                              <Pencil className="w-4 h-4 mr-3 text-emerald-600" />
-                              Редактировать
-                            </button>
-                            <div className="border-t border-gray-100 my-1" />
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setMenuOpenFor(null);
-                                setDeleteTarget(device);
-                              }}
-                              className="w-full text-left px-4 py-3 text-sm text-red-600 hover:bg-red-50 flex items-center transition-colors"
-                            >
-                              <Trash2 className="w-4 h-4 mr-3 text-red-500" />
-                              Удалить
-                            </button>
-                          </div>
-                        </>
-                      )}
                     </div>
                   </td>
                 </tr>
@@ -432,6 +432,82 @@ export default function DevicesTable({
           </tbody>
         </table>
       </div>
+
+      {/*
+        Выпадающее меню действий — в портале с `position: fixed`.
+        Внутри ячейки оно было бы обрезано прокруткой контейнера таблицы
+        (`.table-scroll` → `overflow-x: auto`); координаты берём от кнопки.
+      */}
+      {menuOpenFor && menuAnchor && menuDevice && createPortal(
+        <>
+          <div
+            className="fixed inset-0 z-40"
+            onClick={(e) => { e.stopPropagation(); setMenuOpenFor(null); setMenuAnchor(null); }}
+          />
+          <div
+            style={{ top: menuAnchor.top, right: menuAnchor.right }}
+            className="fixed z-50 w-56 max-w-[calc(100vw-1rem)] bg-white rounded-lg shadow-xl border border-gray-200 py-1 ring-1 ring-black ring-opacity-5"
+          >
+            {onShowQr && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMenuOpenFor(null);
+                  setMenuAnchor(null);
+                  onShowQr({
+                    id: menuDevice.deviceId,
+                    name: menuDevice.name || menuDevice.deviceId,
+                  });
+                }}
+                className="w-full text-left px-4 py-3 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-700 flex items-center transition-colors"
+              >
+                <QrCode className="w-4 h-4 mr-3 text-blue-500" />
+                QR-код для развертывания
+              </button>
+            )}
+
+            <button
+              onClick={(e) => {
+                // Меню теперь вне таблицы (портал), поэтому закрываем его явно —
+                // иначе оно осталось бы висеть поверх открытой модалки.
+                setMenuOpenFor(null);
+                setMenuAnchor(null);
+                handleInfoClick(e, menuDevice);
+              }}
+              className="w-full text-left px-4 py-3 text-sm text-gray-700 hover:bg-indigo-50 hover:text-indigo-700 flex items-center transition-colors"
+            >
+              <Eye className="w-4 h-4 mr-3 text-indigo-500" />
+              Детальная информация
+            </button>
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                setMenuOpenFor(null);
+                setMenuAnchor(null);
+                setEditDevice(menuDevice);
+              }}
+              className="w-full text-left px-4 py-3 text-sm text-gray-700 hover:bg-emerald-50 hover:text-emerald-700 flex items-center transition-colors"
+            >
+              <Pencil className="w-4 h-4 mr-3 text-emerald-600" />
+              Редактировать
+            </button>
+            <div className="border-t border-gray-100 my-1" />
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                setMenuOpenFor(null);
+                setMenuAnchor(null);
+                setDeleteTarget(menuDevice);
+              }}
+              className="w-full text-left px-4 py-3 text-sm text-red-600 hover:bg-red-50 flex items-center transition-colors"
+            >
+              <Trash2 className="w-4 h-4 mr-3 text-red-500" />
+              Удалить
+            </button>
+          </div>
+        </>,
+        document.body,
+      )}
 
       {editDevice && (
         <DeviceFormModal

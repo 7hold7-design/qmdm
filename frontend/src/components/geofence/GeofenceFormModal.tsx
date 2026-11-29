@@ -1,13 +1,20 @@
 import { useId } from 'react';
+import { lazy, Suspense } from 'react';
 import type React from 'react';
 import { X, Plus, Trash2, Loader2, Save, MapPin } from 'lucide-react';
 import type { Geofence, GeofenceKind, GeofencePoint } from '../../types';
 import { useGroups } from '../../api/groups';
 import { useConfigurations } from '../../api/configurations';
-import { useMapTileConfig } from '../../api/settings';
-import GeofenceMapEditor from './GeofenceMapEditor';
+import { useMapConfig } from '../../api/settings';
 import { FIELD_CLS, CHECKBOX_CLS, LABEL_CLS, HINT_CLS } from './formStyles';
 import { useModalDialog } from '../../hooks/useModalDialog';
+import GeofenceActionsEditor from './GeofenceActionsEditor';
+
+/**
+ * Редактор карты подгружается динамически: движок MapLibre (~1 МБ) нужен только
+ * при открытии формы геозоны, а не на страницах списка.
+ */
+const GeofenceMapEditor = lazy(() => import('./GeofenceMapEditor'));
 
 /**
  * Форма создания/изменения геозоны (B2).
@@ -27,6 +34,8 @@ export interface GeofenceFormModalProps {
   saving: boolean;
   onClose: () => void;
   onSubmit: (e: React.FormEvent) => void;
+  /** Есть ли у пользователя роль ADMIN (управляет доступностью опасных действий). */
+  isAdmin: boolean;
 }
 
 /** Радиус по умолчанию (м) — допустимый минимум на сервере (`Geofence.MIN_RADIUS_M`). */
@@ -51,10 +60,11 @@ export default function GeofenceFormModal({
   saving,
   onClose,
   onSubmit,
+  isAdmin,
 }: GeofenceFormModalProps) {
   const { data: groups } = useGroups();
   const { data: configurations } = useConfigurations();
-  const tiles = useMapTileConfig();
+  const mapConfig = useMapConfig();
   const titleId = useId();
   const dialogRef = useModalDialog<HTMLDialogElement>(onClose);
 
@@ -94,8 +104,8 @@ export default function GeofenceFormModal({
       className="modal-dialog max-w-3xl"
       aria-labelledby={titleId}
     >
-      <div className="bg-white rounded-2xl shadow-2xl">
-        <div className="flex items-center justify-between p-5 border-b border-gray-100">
+      <div className="bg-white rounded-2xl shadow-2xl max-h-[calc(100dvh-2rem)] flex flex-col">
+        <div className="flex items-center justify-between p-5 border-b border-gray-100 flex-shrink-0">
           <h2 id={titleId} className="text-lg font-semibold text-gray-900">
             {editing ? 'Изменить геозону' : 'Новая геозона'}
           </h2>
@@ -104,7 +114,13 @@ export default function GeofenceFormModal({
           </button>
         </div>
 
-        <form onSubmit={onSubmit} className="p-5 space-y-4">
+        {/*
+          Раньше у карточки не было ни `max-height`, ни собственной прокрутки: на телефоне
+          форма (карта + поля + кнопки) вылезала за диалог, и кнопка «Создать» оказывалась
+          недоступной. Теперь шапка фиксирована, а прокручивается только тело формы
+          (гайд `responsive-design`: `dvh` вместо `vh` учитывает адресную строку).
+        */}
+        <form onSubmit={onSubmit} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className={LABEL_CLS}>
@@ -133,18 +149,18 @@ export default function GeofenceFormModal({
             </div>
           </div>
 
-          <GeofenceMapEditor
-            kind={kind}
-            centerLat={value.centerLat ?? null}
-            centerLon={value.centerLon ?? null}
-            radiusM={value.radiusM ?? DEFAULT_RADIUS_M}
-            points={points}
-            tilesUrl={tiles.tilesUrl}
-            maxNativeZoom={tiles.maxNativeZoom}
-            attribution={tiles.attribution}
-            onPickCenter={handlePickCenter}
-            onAddPoint={handleAddPoint}
-          />
+          <Suspense fallback={<div className="h-80 w-full rounded-lg bg-gray-50 border border-gray-100 animate-pulse" />}>
+            <GeofenceMapEditor
+              kind={kind}
+              centerLat={value.centerLat ?? null}
+              centerLon={value.centerLon ?? null}
+              radiusM={value.radiusM ?? DEFAULT_RADIUS_M}
+              points={points}
+              config={mapConfig}
+              onPickCenter={handlePickCenter}
+              onAddPoint={handleAddPoint}
+            />
+          </Suspense>
           <p className={HINT_CLS + ' flex items-center'}>
             <MapPin className="h-3.5 w-3.5 mr-1" />
             {kind === 'CIRCLE'
@@ -193,6 +209,15 @@ export default function GeofenceFormModal({
             </div>
           </div>
 
+          <GeofenceActionsEditor
+            actions={value.actions ?? []}
+            onChange={(actions) => onChange({ ...value, actions })}
+            configurations={(configurations ?? []).map((c) => ({ id: c.id, name: c.name }))}
+            allowDangerous={value.allowDangerousActions ?? false}
+            onAllowDangerousChange={(next) => onChange({ ...value, allowDangerousActions: next })}
+            isAdmin={isAdmin}
+          />
+
           <div>
             <label className={LABEL_CLS}>Описание</label>
             <textarea
@@ -214,7 +239,7 @@ export default function GeofenceFormModal({
             <span>Зона активна (оповещения формируются)</span>
           </label>
 
-          <div className="flex justify-end space-x-2 pt-2">
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:space-x-2">
             <button
               type="button"
               onClick={() => dialogRef.current?.close()}

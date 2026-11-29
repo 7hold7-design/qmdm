@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from './client';
-import type { DeviceLocation, TrackSelection } from '../types';
+import type { DeviceLocation, SnappedTrack, TrackProfile, TrackSelection } from '../types';
 import { resolveTrackRange } from '../utils/track';
 
 /** Тип ответа Page<T> бэкенда (Spring Data). */
@@ -79,6 +79,51 @@ export const useDeviceTrack = (
     },
     enabled: !!deviceId && !!selection,
     refetchInterval: 60_000,          // страховка; основное обновление — SSE (location.created)
+    refetchIntervalInBackground: false,
+  });
+};
+
+/**
+ * Трек с привязкой к дорогам (map matching) — `GET …/locations/track/snapped`.
+ *
+ * <p><b>Запрашивается только когда привязка включена пользователем</b> (`enabled`): это
+ * внешний движок (OSRM) и «представление», а не данные. По умолчанию панель показывает
+ * исходный трек; привязка — по явному действию, и её результат честно подписан
+ * (`source`/`confidence`/`reason`).
+ *
+ * <p>Ответ может быть `source = 'RAW'` (движок выключен/недоступен/дорога не найдена) —
+ * это не ошибка запроса, поэтому хук не «падает»: панель нарисует исходный трек.
+ * Абсолютные границы периода вычисляются в `queryFn` (вне рендера) — компоненты остаются
+ * чистыми (`react-hooks/purity`).
+ */
+export const useSnappedTrack = (
+  deviceId?: string,
+  selection?: TrackSelection,
+  profile: TrackProfile = 'driving',
+  enabled = false,
+) => {
+  return useQuery({
+    queryKey: ['device-locations', 'track-snapped', deviceId, selection, profile],
+    queryFn: async () => {
+      if (!deviceId || !selection) return null;
+      const range = resolveTrackRange(selection, Date.now());
+      const { data } = await apiClient.get<SnappedTrack>(
+        `/api/devices/${deviceId}/locations/track/snapped`,
+        {
+          params: {
+            from: new Date(range.from).toISOString(),
+            to: new Date(range.to).toISOString(),
+            profile,
+          },
+        }
+      );
+      return data;
+    },
+    enabled: enabled && !!deviceId && !!selection,
+    // Привязка — дорогая операция: не перезапрашиваем чаще, чем раз в 5 минут
+    // (на сервере тот же TTL кэша).
+    staleTime: 5 * 60_000,
+    refetchInterval: enabled ? 5 * 60_000 : false,
     refetchIntervalInBackground: false,
   });
 };

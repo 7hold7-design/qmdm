@@ -8,6 +8,7 @@ import { useAuth } from './contexts/auth';
 import { MainLayout } from './layouts/MainLayout';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
+import Analytics from './pages/Analytics';
 import Devices from './pages/Devices';
 import DeviceDetail from './pages/DeviceDetail';
 // index.css подключён в main.tsx — здесь повторять импорт не нужно (см. §P5 плана).
@@ -18,6 +19,7 @@ import DeviceLogs from './pages/DeviceLogs';
 import PushMessages from './pages/PushMessages';
 import Groups from './pages/admin/Groups';
 import UsersPage from './pages/admin/Users';
+import CertificatesPage from './pages/admin/Certificates';
 import Audit from './pages/Audit';
 import Reports from './pages/Reports';
 import SettingsPage from './pages/Settings';
@@ -121,6 +123,11 @@ function AppRoutes() {
     <MainLayout><Groups /></MainLayout>
   </ProtectedRoute>
 } />
+<Route path="/analytics" element={
+  <ProtectedRoute>
+    <MainLayout><Analytics /></MainLayout>
+  </ProtectedRoute>
+} />
 <Route path="/reports" element={
   <ProtectedRoute>
     <MainLayout><Reports /></MainLayout>
@@ -134,6 +141,11 @@ function AppRoutes() {
 <Route path="/admin/users" element={
   <ProtectedRoute>
     <MainLayout><UsersPage /></MainLayout>
+  </ProtectedRoute>
+} />
+<Route path="/admin/certificates" element={
+  <ProtectedRoute>
+    <MainLayout><CertificatesPage /></MainLayout>
   </ProtectedRoute>
 } />
       {/* Настройки панели (несекретные параметры: источник тайлов карты) */}

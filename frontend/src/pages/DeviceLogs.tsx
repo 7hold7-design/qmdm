@@ -7,6 +7,7 @@ import toast from 'react-hot-toast';
 import { useDeviceLogs, usePurgeDeviceLogs, type DeviceLogEntry } from '../api/deviceLogs';
 import { useDevices } from '../api/devices';
 import { onEnterSubmit } from '../utils/keyboard';
+import { toServerLocalIso } from '../utils/date';
 
 const levelConfig: Record<number, { name: string; cls: string }> = {
   5: { name: 'VERBOSE', cls: 'bg-gray-100 text-gray-500 ring-gray-500/10' },
@@ -107,7 +108,9 @@ export default function DeviceLogs() {
 
   const handlePurge = async () => {
     if (!window.confirm('Удалить логи старше 30 дней? Действие необратимо.')) return;
-    const before = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 19);
+    // `before` принимается сервером как `LocalDateTime` — отправляем «стенное» время
+    // (`toServerLocalIso`), иначе `toISOString()` сдвинул бы порог на разницу зон.
+    const before = toServerLocalIso(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000));
     try {
       const res = await purge.mutateAsync({ before });
       toast.success(`Удалено записей: ${res.deleted}`);

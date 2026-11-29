@@ -75,7 +75,14 @@ export default function Configurations() {
             </button>
           </div>
         ) : (
-          <div className="bg-white shadow-sm rounded-lg overflow-visible">
+          /* `.table-scroll` — горизонтальная прокрутка внутри контейнера: страница
+             не переполняется на узком экране (WCAG 1.4.10, гайд `responsive-table`). */
+          <div
+            className="bg-white shadow-sm rounded-lg table-scroll"
+            tabIndex={0}
+            role="region"
+            aria-label="Таблица конфигураций"
+          >
             <table className="min-w-full divide-y divide-gray-200">
               <thead className="bg-gray-50">
                 <tr>

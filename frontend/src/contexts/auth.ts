@@ -12,7 +12,16 @@ export interface AuthContextType {
   login: (username: string, password: string) => Promise<void>;
   logout: () => void;
   isLoading: boolean;
+  /**
+   * Сессия истекла: токен просрочен/недействителен и продлить её не удалось.
+   * Показывает уведомление и уводит на страницу входа (дефект «администратор
+   * не получает уведомление о перелогине»).
+   */
+  sessionExpired: (message?: string) => void;
 }
+
+/** Событие шины: axios-интерцептор (вне React) просит провайдер выполнить выход. */
+export const SESSION_EXPIRED_EVENT = 'qmdm:session-expired';
 
 /**
  * Контекст аутентификации и хук доступа к нему вынесены в отдельный модуль

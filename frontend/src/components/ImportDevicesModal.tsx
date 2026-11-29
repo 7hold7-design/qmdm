@@ -81,18 +81,22 @@ export default function ImportDevicesModal({ onClose }: Props) {
 
   return (
     <dialog ref={dialogRef} className="modal-dialog max-w-2xl" aria-labelledby={titleId}>
-      <div className="bg-white rounded-2xl shadow-2xl max-h-[90vh] flex flex-col">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 flex-shrink-0">
-          <div>
+      <div className="bg-white rounded-2xl shadow-2xl max-h-[calc(100dvh-2rem)] flex flex-col">
+        <div className="flex items-center justify-between gap-3 px-4 py-4 border-b border-gray-100 flex-shrink-0 sm:px-6">
+          <div className="min-w-0">
             <h2 id={titleId} className="text-lg font-semibold text-gray-900">Импорт устройств</h2>
             <p className="text-xs text-gray-500 mt-0.5">JSON или CSV. Upsert по deviceId.</p>
           </div>
-          <button onClick={() => dialogRef.current?.close()} className="p-1 hover:bg-gray-100 rounded">
+          <button
+            onClick={() => dialogRef.current?.close()}
+            aria-label="Закрыть"
+            className="touch-target p-1 hover:bg-gray-100 rounded flex-shrink-0"
+          >
             <X className="w-5 h-5 text-gray-500" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-auto p-6 space-y-4">
+        <div className="flex-1 min-h-0 overflow-auto p-4 space-y-4 sm:p-6">
           <div className="flex items-center gap-3">
             <input
               ref={fileRef}

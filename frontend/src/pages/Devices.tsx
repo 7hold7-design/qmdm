@@ -260,7 +260,10 @@ export default function Devices() {
         </div>
       )}
 
-      <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 overflow-visible">
+      {/* Карточка-обёртка без собственного `overflow`: прокрутку таблицы делает
+          DevicesTable внутри (`.table-scroll`) — иначе горизонтальный скролл ломал бы
+          и саму карточку, и её тень. */}
+      <div className="bg-white p-4 sm:p-6 rounded-xl shadow-sm border border-gray-100">
         <DevicesTable
           groupId={currentGroupId}
           configurationId={currentConfigurationId}

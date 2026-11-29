@@ -29,8 +29,11 @@ import { parseServerDate } from '../utils/date';
 import { getEffectiveStatus } from '../utils/deviceStatus';
 import { usePushHistory } from '../api/push';
 import { useDeviceLocations, useLatestLocation } from '../api/locations';
+import { useMapConfig } from '../api/settings';
+import { buildMapPointLink } from '../config/map';
 import DeviceTrackPanel from '../components/map/DeviceTrackPanel';
 import RemoteSupportPanel from '../components/artifacts/RemoteSupportPanel';
+import RemoteControlPanel from '../components/remote/RemoteControlPanel';
 import { useAuth } from '../contexts/auth';
 
 const getStatusInfo = (status: string) => {
@@ -86,13 +89,18 @@ export default function DeviceDetail() {
   const { data: latestLocation } = useLatestLocation(device?.deviceId);
   const { data: locationsPage } = useDeviceLocations(device?.deviceId, 0, 50);
   const locations = locationsPage?.content ?? [];
+  /** Источник карты из «Настройки → Карта геолокации» — для ссылки «Открыть на карте». */
+  const mapConfig = useMapConfig();
 
   const [selectedConfigId, setSelectedConfigId] = useState(device?.configurationId || '');
   const [selectedGroupId, setSelectedGroupId] = useState(device?.groupId ?? '');
 
   const lastSeenDate = parseServerDate(device?.lastSeen);
+  // Передаём исходную строку: `getEffectiveStatus` сам разбирает её через `parseServerDate`
+  // (вариант B — серверное время без зоны читается как локальное). Round-trip через
+  // `toISOString()` был лишним и зависел от того, что `parseServerDate` верно поймёт 'Z'.
   const effectiveStatus = device
-    ? getEffectiveStatus(parseServerDate(device.lastSeen)?.toISOString(), device.status)
+    ? getEffectiveStatus(device.lastSeen, device.status)
     : null;
 
   const PAGE_SIZE = 10;
@@ -284,26 +292,34 @@ export default function DeviceDetail() {
   const canWrite = Boolean(
     user?.roles?.some((role) => role === 'ROLE_ADMIN' || role === 'ROLE_OPERATOR'),
   );
+  /**
+   * Признак роли ADMIN: инъекция (управление устройством) разрешена только ей, потому что
+   * позволяет нажать любую кнопку на устройстве, включая необратимые действия.
+   */
+  const isAdmin = Boolean(user?.roles?.some((role) => role === 'ROLE_ADMIN'));
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      {/* Заголовок страницы */}
+      {/* Заголовок страницы. На узком экране кнопки переносятся под название
+          (`flex-wrap` + `min-w-0`), иначе заголовок сжимался и выходил за карточку. */}
       <div className="mb-8">
-        <div className="flex items-center space-x-4">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             onClick={() => window.history.back()}
-            className="p-2 hover:bg-gray-100 rounded-lg transition-colors text-gray-500 hover:text-gray-700"
+            aria-label="Назад"
+            className="touch-target p-2 hover:bg-gray-100 rounded-lg transition-colors text-gray-500 hover:text-gray-700 flex-shrink-0"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
-          <div className="flex-1">
-            <h1 className="text-3xl font-bold text-gray-900">{device.name || 'Безымянное устройство'}</h1>
-            <p className="mt-1 text-sm text-gray-500">ID: {device.deviceId}</p>
+          <div className="flex-1 min-w-[12rem]">
+            <h1 className="text-2xl font-bold text-gray-900 break-words sm:text-3xl">{device.name || 'Безымянное устройство'}</h1>
+            <p className="mt-1 text-sm text-gray-500 break-all">ID: {device.deviceId}</p>
           </div>
           <button
             onClick={() => refetch()}
-            className="p-2.5 hover:bg-gray-100 rounded-lg transition-colors text-gray-500 hover:text-indigo-600 border border-gray-200"
+            className="touch-target p-2.5 hover:bg-gray-100 rounded-lg transition-colors text-gray-500 hover:text-indigo-600 border border-gray-200"
             title="Обновить данные"
+            aria-label="Обновить данные"
           >
             <RefreshCw className="h-5 w-5" />
           </button>
@@ -391,6 +407,16 @@ export default function DeviceDetail() {
             scope={{ groupId: device.groupId ?? null, configurationId: device.configurationId ?? null }}
           />
         </div>
+      )}
+
+      {/* УДАЛЁННОЕ УПРАВЛЕНИЕ (G10): живой экран устройства и (для ADMIN) управление. */}
+      {device.deviceId && (
+        <RemoteControlPanel
+          deviceId={device.deviceId}
+          apiLevel={device.apiLevel ?? null}
+          isAdmin={isAdmin}
+          canWatch={canWrite}
+        />
       )}
 
       {/* УДАЛЁННАЯ ПОДДЕРЖКА (B3.4): запросы снимка экрана и файлов, результаты-артефакты. */}
@@ -603,7 +629,7 @@ export default function DeviceDetail() {
                       : '—'}
                   </p>
                   <a
-                    href={`https://www.openstreetmap.org/?mlat=${latestLocation.lat}&mlon=${latestLocation.lon}#map=16/${latestLocation.lat}/${latestLocation.lon}`}
+                    href={buildMapPointLink(mapConfig, latestLocation.lat, latestLocation.lon) ?? '#'}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="mt-2 inline-flex items-center text-xs text-indigo-600 hover:underline"

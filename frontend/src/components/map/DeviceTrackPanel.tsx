@@ -1,16 +1,32 @@
-import { useMemo, useState } from 'react';
-import { MapPin, Route, ExternalLink, AlertTriangle, ShieldCheck } from 'lucide-react';
-import { useDeviceTrack } from '../../api/locations';
-import { useMapTileConfig } from '../../api/settings';
+import { lazy, Suspense, useMemo, useState } from 'react';
+import { MapPin, Route, ExternalLink, AlertTriangle, ShieldCheck, RefreshCw } from 'lucide-react';
+import { useDeviceTrack, useSnappedTrack } from '../../api/locations';
+import { useMapConfig } from '../../api/settings';
+import { useTrackMatchingSettings } from '../../api/trackMatchingSettings';
+import { buildMapPointLink } from '../../config/map';
 import { useGeofences } from '../../api/geofences';
-import LocationMap from './LocationMap';
+import { circleToPolygon, closeRing, polygonFeature } from '../../utils/geo';
 import TrackRangePicker from './TrackRangePicker';
+import TrackLegend from './TrackLegend';
+
+/**
+ * Карта подгружается динамически: движок MapLibre (~1 МБ) нужен только на вкладке
+ * геолокации, а не на всех страницах панели. `import type` ниже стирается при сборке,
+ * поэтому тип слоя не тянет модуль в основной чанк.
+ */
+const LocationMap = lazy(() => import('./LocationMap'));
 import {
-  toLatLngs,
-  getTrackLengthMeters,
-  getTrackSpreadMeters,
+  toLngLats,
+  prepareTrack,
+  trackSummary,
+  latestAccuracyPoint,
+  trackSegmentFeatures,
+  trackPointFeatures,
+  trackStopFeatures,
+  snappedRunFeatures,
   formatDistance,
   formatDuration,
+  formatSpeed,
   DEFAULT_TRACK_SELECTION,
 } from '../../utils/track';
 import {
@@ -20,7 +36,7 @@ import {
 } from '../../utils/geofence';
 import type { DeviceScope } from '../../utils/geofence';
 import type { GeofenceOverlay } from './LocationMap';
-import type { TrackSelection } from '../../types';
+import type { TrackProfile, TrackSelection } from '../../types';
 
 /**
  * Карта трека устройства за выбранный период (вкладка «Геолокация»).
@@ -31,7 +47,7 @@ import type { TrackSelection } from '../../types';
  * поллинг здесь не нужен (оставлен редкий `refetchInterval` как страховка).
  *
  * Вынесен из `DeviceDetail` отдельным компонентом: там уже много логики,
- * а карта требует собственного состояния периода и жизненного цикла Leaflet.
+ * а карта требует собственного состояния периода и жизненного цикла MapLibre.
  */
 
 export interface DeviceTrackPanelProps {
@@ -49,12 +65,37 @@ export interface DeviceTrackPanelProps {
   scope?: DeviceScope;
 }
 
-/** Порог «устройство стоит»: разброс меньше этого значения считаем одной точкой. */
-const STATIC_SPREAD_METERS = 50;
-
 const STAT_CLASS = 'flex-1 min-w-[7rem] bg-gray-50 rounded-lg px-3 py-2';
 const STAT_LABEL = 'text-[10px] font-medium text-gray-500 uppercase tracking-wide';
 const STAT_VALUE = 'text-sm font-semibold text-gray-900 mt-0.5';
+
+/** Тумблер обработки трека: обработка показывается явно, а не применяется «молча». */
+interface TrackToggleProps {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+  /** Недоступен (например, привязка выключена на сервере) — чтобы клик не «исчезал». */
+  disabled?: boolean;
+}
+
+function TrackToggle({ checked, onChange, label, disabled = false }: TrackToggleProps) {
+  return (
+    <label
+      className={`inline-flex items-center space-x-2 text-xs ${
+        disabled ? 'text-gray-400 cursor-not-allowed' : 'text-gray-600 cursor-pointer'
+      }`}
+    >
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+        className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50"
+      />
+      <span>{label}</span>
+    </label>
+  );
+}
 
 export default function DeviceTrackPanel({
   deviceId,
@@ -68,15 +109,131 @@ export default function DeviceTrackPanel({
   const [selection, setSelection] = useState<TrackSelection>(DEFAULT_TRACK_SELECTION);
   /** Показывать ли геозоны поверх трека (по умолчанию — да: это контекст трека). */
   const [showZones, setShowZones] = useState(true);
-  /** Источник тайлов — из раздела «Настройки» (внешний OSM по умолчанию). */
-  const tiles = useMapTileConfig();
+  /**
+   * Обработка трека включена по умолчанию: цель — видеть маршрут, а не шум GPS.
+   * При этом каждый шаг подписан, отключаем и виден в статистике — администратор
+   * всегда может вернуть «сырые» данные.
+   */
+  const [hideOutliers, setHideOutliers] = useState(true);
+  const [collapseStops, setCollapseStops] = useState(true);
+  const [smoothLine, setSmoothLine] = useState(true);
+  /** Слой точек трека (с кластеризацией разброса). */
+  const [showPoints, setShowPoints] = useState(true);
+  /**
+   * Привязка к дорогам (map matching). По умолчанию **выключена**: исходный трек —
+   * источник истины, привязка — подсказка, и её включает человек осознанно.
+   */
+  const [snapToRoads, setSnapToRoads] = useState(false);
+  /** Профиль движения: `null` — «как в настройках» (серверное значение). */
+  const [profileOverride, setProfileOverride] = useState<TrackProfile | null>(null);
+  /** Источник карты — из раздела «Настройки» (внешний OSM по умолчанию). */
+  const mapConfig = useMapConfig();
 
   const { data: track, isLoading, isError, error } = useDeviceTrack(deviceId, selection, maxPoints);
+
+  /**
+   * Настройки привязки: включена ли она на сервере и настроен ли движок OSRM.
+   * Переключатель активен только когда привязка действительно возможна — иначе
+   * администратор включил бы «ничего» и не понял, почему линия не изменилась.
+   */
+  const { data: matching } = useTrackMatchingSettings();
+  const profile: TrackProfile = profileOverride ?? matching?.profile ?? 'driving';
+  const canSnap = Boolean(matching?.enabled && matching?.engineConfigured);
+  const snapActive = canSnap && snapToRoads;
+  const { data: snapped, isFetching: snappedLoading } = useSnappedTrack(
+    deviceId,
+    selection,
+    profile,
+    snapActive,
+  );
   // Зоны нужны только для отрисовки поверх трека; запрашиваются тем же кэшем,
   // что и страница «Геозоны» (React Query дедуплицирует запросы).
   const { data: allZones } = useGeofences();
 
-  const points = useMemo(() => toLatLngs(track ?? []), [track]);
+  /**
+   * Подготовка трека к отображению (чистые функции `utils/track`): выбросы →
+   * стоянки → сглаживание. Считается в `useMemo`, чтобы не пересчитывать геометрию
+   * на каждом рендере родителя (он перерисовывается по таймеру `useTick`).
+   */
+  const prepared = useMemo(
+    () =>
+      prepareTrack(track ?? [], {
+        filterOutliers: hideOutliers,
+        collapseStops,
+        simplify: smoothLine,
+      }),
+    [track, hideOutliers, collapseStops, smoothLine],
+  );
+
+  const points = useMemo(() => toLngLats(prepared.points), [prepared.points]);
+  const segmentData = useMemo(() => trackSegmentFeatures(prepared.segments), [prepared.segments]);
+  const pointData = useMemo(
+    () => (showPoints ? trackPointFeatures(prepared.points) : null),
+    [prepared.points, showPoints],
+  );
+  const stopData = useMemo(() => trackStopFeatures(prepared.stops), [prepared.stops]);
+  /**
+   * Привязанная линия — только когда сервер действительно вернул `SNAPPED`.
+   * При `RAW` остаётся исходная линия, а причина показывается текстом ниже.
+   */
+  const snappedFeatures = useMemo(
+    () => (snapActive && snapped?.source === 'SNAPPED' ? snappedRunFeatures(snapped.runs) : null),
+    [snapActive, snapped],
+  );
+  const snappedConfidence = snapped?.confidence != null ? Math.round(snapped.confidence * 100) : null;
+  /**
+   * Точность последнего фикса (Этап C).
+   *
+   * <p>Берём самую свежую точку, у которой точность известна: у устройств со старым APK
+   * поля нет вовсе, и это нормально — тогда круг просто не рисуется, а подпись говорит «—».
+   * Круг показывает, где устройство может быть на самом деле, а не только где оно «по данным».
+   * Поиск вынесен в чистую функцию (`utils/track`): цикл в теле компонента не даёт
+   * React Compiler сохранить ручную мемоизацию.
+   */
+  const accuracy = useMemo(() => latestAccuracyPoint(prepared.points), [prepared.points]);
+
+  /** Круг точности как полигон (в MapLibre нет «круга в метрах» — разворачиваем сами). */
+  const accuracyCircle = useMemo(
+    () =>
+      accuracy
+        ? {
+            type: 'FeatureCollection' as const,
+            features: [
+              polygonFeature(closeRing(circleToPolygon(accuracy.lat, accuracy.lon, accuracy.meters))),
+            ],
+          }
+        : null,
+    [accuracy],
+  );
+  /**
+   * Что сообщить о привязке: сколько точек легло на дороги и — если показатель осмыслен —
+   * оценку движка.
+   *
+   * <p>`matchedPoints` — это **точки трека**, а не вершины линии, поэтому «привязано 168 из 181»
+   * читается однозначно (сервер гарантирует `matchedPoints ≤ totalPoints`). Уверенность OSRM
+   * на плотных треках падает до нуля, поэтому «0 %» не показываем: это свойство показателя,
+   * а не приговор привязке — ориентир для администратора именно доля привязанных точек.
+   */
+  const snapDetails = [
+    snapped?.matchedPoints != null && snapped.totalPoints != null
+      ? `привязано ${snapped.matchedPoints} из ${snapped.totalPoints} точек`
+      : null,
+    snappedConfidence != null && snappedConfidence > 0 ? `оценка движка ${snappedConfidence} %` : null,
+  ].filter((part): part is string => part != null);
+  /** Подпись под картой: что именно сделала привязка (или почему не сделала). */
+  const snapNote = !snapActive
+    ? null
+    : snapped?.source === 'SNAPPED'
+      ? `Линия привязана к дорогам${snapDetails.length > 0 ? ` (${snapDetails.join(', ')})` : ''}. `
+        + 'Это подсказка для чтения маршрута: исходные точки не изменялись.'
+      : (snapped?.reason ?? 'Привязка не выполнена — показан исходный трек.');
+  const stats = useMemo(
+    () => trackSummary(prepared.points, prepared.segments, prepared.stops),
+    [prepared],
+  );
+  const duration = prepared.points.length > 1
+    ? formatDuration(prepared.points[0].ts, prepared.points[prepared.points.length - 1].ts)
+    : '—';
 
   const groupId = scope?.groupId ?? null;
   const configurationId = scope?.configurationId ?? null;
@@ -108,26 +265,10 @@ export default function DeviceTrackPanel({
     [zones]
   );
 
-  const stats = useMemo(() => {
-    const items = track ?? [];
-    if (items.length === 0) {
-      return { count: 0, lengthMeters: 0, spreadMeters: 0, duration: '—', static: false };
-    }
-    const spread = getTrackSpreadMeters(items);
-    return {
-      count: items.length,
-      lengthMeters: getTrackLengthMeters(items),
-      spreadMeters: spread,
-      duration: formatDuration(items[0].ts, items[items.length - 1].ts),
-      static: spread < STATIC_SPREAD_METERS,
-    };
-  }, [track]);
-
-  const last = points.length > 0 ? points[points.length - 1] : null;
-  const osmLink = last
-    ? `https://www.openstreetmap.org/?mlat=${last[0]}&mlon=${last[1]}` +
-      `#map=16/${last[0]}/${last[1]}`
-    : null;
+  const last = points[points.length - 1] ?? null;
+  // Ссылка «Открыть точку» строится от **настроенного** источника карты (раздел
+  // «Настройки» → «Карта геолокации»), а не жёстко к openstreetmap.org.
+  const mapLink = last ? buildMapPointLink(mapConfig, last[1], last[0]) : null;
 
   return (
     <div className="space-y-3">
@@ -149,20 +290,61 @@ export default function DeviceTrackPanel({
         loading={isLoading}
       />
 
-      {zones.length > 0 ? (
-        <label className="inline-flex items-center space-x-2 text-xs text-gray-600 cursor-pointer">
-          <input
-            type="checkbox"
+      {/*
+        Управление представлением трека. Все шаги обработки — явные и отключаемые:
+        администратор должен видеть, что именно применено к данным, а не доверять
+        «улучшению молча» (разбор — `memory-bank/systemPatterns.md`).
+      */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+        <TrackToggle checked={hideOutliers} onChange={setHideOutliers} label="Скрыть выбросы GPS" />
+        <TrackToggle checked={collapseStops} onChange={setCollapseStops} label="Схлопнуть стоянки" />
+        <TrackToggle checked={smoothLine} onChange={setSmoothLine} label="Сгладить линию" />
+        <TrackToggle checked={showPoints} onChange={setShowPoints} label="Точки трека" />
+        {zones.length > 0 ? (
+          <TrackToggle
             checked={showZones}
-            onChange={(e) => setShowZones(e.target.checked)}
-            className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+            onChange={setShowZones}
+            label={`Показывать геозоны устройства (${zones.length})`}
           />
-          <span>
-            Показывать геозоны устройства
-            <span className="text-gray-400"> ({zones.length})</span>
-          </span>
+        ) : null}
+      </div>
+
+      {/*
+        Привязка к дорогам — отдельный блок: это единственная опция, которая не
+        «готовит данные», а подменяет геометрию результатом внешнего движка.
+        Поэтому она вынесена из общей группы обработки и всегда подписана.
+      */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <TrackToggle
+          checked={snapActive}
+          onChange={setSnapToRoads}
+          label="Привязать к дорогам"
+          disabled={!canSnap}
+        />
+        <label className="inline-flex items-center space-x-1.5 text-xs text-gray-600">
+          <span>Профиль:</span>
+          <select
+            value={profile}
+            disabled={!snapActive}
+            onChange={(e) => setProfileOverride(e.target.value as TrackProfile)}
+            className="rounded-lg border border-gray-200 px-2 py-0.5 text-xs focus:border-indigo-500
+                       focus:ring-indigo-500 disabled:opacity-50"
+          >
+            <option value="driving">Авто</option>
+            <option value="walking">Пешком</option>
+          </select>
         </label>
-      ) : null}
+        {snapActive && snappedLoading ? (
+          <RefreshCw className="h-3.5 w-3.5 text-indigo-500 animate-spin" />
+        ) : null}
+        {!canSnap ? (
+          <span className="text-[11px] text-gray-400">
+            {matching && !matching.engineConfigured
+              ? 'Движок привязки не настроен на сервере'
+              : 'Привязка выключена в настройках сервера'}
+          </span>
+        ) : null}
+      </div>
 
       {isError ? (
         <div className="flex items-start space-x-2 bg-amber-50 border border-amber-200 rounded-lg p-3">
@@ -179,14 +361,31 @@ export default function DeviceTrackPanel({
       ) : null}
 
       <div className="rounded-lg overflow-hidden border border-gray-100">
-        <LocationMap
-          points={points}
-          tilesUrl={tiles.tilesUrl}
-          maxNativeZoom={tiles.maxNativeZoom}
-          attribution={tiles.attribution}
-          zones={showZones ? zoneOverlays : []}
-        />
+        <Suspense fallback={<div className="h-80 w-full rounded-lg bg-gray-50 animate-pulse" />}>
+          <LocationMap
+            points={points}
+            segments={segmentData}
+            snappedSegments={snappedFeatures}
+            trackPoints={pointData}
+            stops={stopData}
+            accuracyCircle={accuracyCircle}
+            config={mapConfig}
+            zones={showZones ? zoneOverlays : []}
+          />
+        </Suspense>
       </div>
+
+      <TrackLegend
+        showGaps={stats.gaps > 0}
+        showStops={collapseStops && stats.stops > 0}
+        showPoints={showPoints}
+      />
+
+      {snapNote ? (
+        <p className={`text-[11px] ${snapped?.source === 'SNAPPED' ? 'text-gray-500' : 'text-amber-700'}`}>
+          {snapNote}
+        </p>
+      ) : null}
 
       {showZones && zones.length > 0 ? (
         <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -220,12 +419,12 @@ export default function DeviceTrackPanel({
       {stats.count > 0 ? (
         <div className="flex flex-wrap gap-2">
           <div className={STAT_CLASS}>
-            <p className={STAT_LABEL}>Точек</p>
+            <p className={STAT_LABEL}>Точек на карте</p>
             <p className={STAT_VALUE}>{stats.count}</p>
           </div>
           <div className={STAT_CLASS}>
             <p className={STAT_LABEL}>Длительность</p>
-            <p className={STAT_VALUE}>{stats.duration}</p>
+            <p className={STAT_VALUE}>{duration}</p>
           </div>
           <div className={STAT_CLASS}>
             <p className={STAT_LABEL}>Пройдено</p>
@@ -235,25 +434,72 @@ export default function DeviceTrackPanel({
             <p className={STAT_LABEL}>Разброс</p>
             <p className={STAT_VALUE}>{formatDistance(stats.spreadMeters)}</p>
           </div>
+          <div className={STAT_CLASS}>
+            <p className={STAT_LABEL}>Средняя скорость</p>
+            <p className={STAT_VALUE}>{formatSpeed(stats.avgSpeedKmh)}</p>
+          </div>
+          <div className={STAT_CLASS}>
+            <p className={STAT_LABEL}>Максимальная</p>
+            <p className={STAT_VALUE}>{formatSpeed(stats.maxSpeedKmh)}</p>
+          </div>
+          <div className={STAT_CLASS}>
+            <p className={STAT_LABEL}>Стоянок</p>
+            <p className={STAT_VALUE}>{stats.stops}</p>
+          </div>
+          <div className={STAT_CLASS}>
+            <p className={STAT_LABEL}>Разрывов</p>
+            <p className={STAT_VALUE}>{stats.gaps}</p>
+          </div>
+          <div className={STAT_CLASS}>
+            <p className={STAT_LABEL}>Точность фикса</p>
+            <p className={STAT_VALUE}>{accuracy ? `± ${formatDistance(accuracy.meters)}` : '—'}</p>
+          </div>
         </div>
       ) : null}
 
-      {stats.static && stats.count > 0 ? (
-        <p className="text-[11px] text-gray-400 flex items-center">
-          <MapPin className="h-3 w-3 mr-1" />
-          Разброс менее {STATIC_SPREAD_METERS} м — устройство практически не перемещалось.
-        </p>
+      {/*
+        Подписи «что именно применено»: числа совпадают с тем, что нарисовано,
+        поэтому обработку видно и её можно проверить (а не поверить).
+      */}
+      {stats.count > 0 ? (
+        <ul className="space-y-0.5 text-[11px] text-gray-400">
+          {track && track.length !== stats.count ? (
+            <li>
+              На карте {stats.count} из {track.length} загруженных точек — разницу даёт обработка
+              ниже.
+            </li>
+          ) : null}
+          {prepared.removedOutliers > 0 ? (
+            <li>
+              <MapPin className="h-3 w-3 mr-1 inline" />
+              Отброшено недостоверных точек: {prepared.removedOutliers} — недостижимая скорость за
+              прошедшее время или совпадающие метки времени.
+            </li>
+          ) : null}
+          {stats.gaps > 0 ? (
+            <li>
+              Штриховых участков: {stats.gaps} — между точками нет данных, поэтому путь там не
+              рисуется. В «Пройдено» и в скорости такие участки не входят.
+            </li>
+          ) : null}
+          {stats.stops > 0 ? (
+            <li>
+              Стоянок: {stats.stops} — устройство практически не перемещалось; чем дольше стоянка,
+              тем больше круг на карте.
+            </li>
+          ) : null}
+        </ul>
       ) : null}
 
-      {osmLink ? (
+      {mapLink ? (
         <a
-          href={osmLink}
+          href={mapLink}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center text-xs text-indigo-600 hover:underline"
         >
           <Route className="h-3 w-3 mr-1" />
-          Открыть последнюю точку на OSM
+          Открыть последнюю точку на карте
           <ExternalLink className="h-3 w-3 ml-1" />
         </a>
       ) : null}

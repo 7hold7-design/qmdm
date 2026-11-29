@@ -1,16 +1,21 @@
 import { useState } from 'react';
 import { Map, Save, RotateCcw, Loader2, Info } from 'lucide-react';
-import type { MapSettings } from '../../types';
-import { DEFAULT_TILES_URL, DEFAULT_MAX_NATIVE_ZOOM, DEFAULT_ATTRIBUTION } from '../../config/map';
+import type { MapSettings, MapSourceKind } from '../../types';
+import {
+  DEFAULT_TILES_URL,
+  DEFAULT_MAX_NATIVE_ZOOM,
+  DEFAULT_ATTRIBUTION,
+} from '../../config/map';
 import { TILE_PRESETS, SETTINGS_FIELD_CLS } from './presets';
 import type { TilePreset } from './presets';
 
 /**
- * Форма настроек источника тайлов карты геолокации.
+ * Форма настроек источника карты геолокации.
  *
  * Значения сохраняются в БД (`PUT /api/settings/map`) и применяются ко всем картам
- * панели без пересборки frontend. Хранится **полный шаблон URL** — так поддерживаются
- * любые источники: внешний OSM, собственный TileServer, коммерческий провайдер.
+ * панели без пересборки frontend. Поддерживаются два режима:
+ *   * `RASTER` — полный шаблон URL тайлов (`{z}`/`{x}`/`{y}`), зум, атрибуция;
+ *   * `VECTOR` — URL стиля MapLibre (`style.json`), атрибуция и зум берутся из стиля.
  *
  * Поля — обычный контролируемый ввод; ошибки валидации показывает сервер (400)
  * через toast родителя. Синхронизация с сервером после сохранения — `key` в родителе.
@@ -28,18 +33,24 @@ export interface MapSettingsFormProps {
 }
 
 export default function MapSettingsForm({ value, saving, canEdit, onSubmit }: MapSettingsFormProps) {
+  const [kind, setKind] = useState<MapSourceKind>(value.kind ?? 'RASTER');
   const [tilesUrl, setTilesUrl] = useState(value.tilesUrl);
+  const [styleUrl, setStyleUrl] = useState(value.styleUrl ?? '');
   const [maxNativeZoom, setMaxNativeZoom] = useState(String(value.maxNativeZoom));
   const [attribution, setAttribution] = useState(value.attribution);
 
   const applyPreset = (preset: TilePreset) => {
+    setKind(preset.settings.kind);
     setTilesUrl(preset.settings.tilesUrl);
+    setStyleUrl(preset.settings.styleUrl);
     setMaxNativeZoom(String(preset.settings.maxNativeZoom));
     setAttribution(preset.settings.attribution);
   };
 
   const resetToDefaults = () => {
+    setKind('RASTER');
     setTilesUrl(DEFAULT_TILES_URL);
+    setStyleUrl('');
     setMaxNativeZoom(String(DEFAULT_MAX_NATIVE_ZOOM));
     setAttribution(DEFAULT_ATTRIBUTION);
   };
@@ -48,7 +59,9 @@ export default function MapSettingsForm({ value, saving, canEdit, onSubmit }: Ma
     e.preventDefault();
     const zoom = Number.parseInt(maxNativeZoom, 10);
     onSubmit({
+      kind,
       tilesUrl: tilesUrl.trim(),
+      styleUrl: styleUrl.trim(),
       maxNativeZoom: Number.isFinite(zoom) ? zoom : DEFAULT_MAX_NATIVE_ZOOM,
       attribution: attribution.trim(),
     });
@@ -58,12 +71,19 @@ export default function MapSettingsForm({ value, saving, canEdit, onSubmit }: Ma
     <form onSubmit={handleSubmit} className="space-y-4">
       <PresetButtons canEdit={canEdit} onApply={applyPreset} onReset={resetToDefaults} />
 
-      <TileUrlField value={tilesUrl} disabled={!canEdit} onChange={setTilesUrl} />
+      <KindField value={kind} disabled={!canEdit} onChange={setKind} />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <ZoomField value={maxNativeZoom} disabled={!canEdit} onChange={setMaxNativeZoom} />
-        <AttributionField value={attribution} disabled={!canEdit} onChange={setAttribution} />
-      </div>
+      {kind === 'VECTOR' ? (
+        <StyleUrlField value={styleUrl} disabled={!canEdit} onChange={setStyleUrl} />
+      ) : (
+        <>
+          <TileUrlField value={tilesUrl} disabled={!canEdit} onChange={setTilesUrl} />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <ZoomField value={maxNativeZoom} disabled={!canEdit} onChange={setMaxNativeZoom} />
+            <AttributionField value={attribution} disabled={!canEdit} onChange={setAttribution} />
+          </div>
+        </>
+      )}
 
       {canEdit ? (
         <div className="flex items-center gap-2 pt-1">
@@ -84,10 +104,69 @@ export default function MapSettingsForm({ value, saving, canEdit, onSubmit }: Ma
       ) : (
         <p className="inline-flex items-center text-xs text-gray-400">
           <Info className="h-3.5 w-3.5 mr-1" />
-          Изменение настроек доступно только администратору
+          Изменение доступно только администратору
         </p>
       )}
     </form>
+  );
+}
+
+/** Переключатель типа источника: растровые тайлы или векторный стиль. */
+interface KindFieldProps {
+  value: MapSourceKind;
+  disabled: boolean;
+  onChange: (value: MapSourceKind) => void;
+}
+
+function KindField({ value, disabled, onChange }: KindFieldProps) {
+  return (
+    <fieldset disabled={disabled}>
+      <legend className="block text-sm font-medium text-gray-700 mb-1">Тип источника карты</legend>
+      <div className="flex flex-wrap gap-2">
+        <KindOption
+          checked={value === 'RASTER'}
+          label="Растровые тайлы"
+          hint="PNG-тайлы {z}/{x}/{y}: совместимо с любым растровым сервером"
+          onChange={() => onChange('RASTER')}
+        />
+        <KindOption
+          checked={value === 'VECTOR'}
+          label="Векторный стиль"
+          hint="style.json (MapLibre): чётче при любом зуме, меньше трафика"
+          onChange={() => onChange('VECTOR')}
+        />
+      </div>
+    </fieldset>
+  );
+}
+
+interface KindOptionProps {
+  checked: boolean;
+  label: string;
+  hint: string;
+  onChange: () => void;
+}
+
+function KindOption({ checked, label, hint, onChange }: KindOptionProps) {
+  return (
+    <label
+      className={
+        'flex-1 min-w-[12rem] flex items-start gap-2 px-3 py-2 rounded-lg border text-xs ' +
+        (checked ? 'border-primary-500 bg-primary-50/50 cursor-pointer' : 'border-gray-200 bg-white cursor-pointer')
+      }
+    >
+      <input
+        type="radio"
+        name="map-source-kind"
+        checked={checked}
+        onChange={onChange}
+        className="mt-0.5 accent-primary-600"
+      />
+      <span>
+        <span className="block font-medium text-gray-700">{label}</span>
+        <span className="block text-gray-400 mt-0.5">{hint}</span>
+      </span>
+    </label>
   );
 }
 
@@ -152,6 +231,30 @@ function TileUrlField({ value, disabled, onChange }: FieldProps) {
         Обязательны подстановки <code className="font-mono">{'{z}'}</code>,{' '}
         <code className="font-mono">{'{x}'}</code>, <code className="font-mono">{'{y}'}</code>.
         Допустимы только схемы <code className="font-mono">http</code>/<code className="font-mono">https</code>.
+      </p>
+    </div>
+  );
+}
+
+function StyleUrlField({ value, disabled, onChange }: FieldProps) {
+  return (
+    <div>
+      <label className="block text-sm font-medium text-gray-700 mb-1">
+        URL стиля (style.json) <span className="text-red-500">*</span>
+      </label>
+      <input
+        type="text"
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="https://maps.qrity.kz/styles/basic/style.json"
+        className={SETTINGS_FIELD_CLS}
+        spellCheck={false}
+      />
+      <p className="mt-1 text-xs text-gray-400">
+        Адрес векторного стиля MapLibre (TileServer GL отдаёт его по адресу{' '}
+        <code className="font-mono">/styles/&lt;стиль&gt;/style.json</code>). Источники данных, слои,
+        зум и атрибуция описываются внутри самого стиля — отдельные поля не нужны.
       </p>
     </div>
   );

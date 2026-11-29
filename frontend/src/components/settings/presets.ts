@@ -4,6 +4,7 @@ import {
   DEFAULT_MAX_NATIVE_ZOOM,
   DEFAULT_ATTRIBUTION,
   buildTileServerUrl,
+  buildTileServerStyleUrl,
 } from '../../config/map';
 
 /**
@@ -28,31 +29,61 @@ export interface TilePreset {
 export const TILE_PRESETS: TilePreset[] = [
   {
     key: 'osm',
-    label: 'OpenStreetMap (внешний)',
+    label: 'OpenStreetMap (растр, внешний)',
     hint: 'Публичный тайлсервер OSM. Доступен из интернета, без своей инфраструктуры.',
     settings: {
+      kind: 'RASTER',
       tilesUrl: DEFAULT_TILES_URL,
+      styleUrl: '',
       maxNativeZoom: DEFAULT_MAX_NATIVE_ZOOM,
       attribution: DEFAULT_ATTRIBUTION,
     },
   },
   {
     key: 'tileserver-basic',
-    label: 'Свой TileServer GL (стиль basic)',
+    label: 'TileServer GL (растр, basic)',
     hint: 'Собственный TileServer: https://<хост>/styles/basic/{z}/{x}/{y}.png',
     settings: {
+      kind: 'RASTER',
       tilesUrl: buildTileServerUrl('https://maps.qrity.kz', 'basic'),
+      styleUrl: '',
       maxNativeZoom: 14,
       attribution: DEFAULT_ATTRIBUTION,
     },
   },
   {
     key: 'tileserver-streets',
-    label: 'Свой TileServer GL (стиль streets)',
+    label: 'TileServer GL (растр, streets)',
     hint: 'Собственный TileServer со стилем streets.',
     settings: {
+      kind: 'RASTER',
       tilesUrl: buildTileServerUrl('https://maps.qrity.kz', 'streets'),
+      styleUrl: '',
       maxNativeZoom: 14,
+      attribution: DEFAULT_ATTRIBUTION,
+    },
+  },
+  {
+    key: 'vector-basic',
+    label: 'Вектор: TileServer GL (basic)',
+    hint: 'Векторный стиль MapLibre: https://<хост>/styles/basic/style.json — чётче и легче растра.',
+    settings: {
+      kind: 'VECTOR',
+      tilesUrl: '',
+      styleUrl: buildTileServerStyleUrl('https://maps.qrity.kz', 'basic'),
+      maxNativeZoom: DEFAULT_MAX_NATIVE_ZOOM,
+      attribution: DEFAULT_ATTRIBUTION,
+    },
+  },
+  {
+    key: 'vector-streets',
+    label: 'Вектор: TileServer GL (streets)',
+    hint: 'Векторный стиль MapLibre со стилем streets.',
+    settings: {
+      kind: 'VECTOR',
+      tilesUrl: '',
+      styleUrl: buildTileServerStyleUrl('https://maps.qrity.kz', 'streets'),
+      maxNativeZoom: DEFAULT_MAX_NATIVE_ZOOM,
       attribution: DEFAULT_ATTRIBUTION,
     },
   },

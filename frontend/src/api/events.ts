@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { getAccessToken, refreshSession } from './tokens';
+import { SESSION_EXPIRED_EVENT } from '../contexts/auth';
 
 /**
  * Живое обновление панели через SSE (`GET /api/events/stream`, backend `event/`).
@@ -26,7 +28,13 @@ export type ServerEventType =
    * Артефакт удалённой поддержки (`meta.phase` = `declared|ready|failed`). Приходит
    * только ADMIN/OPERATOR: содержимое экрана рабочего места — не для роли «только чтение».
    */
-  | 'artifact.created';
+  | 'artifact.created'
+  /**
+   * Смена состояния сессии удалённого управления (`meta.status` =
+   * `requested|active|closed|failed`). Аудитория — ADMIN/OPERATOR: это факт сессии,
+   * а не кадры (сами кадры в поток событий не попадают).
+   */
+  | 'remote.session';
 
 export interface ServerEvent {
   id: number;
@@ -51,13 +59,33 @@ interface TicketResponse {
   expiresAt: number;
 }
 
-/** Получает одноразовый тикет для `EventSource` (обычный JWT-заголовок добавляет axios). */
+/**
+ * Получает одноразовый тикет для `EventSource` (обычный JWT-заголовок добавляет axios).
+ *
+ * <p>При {@code 401} (просроченный access-токен) один раз пробуем продлить сессию и
+ * повторить. Если не удалось — сигналим об истечении сессии, и поток не переподключается
+ * бесконечно (раньше был вечный ретрай с протухшим токеном → 500 в логах).
+ *
+ * @throws SessionExpiredError если сессию продлить не удалось (ретраить бессмысленно)
+ */
+class SessionExpiredError extends Error {}
+
 async function fetchTicket(): Promise<string> {
-  const token = localStorage.getItem('token');
-  const res = await fetch('/api/events/ticket', {
-    method: 'POST',
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
+  const request = async (token: string | null) =>
+    fetch('/api/events/ticket', {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+
+  let res = await request(getAccessToken());
+  if (res.status === 401) {
+    const newToken = await refreshSession();
+    if (!newToken) {
+      window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+      throw new SessionExpiredError('session expired');
+    }
+    res = await request(newToken);
+  }
   if (!res.ok) {
     throw new Error(`Ticket request failed: ${res.status}`);
   }
@@ -82,7 +110,7 @@ export const useServerEvents = (options?: { enabled?: boolean }): LiveStatus => 
   });
 
   useEffect(() => {
-    if (!enabled || !localStorage.getItem('token')) {
+    if (!enabled || !getAccessToken()) {
       return;
     }
 
@@ -98,6 +126,8 @@ export const useServerEvents = (options?: { enabled?: boolean }): LiveStatus => 
         case 'device.updated':
           queryClient.invalidateQueries({ queryKey: ['devices'] });
           queryClient.invalidateQueries({ queryKey: ['stats'] });
+          // Enrollment меняет ряд «Развёрнуто» (G13) — событие редкое, перезапрос оправдан.
+          queryClient.invalidateQueries({ queryKey: ['timeseries'] });
           break;
         case 'command.status':
           if (event.deviceId) {
@@ -106,6 +136,9 @@ export const useServerEvents = (options?: { enabled?: boolean }): LiveStatus => 
             queryClient.invalidateQueries({ queryKey: ['device-commands'] });
           }
           queryClient.invalidateQueries({ queryKey: ['stats'] });
+          // Команды/ошибки меняют ряд (G13). Специально НЕ инвалидируем по 'log.created':
+          // логи идут постоянно, ряд перезапрашивался бы «штормом» без пользы.
+          queryClient.invalidateQueries({ queryKey: ['timeseries'] });
           break;
         case 'log.created':
           queryClient.invalidateQueries({ queryKey: ['device-logs'] });
@@ -130,6 +163,14 @@ export const useServerEvents = (options?: { enabled?: boolean }): LiveStatus => 
           // без поллинга — иначе администратор ждёт «вслепую».
           queryClient.invalidateQueries({ queryKey: ['artifacts'] });
           queryClient.invalidateQueries({ queryKey: ['file-listings'] });
+          queryClient.invalidateQueries({ queryKey: ['audit'] });
+          break;
+        case 'remote.session':
+          // Сессия перешла в другое состояние (`requested` → `active` → `closed`/`failed`).
+          // Обновляем список сессий устройства: панель должна увидеть «устройство
+          // подключилось» без перезагрузки страницы, а закрытие — сразу. Журнал аудита
+          // тоже: старт/стоп сессии в нём фиксируются.
+          queryClient.invalidateQueries({ queryKey: ['remote-sessions'] });
           queryClient.invalidateQueries({ queryKey: ['audit'] });
           break;
       }
@@ -170,8 +211,10 @@ export const useServerEvents = (options?: { enabled?: boolean }): LiveStatus => 
             void connect();
           }, delay);
         };
-      } catch {
+      } catch (err) {
         if (disposed) return;
+        // Сессия истекла — переподключение бессмысленно (токен не продлевается).
+        if (err instanceof SessionExpiredError) return;
         attempt += 1;
         const delay = Math.min(15000, 500 * 2 ** Math.min(attempt, 5));
         retryTimer = window.setTimeout(() => void connect(), delay);

@@ -2,8 +2,18 @@ import { useState } from 'react';
 import { RefreshCw, ShieldAlert, Search, Filter, X } from 'lucide-react';
 import { format } from 'date-fns';
 import { useAuditLog } from '../api/audit';
+import { useConfigurations } from '../api/configurations';
+import { useGroups } from '../api/groups';
+import { useApplications } from '../api/applications';
 import type { AuditLogEntry } from '../types';
 import { parseServerDate } from '../utils/date';
+import {
+  entityLabel,
+  auditObjectName,
+  auditDetailRows,
+  shortId,
+  isDangerousAction,
+} from '../utils/audit';
 import { useTick } from '../hooks/useTick';
 
 const ACTION_LABELS: Record<string, string> = {
@@ -15,7 +25,9 @@ const ACTION_LABELS: Record<string, string> = {
   DEVICE_CONFIRM: 'Подтверждение с устройства',
   PASSWORD_RESET: 'Сброс пароля',
   UPLOAD: 'Загрузка файла',
-  EXPORT: 'Выгрузка отчёта',
+  EXPORT: 'Выгрузка',
+  REMOTE_SESSION: 'Удалённое управление',
+  REMOTE_SUPPORT: 'Удалённая поддержка',
 };
 
 const ACTION_CLS: Record<string, string> = {
@@ -28,6 +40,8 @@ const ACTION_CLS: Record<string, string> = {
   PASSWORD_RESET: 'bg-orange-50 text-orange-700 ring-orange-600/20',
   UPLOAD: 'bg-teal-50 text-teal-700 ring-teal-600/20',
   EXPORT: 'bg-sky-50 text-sky-700 ring-sky-600/20',
+  REMOTE_SESSION: 'bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-600/20',
+  REMOTE_SUPPORT: 'bg-rose-50 text-rose-700 ring-rose-600/20',
 };
 
 const ENTITY_TYPES = [
@@ -35,37 +49,19 @@ const ENTITY_TYPES = [
   'CONFIGURATION',
   'GROUP',
   'APPLICATION',
+  'APPLICATION_VERSION',
   'COMMAND',
   'PUSH',
   'USER',
   'SETTING',
   'FILE',
-  'APPLICATION_VERSION',
   'DEVICE_LOG',
   'REPORT',
   'GEOFENCE',
   'ALERT',
+  'ARTIFACT',
+  'CERTIFICATE',
 ];
-
-const entityLabel = (t?: string | null): string => {
-  const map: Record<string, string> = {
-    DEVICE: 'Устройство',
-    CONFIGURATION: 'Конфигурация',
-    GROUP: 'Группа',
-    APPLICATION: 'Приложение',
-    COMMAND: 'Команда',
-    PUSH: 'Push',
-    USER: 'Пользователь',
-    SETTING: 'Настройка',
-    FILE: 'Файл',
-    APPLICATION_VERSION: 'Версия приложения',
-    DEVICE_LOG: 'Логи устройства',
-    REPORT: 'Отчёт',
-    GEOFENCE: 'Геозона',
-    ALERT: 'Оповещение',
-  };
-  return t ? map[t] ?? t : '—';
-};
 
 const PAGE_SIZE = 50;
 
@@ -84,6 +80,17 @@ export default function Audit() {
     page,
     size: PAGE_SIZE,
   });
+
+  // Справочники id → имя: подставляем читаемые названия в колонку «Детали»
+  // (записи хранят только идентификаторы ссылок — группа/конфигурация/приложение).
+  const { data: configurations } = useConfigurations();
+  const { data: groups } = useGroups();
+  const { data: applications } = useApplications();
+  const lookups = {
+    configurations: new Map((configurations ?? []).map((c): [string, string] => [c.id, c.name])),
+    groups: new Map((groups ?? []).map((g): [string, string] => [g.id, g.name])),
+    applications: new Map((applications ?? []).map((a): [string, string] => [a.id, a.name])),
+  };
 
   const items: AuditLogEntry[] = data?.content ?? [];
   const totalPages = data?.totalPages ?? 1;
@@ -194,7 +201,6 @@ export default function Audit() {
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Пользователь</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Действие</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Объект</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">ID</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">IP</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Детали</th>
                 </tr>
@@ -203,8 +209,10 @@ export default function Audit() {
                 {items.map((row) => {
                   const d = parseServerDate(row.createdAt);
                   const cls = ACTION_CLS[row.action] ?? 'bg-gray-50 text-gray-700 ring-gray-600/20';
+                  const ref = shortId(row.entityId);
+                  const details = auditDetailRows(row, lookups);
                   return (
-                    <tr key={row.id} className="hover:bg-gray-50/50">
+                    <tr key={row.id} className="hover:bg-gray-50/50 align-top">
                       <td className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">
                         {d ? format(d, 'dd.MM.yyyy HH:mm:ss') : '—'}
                       </td>
@@ -213,12 +221,38 @@ export default function Audit() {
                         <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ring-1 ring-inset ${cls}`}>
                           {ACTION_LABELS[row.action] ?? row.action}
                         </span>
+                        {isDangerousAction(row) && (
+                          <span
+                            className="ml-1 inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ring-1 ring-inset bg-red-50 text-red-700 ring-red-600/20"
+                            title="Опасная операция (необратимая/блокирующая)"
+                          >
+                            опасная
+                          </span>
+                        )}
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-600">{entityLabel(row.entityType)}</td>
-                      <td className="px-4 py-3 text-sm text-gray-500 font-mono">{row.entityId || '—'}</td>
-                      <td className="px-4 py-3 text-sm text-gray-500 font-mono">{row.ipAddress || '—'}</td>
-                      <td className="px-4 py-3 text-xs text-gray-500 max-w-xs truncate">
-                        {row.details ? JSON.stringify(row.details) : '—'}
+                      <td className="px-4 py-3 text-sm text-gray-800">
+                        <div className="font-medium break-words">{auditObjectName(row)}</div>
+                        <div className="text-xs text-gray-400">
+                          {entityLabel(row.entityType)}
+                          {ref ? <span className="font-mono"> · {ref}</span> : null}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-sm text-gray-500 font-mono whitespace-nowrap">
+                        {row.ipAddress || '—'}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-gray-500">
+                        {details.length === 0 ? (
+                          '—'
+                        ) : (
+                          <dl className="space-y-0.5 max-w-md">
+                            {details.map((item, i) => (
+                              <div key={`${item.label}-${i}`} className="flex gap-1.5">
+                                <dt className="text-gray-400 whitespace-nowrap">{item.label}:</dt>
+                                <dd className="text-gray-700 break-words">{item.value}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        )}
                       </td>
                     </tr>
                   );

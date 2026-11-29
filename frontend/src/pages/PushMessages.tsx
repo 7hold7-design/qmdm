@@ -177,7 +177,14 @@ export default function PushMessages() {
           </div>
         ) : (
           <>
-            <div className="bg-white shadow-sm rounded-lg overflow-visible">
+            {/* Горизонтальная прокрутка внутри контейнера (WCAG 1.4.10, гайд
+                `responsive-table`) — иначе таблица вылезала за экран телефона. */}
+            <div
+              className="bg-white shadow-sm rounded-lg table-scroll"
+              tabIndex={0}
+              role="region"
+              aria-label="История push-сообщений"
+            >
               <table className="min-w-full divide-y divide-gray-200">
                 <thead className="bg-gray-50">
                   <tr>

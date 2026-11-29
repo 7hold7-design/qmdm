@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { apiClient } from './client';
-import { FALLBACK_MAP_CONFIG, type MapTileConfig } from '../config/map';
+import { FALLBACK_MAP_CONFIG, type MapConfig } from '../config/map';
 import type { MapSettings } from '../types';
 
 /**
@@ -42,20 +42,27 @@ export const useUpdateMapSettings = () => {
 };
 
 /**
- * Конфигурация тайлов для карт панели: настройка с сервера + резервный дефолт.
+ * Конфигурация карты для панели: настройка с сервера + резервный дефолт.
  *
- * Возвращает готовый для Leaflet набор (шаблон URL, зум, атрибуция). Пока запрос не
- * завершён (или сервер недоступен), используется {@link FALLBACK_MAP_CONFIG} —
- * карта не «моргает» пустым слоем.
+ * Возвращает дискриминированное объединение (`RASTER` — растровые тайлы,
+ * `VECTOR` — стиль MapLibre). Пока запрос не завершён (или сервер недоступен),
+ * используется {@link FALLBACK_MAP_CONFIG} — карта не «моргает» пустым слоем.
+ *
+ * Векторный режим считается пригодным только при непустом `styleUrl`: иначе
+ * (настройка сохранена частично) отдаём растровый дефолт — карта остаётся рабочей.
  */
-export const useMapTileConfig = (): MapTileConfig => {
+export const useMapConfig = (): MapConfig => {
   const { data } = useMapSettings();
-  return useMemo(
-    () => ({
+  return useMemo<MapConfig>(() => {
+    const styleUrl = data?.styleUrl?.trim();
+    if (data?.kind === 'VECTOR' && styleUrl) {
+      return { kind: 'VECTOR', styleUrl };
+    }
+    return {
+      kind: 'RASTER',
       tilesUrl: data?.tilesUrl?.trim() || FALLBACK_MAP_CONFIG.tilesUrl,
       maxNativeZoom: data?.maxNativeZoom ?? FALLBACK_MAP_CONFIG.maxNativeZoom,
       attribution: data?.attribution?.trim() || FALLBACK_MAP_CONFIG.attribution,
-    }),
-    [data]
-  );
+    };
+  }, [data]);
 };

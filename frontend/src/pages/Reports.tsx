@@ -3,6 +3,7 @@ import { FileDown, FileSpreadsheet, Loader2, History, ServerCog, ShieldCheck } f
 import toast from 'react-hot-toast';
 import { useDownloadReport } from '../api/reports';
 import { getApiErrorMessage } from '../utils/apiError';
+import { toServerLocalIso } from '../utils/date';
 import { useAuth } from '../contexts/auth';
 
 interface ReportCard {
@@ -59,12 +60,19 @@ const REPORTS: ReportCard[] = [
   },
 ];
 
-/** Преобразует значение input[type=datetime-local] в ISO с секундами. */
+/**
+ * Преобразует значение `input[type=datetime-local]` в формат, который принимает сервер.
+ *
+ * Отчёты принимают `LocalDateTime` (`@DateTimeFormat(ISO.DATE_TIME)`), то есть «стенное»
+ * время без зоны. Отправляем то, что администратор видит на часах (`toServerLocalIso`),
+ * а не `toISOString()`: последний перевёл бы значение в UTC и сдвинул границы периода
+ * на разницу зон.
+ */
 const toIso = (value: string): string | undefined => {
   if (!value) return undefined;
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return undefined;
-  return d.toISOString().slice(0, 19);
+  return toServerLocalIso(d);
 };
 
 export default function Reports() {

@@ -80,8 +80,23 @@
    * (гайд `dialog`: «DON'T set display on dialog unconditionally»).
    */
   dialog.modal-dialog {
-    width: min(100%, calc(100vw - 2rem)); /* прежний gutter `p-4` у оверлея */
+    /* Ширина — от контейнера, а не от `100vw`: `100vw` включает ширину скроллбара
+       и на части платформ даёт горизонтальное переполнение (гайд `responsive-design`). */
+    width: min(100%, calc(100% - 2rem)); /* прежний gutter `p-4` у оверлея */
+    /* `dvh`, а не `vh`: на мобильных `vh` считает высоту без учёта адресной строки,
+       из-за чего низ диалога уезжал под панель браузера (гайд `responsive-design`). */
     max-height: calc(100dvh - 2rem);
+    /*
+     * ЦЕНТРИРОВАНИЕ (обязательно, иначе модалка «прилипает» к верхнему левому углу).
+     *
+     * UA-стиль центрирует диалог через `margin: auto` (при `inset: 0`). Но наш
+     * `@layer base { * { margin: 0 } }` — это АВТОРСКОЕ правило, а авторские правила
+     * приоритетнее пользовательских UA-стилей, поэтому UA `margin: auto` перетирается
+     * и `dialog` встаёт в угол. Возвращаем центрирование здесь: специфичность
+     * `dialog.modal-dialog` выше `*`, значение совпадает с UA-поведением.
+     */
+    margin: auto;
+    inset: 0;
     padding: 0;
     border: none;
     background: transparent;
@@ -101,6 +116,39 @@
     background: rgb(0 0 0 / 0.5); /* заменяет прежний bg-black/50 */
     overflow: hidden;
     overscroll-behavior: contain;
+  }
+
+  /*
+   * Прокрутка широких таблиц и карточек.
+   *
+   * Данные (таблицы парка, журналы) требуют двумерной раскладки — по WCAG 1.4.10 они
+   * могут прокручиваться горизонтально **внутри своего контейнера**, тогда как страница
+   * переполняться не должна. Раньше стояло `overflow-visible`, поэтому на телефоне
+   * таблица вылезала за экран и «разъезжался» весь layout.
+   *
+   * `tabindex="0"` и `role="region"` в разметке делают скролл доступным с клавиатуры
+   * и понятным скринридеру (гайд `responsive-table`).
+   */
+  .table-scroll {
+    overflow-x: auto;
+    max-width: 100%;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /*
+   * Тач-цели: минимум 44×44 CSS-px на сенсорных экранах (WCAG 2.5.5, гайд
+   * `form-factor-adaptation`). Применяется только к иконочным кнопкам, помеченным
+   * классом `touch-target`, чтобы не менять плотность обычных табличных кнопок на
+   * устройствах с мышью.
+   */
+  @media (pointer: coarse) {
+    .touch-target {
+      min-block-size: 2.75rem;
+      min-inline-size: 2.75rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
   }
 
   /* Карточки */

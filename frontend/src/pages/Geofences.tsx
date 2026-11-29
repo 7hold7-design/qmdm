@@ -14,6 +14,7 @@ import GeofenceFormModal from '../components/geofence/GeofenceFormModal';
 import { getApiErrorMessage } from '../utils/apiError';
 import { useAuth } from '../contexts/auth';
 import type { Geofence, GeofenceKind } from '../types';
+import { isDangerousAction } from '../utils/geofenceActions';
 
 /** Пустое значение формы: круг 500 м в Алматы — рабочий дефолт для быстрой пробы. */
 const EMPTY_FORM: Geofence = {
@@ -27,6 +28,8 @@ const EMPTY_FORM: Geofence = {
   groupId: null,
   configurationId: null,
   enabled: true,
+  actions: [],
+  allowDangerousActions: false,
 };
 
 const KIND_LABEL: Record<GeofenceKind, string> = {
@@ -42,6 +45,18 @@ const geometrySummary = (z: Geofence): string => {
   return `вершин: ${z.points?.length ?? 0}`;
 };
 
+/** Краткая сводка действий зоны для таблицы: сколько и есть ли среди них опасные. */
+const actionsSummary = (z: Geofence): string => {
+  const actions = z.actions ?? [];
+  if (actions.length === 0) return '— только оповещение';
+  // `newServerUrl` целевой конфигурации в списке неизвестен — считаем по типу/команде
+  // (наиболее частый случай); точную проверку делает сервер при сохранении.
+  const dangerous = actions.filter((a) => isDangerousAction(a)).length;
+  return dangerous > 0
+    ? `действий: ${actions.length}, опасных: ${dangerous}`
+    : `действий: ${actions.length}`;
+};
+
 /**
  * Страница «Геозоны» (B2): правила geo-fencing, за пересечением которых следит сервер.
  *
@@ -55,6 +70,8 @@ const geometrySummary = (z: Geofence): string => {
 export default function Geofences() {
   const { user } = useAuth();
   const canWrite = user?.roles?.some((r) => r !== 'ROLE_VIEWER') ?? false;
+  // Опасные действия в зоне разрешены только ADMIN (флаг зоны + серверная проверка).
+  const isAdmin = user?.roles?.includes('ROLE_ADMIN') ?? false;
 
   const [search, setSearch] = useState('');
   const [showModal, setShowModal] = useState(false);
@@ -84,7 +101,12 @@ export default function Geofences() {
 
   const openEdit = (z: Geofence) => {
     setEditing(z);
-    setForm({ ...z, points: z.points ?? [] });
+    setForm({
+      ...z,
+      points: z.points ?? [],
+      actions: z.actions ?? [],
+      allowDangerousActions: z.allowDangerousActions ?? false,
+    });
     setShowModal(true);
   };
 
@@ -190,7 +212,12 @@ export default function Geofences() {
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div
+            className="table-scroll"
+            tabIndex={0}
+            role="region"
+            aria-label="Таблица геозон"
+          >
             <table className="min-w-full">
               <thead className="bg-gray-50 border-b border-gray-100">
                 <tr>
@@ -198,6 +225,7 @@ export default function Geofences() {
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Тип</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Геометрия</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Область</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Правила</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Статус</th>
                   <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase">Действия</th>
                 </tr>
@@ -219,6 +247,9 @@ export default function Geofences() {
                     </td>
                     <td className="px-4 py-3 text-xs text-gray-500">
                       {z.groupId || z.configurationId ? 'Часть парка' : 'Весь парк'}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-gray-600">
+                      {actionsSummary(z)}
                     </td>
                     <td className="px-4 py-3">
                       <span
@@ -278,6 +309,7 @@ export default function Geofences() {
           saving={saving}
           onClose={() => setShowModal(false)}
           onSubmit={handleSubmit}
+          isAdmin={isAdmin}
         />
       )}
 

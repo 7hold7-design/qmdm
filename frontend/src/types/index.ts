@@ -29,10 +29,51 @@ export interface Device {
   complianceViolations?: string | null;
   /** Время последней оценки соответствия (ISO-8601). */
   complianceCheckedAt?: string | null;
+
+  // ================= Состояние безопасности (G9) =================
+  /** Статус шифрования хранилища из отчёта устройства (ENCRYPTED/UNENCRYPTED/UNKNOWN). */
+  securityEncryptionStatus?: string | null;
+  /** Активен ли always-on VPN на устройстве. */
+  securityVpnActive?: boolean | null;
+  /** Сколько CA-сертификатов установлено на устройстве. */
+  securityCaCount?: number | null;
+  /** Когда получен последний отчёт о безопасности (ISO-8601). */
+  securityReportedAt?: string | null;
 }
 
 /** Статус соответствия устройства требованиям политики. */
 export type ComplianceStatus = 'OK' | 'VIOLATION' | 'UNKNOWN';
+
+// ================= CA-сертификаты (G9) =================
+
+/**
+ * Публичный CA-сертификат (G9). Содержимое PEM панели не отдаётся —
+ * только метаданные для управления. Соответствует Java CertificateDto.
+ */
+export interface ManagedCertificate {
+  id: number;
+  name: string;
+  subject?: string | null;
+  issuer?: string | null;
+  serial?: string | null;
+  notBefore?: string | null;
+  notAfter?: string | null;
+  /** SHA-256 содержимого PEM (hex). */
+  sha256: string;
+  /** Истёк ли срок действия (вычислено на сервере). */
+  expired?: boolean;
+  createdBy?: string | null;
+  createdAt?: string | null;
+  /** Сколько конфигураций используют сертификат. */
+  usedByConfigurations?: number;
+}
+
+/** Тело запроса на загрузку сертификата (G9). */
+export interface CertificateUploadRequest {
+  name?: string;
+  /** PEM-содержимое (публичный сертификат). */
+  pem: string;
+}
 
 /** Политика соответствия в конфигурации (B1.1); соответствует Java CompliancePolicyDto. */
 export interface CompliancePolicy {
@@ -119,6 +160,40 @@ export interface DashboardStats {
   retiredDevices: number
   recentCommands: number
   failedCommands: number
+}
+
+/** Диапазон аналитики таймсерий (G13). */
+export type TimeseriesRange = '24h' | '7d' | '30d' | '90d'
+
+/** Размер бакета ряда. */
+export type TimeseriesInterval = 'HOUR' | 'DAY'
+
+/** Одна точка ряда: агрегаты за бакет (локальное «стенное» время сервера). */
+export interface TimeseriesPoint {
+  /** Начало бакета, ISO-8601 без зоны: `2026-11-23T14:00:00`. */
+  bucket: string
+  logs: number
+  commands: number
+  failedCommands: number
+  enrollments: number
+}
+
+/** Итоги за диапазон. */
+export interface TimeseriesTotals {
+  logs: number
+  commands: number
+  failedCommands: number
+  enrollments: number
+}
+
+/** Ответ `GET /api/stats/timeseries`. */
+export interface TimeseriesResponse {
+  range: TimeseriesRange
+  interval: TimeseriesInterval
+  from: string
+  to: string
+  points: TimeseriesPoint[]
+  totals: TimeseriesTotals
 }
 
 export interface ConfigurationApplicationInfo {
@@ -254,6 +329,30 @@ export interface Configuration {
   complianceMinBatteryLevel?: number | null;
   /** Через сколько часов без связи считать устройство нарушителем. */
   complianceMaxStaleHours?: number | null;
+
+  // ================= Политики безопасности (G9, миграция V32) =================
+  // Секретов в контракте нет: приватные ключи и профиль VPN панель не передаёт.
+
+  /** Требовать шифрование хранилища. */
+  requireEncryption?: boolean;
+  /** Минимальная длина пароля/PIN. */
+  passwordMinLength?: number | null;
+  /** Срок действия пароля в днях. */
+  passwordExpirationDays?: number | null;
+  /** Тайм-аут блокировки экрана в секундах. */
+  keyguardTimeoutSecs?: number | null;
+  /** Включён ли always-on VPN. */
+  vpnEnabled?: boolean;
+  /** PackageId VPN-приложения. */
+  vpnPackage?: string;
+  /** Всегда держать VPN включённым. */
+  vpnAlwaysOn?: boolean;
+  /** VPN lockdown (опасно — риск потери связи с устройством). */
+  vpnLockdown?: boolean;
+  /** Привязанные CA-сертификаты (метаданные; PEM устройству отдаёт контур /rest). */
+  certificates?: ManagedCertificate[];
+  /** Привязка CA-сертификатов при сохранении (по id реестра). */
+  certificateIds?: number[];
 
   loggingRules?: LoggingRule[];
 }
@@ -545,6 +644,15 @@ export interface DeviceLocation {
   lon: number;
   /** Время точки на устройстве (epoch millis). */
   ts: number;
+  /**
+   * Радиус неточности фикса, метры (`null` — неизвестен: старое устройство или
+   * провайдер не сообщил). Используется для круга точности и подписи «± м».
+   */
+  accuracy?: number | null;
+  /** Скорость по данным провайдера, м/с (`null` — неизвестна). */
+  speed?: number | null;
+  /** Курс, градусы 0..360 (`null` — неизвестен). */
+  bearing?: number | null;
   /** Время приёма на сервере (ISO-8601). */
   receivedAt: string;
 }
@@ -569,6 +677,64 @@ export interface DeviceTrackRange {
 export type TrackSelection =
   | { kind: 'preset'; hours: number }
   | { kind: 'custom'; from: number; to: number };
+
+// ==================== Привязка трека к дорогам (map matching) ====================
+
+/**
+ * Профиль движения для привязки трека (snap-to-roads).
+ *
+ * Соответствует Java-значению `map.matching.profile` и имени профиля в URL движка:
+ * `driving` — датасет «авто», `walking` — «пешком» (пешеходные пути в OSM разрежены,
+ * поэтому привязка пешком менее точна — панель обязана показывать уверенность).
+ */
+export type TrackProfile = 'driving' | 'walking';
+
+/** Настройки привязки трека. Соответствует Java-классу TrackMatchingSettingsDto. */
+export interface TrackMatchingSettings {
+  /** Включена ли привязка (по умолчанию выключена: исходный трек — источник истины). */
+  enabled: boolean;
+  /** Профиль движения по умолчанию. */
+  profile: TrackProfile;
+  /** Радиус привязки точки к дороге, метры. */
+  maxRadiusM: number;
+  /** Допуск упрощения привязанной линии, метры. */
+  simplifyToleranceM: number;
+  /** Движок настроен в окружении (только чтение) — иначе переключатель неактивен. */
+  engineConfigured: boolean;
+}
+
+/** Один непрерывный привязанный участок трека. */
+export interface SnappedTrackRun {
+  /** Вершины линии в порядке GeoJSON: `[lon, lat]` (порядок MapLibre, не Leaflet). */
+  coords: [number, number][];
+  /** Средняя скорость участка (км/ч) — раскраска линии. */
+  speedKmh: number;
+  /** Уверенность привязки участка (0..1). */
+  confidence: number;
+}
+
+/**
+ * Ответ привязки трека к дорогам (`GET /api/devices/{deviceId}/locations/track/snapped`).
+ *
+ * `source = 'RAW'` означает, что привязка не выполнена (выключена, движок недоступен
+ * или дорога не найдена): панель рисует исходный трек и **обязана** показать `reason` —
+ * иначе администратор примет приглаженную линию за проверенный маршрут.
+ */
+export interface SnappedTrack {
+  source: 'SNAPPED' | 'RAW';
+  profile: TrackProfile;
+  /** Причина отказа от привязки (только при `source = 'RAW'`). */
+  reason?: string | null;
+  /** Уверенность привязки (0..1) — минимум по участкам. */
+  confidence?: number | null;
+  matchedPoints?: number | null;
+  totalPoints?: number | null;
+  /** Границы периода запроса (epoch ms). */
+  from?: number | null;
+  to?: number | null;
+  /** Привязанные участки (пусто при `source = 'RAW'`). */
+  runs: SnappedTrackRun[];
+}
 
 // ==================== Аудит (audit_log) ====================
 
@@ -642,17 +808,32 @@ export interface PasswordResetRequest {
 // ==================== Настройки панели (app_settings) ====================
 
 /**
+ * Тип источника карты панели: растровые тайлы или векторный стиль MapLibre.
+ * Соответствует Java `MapSettingsDto.kind`.
+ */
+export type MapSourceKind = 'RASTER' | 'VECTOR';
+
+/**
  * Настройки карты геолокации. Соответствует Java MapSettingsDto.
  *
  * Хранятся в БД и меняются в разделе «Настройки» (`GET`/`PUT /api/settings/map`),
- * поэтому смена источника тайлов применяется без пересборки frontend.
+ * поэтому смена источника карт применяется без пересборки frontend.
+ *
+ * Источник задаётся полем `kind`: `RASTER` — растровые тайлы `tilesUrl`
+ * (`{z}`/`{x}`/`{y}`), `VECTOR` — стиль MapLibre `styleUrl` (`style.json`).
+ * Обязательность полей зависит от типа, поэтому проверяет её сервер
+ * (Bean Validation зависимость между полями не выражает).
  */
 export interface MapSettings {
-  /** Шаблон URL растровых тайлов целиком (с `{z}`/`{x}`/`{y}`). */
+  /** Тип источника: растровые тайлы (`RASTER`) или векторный стиль (`VECTOR`). */
+  kind: MapSourceKind;
+  /** Шаблон URL растровых тайлов целиком (с `{z}`/`{x}`/`{y}`); обязателен при `RASTER`. */
   tilesUrl: string;
-  /** Натуральный максимальный зум источника тайлов (1..22). */
+  /** URL стиля MapLibre (`style.json`); обязателен при `VECTOR`. */
+  styleUrl: string;
+  /** Натуральный максимальный зум источника тайлов (1..22); используется при `RASTER`. */
   maxNativeZoom: number;
-  /** Атрибуция источника (для OSM обязательна — лицензия ODbL). */
+  /** Атрибуция источника (для OSM обязательна — лицензия ODbL); используется при `RASTER`. */
   attribution: string;
 }
 
@@ -668,6 +849,50 @@ export interface GeofencePoint {
 
 /** Тип геозоны: круг (центр+радиус) или полигон (список вершин). */
 export type GeofenceKind = 'CIRCLE' | 'POLYGON';
+
+// ==================== Действия геозоны (G5) ====================
+
+/**
+ * Триггер действия. Соответствует Java `GeofenceAction.TRIGGER_*`.
+ * `ENTER` — вход в зону, `EXIT` — выход.
+ */
+export type GeofenceTrigger = 'ENTER' | 'EXIT';
+
+/**
+ * Тип действия. Соответствует Java `GeofenceAction.TYPE_*`.
+ * `LOCK_SCREEN` и часть `SEND_COMMAND` — опасные (требуют ADMIN + флаг зоны).
+ */
+export type GeofenceActionType =
+  | 'ASSIGN_CONFIGURATION'
+  | 'SEND_COMMAND'
+  | 'LOCK_SCREEN'
+  | 'UNLOCK_SCREEN'
+  | 'ENABLE_KIOSK'
+  | 'DISABLE_KIOSK'
+  | 'SEND_PUSH';
+
+/**
+ * Действие, применяемое при входе/выходе. Соответствует Java `GeofenceAction`
+ * (элемент JSONB `geofences.actions`).
+ */
+export interface GeofenceAction {
+  trigger: GeofenceTrigger;
+  actionType: GeofenceActionType;
+  /** ASSIGN_CONFIGURATION: целевая конфигурация. */
+  configurationId?: string | null;
+  /** SEND_COMMAND: тип команды (CommandType). */
+  commandType?: string | null;
+  /** SEND_COMMAND: параметры команды. */
+  parameters?: Record<string, unknown> | null;
+  /** SEND_PUSH: тип push-сообщения. */
+  messageType?: string | null;
+  /** LOCK_SCREEN: причина блокировки. */
+  lockMessage?: string | null;
+  /** Задержка перед применением, секунды (0..3600). */
+  delaySeconds?: number | null;
+  /** `false` — действие не применяется (можно временно отключить). */
+  enabled?: boolean;
+}
 
 /**
  * Геозона. Соответствует Java GeofenceDto (набор полей запроса и ответа совпадает).
@@ -691,6 +916,10 @@ export interface Geofence {
   groupId?: string | null;
   configurationId?: string | null;
   enabled?: boolean;
+  /** Действия при входе/выходе (≤ 10). Пусто — «только оповещение». */
+  actions?: GeofenceAction[];
+  /** Разрешены ли опасные действия в зоне (по умолч. false). Меняет только ADMIN. */
+  allowDangerousActions?: boolean;
   createdAt?: string | null;
   updatedAt?: string | null;
 }
@@ -816,6 +1045,98 @@ export interface ArtifactSettings {
   retentionDays: number;
   /** Максимальный размер одного артефакта, МБ (1..200). */
   maxFileMb: number;
+}
+
+/**
+ * Единые политики хранения телеметрии (ретеншен). Соответствует Java RetentionSettingsDto.
+ *
+ * Все значения — дни; `0` означает «не удалять автоматически». Для `deviceLogDays` и
+ * `detailedInfoDays` это значение по умолчанию — per-config политика имеет приоритет.
+ */
+export interface RetentionSettings {
+  /** Удалённые логи устройства (`device_log`) — по умолчанию. */
+  deviceLogDays: number;
+  /** Снимки подробной информации — по умолчанию. */
+  detailedInfoDays: number;
+  /** Точки геолокации (`device_locations`). */
+  locationDays: number;
+  /** Журнал аудита действий администратора (`audit_log`). */
+  auditLogDays: number;
+  /** История push-сообщений (`push_history`). */
+  pushHistoryDays: number;
+  /** Оповещения геозон (`alerts`). */
+  alertDays: number;
+  /** Артефакты удалённой поддержки. */
+  artifactDays: number;
+  /** Записи о сессиях удалённого управления. */
+  remoteSessionDays: number;
+  /** Отозванные/просроченные refresh-токены панели (`refresh_tokens`). */
+  refreshTokenDays: number;
+}
+
+/**
+ * Сессия удалённого управления (G10). Соответствует Java `remote.RemoteSessionDto`.
+ *
+ * Секретов здесь нет: токен сессии нужен только устройству и наружу не отдаётся, а
+ * подключение панели к потоку подтверждается одноразовым тикетом (RT4).
+ */
+export interface RemoteSession {
+  id: number;
+  /** Идентификатор устройства (`devices.device_id`, не UUID). */
+  deviceId: string;
+  requestedBy: string;
+  status: 'PENDING' | 'ACTIVE' | 'CLOSED' | 'FAILED';
+  /** Причина закрытия: `STOP | TTL | HEARTBEAT | ERROR | USER`. */
+  closeReason?: string | null;
+  fps?: number | null;
+  /** Максимальная ширина кадра (px). Legacy-поле (сохранено для совместимости). */
+  maxWidth?: number | null;
+  /** Максимальная **длинная сторона** кадра (px) — исправление техдолга №38. */
+  maxLongSide?: number | null;
+  ttlSeconds?: number | null;
+  /** Агрегат отправленных кадров (сами кадры не сохраняются). */
+  framesSent?: number | null;
+  /**
+   * Разрешено ли управление (инъекция). Только `ROLE_ADMIN`.
+   *
+   * Это **отражение** прав для UI, а не защита: сервер проверяет роль повторно и на
+   * запросе сессии, и на рукопожатии WebSocket.
+   */
+  injectionAllowed: boolean;
+  errorMessage?: string | null;
+  createdAt?: string | null;
+  startedAt?: string | null;
+  closedAt?: string | null;
+}
+
+/** Тело запроса сессии (RT1). Поля лишь сужают серверные пределы. */
+export interface RemoteSessionRequest {
+  fps?: number;
+  /** Legacy-поле (ширина). Сервер ограничит сверху. */
+  maxWidth?: number;
+  /** Максимальная длинная сторона кадра (px) — ограничивает площадь кадра. */
+  maxLongSide?: number;
+}
+
+/**
+ * Ответ на продление сессии (`POST /api/auth/refresh`). Соответствует Java `TokenResponse`.
+ * Ротация обязательна: клиент заменяет сохранённый refresh-токен новым.
+ */
+export interface TokenResponse {
+  token: string;
+  refreshToken: string;
+  expiresAt: number;
+}
+
+/**
+ * Ответ на выдачу тикета потока (RT4). `ticket` — секрет момента, в лог не попадает.
+ */
+export interface RemoteStreamTicket {
+  ticket: string;
+  expiresAt: number;
+  expiresAtIso?: string | null;
+  sessionId: number;
+  streamPath: string;
 }
 
 

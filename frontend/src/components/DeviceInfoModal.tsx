@@ -367,13 +367,13 @@ export default function DeviceInfoModal({
       aria-labelledby={titleId}
       closedby="any"
     >
-      <div className="bg-white max-h-[90vh] flex flex-col">
-        <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex justify-between items-center z-10">
-          <h2 id={titleId} className="text-xl font-bold text-gray-900">
+      <div className="bg-white max-h-[calc(100dvh-2rem)] flex flex-col">
+        <div className="sticky top-0 bg-white border-b border-gray-200 px-4 py-4 flex flex-wrap justify-between items-center gap-2 z-10 sm:px-6">
+          <h2 id={titleId} className="text-lg font-bold text-gray-900 min-w-0 sm:text-xl">
             Детальная информация устройства
             {deviceName ? ` — ${deviceName}` : ''}
           </h2>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
             <button
               onClick={handleExportCsv}
               disabled={!canExport}
@@ -395,7 +395,8 @@ export default function DeviceInfoModal({
             </button>
           <button
             onClick={() => dialogRef.current?.close()}
-            className="p-1 hover:bg-gray-100 rounded-lg transition-colors"
+            aria-label="Закрыть"
+            className="touch-target p-1 hover:bg-gray-100 rounded-lg transition-colors"
             title="Закрыть"
           >
             <X className="w-5 h-5 text-gray-500" />

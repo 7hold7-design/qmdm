@@ -4,6 +4,7 @@ import { apiClient } from '../api/client';
 import { X, Printer } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useModalDialog } from '../hooks/useModalDialog';
+import axios from 'axios';
 
 interface QrCodeModalProps {
   deviceId: string;
@@ -13,6 +14,7 @@ interface QrCodeModalProps {
 
 export function QrCodeModal({ deviceId, deviceName, onClose }: QrCodeModalProps) {
   const [payload, setPayload] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const titleId = useId();
   // QR-код — информационное окно: светлый откат (клик по фону) сохранён, как было
@@ -24,15 +26,21 @@ export function QrCodeModal({ deviceId, deviceName, onClose }: QrCodeModalProps)
       try {
         const { data } = await apiClient.get<{ payload: string }>(`/api/devices/${deviceId}/qr-payload`);
         setPayload(data.payload);
-      } catch {
-        toast.error('Ошибка генерации QR-кода. Устройство не найдено в базе.');
-        onClose();
+      } catch (err) {
+        // Показываем ПРИЧИНУ от сервера (например, не найден APK лаунчера), а не
+        // общую формулировку: иначе администратор ищет проблему не там.
+        const serverMessage = axios.isAxiosError(err)
+          ? (err.response?.data as { message?: string } | undefined)?.message
+          : undefined;
+        const reason = serverMessage ?? 'Устройство не найдено в базе данных.';
+        setError(reason);
+        toast.error(reason);
       } finally {
         setLoading(false);
       }
     };
     fetchPayload();
-  }, [deviceId, onClose]);
+  }, [deviceId]);
 
   const handlePrint = () => {
     const printWindow = window.open('', '', 'width=600,height=600');
@@ -77,10 +85,14 @@ export function QrCodeModal({ deviceId, deviceName, onClose }: QrCodeModalProps)
       aria-labelledby={titleId}
       closedby="any"
     >
-      <div className="p-6 flex flex-col items-center">
+      <div className="p-4 flex flex-col items-center sm:p-6">
         <div className="w-full flex justify-between items-center mb-6">
           <h2 id={titleId} className="text-xl font-bold text-gray-800">Развертывание</h2>
-          <button onClick={() => dialogRef.current?.close()} className="text-gray-400 hover:text-gray-600">
+          <button
+            onClick={() => dialogRef.current?.close()}
+            aria-label="Закрыть"
+            className="touch-target text-gray-400 hover:text-gray-600"
+          >
             <X className="w-6 h-6" />
           </button>
         </div>
@@ -89,13 +101,19 @@ export function QrCodeModal({ deviceId, deviceName, onClose }: QrCodeModalProps)
           <div className="py-20 text-gray-500 animate-pulse">Генерация QR-кода...</div>
         ) : payload ? (
           <>
-            <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-200 mb-6">
-              <QRCodeSVG 
-                id="qr-svg" 
-                value={payload} 
-                size={220} 
-                level="M" 
-                includeMargin={false} 
+            {/*
+              QR-код масштабируется по доступной ширине, а не жёсткими 220 px:
+              на узком экране фиксированный размер выталкивал кнопку «Распечатать»
+              за пределы окна. `viewBox`/`width=100%` сохраняют читаемость кода.
+            */}
+            <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-200 mb-6 max-w-full">
+              <QRCodeSVG
+                id="qr-svg"
+                value={payload}
+                size={220}
+                level="M"
+                includeMargin={false}
+                className="h-auto w-full max-w-[220px]"
               />
             </div>
             <div className="text-center w-full mb-6">
@@ -111,7 +129,7 @@ export function QrCodeModal({ deviceId, deviceName, onClose }: QrCodeModalProps)
             </button>
           </>
         ) : (
-          <div className="py-20 text-red-500">Ошибка загрузки данных</div>
+          <div className="py-20 text-red-500">{error ?? 'Ошибка загрузки данных'}</div>
         )}
       </div>
     </dialog>

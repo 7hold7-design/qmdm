@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router';
 import { useQueries } from '@tanstack/react-query';
 import { useConfiguration, useCreateConfiguration, useUpdateConfiguration } from '../api/configurations';
 import { useApplications } from '../api/applications';
+import { useCertificates } from '../api/certificates';
 import type { Application } from '../api/applications';
 import { uploadFile } from '../api/files';
 import { apiClient } from '../api/client';
@@ -12,6 +13,7 @@ import type {
   ConfigurationFileResponse,
   LoggingRule,
   ApplicationVersion,
+  ManagedCertificate,
 } from '../types';
 import { KNOWN_APP_SETTINGS } from '../types';
 import {
@@ -68,6 +70,50 @@ const FormCard = ({ title, children }: { title?: string; children: React.ReactNo
   <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 mb-6">
     {title && <h3 className="text-lg font-semibold text-gray-800 mb-4 border-b pb-2">{title}</h3>}
     <div>{children}</div>
+  </div>
+);
+
+/** Список CA-сертификатов с множественным выбором (G9). */
+interface CertificateSelectorProps {
+  certificates: ManagedCertificate[] | undefined;
+  selectedIds: number[];
+  onChange: (ids: number[]) => void;
+}
+
+const CertificateSelector = ({ certificates, selectedIds, onChange }: CertificateSelectorProps) => (
+  <div className="border-t pt-4 mt-4">
+    <p className="text-sm font-medium text-gray-900 mb-2">Доверенные CA-сертификаты</p>
+    {!certificates || certificates.length === 0 ? (
+      <p className="text-xs text-gray-500">
+        Сертификаты не загружены. Добавить их можно в разделе{' '}
+        <b>Администрирование → Сертификаты</b>.
+      </p>
+    ) : (
+      <div className="space-y-2">
+        {certificates.map((cert) => (
+          <label key={cert.id} className="flex items-start gap-2 text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={selectedIds.includes(cert.id)}
+              onChange={(e) => {
+                const next = e.target.checked
+                  ? [...selectedIds, cert.id]
+                  : selectedIds.filter((cid) => cid !== cert.id);
+                onChange(next);
+              }}
+            />
+            <span>
+              <span className="font-medium">{cert.name}</span>
+              {cert.expired && <span className="ml-2 text-red-600">(истёк срок действия)</span>}
+              {cert.subject && (
+                <span className="block text-xs text-gray-500">{cert.subject}</span>
+              )}
+            </span>
+          </label>
+        ))}
+      </div>
+    )}
   </div>
 );
 
@@ -188,6 +234,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
     .filter(o => o.pkg);
 
   const [activeTab, setActiveTab] = useState(0);
+  const { data: certificates } = useCertificates();
   const [formData, setFormData] = useState({
     name: '',
     description: '',
@@ -262,6 +309,16 @@ function ConfigurationFormInner({ id }: { id?: string }) {
     complianceForbidUsbStorage: false,
     complianceMinBatteryLevel: null as number | null,
     complianceMaxStaleHours: null as number | null,
+    // Политики безопасности (G9)
+    requireEncryption: false,
+    passwordMinLength: null as number | null,
+    passwordExpirationDays: null as number | null,
+    keyguardTimeoutSecs: null as number | null,
+    vpnEnabled: false,
+    vpnPackage: '',
+    vpnAlwaysOn: false,
+    vpnLockdown: false,
+    certificateIds: [] as number[],
     loggingRules: [] as LoggingRule[],
   });
 
@@ -313,6 +370,15 @@ function ConfigurationFormInner({ id }: { id?: string }) {
       complianceForbidUsbStorage: existingConfig.complianceForbidUsbStorage ?? false,
       complianceMinBatteryLevel: existingConfig.complianceMinBatteryLevel ?? null,
       complianceMaxStaleHours: existingConfig.complianceMaxStaleHours ?? null,
+      requireEncryption: existingConfig.requireEncryption ?? false,
+      passwordMinLength: existingConfig.passwordMinLength ?? null,
+      passwordExpirationDays: existingConfig.passwordExpirationDays ?? null,
+      keyguardTimeoutSecs: existingConfig.keyguardTimeoutSecs ?? null,
+      vpnEnabled: existingConfig.vpnEnabled ?? false,
+      vpnPackage: existingConfig.vpnPackage || '',
+      vpnAlwaysOn: existingConfig.vpnAlwaysOn ?? false,
+      vpnLockdown: existingConfig.vpnLockdown ?? false,
+      certificateIds: (existingConfig.certificates ?? []).map(c => c.id),
       name: existingConfig.name || '',
       description: existingConfig.description || '',
       password: '',
@@ -569,6 +635,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
       wifi:       triState(formData.wifi),
       mobileData: triState(formData.mobileData),
       ...(formData.password && { password: formData.password }),
+      vpnPackage: formData.vpnPackage.trim() || undefined,
       applications: formData.applications.map(app => ({
         applicationId: app.id,
         remove: app.remove,
@@ -1371,6 +1438,95 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   </p>
                 </>
               )}
+            </FormCard>
+
+            {/* ===== Безопасность (G9): шифрование, пароль, VPN ===== */}
+            <FormCard title="Безопасность устройства">
+              <div className="space-y-2 mb-4">
+                <Toggle
+                  checked={formData.requireEncryption}
+                  onChange={(v: boolean) => handleChange('requireEncryption', v)}
+                  label="Требовать шифрование хранилища"
+                />
+                <p className="text-xs text-gray-500">
+                  На современных устройствах (Android 7+) хранилище уже зашифровано — это
+                  требование <b>проверяется</b>, а не включается. Статус приходит в отчёте
+                  устройства и попадает в оценку соответствия.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
+                <InputField
+                  label="Мин. длина пароля/PIN"
+                  type="number"
+                  value={formData.passwordMinLength ?? ''}
+                  onChange={(v: string) => handleChange('passwordMinLength',
+                    v.trim() === '' ? null : Math.max(1, parseInt(v) || 1))}
+                  placeholder="например, 6"
+                />
+                <InputField
+                  label="Срок действия пароля (дни)"
+                  type="number"
+                  value={formData.passwordExpirationDays ?? ''}
+                  onChange={(v: string) => handleChange('passwordExpirationDays',
+                    v.trim() === '' ? null : Math.max(1, parseInt(v) || 1))}
+                  placeholder="например, 90"
+                />
+                <InputField
+                  label="Тайм-аут блокировки экрана (сек)"
+                  type="number"
+                  value={formData.keyguardTimeoutSecs ?? ''}
+                  onChange={(v: string) => handleChange('keyguardTimeoutSecs',
+                    v.trim() === '' ? null : Math.max(1, parseInt(v) || 1))}
+                  placeholder="например, 300"
+                />
+              </div>
+
+              <div className="border-t pt-4">
+                <Toggle
+                  checked={formData.vpnEnabled}
+                  onChange={(v: boolean) => handleChange('vpnEnabled', v)}
+                  label="Настроить VPN (always-on)"
+                />
+                {formData.vpnEnabled && (
+                  <div className="mt-3 space-y-3">
+                    <InputField
+                      label="Пакет VPN-приложения"
+                      value={formData.vpnPackage}
+                      onChange={(v: string) => handleChange('vpnPackage', v)}
+                      placeholder="например, kz.gamma.certexvpn"
+                    />
+                    <p className="text-xs text-gray-500 -mt-2">
+                      Пакет должен быть установлен на устройстве (можно добавить его в
+                      приложения конфигурации выше). Профиль VPN настраивает само приложение —
+                      панель не хранит ключи и пароли.
+                    </p>
+                    <Toggle
+                      checked={formData.vpnAlwaysOn}
+                      onChange={(v: boolean) => handleChange('vpnAlwaysOn', v)}
+                      label="Всегда держать VPN включённым"
+                    />
+                    <Toggle
+                      checked={formData.vpnLockdown}
+                      onChange={(v: boolean) => handleChange('vpnLockdown', v)}
+                      label="VPN lockdown (блокировать трафик без VPN)"
+                    />
+                    {formData.vpnLockdown && (
+                      <div className="bg-amber-50 border border-amber-200 text-amber-800 px-4 py-3 rounded-lg text-sm">
+                        <b>Внимание.</b> При включённом lockdown устройство без работающего VPN
+                        теряет связь с сервером — вернуть управление можно только физическим
+                        доступом. Применяйте осознанно (требуется подтверждение при сохранении).
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <CertificateSelector
+                certificates={certificates}
+                selectedIds={formData.certificateIds}
+                onChange={(next) => handleChange('certificateIds', next)}
+              />
             </FormCard>
           </>
         )}

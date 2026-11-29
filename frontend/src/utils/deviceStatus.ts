@@ -17,7 +17,8 @@ export const statusConfig: Record<
 };
 
 export function getEffectiveStatus(lastSeenIso?: string | null, status?: string) {
-  // parseServerDate учитывает, что сервер шлёт LocalDateTime без суффикса 'Z'
+  // `parseServerDate` читает серверный `LocalDateTime` (без суффикса зоны) как локальное
+  // время — вариант B: сервер работает в `TZ=Asia/Almaty` (см. `utils/date.ts`).
   const last = parseServerDate(lastSeenIso)?.getTime() ?? 0;
   const isFresh = last > 0 && Date.now() - last < ONLINE_THRESHOLD_MS;
 
