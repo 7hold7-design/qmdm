@@ -37,6 +37,25 @@ public class DeviceLocation {
     @Column(name = "ts", nullable = false)
     private Long ts;
 
+    /**
+     * Радиус неточности фикса, метры ({@code null} — устройство не сообщило или значение
+     * отброшено как недостоверное).
+     *
+     * <p>Это <b>часть измерения</b>: по точности видно, «шум» это или реальное перемещение,
+     * и движок привязки к дорогам берёт её как радиус поиска дороги. Значение приходит из
+     * публичного контура, поэтому санитизируется в {@code LocationService}.
+     */
+    @Column(name = "accuracy")
+    private Double accuracy;
+
+    /** Скорость по данным провайдера, м/с ({@code null} — неизвестна). */
+    @Column(name = "speed")
+    private Double speed;
+
+    /** Курс, градусы 0..360 ({@code null} — неизвестен). */
+    @Column(name = "bearing")
+    private Double bearing;
+
     @CreationTimestamp
     @Column(name = "received_at", updatable = false)
     private OffsetDateTime receivedAt;

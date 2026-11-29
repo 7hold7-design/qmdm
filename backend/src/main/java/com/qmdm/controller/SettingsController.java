@@ -2,10 +2,13 @@ package com.qmdm.controller;
 
 import com.qmdm.dto.settings.AlertSettingsDto;
 import com.qmdm.dto.settings.MapSettingsDto;
+import com.qmdm.dto.settings.TrackMatchingSettingsDto;
 import com.qmdm.service.AlertSettingsService;
 import com.qmdm.service.AppSettingsService;
 import com.qmdm.service.ArtifactSettingsService;
 import com.qmdm.service.AuditService;
+import com.qmdm.service.RetentionSettingsService;
+import com.qmdm.service.TrackMatchingSettingsService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -36,6 +39,8 @@ public class SettingsController {
     private final AppSettingsService settingsService;
     private final AlertSettingsService alertSettingsService;
     private final ArtifactSettingsService artifactSettingsService;
+    private final RetentionSettingsService retentionSettingsService;
+    private final TrackMatchingSettingsService trackMatchingSettingsService;
     private final AuditService auditService;
 
     /** Настройки карты геолокации (шаблон тайлов, зум, атрибуция). */
@@ -98,6 +103,56 @@ public class SettingsController {
         com.qmdm.dto.settings.ArtifactSettingsDto saved = artifactSettingsService.update(request);
         auditService.record(AuditService.ACTION_UPDATE, AuditService.ENTITY_SETTING, null,
                 artifactSettingsService.describe(saved));
+        return saved;
+    }
+
+    /**
+     * Единые политики хранения телеметрии (ретеншен) — раздел «Хранение данных».
+     *
+     * <p>Сроки хранения всех журналов и телеметрии в одном месте: логи, подробная информация,
+     * геолокация, аудит, push-история, оповещения, артефакты, сессии удалённого управления.
+     * {@code 0} — «не удалять автоматически» (безопасный дефолт).
+     *
+     * <p>Чтение — все роли: администратор видит, сколько хранится, вместе с общими настройками.
+     */
+    @GetMapping("/retention")
+    @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR', 'VIEWER')")
+    public com.qmdm.dto.settings.RetentionSettingsDto getRetentionSettings() {
+        return retentionSettingsService.getSettings();
+    }
+
+    /** Изменение политик хранения — только администратор, с записью в аудит (без секретов). */
+    @PutMapping("/retention")
+    @PreAuthorize("hasRole('ADMIN')")
+    public com.qmdm.dto.settings.RetentionSettingsDto updateRetentionSettings(
+            @Valid @RequestBody com.qmdm.dto.settings.RetentionSettingsDto request) {
+        com.qmdm.dto.settings.RetentionSettingsDto saved = retentionSettingsService.update(request);
+        auditService.record(AuditService.ACTION_UPDATE, AuditService.ENTITY_SETTING, null,
+                retentionSettingsService.describe(saved));
+        return saved;
+    }
+
+    /**
+     * Настройки привязки трека к дорогам (map matching): включено, профиль, радиус, допуск.
+     *
+     * <p>Чтение — все роли: панель должна знать, активен ли переключатель «привязать к
+     * дорогам» и настроен ли движок ({@code engineConfigured}). Адреса движка здесь не
+     * отдаются — только признак ({@code TrackMatchingSettingsDto}).
+     */
+    @GetMapping("/track-matching")
+    @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR', 'VIEWER')")
+    public TrackMatchingSettingsDto getTrackMatchingSettings() {
+        return trackMatchingSettingsService.getSettings();
+    }
+
+    /** Изменение настроек привязки трека — только администратор, с записью в аудит. */
+    @PutMapping("/track-matching")
+    @PreAuthorize("hasRole('ADMIN')")
+    public TrackMatchingSettingsDto updateTrackMatchingSettings(
+            @Valid @RequestBody TrackMatchingSettingsDto request) {
+        TrackMatchingSettingsDto saved = trackMatchingSettingsService.update(request);
+        auditService.record(AuditService.ACTION_UPDATE, AuditService.ENTITY_SETTING, null,
+                trackMatchingSettingsService.describe(saved));
         return saved;
     }
 }

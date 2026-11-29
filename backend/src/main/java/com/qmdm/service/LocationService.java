@@ -1,5 +1,6 @@
 package com.qmdm.service;
 
+import com.qmdm.config.MdmMetrics;
 import com.qmdm.dto.hmdm.LocationItem;
 import com.qmdm.event.DomainEventPublisher;
 import com.qmdm.model.Device;
@@ -7,6 +8,9 @@ import com.qmdm.model.DeviceLocation;
 import com.qmdm.repository.DeviceLocationRepository;
 import com.qmdm.repository.DeviceRepository;
 import com.qmdm.dto.location.DeviceLocationDto;
+import com.qmdm.dto.location.SnappedTrackDto;
+import com.qmdm.service.matching.MapMatchingService;
+import com.qmdm.service.matching.MatchedTrack;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -19,7 +23,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 /**
  * Геолокация устройства (техдолг №19).
@@ -50,6 +57,24 @@ public class LocationService {
     /** Максимум точек трека, отдаваемых панели (после прореживания). */
     public static final int MAX_TRACK_POINTS = 2000;
 
+    /**
+     * Минимальная доля привязанных точек трека, при которой линию показывают.
+     *
+     * <p><b>Почему доля, а не уверенность движка.</b> Измерено на стенде (2026-11-28):
+     * <ul>
+     *   <li>три редкие точки (по ~480 м) → {@code confidence = 0.98};</li>
+     *   <li>плотный трек (40 точек по ~25 м) → {@code confidence = 0}, хотя привязано 36 из 40;</li>
+     *   <li>реальный трек устройства (181 точка, раз в минуту) → {@code confidence = 0},
+     *       привязано 168 из 181, геометрия 502 + 190 вершин.</li>
+     * </ul>
+     * Уверенность OSRM резко падает именно на <b>плотных</b> треках, а данные устройств —
+     * плотные (точка раз в минуту плюс дрожание GPS). Гейт по уверенности выключил бы функцию
+     * на реальных данных, ничего не улучшив. Поэтому порог считается по доле точек, легших
+     * на дороги, а уверенность остаётся <b>информационной</b> — панель её показывает.
+     * Отсекается то, что действительно бессмысленно рисовать: большая часть трека — вне дорог.
+     */
+    public static final double MIN_MATCHED_FRACTION = 0.5;
+
     /** Жёсткий предел чтения строк из БД под трек (защита от «залива», см. 04-security-mdm.md §2.3). */
     static final int MAX_TRACK_SAMPLES = 20_000;
 
@@ -59,11 +84,29 @@ public class LocationService {
     /** Допустимый «забег» в будущее для метки времени устройства. */
     private static final long MAX_FUTURE_SKEW_MS = 5 * 60 * 1000L;
 
+    /**
+     * Разумный предел радиуса точности фикса (метры). Значения выше — заведомо мусор
+     * (городской GPS даёт метры, десятки метров в худшем случае; 10 км — «фикса нет»),
+     * поэтому такое значение отбрасывается, а не портит статистику и привязку.
+     */
+    static final double MAX_ACCURACY_M = 10_000d;
+
+    /** Разумный предел скорости провайдера (м/с): 250 ≈ 900 км/ч. */
+    static final double MAX_SPEED_MS = 250d;
+
     private final DeviceLocationRepository locationRepository;
     private final DeviceRepository deviceRepository;
     private final DomainEventPublisher eventPublisher;
     /** Оценка геозон (B2) при поступлении координат: переход границы → оповещение. */
     private final GeofenceMonitorService geofenceMonitorService;
+    /** Бизнес-метрики (G7): телеметрия — для дашборда. */
+    private final MdmMetrics metrics;
+    /** Привязка трека к дорогам (map matching): представление, а не источник истины. */
+    private final MapMatchingService mapMatchingService;
+    /** Настройки привязки: включено, профиль, радиус привязки точки. */
+    private final TrackMatchingSettingsService trackMatchingSettings;
+    /** Кэш привязанных треков: движок не должен вызываться на каждое открытие карточки. */
+    private final SnappedTrackCache snappedTrackCache = new SnappedTrackCache();
 
     /**
      * Сохраняет точки геолокации, пришедшие от устройства.
@@ -102,6 +145,12 @@ public class LocationService {
             e.setLat(it.getLat());
             e.setLon(it.getLon());
             e.setTs(it.getTimestamp());
+            // Метаданные фикса санитизируются ОТДЕЛЬНО от координаты: неверная точность/
+            // скорость/курс не делает измерение недействительным, поэтому координата
+            // сохраняется, а подозрительное значение просто не записывается (null).
+            e.setAccuracy(sanitizeAccuracy(it.getAccuracy()));
+            e.setSpeed(sanitizeSpeed(it.getSpeed()));
+            e.setBearing(sanitizeBearing(it.getBearing()));
             entities.add(e);
         }
 
@@ -114,6 +163,8 @@ public class LocationService {
         log.debug("Saved {} location points from device {} ({} rejected)",
                   entities.size(), number, invalid);
         eventPublisher.locationCreated(number, entities.size());
+        // G7: метрика принятой телеметрии (локации) — для дашборда.
+        metrics.locationsIngested(entities.size());
 
         // Геозоны (B2): оцениваем по ПОСЛЕДНЕЙ точке пачки — она отражает актуальное
         // положение; промежуточные точки одной пачки дали бы «дребезг» переходов.
@@ -152,6 +203,35 @@ public class LocationService {
         return ts <= now + MAX_FUTURE_SKEW_MS;
     }
 
+    /**
+     * Точность фикса, метры. {@code null} — если значение отсутствует, не конечное (NaN),
+     * отрицательное или неправдоподобно большое (см. {@link #MAX_ACCURACY_M}).
+     *
+     * <p>Округление до 0.1 м: провайдер отдаёт доли метра, а точнее 10 см GPS не измеряет.
+     */
+    static Double sanitizeAccuracy(Double accuracy) {
+        if (accuracy == null || !Double.isFinite(accuracy)) return null;
+        if (accuracy <= 0d || accuracy > MAX_ACCURACY_M) return null;
+        return Math.round(accuracy * 10d) / 10d;
+    }
+
+    /** Скорость провайдера, м/с. {@code null} — если отсутствует, не конечная, отрицательная или > предела. */
+    static Double sanitizeSpeed(Double speed) {
+        if (speed == null || !Double.isFinite(speed)) return null;
+        if (speed < 0d || speed > MAX_SPEED_MS) return null;
+        return Math.round(speed * 100d) / 100d;
+    }
+
+    /**
+     * Курс, градусы. Любое конечное значение приводится к диапазону {@code [0, 360)}:
+     * «−30°» и «390°» — это тот же курс, и отбрасывать их нет смысла.
+     */
+    static Double sanitizeBearing(Double bearing) {
+        if (bearing == null || !Double.isFinite(bearing)) return null;
+        double normalized = ((bearing % 360d) + 360d) % 360d;
+        return Math.round(normalized * 10d) / 10d;
+    }
+
     // ================= Панель =================
 
     @Transactional(readOnly = true)
@@ -187,6 +267,27 @@ public class LocationService {
     @Transactional(readOnly = true)
     public List<DeviceLocationDto> getTrack(String deviceId, OffsetDateTime from, OffsetDateTime to,
                                             int maxPoints) {
+        long[] window = validateTrackWindow(from, to);
+        int limit = Math.min(Math.max(maxPoints, MIN_TRACK_POINTS), MAX_TRACK_POINTS);
+
+        List<DeviceLocation> rows = readTrackRows(deviceId, window[0], window[1]);
+        if (rows.isEmpty()) return List.of();
+
+        List<DeviceLocationDto> points = rows.stream().map(DeviceLocationDto::fromEntity).toList();
+        return points.size() > limit ? downsample(points, limit) : points;
+    }
+
+    /**
+     * Границы периода трека: обязательны, в правильном порядке и не шире
+     * {@link #MAX_TRACK_WINDOW_DAYS} суток.
+     *
+     * <p>Общая проверка для D16 (исходный трек) и D16a (привязка к дорогам): иначе два
+     * «трековых» эндпоинта начали бы расходиться в поведении на одном и том же вводе.
+     *
+     * @return {@code [fromMs, toMs]}
+     * @throws ResponseStatusException 400 при отсутствии границ, обратном порядке или широком периоде
+     */
+    private long[] validateTrackWindow(OffsetDateTime from, OffsetDateTime to) {
         if (from == null || to == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Parameters 'from' and 'to' are required (ISO-8601)");
@@ -197,24 +298,26 @@ public class LocationService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Parameter 'from' must not be later than 'to'");
         }
-        long windowMs = toMs - fromMs;
-        if (windowMs > MAX_TRACK_WINDOW_DAYS * 24L * 60L * 60L * 1000L) {
+        if (toMs - fromMs > MAX_TRACK_WINDOW_DAYS * 24L * 60L * 60L * 1000L) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Requested period is too wide (max " + MAX_TRACK_WINDOW_DAYS + " days)");
         }
+        return new long[]{fromMs, toMs};
+    }
 
-        int limit = Math.min(Math.max(maxPoints, MIN_TRACK_POINTS), MAX_TRACK_POINTS);
+    /**
+     * Точки периода (по {@code ts}, по возрастанию) с жёстким капом строк.
+     *
+     * <p>Кап — защита от «залива» БД ({@code 04-security-mdm.md} §2.3): период может быть
+     * широким, а число точек — произвольным, поэтому читаем не более
+     * {@link #MAX_TRACK_SAMPLES} строк.
+     */
+    private List<DeviceLocation> readTrackRows(String deviceId, long fromMs, long toMs) {
         long total = locationRepository.countByDeviceIdAndTsBetween(deviceId, fromMs, toMs);
         if (total == 0) return List.of();
-
-        // Защита от «залива» (DoS): читаем не более MAX_TRACK_SAMPLES строк даже если период широкий.
         int fetch = (int) Math.min(total, MAX_TRACK_SAMPLES);
-        Pageable pageable = PageRequest.of(0, fetch);
-        List<DeviceLocation> rows =
-                locationRepository.findByDeviceIdAndTsBetweenOrderByTsAsc(deviceId, fromMs, toMs, pageable);
-
-        List<DeviceLocationDto> points = rows.stream().map(DeviceLocationDto::fromEntity).toList();
-        return total > limit ? downsample(points, limit) : points;
+        return locationRepository.findByDeviceIdAndTsBetweenOrderByTsAsc(
+                deviceId, fromMs, toMs, PageRequest.of(0, fetch));
     }
 
     /**
@@ -240,5 +343,151 @@ public class LocationService {
         }
         log.debug("Downsampled track from {} to {} points (step {})", size, result.size(), step);
         return result;
+    }
+
+    // ================= Привязка трека к дорогам (D16a) =================
+
+    /**
+     * Трек устройства с привязкой к дорожной сети.
+     *
+     * <p><b>Что здесь принципиально.</b>
+     * <ul>
+     *   <li>привязка вызывается по <b>полному</b> треку (до {@link #MAX_TRACK_SAMPLES}),
+     *       а не по прореженному: прореживание «по индексу» выкидывает повороты, и
+     *       привязанная линия уехала бы с дороги;</li>
+     *   <li>любая невозможность привязки — это ответ {@code source=RAW} <b>с причиной</b>,
+     *       а не ошибка: панель рисует исходный трек, администратор понимает почему;</li>
+     *   <li>результат кэшируется в памяти инстанса: движок — внешний процесс, и панель
+     *       открывает карточку с переключением периодов/профиля.</li>
+     * </ul>
+     *
+     * @param deviceId          deviceId устройства (не UUID)
+     * @param from              начало периода (включительно)
+     * @param to                конец периода (включительно)
+     * @param requestedProfile  профиль движения из запроса (может быть {@code null} — берётся из настроек)
+     * @return привязанный трек либо исходный с причиной (см. {@code 03-api-contracts.md} D16a)
+     * @throws ResponseStatusException 400 при некорректных границах периода
+     */
+    @Transactional(readOnly = true)
+    public SnappedTrackDto getSnappedTrack(String deviceId, OffsetDateTime from, OffsetDateTime to,
+                                           String requestedProfile) {
+        long[] window = validateTrackWindow(from, to);
+        String profile = TrackMatchingSettingsService.normalizeProfile(
+                requestedProfile != null ? requestedProfile : trackMatchingSettings.getProfile());
+
+        List<DeviceLocation> rows = readTrackRows(deviceId, window[0], window[1]);
+
+        if (!trackMatchingSettings.isEnabled()) {
+            return SnappedTrackDto.raw(profile, "Привязка к дорогам выключена в настройках",
+                    window[0], window[1], rows.size());
+        }
+        if (rows.size() < MIN_TRACK_POINTS) {
+            return SnappedTrackDto.raw(profile, "Недостаточно точек за период для привязки",
+                    window[0], window[1], rows.size());
+        }
+
+        String cacheKey = buildSnappedCacheKey(deviceId, window, profile);
+        Optional<SnappedTrackDto> cached = snappedTrackCache.get(cacheKey);
+        if (cached.isPresent()) return cached.get();
+
+        Optional<MatchedTrack> matched =
+                mapMatchingService.match(rows, profile, trackMatchingSettings.getMaxRadiusM());
+
+        // Линию показываем, только если на дороги легла существенная часть точек:
+        // «привязано 168 из 181» — это привязка, «3 из 100» — мусор. Уверенность движка
+        // для отбора не годится: на плотных треках OSRM отдаёт 0 (см. MIN_MATCHED_FRACTION).
+        MatchedTrack track = matched.orElse(null);
+        boolean usable = matchedFraction(track) >= MIN_MATCHED_FRACTION;
+        metrics.mapMatching(usable);
+
+        SnappedTrackDto result = usable
+                ? SnappedTrackDto.snapped(track, profile, window[0], window[1])
+                : SnappedTrackDto.raw(profile, rawReason(track), window[0], window[1], rows.size());
+
+        if (SnappedTrackDto.SOURCE_SNAPPED.equals(result.getSource())) {
+            snappedTrackCache.put(cacheKey, result);
+        }
+        return result;
+    }
+
+    /**
+     * Причина, по которой панель получает исходный трек — словами и без технических деталей.
+     *
+     * <p>Различать эти два случая обязательно: «движок не ответил» и «движок ответил, но
+     * на дороги легла лишь часть точек» — разные проблемы и разные действия администратора
+     * (первая — эксплуатация движка, вторая — качество данных трека: выбросы, отсутствие
+     * дорог в датасете, слишком большой интервал между точками).
+     */
+    private static String rawReason(MatchedTrack track) {
+        if (track == null) {
+            return "Движок привязки недоступен или подходящей дороги не найдено; показан исходный трек";
+        }
+        return "К дорогам привязано мало точек (" + track.getMatchedPoints() + " из "
+                + track.getTotalPoints() + ") — показан исходный трек";
+    }
+
+    /**
+     * Доля точек трека, легших на дороги ({@code matchedPoints / totalPoints}).
+     *
+     * <p>Защита от деления на ноль: ответ движка может прийти с нулевым {@code totalPoints}
+     * (пустой трек), и тогда доля — 0, то есть линия не показывается.
+     */
+    static double matchedFraction(MatchedTrack track) {
+        if (track == null || track.getTotalPoints() <= 0) return 0d;
+        return (double) track.getMatchedPoints() / track.getTotalPoints();
+    }
+
+    /**
+     * Ключ кэша. Окно округляется до 5 минут: для пресетов панели («последние N часов»)
+     * границы пересчитываются на каждый запрос, поэтому «точный» ключ дрожал бы и кэш
+     * не работал бы вовсе.
+     */
+    private static String buildSnappedCacheKey(String deviceId, long[] window, String profile) {
+        long bucket = 5L * 60L * 1000L;
+        return deviceId + "|" + (window[0] / bucket) + "|" + (window[1] / bucket) + "|" + profile;
+    }
+
+    /**
+     * Ограниченный кэш привязанных треков (в памяти инстанса).
+     *
+     * <p>Почему не {@code @Cacheable}: в проекте нет {@code spring-boot-starter-cache}, а
+     * ограниченный LRU с TTL решает задачу без новой зависимости. Кадры/точки здесь
+     * не «накапливаются»: записи вытесняются по LRU и живут не дольше TTL.
+     */
+    private static final class SnappedTrackCache {
+
+        private static final int MAX_ENTRIES = 128;
+        private static final long TTL_MS = 5L * 60L * 1000L;
+
+        private final Map<String, Entry> entries = new LinkedHashMap<>(16, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, Entry> eldest) {
+                return size() > MAX_ENTRIES;
+            }
+        };
+
+        synchronized Optional<SnappedTrackDto> get(String key) {
+            Entry entry = entries.get(key);
+            if (entry == null) return Optional.empty();
+            if (System.currentTimeMillis() - entry.createdAt > TTL_MS) {
+                entries.remove(key);
+                return Optional.empty();
+            }
+            return Optional.of(entry.value);
+        }
+
+        synchronized void put(String key, SnappedTrackDto value) {
+            entries.put(key, new Entry(value, System.currentTimeMillis()));
+        }
+
+        private static final class Entry {
+            private final SnappedTrackDto value;
+            private final long createdAt;
+
+            private Entry(SnappedTrackDto value, long createdAt) {
+                this.value = value;
+                this.createdAt = createdAt;
+            }
+        }
     }
 }
