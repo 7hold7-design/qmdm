@@ -111,10 +111,19 @@ logging:
   level:
     com.qmdm: DEBUG
     org.springframework.security: INFO
-    org.springframework.web: DEBUG
-    org.springframework.http.codec: DEBUG
-    org.hibernate.SQL: DEBUG
-    org.hibernate.type.descriptor.sql: TRACE
+    # Прод-безопасные уровни логирования (4-device-safe).
+    #   * DEBUG у Spring MVC печатает ТЕЛО КАЖДОГО ответа («Writing [...]» на каждый
+    #     запрос панели и на health-check раз в 30 секунд) — шум, вытесняющий полезные
+    #     записи при ротации json-file 10 МБ × 5;
+    #   * TRACE у Hibernate печатает ЗНАЧЕНИЯ bound-параметров SQL (координаты,
+    #     идентификаторы устройств, тексты логов, хеши токенов) — это персональные
+    #     данные в логах, что запрещено (04-security-mdm.md §1.2, §7).
+    # Для разовой диагностики включать точечно переменной окружения
+    # (например LOGGING_LEVEL_ORG_HIBERNATE_SQL=DEBUG) — в файл не возвращать.
+    org.springframework.web: WARN
+    org.springframework.http.codec: WARN
+    org.hibernate.SQL: WARN
+    org.hibernate.type.descriptor.sql: WARN
   pattern:
     console: "%d{yyyy-MM-dd HH:mm:ss} - %msg%n"
 
@@ -123,6 +132,15 @@ management:
     web:
       exposure:
         include: health,info,metrics,prometheus
+  # G7: метрики для Grafana. Тег `application`/`env` — чтобы на дашборде различать контуры.
+  # Гистограмма HTTP-запросов нужна для p95/p99 в дашборде (без неё — только счётчики).
+  metrics:
+    tags:
+      application: qmdm-backend
+      env: ${QMDM_ENV:prod}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
   endpoint:
     health:
       show-details: always
@@ -161,6 +179,19 @@ qmdm:
     topic-prefix: qmdm/
     qos: 1
   
+  # G7 — метрики Prometheus (/actuator/prometheus) для Grafana.
+  #
+  # Эндпоинт защищён HTTP Basic с ТЕХНИЧЕСКОЙ ролью MONITORING (см. SecurityConfig /
+  # MetricsAccessFilter). Учётные данные — ТОЛЬКО из окружения (04-security-mdm.md §4):
+  # пароль в репозитории не хранится. Если значения пусты, эндпоинт закрыт (401) —
+  # «не настроено» НЕ означает «открыто всем».
+  #
+  # Наружу эндпоинт не публикуется (nginx /actuator/** не проксирует); Prometheus
+  # обращается к backend изнутри docker-сети.
+  metrics:
+    username: ${QMDM_METRICS_USERNAME:}
+    password: ${QMDM_METRICS_PASSWORD:}
+
   device:
     heartbeat-interval: 60
     command-timeout: 30
@@ -182,7 +213,12 @@ qmdm:
       # Секрет только из окружения. Дефолт оставлен для локального запуска без .env,
       # на боевом контуре ОБЯЗАТЕЛЬНО задать JWT_SECRET.
       secret: ${JWT_SECRET:dev-only-insecure-jwt-secret-change-me-32chars}
-      expiration: 86400000
+      # Access-токен короткоживущий (15 мин): JWT не отзывается, поэтому окно компрометации
+      # ограничено его сроком. Сессия продлевается прозрачно refresh-токеном (ниже).
+      # Переопределяется окружением QMDM_JWT_EXPIRATION (мс).
+      expiration: ${QMDM_JWT_EXPIRATION:900000}
+      # Срок жизни refresh-токена (30 дней, мс). Переопределяется QMDM_JWT_REFRESH_EXPIRATION.
+      refresh-expiration: ${QMDM_JWT_REFRESH_EXPIRATION:2592000000}
     cors:
       allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173,http://frontend:3000}
     # Общий секрет HMAC-подписи запросов устройств (/rest/**).
@@ -200,7 +236,7 @@ qmdm:
     project-name: qmdm
     provisioning:
       # Параметры DPC-приложения для QR-кода развертывания (Android Enterprise).
-      dpc-package: ${PROVISIONING_DPC_PACKAGE:com.hmdm.launcher}
+      dpc-package: ${PROVISIONING_DPC_PACKAGE:kz.qurity.mdm.launcher}
       # Полное имя admin-receiver'а. Пример: ru.niisokb.mcc/ru.niisokb.mcc.AdminReceiver
       dpc-component: ${PROVISIONING_DPC_COMPONENT:}
       # base64url SHA-256 подписи APK (Android PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM).
@@ -231,3 +267,38 @@ qmdm:
     # Ретеншен: снимки каталогов «протухают» сами (в них нет чувствительных данных),
     # поэтому удаляются раньше артефактов. 0 — не удалять автоматически.
     listing-retention-days: ${QMDM_ARTIFACTS_LISTING_RETENTION_DAYS:1}
+
+  # Удалённое управление экрана (G10): интерактивная сессия «смотрю и управляю».
+  #
+  # ВАЖНО: параметры НЕ «пожелания», а границы, которые задаёт сервер. Значения по умолчанию
+  # обоснованы замером на живом устройстве (RF8N90KMN9J, API 31) — см. adr-004 §«Спайк G10.0».
+  remote:
+    # Максимальная длительность сессии (секунды). Страховка от «вечной» сессии:
+    # сервер обязан закрыть её сам, даже если устройство и админ «забыли».
+    ttl-seconds: ${QMDM_REMOTE_TTL_SECONDS:600}
+    # Частота кадров. Ограничение снизу задано платформой: takeScreenshot отклоняет
+    # слишком частые вызовы (без паузы проходит 1 кадр из 10, при 300 мс — 10 из 10).
+    fps: ${QMDM_REMOTE_FPS:3}
+    # Максимальная ширина кадра (px). 854 ≈ 480p: ~25–37 КБ на кадр, ~0.6–0.9 Мбит/с при 3 fps.
+    max-width: ${QMDM_REMOTE_MAX_WIDTH:854}
+    # Срок хранения записей о сессиях (дни). Это журнал доступа к экрану — хранить долго;
+    # 0 — не удалять автоматически.
+    retention-days: ${QMDM_REMOTE_RETENTION_DAYS:30}
+
+  # Привязка трека к дорогам (map matching) через СВОЙ движок OSRM.
+  #
+  # ПОЧЕМУ СВОЙ. Координаты устройств — это перемещения сотрудников. Отправка их
+  # внешнему сервису означала бы вынос персональных данных за периметр
+  # (см. .clinerules/04-security-mdm.md §7). OSRM считает локально, порты наружу
+  # не публикуются (см. osrm/README.md и docker-compose.yml, профиль `matching`).
+  map-matching:
+    # Адреса движков — ТОЛЬКО окружение: это конфигурация контура, а не настройка
+    # пользователя (в app_settings они не хранятся). Пусто = движок не настроен,
+    # панель покажет переключатель неактивным.
+    car-url: ${QMDM_OSRM_CAR_URL:http://osrm-car:5000}
+    foot-url: ${QMDM_OSRM_FOOT_URL:http://osrm-foot:5000}
+    # Координат в одном запросе к OSRM. Держим ниже предела URL движка (~8 КБ):
+    # 100 координат ≈ 2 КБ. Длинный трек режется на части с перехлёстом.
+    chunk-size: ${QMDM_MATCHING_CHUNK_SIZE:100}
+    # Таймаут запроса к движку (мс): привязка — интерактивная операция панели.
+    timeout-ms: ${QMDM_MATCHING_TIMEOUT_MS:5000}

@@ -1,11 +1,28 @@
-﻿services:
+﻿# Ротация логов контейнеров (ретеншен, Ф3).
+#
+# Без явного драйвера Docker использует json-file БЕЗ лимита: файлы логов растут
+# до заполнения диска — это реальный риск отказа контура. Якорь применяется ко всем
+# сервисам (max-size 10 МБ × 5 файлов = ~50 МБ на контейнер максимум).
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
   postgres:
     image: postgres:16-alpine
     container_name: qmdm-postgres
+    logging: *default-logging
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-qmdm}
       POSTGRES_USER: ${POSTGRES_USER:-qmdm_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-qmdm_password}
+      # Часовой пояс обязан совпадать с backend: иначе `now()`/timestamp-колонки
+      # будут в разных «стенных» зонах и данные разъедутся. Значение — из .env,
+      # дефолт соответствует боевому контуру (см. .clinerules/03-api-contracts.md §1.4).
+      TZ: ${TZ:-Asia/Almaty}
+      PGTZ: ${TZ:-Asia/Almaty}
     ports:
       - "5432:5432"
     volumes:
@@ -21,6 +38,7 @@
   redis:
     image: redis:7-alpine
     container_name: qmdm-redis
+    logging: *default-logging
     command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-redispass}
     ports:
       - "6379:6379"
@@ -39,6 +57,7 @@
   rabbitmq:
     image: rabbitmq:3.12-management-alpine
     container_name: qmdm-rabbitmq
+    logging: *default-logging
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-qmdm}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-qmdm123}
@@ -59,6 +78,7 @@
   mosquitto:
     image: eclipse-mosquitto:2
     container_name: qmdm-mosquitto
+    logging: *default-logging
     user: "1883:1883"
     environment:
       # Нужны для healthcheck (анонимный доступ закрыт).
@@ -94,10 +114,18 @@
       dockerfile: Dockerfile
       # network: host  (needed only for isolated build envs; not on Docker Desktop)
     container_name: qmdm-backend
+    logging: *default-logging
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/qmdm
       DB_USERNAME: ${DB_USERNAME:-qmdm_user}
       DB_PASSWORD: ${DB_PASSWORD:-qmdm_password}
+      # Часовой пояс JVM. ВАЖНО (см. .clinerules/03-api-contracts.md §1.4):
+      # backend хранит время как `LocalDateTime` (колонки `TIMESTAMP WITHOUT TIME ZONE`),
+      # то есть «стенное» локальное время сервера. Значит TZ определяет, что именно
+      # записывается в БД и что отдаётся в JSON — он ОБЯЗАН быть одинаковым
+      # на backend, в СУБД и в панели (браузеры администраторов — в этой же зоне).
+      # Пустой TZ = UTC (зависит от хоста) — так стенд расходился с продом.
+      TZ: ${TZ:-Asia/Almaty}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-redispass}
@@ -112,6 +140,9 @@
       MQTT_USERNAME: ${MQTT_USERNAME:-qmdm}
       MQTT_PASSWORD: ${MQTT_PASSWORD:-qmdm123}
       JWT_SECRET: ${JWT_SECRET:-your-secret-key-for-jwt-min-32-chars-long!}
+      # Access-токен короткоживущий (15 мин), сессия продлевается refresh-токеном.
+      QMDM_JWT_EXPIRATION: ${QMDM_JWT_EXPIRATION:-900000}
+      QMDM_JWT_REFRESH_EXPIRATION: ${QMDM_JWT_REFRESH_EXPIRATION:-2592000000}
       # Общий секрет HMAC-подписи запросов устройств (/rest/**). ОБЯЗАТЕЛЬНО задать в .env.
       QMDM_SHARED_SECRET: ${QMDM_SHARED_SECRET:-dev-only-insecure-shared-secret-change-me}
       # true — отклонять неподписанные запросы (401). Включать после проверки на устройстве.
@@ -123,15 +154,21 @@
       QMDM_FILES_BASE_URL: ${FILE_BASE_URL:-https://hmdm.qrity.kz/files}
       # QR-код развертывания (Android Enterprise provisioning)
       SERVER_URL: ${SERVER_URL:-https://hmdm.qrity.kz}
-      PROVISIONING_DPC_PACKAGE: ${PROVISIONING_DPC_PACKAGE:-com.hmdm.launcher}
+      PROVISIONING_DPC_PACKAGE: ${PROVISIONING_DPC_PACKAGE:-kz.qurity.mdm.launcher}
       PROVISIONING_DPC_COMPONENT: ${PROVISIONING_DPC_COMPONENT:-}
       PROVISIONING_SIGNATURE_CHECKSUM: ${PROVISIONING_SIGNATURE_CHECKSUM:-}
       PROVISIONING_APK_URL: ${PROVISIONING_APK_URL:-}
       PROVISIONING_SKIP_ENCRYPTION: ${PROVISIONING_SKIP_ENCRYPTION:-false}
       PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED: ${PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED:-true}
       PROVISIONING_INCLUDE_WIFI: ${PROVISIONING_INCLUDE_WIFI:-true}
-      LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_SECURITY: DEBUG
-      LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_WEB: DEBUG
+      # Уровни логирования: DEBUG у Spring MVC печатает ТЕЛО каждого ответа («Writing [...]»
+      # на каждый запрос панели и на health-check раз в 30 с), а у Security — детали
+      # аутентификации на каждый запрос. На боевом контуре это шум, который вытесняет
+      # полезные записи и добавляет персональные данные в логи (04-security-mdm.md §1.2, §7;
+      # правило — 02-server-backend.md §6.5). Разовую диагностику включать через .env
+      # (LOGGING_WEB=DEBUG / LOGGING_SECURITY=DEBUG), а не постоянной правкой файла.
+      LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_SECURITY: ${LOGGING_SECURITY:-INFO}
+      LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_WEB: ${LOGGING_WEB:-WARN}
       # E-mail-канал оповещений (B2) ОПЦИОНАЛЕН: пока SMTP не настроен, его проверка
       # не должна ронять /actuator/health (иначе docker healthcheck = unhealthy при
       # полностью работоспособном backend, а health используется деплоем).
@@ -148,6 +185,19 @@
       QMDM_ALERT_SMTP_USERNAME: ${QMDM_ALERT_SMTP_USERNAME:-}
       # Пароль SMTP — только из .env, дефолта быть не должно.
       QMDM_ALERT_SMTP_PASSWORD: ${QMDM_ALERT_SMTP_PASSWORD:-}
+      # ===== G7: метрики Prometheus для Grafana =====
+      # /actuator/prometheus защищён HTTP Basic (техническая роль MONITORING). Пароль —
+      # только из .env (04-security-mdm.md §4); пусто = эндпоинт закрыт (401), а не «открыт».
+      # Логин не секретен, но задаётся рядом — вместе они должны совпадать с prometheus.yml.
+      QMDM_METRICS_USERNAME: ${QMDM_METRICS_USERNAME:-}
+      QMDM_METRICS_PASSWORD: ${QMDM_METRICS_PASSWORD:-}
+      # ===== Привязка трека к дорогам (map matching, свой OSRM) =====
+      # Адреса движков — внутри docker-сети (сервисы профиля `matching`). Это
+      # конфигурация контура: включатель, профиль и радиус меняются из панели
+      # (app_settings, раздел «Настройки»), а адреса — только здесь.
+      # Пустая строка = движок не настроен → панель покажет переключатель неактивным.
+      QMDM_OSRM_CAR_URL: ${QMDM_OSRM_CAR_URL:-http://osrm-car:5000}
+      QMDM_OSRM_FOOT_URL: ${QMDM_OSRM_FOOT_URL:-http://osrm-foot:5000}
     ports:
       - "8080:8080"
     depends_on:
@@ -177,6 +227,7 @@
       # URL тайлов карты сюда НЕ передаётся: источник задаётся в UI (раздел «Настройки»)
       # и хранится в БД (`app_settings`), поэтому пересборка не требуется.
     container_name: qmdm-frontend
+    logging: *default-logging
     environment:
       VITE_API_URL: http://192.168.92.128:8080
     ports:
@@ -190,6 +241,150 @@
       - qmdm-network
     restart: unless-stopped
 
+  # ===== G7: мониторинг (Prometheus + Grafana) =====
+  #
+  # Поднимается ОТДЕЛЬНО и НЕ влияет на основной стек:
+  #   docker compose --profile monitoring up -d prometheus grafana
+  # Профиль нужен, чтобы обычный `docker compose up -d` не тянул образы мониторинга
+  # (на боевом хосте диск ~86% занят, а мониторинг там не обязателен).
+  #
+  # Доступ к метрикам backend идёт ИЗНУТРИ docker-сети (backend:8080) с HTTP Basic.
+  # Ни Prometheus, ни Grafana наружу не публикуются открыто:
+  #   * Prometheus — без `ports` (недоступен с хоста вообще);
+  #   * Grafana — только на 127.0.0.1 (через SSH-туннель), не на 0.0.0.0.
+  # Это осознанно: метрики и дашборд раскрывают внутреннее устройство контура
+  # (04-security-mdm.md §7).
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: qmdm-prometheus
+    profiles: ["monitoring"]
+    logging: *default-logging
+    environment:
+      # Подстановка ${VAR} в prometheus.yml (поддерживается с Prometheus 2.24).
+      # Пароль приходит из .env и совпадает с QMDM_METRICS_PASSWORD у backend.
+      QMDM_ENV: ${QMDM_ENV:-prod}
+      QMDM_METRICS_USERNAME: ${QMDM_METRICS_USERNAME:-}
+      QMDM_METRICS_PASSWORD: ${QMDM_METRICS_PASSWORD:-}
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # Ретеншен метрик: 15 суток достаточно, чтобы видеть суточную работу ретеншена БД.
+      - --storage.tsdb.retention.time=15d
+    depends_on:
+      - backend
+    networks:
+      - qmdm-network
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: qmdm-grafana
+    profiles: ["monitoring"]
+    logging: *default-logging
+    environment:
+      # Логин/пароль администратора Grafana — только из окружения (04-security-mdm.md §4).
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      # Анонимный доступ выключен: дашборд показывает состав парка — приватные данные.
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      # Только localhost: снаружи добраться можно лишь через SSH-туннель.
+      - "127.0.0.1:3001:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - qmdm-network
+    restart: unless-stopped
+
+  # ============================================================
+  # Привязка трека к дорогам (map matching): собственный OSRM.
+  # ============================================================
+  #
+  # Почему свой сервис, а не внешний API: координаты устройств — это перемещения
+  # сотрудников. Отправка их третьей стороне означала бы вынос персональных данных
+  # за периметр (см. .clinerules/04-security-mdm.md §7). OSRM считает локально.
+  #
+  # Сервисы НЕ поднимаются обычным `docker compose up` (compose-профиль): пока
+  # датасет не подготовлен, контейнеры падали бы в цикле. Порядок запуска:
+  #   docker compose --profile matching-prepare run --rm osrm-prepare
+  #   docker compose --profile matching up -d osrm-car osrm-foot
+  # Порты наружу не публикуются: доступ только у backend по qmdm-network.
+  #
+  # Данные лежат в ./osrm/data/<профиль>/ и в git не попадают. Подготовка —
+  # osrm/README.md. Город → страна: заменить входной .pbf и повторить prepare
+  # (правки в коде/compose при этом не нужны).
+
+  osrm-car:
+    image: ghcr.io/project-osrm/osrm-backend:latest
+    container_name: qmdm-osrm-car
+    logging: *default-logging
+    profiles: ["matching"]
+    # MLD-пайплайн (extract → partition → customize) требует `--algorithm mld`.
+    # ВАЖНО: имя профиля в URL (`/match/v1/car/...`) задаётся ДАТАСЕТОМ — оно берётся из
+    # `car.lua` при extract. Опции `--profile` у osrm-routed нет (проверено: образ
+    # отвечает `unrecognised option '--profile'`), поэтому backend переводит
+    # семантический профиль панели (`driving`) в имя движка (`car`).
+    # `--max-matching-size` поднимаем с дефолтных 100: трек за сутки длиннее, backend
+    # дополнительно режет его на чанки.
+    command:
+      - osrm-routed
+      - --algorithm
+      - mld
+      - --max-matching-size
+      - "500"
+      - /data/car/region.osrm
+    volumes:
+      - ./osrm/data:/data:ro
+    networks:
+      - qmdm-network
+    restart: unless-stopped
+
+  osrm-foot:
+    image: ghcr.io/project-osrm/osrm-backend:latest
+    container_name: qmdm-osrm-foot
+    logging: *default-logging
+    profiles: ["matching"]
+    command:
+      - osrm-routed
+      - --algorithm
+      - mld
+      - --max-matching-size
+      - "500"
+      - /data/foot/region.osrm
+    volumes:
+      - ./osrm/data:/data:ro
+    networks:
+      - qmdm-network
+    restart: unless-stopped
+
+  # Разовый контейнер подготовки данных (скачивание экстракта и сборка датасета).
+  # Отдельный профиль: запускается один раз и завершается, в работе не нужен.
+  osrm-prepare:
+    image: ghcr.io/project-osrm/osrm-backend:latest
+    container_name: qmdm-osrm-prepare
+    logging: *default-logging
+    profiles: ["matching-prepare"]
+    entrypoint: ["/bin/sh", "/prepare/prepare.sh"]
+    environment:
+      # URL .osm.pbf (Geofabrik и т.п.). Пусто — берётся уже лежащий файл в ./osrm/data.
+      OSM_PBF_URL: ${OSM_PBF_URL:-}
+      # Профили через пробел: для каждого собирается свой датасет в ./osrm/data/<профиль>/.
+      OSRM_PROFILES: ${OSRM_PROFILES:-car foot}
+      OSRM_OSM_FILE: ${OSRM_OSM_FILE:-region.osm.pbf}
+    volumes:
+      - ./osrm/data:/data
+      - ./osrm/prepare:/prepare:ro
+    networks:
+      - qmdm-network
+
 networks:
   qmdm-network:
     driver: bridge
@@ -201,3 +396,7 @@ volumes:
   uploads_data:
   # Артефакты удалённой поддержки (B3): снимки экрана и файлы с устройств.
   artifacts_data:
+  # G7: данные мониторинга (профиль monitoring). Метрики/дашборды — НЕ критичные данные,
+  # но том нужен, чтобы история метрик и логины Grafana пережили перезапуск.
+  prometheus_data:
+  grafana_data:
