@@ -1,5 +1,6 @@
 package com.qmdm.exception;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
@@ -12,6 +13,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+@Slf4j
 @ControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -39,8 +41,15 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(ex.getStatusCode()).body(response);
     }
 
+    /**
+     * Необработанное исключение бизнес-логики. Клиенту отдаём только текст, а в лог пишем
+     * исключение целиком: без этого «сообщение null» (обычный {@code NullPointerException})
+     * превращался бы в неразбираемый ответ {@code {"message":null}} — именно так и произошло
+     * при отладке дерева групп (2026-11-29).
+     */
     @ExceptionHandler(RuntimeException.class)
     public ResponseEntity<Map<String, String>> handleRuntimeException(RuntimeException ex) {
+        log.error("Unhandled exception in request handling: {}", ex.toString(), ex);
         Map<String, String> response = new HashMap<>();
         response.put("message", ex.getMessage());
         response.put("status", "error");
