@@ -1,0 +1,17 @@
+# Grafana — источник данных (provisioning, G7).
+#
+# Добавляется автоматически при старте контейнера: ручная настройка в UI не нужна,
+# поэтому дашборд воспроизводим (одна и та же конфигурация на стенде и на проде).
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    # Адрес — имя сервиса в docker-сети (prometheus слушает 9090).
+    url: http://prometheus:9090
+    isDefault: true
+    # editable: false — источник не должен «разъезжаться» через UI без следа в репозитории.
+    editable: false
+    jsonData:
+      timeInterval: 30s

@@ -1,0 +1,29 @@
+# Prometheus — сбор метрик QMDM (G7).
+#
+# Скрейпит /actuator/prometheus бэкенда ИЗНУТРИ docker-сети (сервис `backend:8080`).
+# Наружу порт Prometheus НЕ публикуется (см. docker-compose.yml, профиль monitoring),
+# поэтому к метрикам не добраться из интернета.
+#
+# Учётные данные подставляются из окружения контейнера (Prometheus поддерживает
+# ${VAR} в конфиге с версии 2.24). Пароль приходит из .env — в репозитории его нет
+# (04-security-mdm.md §4). Значения совпадают с qmdm.metrics.username/password бэкенда.
+#
+# Теги `application`/`env` метрики несут сами (management.metrics.tags) — здесь их
+# дублировать НЕ нужно, иначе Prometheus переименовал бы их в `exported_*`.
+
+global:
+  scrape_interval: 30s
+  scrape_timeout: 10s
+  # Метки контура: позволяют держать один дашборд для стенда и прода.
+  external_labels:
+    env: ${QMDM_ENV}
+
+scrape_configs:
+  - job_name: qmdm-backend
+    metrics_path: /actuator/prometheus
+    scheme: http
+    basic_auth:
+      username: ${QMDM_METRICS_USERNAME}
+      password: ${QMDM_METRICS_PASSWORD}
+    static_configs:
+      - targets: ["backend:8080"]

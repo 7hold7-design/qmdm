@@ -1,0 +1,20 @@
+# Grafana — поставщик дашбордов из файлов (provisioning, G7).
+#
+# Дашборд лежит в репозитории (`monitoring/grafana/dashboards/*.json`) и загружается
+# при старте. Это значит: «что показывает мониторинг» описано кодом, а не руками в UI,
+# и воспроизводится одной командой.
+apiVersion: 1
+
+providers:
+  - name: qmdm
+    orgId: 1
+    folder: QMDM
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    # allowUiUpdates: true — можно быстро экспериментировать в UI; после этого
+    # изменения переносятся в файл репозитория (единый источник истины).
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false
