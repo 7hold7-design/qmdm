@@ -71,6 +71,9 @@ function GroupRow({
 }: GroupRowProps) {
   const path = groupPathLabel(group);
   const isCompany = depth === 0;
+  // Непустой узел сервер не удаляет (409). Панель говорит об этом ДО клика: кнопка выглядит
+  // неактивной и подсказывает, что сделать, — иначе отказ читается как «кнопка не работает».
+  const deleteBlocked = (group.children?.length ?? 0) > 0 || (group.deviceCount ?? 0) > 0;
   return (
     <div
       className="flex items-center gap-2 px-3 py-2 border-b border-gray-100 hover:bg-gray-50 last:border-b-0"
@@ -161,8 +164,17 @@ function GroupRow({
           <button
             type="button"
             onClick={() => onDelete(group)}
-            className="p-1.5 rounded hover:bg-red-50 text-red-500"
-            title="Удалить"
+            disabled={deleteBlocked}
+            className={
+              deleteBlocked
+                ? 'p-1.5 rounded text-gray-300 cursor-not-allowed'
+                : 'p-1.5 rounded hover:bg-red-50 text-red-500'
+            }
+            title={
+              deleteBlocked
+                ? 'В узле есть подгруппы или устройства — сначала перенесите их в другой узел'
+                : 'Удалить'
+            }
             aria-label={`Удалить «${group.name}»`}
           >
             <Trash2 className="w-4 h-4" />
