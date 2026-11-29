@@ -3,7 +3,76 @@
 > Отвечает на вопрос: «что уже работает, что в процессе, что осталось».
 > Обновляется по мере продвижения. Читается после `activeContext.md`.
 
-**Последнее обновление:** 2026-11-18 (**техдолги №32 и №33 закрыты по решению владельца.** **№32** — обновление APK на тестовое устройство через `adb install -r` (без загрузки в панель); **№33** — `queryConfig()` **закрыт**: доступен только своему процессу, внешним потребителям остаётся `queryPrivilegedConfig(apiKey)`; предварительно доказано, что метод **никем не используется** (в dex всех трёх приложений на устройстве нет ссылок на AIDL/`lib`). AIDL-метод не удалён (Binder-совместимость). `lib` сделан null-safe. Тесты **32/32**, пилот: 0 FATAL, MQTT/config/логи/локации работают, Device Owner сохранён. **Парка устройств НЕТ** — одно тестовое (`RF8N90KMN9J`, `techContext.md` §3.0). Ранее: **техдолги №30 и №31 закрыты.** **№31** — release переведён на `proguard-android-optimize.txt`: оптимизации R8 включены, **APK 4.79 → 4.44 MB**, **dex 4426 → 3262 KB (−26 %)**, активного `-dontoptimize` в `configuration.txt` нет, пилот на `RF8N90KMN9J` — **0 FATAL**, reflection-пути (`Serial number`) и AIDL живут. **№30** — `PluginApiService`: закрыта реальная уязвимость «запись настроек за другое приложение» (`util/PluginApiAccessPolicy` + `Binder.getCallingUid()`/`getPackagesForUid`), сервис остаётся экспортированным, развёрнутые плагины не требуют обновления; `protectionLevel="signature"`/permission **не применены** (подписи плагинов отличаются от лаунчера: `6792d5a8…`/`ec33ae88…` против `c8a2e9bc…`; см. №33 — переподписание выполнимо). Тесты **30/30**, lint и `:lib:assembleRelease` — успех. См. `activeContext.md` §0.0.65, техдолги №30–33.)
+**Последнее обновление:** 2026-11-28 (**Трек геолокации: наглядность + учёт разброса GPS +
+привязка к дорогам (свой OSRM).** Линия трека теперь раскрашена по скорости, показывает направление,
+кластеризует точки и **отдельно** показывает стоянки; участки, где данных нет, рисуются **штрихом**
+(раньше соединялись сплошной линией — «заявлялся» путь, которого не было). Подготовка вынесена в
+чистые функции `utils/track.ts` и проверена smoke-прогоном. Привязка к дорогам — **self-hosted OSRM**
+(`docker-compose.yml`, профили `car`+`foot`, городской экстракт, расширение до страны без правок кода),
+новый эндпоинт **D16a** и настройки **S9/S10**; при недоступности движка API отвечает `200` +
+`source=RAW` + причина (**fail-soft**). Панель: тумблер «Привязать к дорогам» (выключен по
+умолчанию), профиль Авто/Пешком, подпись результата с уверенностью. Разбор —
+`activeContext.md` §0.0.101 и `adr-008-track-map-matching.md`. **Попутно:** в рабочей копии
+`docker-compose.yml` был **невалидный YAML** (отступы трёх ключей `backend.environment`) —
+исправлено, `docker compose config -q` → 0.)
+Ранее: **Дефект №44 закрыт, выкачен на прод и ПРОВЕРЕН на устройстве (эмуляцией зон): действия геозон писали в БД из `afterCommit` ⇒ записи (строка `commands`, флаг `devices.locked`) молча откатывались; в аудите `applied`, телефон не блокировался.**
+Исправление: двухфазное исполнение — `planActions(...)` пишет команду и флаги в транзакции оценки,
+после коммита только публикация и аудит; `DeviceService.prepareCommandToDevice` +
+`publishPreparedCommand` (`REQUIRES_NEW`). Заодно `ENABLE_KIOSK_MODE`/`DISABLE_KIOSK_MODE` получили
+push-типы `enableKiosk`/`disableKiosk` и клиентскую обработку (`KioskCommandPolicy`).
+**Прогон (эмуляция зон):** `commands` теперь содержит `LOCK_DEVICE`/`ENABLE_KIOSK_MODE`/`UNLOCK_DEVICE`/
+`DISABLE_KIOSK_MODE` (`SENT`), `devices.test3: locked=t` + `lock_message`, на устройстве `LockActivity`
+с текстом зоны; киоск включается и **держится**, выключается по `disableKiosk`.
+**Найден и исправлен второй дефект:** `LockActivity` снимал lock task безусловно и гасил киоск
+(правило `.clinerules/01-android-client.md` §2.16). Backend **413/413**, Android **114/114**, lint
+0 errors, APK `sha256 69E1048E…`; выкатка backend — `MD5_ALL_OK (6)`, `bake exit=0`, Flyway **v35**,
+0 ошибок, соседи не тронуты. Подробности — `activeContext.md` §0.0.100.
+Ранее: **выкатка на прод `hmdm.qrity.kz` — ВЫПОЛНЕНО И ПРОВЕРЕНО.**
+Выкачены незакатанные правки §0.0.96 (геозоны: выключенная зона срабатывала + действия не доходили
+до устройства) и `frontend/src/utils/audit.ts`: **CHANGED=6, ONLY_LOCAL=1, ONLY_PROD=0**,
+`MD5_ALL_OK (7)`, `bake exit=0`, backend healthy ~50 с, **Flyway остался v35** (миграций нет),
+реальных `ERROR`/**0**, соседние сайты (`quirty-helpdesk-*`, `qurity-web`) **не тронуты** (Up 6 days),
+аноним `/api/**` → **401**, `/actuator/health` → **200**, панель → **200**.
+Бэкап `/home/hmdm/proddeploy_backup_20261127_162637`, safety-теги `qmdm-{backend,frontend}:pre_prod_20261127_162637`;
+скрипты — `temp/proddeploy/`. Подробности — `activeContext.md` §0.0.99.
+**Решение владельца:** раздачу **APK** через панель **не делаем** (панель не трогаем) — правки
+экрана блокировки (фазы 1+2) и фикс G9 живут в клиенте, APK уже установлен на устройство;
+проверка — в интерфейсе панели (геозоны). Снят риск авто-отката: версия в панели (`5.25`)
+**совпадает** с локальной сборкой, поэтому клиент видит «versions match» и APK не переустанавливает;
+⚠️ в панели при этом лежит **старый** файл 5.25 — при будущем бампе версии нужно загрузить актуальную сборку.
+Ранее: **G9: CA переустанавливался при каждой синхронизации —
+синхронизации —
+исправлено (§0.0.97).** `SecurityPolicyManager.installCaCertificates` вызывал `installCaCert`
+безусловно; теперь перед установкой проверяется наличие **на платформе**
+(`DevicePolicyManager.hasCaCertInstalled`, API 21 — тот же разбор сертификата, что и у установки).
+Пропущенный CA всё равно засчитывается как доверенный (иначе сломался бы отчёт `caCount` и
+**отзыв сертификата**). Чистая логика `shouldInstallCa` + `SecurityPolicyManagerTest` (3);
+**Дефект 2026-11-29 (исправлен и выкачен на прод):** сохранение конфигурации с CA-сертификатами падало
+(`duplicate key … ux_configuration_certificates`) — derived-`deleteByConfigurationId` выполнял DELETE только при
+flush, а Hibernate вставляет раньше удаления; теперь `@Modifying @Query(delete …)` (bulk, немедленно) +
+дедупликация id + тест-«замок» `ConfigurationCertificateRepositoryContractTest` (3); проверено на стенде
+(400 → 200), backend 441 тест, прод: образ 09:18, Flyway `36|t`, health UP, аноним 401.
+Android-набор **92/92**, `assembleMasterRelease` + lint **0 errors**. Правило —
+`.clinerules/04-security-mdm.md` §3a.2-бис, разбор — `adr-005` §5b. Ранее в тот же день —
+§0.0.96 (геозоны: выключенная зона; доставка действий), §0.0.95 (просроченный JWT), §0.0.94
+(дефект №43: геозона не сохранялась), §0.0.93 (выкатка G5 + журнал аудита).
+
+**Ранее (2026-11-24):** **QR: дефект №42 (flattened component name) — ИСПРАВЛЕН.**
+Ранее в тот же день: **G13 + QR-фикс + G7 — ВЫКАЧЕНО НА ПРОД.**
+Выкатка `hmdm.qrity.kz`: 37 файлов, `MD5_ALL_OK`, `only_prod=0` (откатов нет), safety-теги
+`pre_g13_20261124_080051`, backend healthy. **G13** — аналитика таймсерий
+(`/api/stats/timeseries`, проверено: `7d`→DAY logs 4096; `24h`→HOUR, 24 точки).
+**QR-фикс** — payload несёт `DEVICE_ID`/`BASE_URL`, компонент `kz.qurity.mdm.launcher.AdminReceiver`.
+**G7** — код в образе; активация мониторинга — аддитивным шагом (`qmdm.metrics` в yml,
+профиль `monitoring` в compose, `monitoring/**`), `compose config` → OK. Ранее:  Миграция **V33** применена (Flyway `33|true`); backend healthy. Единый раздел «Хранение данных» (`/api/settings/retention` S7/S8) — все сроки в одном месте, per-config политика остаётся переопределением. Закрыты пробелы: **`audit_log`** (365, `AuditLogRetentionJob` 05:50) и **`push_history`** (90, `PushHistoryRetentionJob` 05:55) — раньше **не ротировались вовсе**; геолокация получила **свой** срок. Устройства без конфигурации чистятся глобально. **Каскад uploads** с версиями. **Ротация Docker-логов** применена: 6 qmdm-сервисов `json-file max-size=10m max-file=5` (пересозданы только они; соседи не тронуты). UX-проверка раздела «Хранение данных» на боевом UI пройдена. Подробности — `activeContext.md` §0.0.84/§0.0.84-бис.)
+
+Ранее (2026-11-22): **G9 — политики безопасности: CA/шифрование/VPN — реализовано, ВЫКАЧЕНО НА ПРОД `hmdm.qrity.kz` И ПРОВЕРЕНО НА УСТРОЙСТВЕ `RF8N90KMN9J`.** Миграция **V32** применена (`now at v32`); вместе с G9 выкатан текущий снимок (**MapLibre-карты**, V31 — делят файлы с G9). Найдена и закрыта **ловушка выкатки**: локальные копии **уже применённых** V29/V30 отличаются от прод-версий — их выкатка дала бы `Migration checksum mismatch`, поэтому они **исключены** (применённая миграция — источник истины). Сквозной прогон: установка CA из панели (`CA certificate installed: …`), отчёт устройства **`enc=ENCRYPTED, caCount=1`**. **Прогон нашёл РЕАЛЬНЫЙ ДЕФЕКТ №40** — удаление CA в панели не снимало его с устройства (отозванный корень оставался доверенным); исправлен (`uninstallCaCert` + учёт установленных CA в `SharedPreferences`) и **доказан на устройстве**: `CA certificate removed (revoked): 552b6d84…`. **Урок §3.0 подтверждён:** дефект виден только на живом канале. Ранее: **панель — убран блок администратора в меню, «Сертификаты» кликабельны** (§0.0.82). Подробности — `activeContext.md` §0.0.81–§0.0.83; решения — `adr-005-security-policies.md`.)
+
+Ранее (2026-11-21): **Центрирование модалок + выкатка на прод `hmdm.qrity.kz`.** Найден и устранён дефект: `<dialog>` центрируется UA-стилем `margin: auto`, но авторское правило `@layer base { * { margin: 0 } }` (+ Tailwind preflight) его перетирало → модалки «Изменить геозону», «QR-код», «Редактировать», «Детальная информация» вставали в угол (самописные модалки «Приложений» на `flex items-center justify-center` центрировались — отсюда «а там нормально»). Фикс: явные `margin: auto` + `inset: 0` в `dialog.modal-dialog`. **Выкатка:** preflight показал, что прод уже содержал **18 из 20** файлов (правки времени/вёрстки были применены ранее при пересборке контейнеров), расходились только `index.html` и `index.css`; живой CSS до фикса — `margin_auto=0`, после пересборки frontend — **`margin_auto=1`**, `https=200`. Защищённые файлы (`docker-compose.yml`, `nginx.conf`, `application.yml`) не изменялись; соседние сайты (helpdesk, qurity-web) не перезапускались. Подробности — `activeContext.md` §0.0.79 и §0.0.79-бис.)
+
+Ранее (2026-11-21): **Часовой пояс панели (вариант B) + мобильная вёрстка.** Диагностика: контейнеры работали в **UTC** (`TZ` пуст), боевой контур — в `Asia/Almaty`; backend хранит `LocalDateTime` (`TIMESTAMP WITHOUT TIME ZONE`), а панель **добавляла `Z`** ⇒ «Последняя активность» и статус «Онлайн» сдвигались. Исправлено: `parseServerDate` без `Z` + `toServerLocalIso` (исходящие `LocalDateTime`-фильтры), `TZ`/`PGTZ` в compose, `tzdata` в Dockerfile, инвариант — в `.clinerules/03-api-contracts.md` §1.4 и `techContext.md` §1.4. **Корректирующая миграция данных осознанно НЕ делалась** — прод уже корректен, миграция испортила бы его. Мобильные дефекты: 4 таблицы `overflow-visible` → `.table-scroll` (+`tabIndex`/`role="region"`), меню действий устройств → портал с `position: fixed` (обрезалось прокруткой), диалоги → `100dvh` + прокрутка тела (`GeofenceFormModal`: кнопка «Создать» была недоступна), QR адаптивный, `.touch-target` 44×44, `viewport-fit=cover`. Проверки: `typecheck:all` ✅, `lint` ✅, `build` ✅.
+
+Ранее (2026-11-20): **Техдолги №37 и №38 ЗАКРЫТЫ, ВЫКАЧЕНЫ НА ПРОД И ПРОВЕРЕНЫ НА УСТРОЙСТВЕ `RF8N90KMN9J`.** Миграция **V30** применена на `hmdm.qrity.kz` (`30|30|t`, колонка `max_long_side`, ключ `remote.session.max.long.side=854`); `Flyway: now at version v30`, контейнеры `healthy`. Прогон подтвердил эффект: кадр **384×854** (длинная сторона ровно 854 вместо 1850), **36.3 КБ** вместо ~101 КБ, **2.39 fps**, **0.71 Мбит/с**; `framesSent=18` при остановке с панели (было `NULL`); E2E `PENDING → ACTIVE (0 с) → 12 кадров → ввод → CLOSED/STOP`, тикет на закрытую сессию → 409; устройство **0 FATAL**. Backend **319** тестов, Android **89**, APK 4.46 МБ; у выкатки найден **дефект процесса** (SSH-клиент обрывался по своему таймауту после bake) — устранён `nohup`-завершением (`finish.sh`). Подробности — `activeContext.md` §0.0.78. Ранее: **Техдолги №37 и №38 закрыты** — серверный счётчик кадров и ограничение кадра по длинной стороне (`maxLongSide`, V30). Ранее: **G10.4 — документация вехи сведена.** ADR-004 дополнен разделом «G10.4»: **замеры боевого прогона** (кадр **~101 КБ** вместо 26 КБ спайка — портретный экран; фактический **1.97 fps**; **1.65 Мбит/с**) + таблица расхождений «план → реализация»; обновлены `systemPatterns.md` (§6.11 — реализовано), `techContext.md` (рабочие замеры), этот файл; открыты техдолги **№37**, **№38**. Ранее: **G10 ВЫКАЧЕН НА ПРОД И ПРОВЕРЕН НА ЖИВОМ УСТРОЙСТВЕ `RF8N90KMN9J` — конвейер удалённого управления работает end-to-end.** Выкатка на `hmdm.qrity.kz` по принятому в проекте порядку (бэкап `g10_backup_20261120_062301` → 37 файлов → `MD5_ALL_OK` → safety-теги `pre_g10_…` → bake → healthy; секреты — `application.yml`, `docker-compose.yml`, `nginx.conf` — не выкатывались). **Прогон на устройстве нашёл 4 реальных дефекта, невидимых статикой, все исправлены:** (1) **push уходил в топик `qmdm/commands/<id>`**, а клиент подписан на `<id>` ⇒ сессия навсегда `PENDING` (теперь `publishPushMessage` + `SENT`); (2) **HMAC-фильтр отклонял WS-рукопожатие панели** при `REQUIRE_SIGNATURE=true` ⇒ **401** (браузер не может слать `X-Signature`; теперь `Upgrade: websocket` исключён — аутентификация в интерсепторе по одноразовому токену/тикету, +2 теста); (3) **лимит буфера Tomcat 8 КБ не применялся** (константа была «на бумаге»), реальный кадр 134 КБ рвал соединение ⇒ `ServletServerContainerFactoryBean` (2 МБ binary / 64 КБ text). **Итог E2E на проде:** `PENDING → ACTIVE (0 с) → кадр 67 691 байт JPEG=True → ввод → CLOSED/STOP`, **Device Owner сохранён**, регрессий нет (`Serial number`, `Logs are uploaded`, локации, MQTT). Backend **312 тестов**, Android **88**, lint 0, APK 4.46 МБ. Разбор — `activeContext.md` §0.0.75.) Ранее (2026-11-19): **G10.3 — панель удалённого управления (UI) реализована** — `api/remoteSessions.ts` (RT1–RT4), `hooks/useRemoteStream.ts` (кадры `Blob`→`createObjectURL` с отзывом предыдущего), `components/remote/**` (`RemoteControlPanel`, `RemoteSessionDialog`, `RemoteScreenView`, `remoteControlProtocol`), SSE `remote.session`; **найден реальный дефект безопасности в G10.2** (протаскивание выполнялось на устройстве как **набор тапов** — исправлено: `move` несёт обе точки, `up` — no-op); Android **88** тестов, frontend `tsc`/`eslint` чисто, `vite build` ✅. Ранее: **G10.1b — серверный WebSocket (R20) + замыкание конвейера клиента** (Registry/Handler/HandshakeInterceptor/Config, RT4-тикет; клиент `claim → wss → кадры`; 3 ошибки найдены и исправлены; **конвейер замкнут**). Ранее: **G10.2 — клиентская модель** (пакет `kz.qurity.mdm.launcher.remote`, тесты +40). Ранее: **G10.1 (backend)** — V29, R17–R19, RT1–RT3, аудит, SSE, watchdog (+38 тестов). Ранее: **G10.0 — спайк**: rate-limit `takeScreenshot` ⇒ 3 fps; `dispatchGesture()` возвращает `true` и при невыполненном жесте ⇒ проверка только callback'ом. Ранее: **техдолги №32 и №33 закрыты**. **Парка устройств НЕТ** — одно тестовое (`RF8N90KMN9J`). Ранее: **техдолги №30 и №31 закрыты** (проверка владельца пакета в `PluginApiService`; R8-оптимизации: APK 4.79 → 4.44 МБ), тесты 32/32, пилот — 0 FATAL. См. `activeContext.md` §0.0.77, техдолги №30–38.)
 Ранее (2026-11-18): **R8 включён и проверен на пилоте** ✅ — APK **8.65 → 4.79 MB**, 2 dex → 1; пилот нашёл **два реальных дефекта** (Paho MQTT — рефлексия без consumer-правил ⇒ `ExceptionInInitializerError`; Retrofit — R8 full mode вырезал `Call<T>` ⇒ `Unable to create call adapter`), оба исправлены; добавлены `lib/consumer-rules.pro`, CI-проверки. См. `activeContext.md` §0.0.64. Ранее в тот день: **установлены 9 агент-скиллов**, обновлены правила `00–04`, найден «мёртвый» конфиг R8 (правило-пустышка + `minifyEnabled false`), **Kotlin — осознанно не переводим** (§0.0.63).
 Ранее (2026-11-17): **Modern Web Guidance (Google Chrome) подключён для фронтенда** ✅ — скилл `modern-web-guidance@1.0.1` установлен в **`.agents/skills/modern-web-guidance`** (211 файлов, ~210 гайдов, Apache-2.0) установщиком `npx skills` (цель `universal: Cline, Codex, GitHub Copilot, Amp, Cursor +15`), манифест `skills-lock.json`; создано правило **`.clinerules/06-frontend-modern-web.md`** (353 строки: обязательный `search`/`retrieve`, приоритет нативных веб-стандартов вместо JS-костылей, строгая типизация React, алгоритм `legacy-scan`, синхронизация с Java DTO, безопасность, чек-лист); обновлены `00-project-rules.md` и `05-memory-bank.md`. **Препятствие:** CLI требует **Node ≥ 22**, на контуре Node 20 — обойдено портативным Node 22.23.5 в `temp/` (система не менялась). **Первый `legacy-scan frontend/src`: 10 находок в 4 гайдах**, из них функциональная — отсутствие `event.isComposing` в обработчиках Enter. См. `activeContext.md` §0.0.61.)
 
@@ -17,18 +86,20 @@
 |---|---|---|
 | Backend (REST API /api) | ✅ Работает | JWT + роли, CRUD устройств/конфигураций/приложений/групп |
 | Backend (REST /rest для Android) | ✅ Работает | Enrollment, sync, приёмы логов/**локаций**/инфо, подтверждения команд, **HMAC-SHA256 подпись**; геолокация сохраняется в `device_locations` (V22); **артефакты B3** (`/rest/artifacts/declare|upload`, `/rest/plugins/devicefiles/**`) — приём содержимого выведен из HMAC-проверки (бинарное тело), авторизация одноразовым токеном |
-| Тесты backend | ✅ Есть | **224 теста** (JUnit 5 + Mockito): подпись HMAC (валидатор + фильтр), санитизация `mainApp`/`lockMessage`, маппинг команд, **событийный слой SSE**, **аудит-сервис**, **отчёты** (CSV), **геолокация**, **настройки + обработчик ошибок + пользователи**, **compliance-оценка** (`ComplianceEvaluator`), **ретеншен логов**, **геозоны и оповещения** (`GeofenceEvaluator` 14, `GeofenceMonitorServiceTest` 11, `AlertSettingsServiceTest` 8), **артефакты B3** (`ArtifactServiceTest` 11, `LocalArtifactStorageTest` 6, `ArtifactUploadTokenServiceTest` 5, `DeviceFileServiceTest` 9), **Contract Guard** (`ApiSurfaceSnapshotTest`, `BuildInfoContractTest`) |
+| Тесты backend | ✅ Есть | **406 тестов** (JUnit 5 + Mockito): подпись HMAC (валидатор + фильтр), санитизация `mainApp`/`lockMessage`, маппинг команд, **событийный слой SSE**, **аудит-сервис**, **отчёты** (CSV), **геолокация**, **настройки + обработчик ошибок + пользователи**, **compliance-оценка** (`ComplianceEvaluator`), **ретеншен логов**, **геозоны и оповещения** (`GeofenceEvaluator` 14, `GeofenceMonitorServiceTest` 13, `GeofenceActionPolicyTest` 11, `GeofenceActionExecutorTest` 7, `AlertSettingsServiceTest` 8), **артефакты B3** (`ArtifactServiceTest` 11, `LocalArtifactStorageTest` 6, `ArtifactUploadTokenServiceTest` 5, `DeviceFileServiceTest` 9), **G10** (`RemoteSessionRegistryTest` 11, `RemoteSessionHandshakeInterceptorTest` 12, `RemoteSessionWebSocketHandlerTest` 5, `RemoteSessionServiceTest`, `RemoteSessionTokenServiceTest`, `RemoteControlPolicyTest`), **Contract Guard** (`ApiSurfaceSnapshotTest`, `BuildInfoContractTest`) |
 | CI (GitHub Actions) | ✅ Есть | `.github/workflows/ci.yml`: backend (compile + test + bootJar), frontend (`npm ci` + **typecheck:all** + lint **блокирующий** + build), android (:lib assemble + :app assemble/lintVital; полный lint — информационно) |
 | Инструменты разработки фронтенда | ✅ **Modern Web Guidance подключён (2026-11-17)** | Скилл Google Chrome `modern-web-guidance@1.0.1` в **`.agents/skills/modern-web-guidance`** (211 файлов, ~210 гайдов, Apache-2.0, установлен через `npx skills`), манифест `skills-lock.json`; правило **`.clinerules/06-frontend-modern-web.md`** обязывает `search`/`retrieve` перед UI-кодом и отдаёт приоритет нативным веб-стандартам. **Node 22.23.5 установлен системно** (`winget`, §0.0.61-бис). Находок `legacy-scan`: **10 → 2** (мёртвый CSS + IME-safe Enter + скроллбар). См. `activeContext.md` §0.0.61, §0.0.61-бис |
 | UI-модернизация панели | ✅ **Выполнена 2026-11-17 (P0/P1/P2/P5)** | **P0:** IME-safe Enter — `utils/keyboard.ts` (`onEnterSubmit` проверяет `nativeEvent.isComposing`; в `@types/react` свойства нет, только deprecated `keyCode`) в `AlertSettingsForm` и `DeviceLogs` — реальный дефект: при вводе иероглифов Enter отправлял форму недонабранным. **P1:** все **8** модалок → нативный `<dialog>` + `showModal()` (+ `hooks/useModalDialog.ts`, CSS `dialog.modal-dialog` + `::backdrop` + `overscroll-behavior: contain`): появились inert-фон, удержание фокуса, top-layer, `Esc`/back-gesture, возврат фокуса (было: 0 `role="dialog"`, 0 обработчиков `Esc`). `role`/`aria-modal`/focus-trap/`Esc`-обработчик намеренно НЕ добавлены (гайд запрещает). **P2:** стандартные `scrollbar-color`/`scrollbar-width` + WebKit-fallback под `@supports not`. **P5:** убран дубль `import './index.css'` из `App.tsx`. Условия безопасности сохранены (`closedby` не `any`; `autoFocus` на «Отмене» при удалении). Проверено: `tsc` 0, `eslint` 0, build OK. См. `activeContext.md` §0.0.61-бис |
 | Гигиена репозитория | ✅ **Исправлена 2026-11-17** | `.gitignore` **не отслеживался** — репозиторий был без защиты; широкий `*token*` **прятал рабочие исходники** (`ArtifactUploadTokenService.java` + тест, 2 файла Paho), `.ssh/id_ed25519` не игнорировался, `.claude/` дублировал `.agents/` (junction), android `/build` вместо `build/` давал 1502 артефакта. Итог: untracked 2506 → 0, два коммита (`d61ffd1`, `b83eeb0`). См. `activeContext.md` §0.0.62 |
 | Мёртвый CSS во фронтенде | ✅ **Вычищен 2026-11-17** | Удалены `styles/globals.css`, `styles/theme.css`, `App.css` — **никем не импортировались**. Попутно найдена и устранена **реальная поломка**: `animate-pulse-slow` (используется в `Login.tsx`) был определён только в мёртвом файле → анимация не работала; перенесён в `index.css` как утилита Tailwind 4. Проверено: класс в собранном CSS 3 вхождения (было 0) |
-| Блокировка устройства | ✅ Работает | Команды lock/unlock, **причина блокировки per-device** (`devices.lock_message`), идемпотентный показ экрана (без мигания и «too many start request»), динамический текст через `setDeviceOwnerLockScreenInfo` |
+| Блокировка устройства | ✅ Работает | Команды lock/unlock, **причина блокировки per-device** (`devices.lock_message`), идемпотентный показ экрана (без мигания и «too many start request»), динамический текст через `setDeviceOwnerLockScreenInfo`. **2026-11-27:** экран блокировки стал «неубиваемым окном» — lock task с `LOCK_TASK_FEATURE_NONE`, `setStatusBarDisabled` (+immersive +оверлеи-заглушки), перехват `BACK/HOME/APP_SWITCH/MENU`, кнопка UNLOCK удалена; общесистемные настройки восстанавливаются при разблокировке (`activeContext.md` §0.0.98) |
 | Сброс PIN / factory reset | ✅ Работает (Direct Boot) | `RESET_PASSWORD` (reset-token) и `WIPE_DEVICE` (`dpm.wipeData`) выполняются в locked-режиме; опасные команды ограничены `ROLE_ADMIN` + аудит-лог; подтверждение в панели (для wipe — слово `СБРОС`). **Фикс:** reset-token больше не уничтожается повторной выдачей (`initPasswordReset` идемпотентен) |
-| Киоск-политики (lock task) | ✅ Работает | Исправлена маска `setLockTaskFeatures`; блокировка клавиши Recents; поле «Основное приложение» (`mainApp`) доступно в панели |
+| Киоск-политики (lock task) | ✅ Работает | Исправлена маска `setLockTaskFeatures`; блокировка клавиши Recents; поле «Основное приложение» (`mainApp`) доступно в панели. **2026-11-27:** маска вынесена в чистую `KioskFeaturePolicy` (общая для киоска и экрана блокировки, +8 тестов) — единый источник истины, больше нет дублирования логики (`activeContext.md` §0.0.98) |
 | Панель: валидация `mainApp` | ✅ Работает | Bean-validation на DTO + `sanitizeMainApp` в сервисе; ошибки — 400 с единым форматом |
 | Backend (MQTT-публикация) | ✅ Работает | Команды через `MqttPublisher` |
-| PostgreSQL + Flyway | ✅ Работает | V1..V28 в репозитории; на проде **V25–V28 применены** (`success=true`, выкатка B3 2026-11-17, см. `activeContext.md` §0.0.58); следующий свободный номер — **V29** |
+| PostgreSQL + Flyway | ✅ Работает | V1..**V38** в репозитории; на проде **V25–V36 применены** (V29 — `remote_sessions`, G10; **V30** — `max_long_side`, техдолг №38; **V36** — метаданные фикса геолокации, `36\|36\|t`); **V37** (дерево групп) и **V38** (бэкфилл `devices.version`) — применены на стенде (`37\|37\|t`, `38\|38\|t`), на прод **не выкачены** |
+| Группы: дерево компаний и проектов | ✅ **Этап 1 (бэкенд) реализован и проверен на стенде (2026-11-29)**; Этап 2 (панель) — в работе | **V37**: индекс по родителю, уникальность имени **в пределах родителя**, `default_configuration_id`, корень `My Company` (`parent_id` + FK существовали с V1, но не использовались — схему «включать», а не переделывать). `GroupDTO` (+`parentId`/`parentName`/`path`/`subtreeDeviceCount`/`children`), `POST /api/groups/{id}/move` (**ADMIN**), мутации групп — ADMIN, у устройств — `includeDescendants` (по умолчанию `false`), enrollment по пути (`groups: "My Company/Sales Devices"`) + конфигурация узла. Чистая `GroupTreePolicy` (цикл/глубина 10/поддерево/резолв пути), тесты: policy **9** + service **7** (всего **457**). Прогон на стенде: **409** дубликат в родителе, **400** перенос в потомка, **200** перемещение, devices **0/1** по флажку подгрупп, enrollment дал группу и конфигурацию. **Попутно исправлены 2 реальных дефекта:** D10 «привязка к группе» не работала вовсе (контроллер без транзакции → `merge` с пустым `@Version`) и `devices.version = NULL` у импортированных строк ломал commit (**V38**) |
+| Удалённое управление (G10) | ✅ **Реализовано, выкачено и проверено на живом устройстве (2026-11-20)** | Полный pipeline: R17–R20 (`wss`), RT1–RT4, клиент (`kz.qurity.mdm.launcher.remote`, FGS id 114), панель (`components/remote/**`). Сквозной прогон на боевом контуре: `PENDING → ACTIVE (0 с) → 12 кадров (384×854) → ввод → CLOSED/STOP`, `framesSent=18`. Замеры после №38: кадр **36.3 КБ**, **2.39 fps**, **0.71 Мбит/с** (до — ~101 КБ / 1.97 fps / 1.65 Мбит/с). Разбор — `adr-004` §«G10.4-бис»/§«G10.4», `activeContext.md` §0.0.78/§0.0.75 |
 | Redis / RabbitMQ | ✅ Подняты | Кэш и потоки `device.commands`/`device.events` |
 | Frontend (панель) | ✅ Работает | Dashboard, устройства, конфигурации, логи, push, группы; **живое обновление через SSE** (`api/events.ts` + индикатор «Live» в `MainLayout`), polling — только страховка; **геозоны и оповещения** (`/geofences` с картой-редактором, `/alerts` с фильтрами/подтверждением); **слой геозон на карте трека устройства** (B2.5 — показываются только зоны, применимые к устройству); **`tsc` чист (0 ошибок)**, `npm run lint` — **0 проблем** (было 89), скрипт `npm run typecheck` |
 | Android-клиент | ✅ Работает | Лаунчер, киоск, конфигурации, WorkManager-задачи, MQTT; **Direct Boot** — push-канал и `reboot` работают в locked-режиме; **краш после `USER_UNLOCKED` устранён** (NPE в `LocationSender`); **NPE в `SimChangedReceiver` устранён** (проверено на живом устройстве) |
@@ -36,8 +107,11 @@
 | Удалённое логирование | ⚠️ Зависит от настройки | Требует заданного правила в конфигурации |
 | Detailed info | ✅ Реализовано | `DetailedInfoWorker` (15 мин) + ретеншен-джоб |
 | Геолокация | ✅ **Реализовано и выкачено (2026-11-14)** | Клиент выгружает ✅ → сервер сохраняет в `device_locations` (V22) ✅ (сквозная проверка на проде пройдена: `test3` шлёт точку **ровно каждые 60 с**, `saved 1`); `LocationService` (валидация + лимит пачки), `GET /api/devices/{deviceId}/locations` (+`/latest`), `LocationRetentionJob`, вкладка «Геолокация» в карточке устройства. Техдолг №19 закрыт (фикс контракта — техдолг №22). **Карта трека (D16) — выкачено на прод 2026-11-16** |
+| Трек: наглядность и разброс GPS | ✅ **Реализовано (2026-11-28)** | Линия раскрашена по скорости, стрелки направления (своё изображение — в растровом стиле нет глифов), точки с кластеризацией, круги стоянок (размер = длительность), **штриховые участки «нет данных»**; чистые функции `utils/track.ts` (выбросы, стоянки, сглаживание **по непрерывным участкам**, сегменты со скоростью/разрывом), метрики скорости/стоянок/разрывов, легенда. Пороги: 200 км/ч, 10 мин/3 км, 40 м/3 мин, 4 м. Проверено smoke-прогоном (в т.ч. вырожденные входы). **После поездки владельца (2026-11-28) найден и устранён корень «сильного разброса»:** клиент отправлял ПЕРВЫЙ фикс интервала, а им почти всегда оказывался сетевой (±100 м, измерено: средняя точность 110 м, скорость/курс пусты) — теперь `LocationFixPolicy` + `LocationSender` выбирают САМЫЙ ТОЧНЫЙ фикс интервала (Android 120/120 тестов, 6 новых); панель дополнительно масштабирует радиус стоянки по медианной точности (`accuracyScaledStopRadiusM`). **Панель выкачена на прод 2026-11-29** (дифф 1 файл, бэкап + тег `qmdm-frontend:pre_trackfe_20261129_073311`, новый бандл `index-BX3ZzpLi.js`, панель 200, аноним 401). Попутно устранён **скрытый дефект сборки**: `npm ci` на alpine не ставил `@tailwindcss/oxide-linux-x64-musl` (npm/cli#4828), это маскировал кэш слоёв buildkit — в `frontend/Dockerfile` теперь проверка нативного бинарника и обход (репозиторий + прод) |
+| Трек: привязка к дорогам (map matching) | ✅ **ВЫКАЧЕНО НА ПРОД `hmdm.qrity.kz` (2026-11-28)**; движок на проде выключен по ресурсам, APK для телефона собран и ждёт публикации | **Self-hosted OSRM** (compose-профиль `matching`, профили `car`+`foot`, городской экстракт → расширяемо до страны), эндпоинт **D16a** `GET …/locations/track/snapped`, настройки **S9/S10** (`map.matching.*`), fail-soft (`200` + `source=RAW` + `reason`), кэш LRU, метрика `qmdm.mapmatching.requests`. Панель: переключатель (по умолчанию **выключен**), профиль Авто/Пешком, подпись «привязано N из M точек». **Привязка — представление, не данные: точки в БД не меняются.** Разбор — `adr-008-track-map-matching.md`; руководство — `osrm/README.md`. **Стенд:** графы car 841 МБ / foot 1179 МБ, сквозной D16a проверен (`SNAPPED` 168/181 driving, 160/181 walking); **найден и закрыт дефект счётчика `matchedPoints`** (считал вершины линии: «692 из 181»); критерий показа — **доля привязанных точек ≥ 0.5** (уверенность OSRM занижается на плотных треках: 0.98 на 3 редких точках против 0 на реальном треке). **Прод:** выкачаны backend+frontend (26 файлов, **Flyway 35→36**, панель 200, аноним `/api` → 401, safety-теги `pre_track_20261128_165031`); **движок не ставился** (2 ядра / 1.9 ГБ ОЗУ / 6.5 ГБ диска — страновой граф дал бы OOM). Открыто: **решение по движку на проде** (городской датасет — по **Астане**, где физически телефон / отдельный сервер / ресурсы); **проверка `speed`/`bearing`** — требует движения с GPS-фиксом (на стоящем устройстве провайдер их не отдаёт); **публикация версии 5.26 в панели** для массового обновления устройств (на телефон APK уже установлен вручную по USB и проверен: `accuracy` доходит, среднее 99.9 м) |
 | Аудит действий администратора | ✅ **Реализовано (2026-11-14), расширено и выкачено (2026-11-16)** | Таблица `audit_log` (V23), `AuditService.record()` (`REQUIRES_NEW`, IP, JSONB без секретов), `GET /api/audit` (ADMIN), страница `/admin/audit`; покрыты CRUD устройств/конфигураций/групп/приложений, команды, push, подтверждения с устройства, **пользователи, настройки, версии приложений (`APPLICATION_VERSION`), загрузка/удаление файлов (`UPLOAD|DELETE`/`FILE`), очистка логов (`DELETE`/`DEVICE_LOG`), выгрузка отчётов (`EXPORT`/`REPORT`), авто-ротация логов (scope `retention`)**. Прод-проверка: в `audit_log.details` секретов **0** |
-| Compliance-политики (соответствие) | ✅ **Реализовано 2026-11-16 (не выкачено)** | Миграция **V26** (`configurations.compliance_*`, `devices.compliance_status|violations|checked_at`, индекс `idx_devices_compliance`); `ComplianceEvaluator` — чистая логика, 7 кодов нарушений (API level, GPS/Wi-Fi выключены, Bluetooth/USB включены, низкий заряд, отсутствие связи); `ComplianceService` (оценка при приёме detailed info, enrollment, смене конфигурации, `reevaluateAll`); `ComplianceEvaluationJob` (ежечасно — ловит «устаревание» offline); фильтр `?compliance=` в `GET /api/devices`; отчёт `GET /api/reports/compliance`; UI: колонка «Соответствие» + фильтр + чип в списке устройств, секция политики в форме конфигурации |
+| Compliance-политики (соответствие) | ✅ **Реализовано 2026-11-16**, расширено G9 | Миграция **V26** (`configurations.compliance_*`, `devices.compliance_status\|violations\|checked_at`, индекс `idx_devices_compliance`); `ComplianceEvaluator` — чистая логика, **10 кодов** нарушений (API level, GPS/Wi-Fi выключены, Bluetooth/USB включены, низкий заряд, отсутствие связи + **G9: `ENCRYPTION_DISABLED`, `VPN_NOT_ACTIVE`, `CERT_MISSING`**); `ComplianceService` (оценка при приёме detailed info, enrollment, смене конфигурации, отчёте безопасности, `reevaluateAll`); `ComplianceEvaluationJob` (ежечасно); фильтр `?compliance=`; отчёт `GET /api/reports/compliance`; UI: колонка «Соответствие» + фильтр + чип |
+| Политики безопасности (G9) | ✅ **Выкачено на прод и проверено на устройстве (2026-11-22)** | Миграция **V32**: `managed_certificates` (публичные CA), `configuration_certificates`, `configurations.security_*`/`vpn_*`, `devices.security_*`. Панель: `/api/certificates` (C1–C4, загрузка/удаление — **только ADMIN**, аудит `CERTIFICATE`), страница «Сертификаты», блок «Безопасность» в форме конфигурации. Контур устройств: R21 `/rest/devicesecurity/public/{number}` + раздача CA в `ServerConfig.caCertificates`. Клиент: `SecurityPolicyManager` (сверка SHA-256 → `installCaCert`, снятие отозванных `uninstallCaCert`, VPN always-on/lockdown с защитой при отсутствии пакета, отчёт). Прогон `RF8N90KMN9J`: `CA certificate installed`, отчёт `enc=ENCRYPTED caCount=1`. **Дефект №40 закрыт и доказан.** Разбор — `adr-005-security-policies.md` |
 | Версия сборки | ✅ **Реализовано 2026-11-16 (B5′.4)** | `springBoot { buildInfo() }` → `META-INF/build-info.properties` в `bootJar`; `GET /actuator/info` отдаёт **только** build-info (`management.info.defaults.enabled: false`, per-element `build.enabled: true` имеет приоритет); защита от отката — `BuildInfoContractTest` (4 теста). Требует аутентификации, nginx не проксирует |
 | Живое обновление панели (SSE) | ✅ **Выкачено на прод (2026-11-15)** | `GET /api/events/stream` (SSE, `SseEmitter`) + `POST /api/events/ticket` (одноразовый тикет, TTL 30 с); событийный слой `com.qmdm.event` (публикация **после коммита**, fan-out с фильтрацией по authority, heartbeat 25 с, лимит 5 соединений/пользователь); инвалидация кэшей React Query без перезагрузки. **Проверено локально (11 проверок) и на проде**: `SSE fan-out: location.created delivered=1` от реального `test3`, активные подписки панели, `nginx -t` ok, HMAC-строгий режим не нарушен. Откат: `qmdm-*:predeploy_20261115_071430` + `/home/hmdm/deploy_backup_20261115_071430` |
 | Отчёты (CSV) | ✅ **Реализовано (2026-11-14)** | `ReportService` + `GET /api/reports/{inventory,commands,logs-summary,audit}` (UTF-8 BOM, разделитель `;`, защита от формул Excel); страница `/reports` |
@@ -241,8 +315,17 @@
 
 ### 4.3. Данные панели (качество UI)
 
-### 4.4. Оповещения геозон (B2) — эксплуатация
+| # | Проблема | Где | Риск | Статус |
+|---|---|---|---|---|
+| 39 | **Время в панели зависит от зоны браузера администратора** (ограничение варианта B) | `frontend/src/utils/date.ts` (`parseServerDate`), `deviceStatus.getEffectiveStatus` | Средний | ✅ **Осознанно принято 2026-11-21.** Сервер отдаёт `LocalDateTime` **без зоны** («стенное» время, `TZ=Asia/Almaty`), панель читает его как локальное. Абсолютная стенка отображается верно **в любой** зоне, но «N минут назад» и статус «Онлайн» (сравнение с `Date.now()`) корректны, **только если браузер в зоне сервера**. Решение владельца: администраторы — в одной зоне с сервером. **Если появится доступ из другой зоны** — перевести контракт на абсолютный момент (`OffsetDateTime` во всех `*At`-полях) или передавать офсет сервера в API; это смена контракта (`.clinerules/03-api-contracts.md` §1.4), а не правка отображения |
 
+| # | Проблема | Где | Риск | Статус |
+|---|---|---|---|---|
+| 39 | **Время в панели зависит от зоны браузера администратора** (ограничение варианта B) | `frontend/src/utils/date.ts` (`parseServerDate`), `deviceStatus.getEffectiveStatus` | Средний | ✅ **Осознанно принято 2026-11-21.** Сервер отдаёт `LocalDateTime` **без зоны** («стенное» время, `TZ=Asia/Almaty`), панель читает его как локальное. Абсолютная стенка отображается верно **в любой** зоне, но «N минут назад» и статус «Онлайн» (сравнение с `Date.now()`) корректны, **только если браузер в зоне сервера**. Решение владельца: администраторы — в одной зоне с сервером. **Если появится доступ из другой зоны** — перевести контракт на абсолютный момент (`OffsetDateTime` во всех `*At`-полях) или передавать офсет сервера в API; это смена контракта (`.clinerules/03-api-contracts.md` §1.4), а не правка отображения |
+
+| 40 | **Отзыв CA не доходил до устройства (G9)** — удаление сертификата в панели не снимало его с устройства | `qurity-mdm-android` `helper/SecurityPolicyManager` | Средний (безопасность) | ✅ **Исправлено 2026-11-22** — найден **прогоном на `RF8N90KMN9J`**: клиент умел только `installCaCert`. Добавлен учёт установленных CA (`SharedPreferences` `mdm_security_policy/installed_ca` — публичные CA, не секрет) и снятие отозванных через `uninstallCaCert`. Разбор — `adr-005-security-policies.md` §5a |
+
+### 4.4. Оповещения геозон (B2) — эксплуатация
 | # | Проблема | Где | Риск | Статус |
 |---|---|---|---|---|
 | 26 | Новые env каналов оповещений **не добавлены в `.env`** боевого контура | корневой `.env` | Средний | ⚠️ **Задача владельцу:** при включении внешних каналов задать `QMDM_ALERT_WEBHOOK_URL`, `QMDM_ALERT_SMTP_HOST`, `QMDM_ALERT_SMTP_PORT`, `QMDM_ALERT_SMTP_USERNAME`, `QMDM_ALERT_SMTP_PASSWORD`. Отсутствие значений **не ломает** систему: каналы считаются ненастроенными (`webhookConfigured`/`emailConfigured = false`), панель показывает предупреждение, UI/SSE-журнал работают. Я `.env` не читал и не правил (`.clinerules/04-security-mdm.md` §1.1) |
@@ -282,12 +365,30 @@
 | 32 | **Выкатка APK — решено: `adb install -r`** | ✅ **Закрыто 2026-11-18 (решение владельца).** Парка нет (`techContext.md` §3.0) — обновление ставится на тестовое устройство напрямую: `adb install -r app-master-release.apk` (проверено, `Success`, Device Owner сохранён). Загрузка APK в панель и подъём `versionName`/`versionCode` (5.25/14250 → 5.26/14260) — **нужны только** для проверки автообновления через панель (`InstallUtils.areVersionsEqual`), сейчас не требуются. `mapping.txt` хранить рядом с релизом — для `retrace` стектрейсов |
 | 33 | **`PluginApiService.queryConfig()` — закрыт** | ✅ **Закрыто 2026-11-18.** Проверено, что метод **никем не используется**: в dex всех трёх приложений на устройстве (`kz.qurity.shumomer`, `kz.qurity.qinfonit`, `kz.qrity.m3`) **нет** ссылок на `IMdmApi`/`MDMService`/`QurityMDM`/`queryConfig`/`queryAppPreference` — AIDL не вызывается вообще. Решение: `queryConfig()` (без ключа) доступен **только своему процессу** (`PluginApiAccessPolicy.canCallQueryConfig`: `Binder.getCallingUid() == Process.myUid()`, т.е. включая приложения с тем же `sharedUserId`+подписью); внешним потребителям остаётся аутентифицированный `queryPrivilegedConfig(apiKey)`. AIDL-метод **не удалён** — иначе сломалась бы Binder-совместимость собранных AAR. `lib` сделан null-safe (был признанный NPE-риск) + понятное предупреждение «нужен `setApiKey()`». Тесты политики **8 → 10**, всего **32/32**; пилот: 0 FATAL, MQTT/config/логи/локации работают, Device Owner сохранён |
 | 34 | **MQTT-стек: vendored-форк Paho 1.2.0 (клиент) против 1.2.5 (backend)** | ⚠️ **Открыто 2026-11-18 (осознанно отложено).** Клиент содержит **собственный форк** `org.eclipse.paho.android.service` (16 файлов) + Maven-зависимость `org.eclipse.paho.client.mqttv3:1.2.0`; backend уже на **1.2.5**. **Бинарной несовместимости нет** — версия библиотеки не влияет на формат сообщений на проводе. Безопасность: в 1.2.0 отсутствует проверка имени хоста при TLS (**исправлено в 1.2.1+**), но клиент использует `tcp://` (без TLS) ⇒ **уязвимость неприменима**. **Триггер обязательного обновления — включение TLS (`ssl://`).** Цена апгрейда: (а) заново закрыть keep-правилом новый `ServiceLoader`-провайдер `META-INF/services/org.eclipse.paho.client.mqttv3.spi.NetworkModuleFactory`; (б) сохранить свои классы форка (`MqttAndroidConnectOptions`, `WorkerPingSender`, `PingDeathDetector` — upstream их не содержит, проверено `jar -tf`); (в) повторить прогон на устройстве (слепой апгрейд MQTT ломает push — так был найден дефект R8 с `LoggerFactory`). Полная замена форка на официальный `org.eclipse.paho.android.service` — отдельная задача. Состав форка, патчи и принципы обновления — `app/src/main/java/org/eclipse/paho/android/service/FORK-NOTES.md`; атрибуция — `NOTICE`. **Лицензии:** форк под EPL-1.0/EDL-1.0 (не Apache-2.0), `.clinerules/01-android-client.md` §1.6 |
+| 35 | **Ввод текста (`ACTION_SET_TEXT`) и фильтр `packageNames` в G10** | ✅ **Закрыт 2026-11-19 (спайк на `RF8N90KMN9J`).** Гипотеза «фильтр `android:packageNames` отсекает узлы чужих приложений → ввод текста невозможен» **опровергнута фактом**: при `packageNames="com.sec.android.app.launcher,com.android.systemui"` узел **`com.android.settings`** виден (`getRootInActiveWindow()` вернул дерево, `childCount=3`). **Расширять `packageNames` не нужно** — значит и рост объёма событий/приватностный риск не возникают. Остаток: реальный ввод текста в чужое поле не проверен (в момент замера узла в фокусе не было) — закрывается в G10.2 на тестовом поле. Данные — `adr-004` §«Спайк G10.0» |
+| 36 | **G10: платформенный rate-limit `takeScreenshot`** | ✅ **Учтён 2026-11-19 (спайк), закрыт как «известное поведение».** Подряд идущие снимки отклоняются с `errorCode=3`: без паузы проходит **1/10**, при 250 мс — 10/10, при 300 мс — стабильно 10/10. **Рабочая частота — 3 fps** (пауза ≈333 мс); `errorCode=3` трактуется как backpressure. Зафиксировано правилом `.clinerules/01-android-client.md` §2.15. **Не дефект, а ограничение платформы** — требование к реализации, а не техдолг на устранение |
+| 37 | **G10: `framesSent` пуст, если сессию остановила панель** | ✅ **Закрыт и проверен на устройстве 2026-11-20.** Сервер считает кадры сам (`RemoteSessionRegistry.framesSent`, `LongAdder` в отдельной карте — переживает отключение концов) и пишет их при закрытии (`closeInternal`/`closeByTransportLoss`/ветка `FAILED` в R19), если отчёт устройства не дошёл. Отчёт устройства имеет **приоритет**. Тесты: `RemoteSessionRegistryTest` +3, `RemoteSessionServiceTest` +3. **Прогон на проде (`RF8N90KMN9J`):** остановка с панели → `CLOSED/STOP`, `framesSent=**18**` (до правки — `NULL`). Разбор — `adr-004` §«G10.4-бис» |
+| 38 | **G10: ограничение кадра по ШИРИНЕ вместо длинной стороны** | ✅ **Закрыт, выкачен и проверен на устройстве 2026-11-20.** Введена длинная сторона: `maxLongSide` в контракте (аддитивно; `maxWidth` сохранён как legacy), downscale клиента по **длинной** стороне (`AccessibilityFrameSource`), ключ `remote.session.max.long.side` (миграция **V30** — применена на проде, `30\|30\|t`, fallback на legacy), колонка `max_long_side`. Тесты: `RemoteControlPolicyTest` (backend +1, клиент +1), `RemoteControlGatewayContractTest`. **Прогон:** кадр **384×854** (длинная сторона ровно 854, было 1850), **36.3 КБ** (было ~101 КБ), **2.39 fps**, **0.71 Мбит/с**. Измерено по JPEG SOF-маркеру (`temp/g10deploy/verify_3738.py`), не «на глаз» |
 
 ---
 
 ## 5. Что осталось сделать (roadmap)
 
 ### Ближайший горизонт
+
+- [ ] **Действия при входе/выходе из геозоны — план согласован, реализация отложена (2026-11-24).**
+      Действие на переход границы (другая конфигурация, команда, блокировка экрана, kiosk, push).
+      Политика опасных действий — «компромисс»: `ROLE_ADMIN` + флаг зоны `allowDangerousActions`
+      (default false) + гистерезис/подтверждение точками + аудит. Хранение — JSONB
+      `geofences.actions`, миграция **V35**; классификация SAFE/DANGEROUS — `GeofenceActionPolicy`;
+      исполнение — `GeofenceActionExecutor` (после коммита). **Android не меняется.** Полный план —
+      `memory-bank/plan-geofence-actions.md`, запись — `activeContext.md` §0.0.90.
+- [ ] **Bluetooth allowlist — план согласован, реализация отложена (2026-11-24).** Подключение
+      только к разрешённым устройствам: двухслойный подход (предсопряжение `createBond` +
+      `DISALLOW_CONFIG_BLUETOOTH`), TEXT-колонка `configurations.bluetooth_allowed_devices`,
+      фаза 2 — compliance (`BLUETOOTH_UNEXPECTED_DEVICE`), миграция **V34**. Полный план —
+      `memory-bank/plan-bluetooth-allowlist.md`, запись — `activeContext.md` §0.0.89.
+      **Техдолг:** `removeBond()` публично недоступен — снятие «лишних» сопряжённых только best-effort.
 
 - [x] **Доработка блокировки устройства** — закрытие LockActivity, причина блокировки per-device,
       исправление маски `setLockTaskFeatures` и блокировка Recents. Выполнено.
@@ -491,15 +592,124 @@
       таблица `audit_log` (V23), `AuditService` (REQUIRES_NEW, IP, JSONB-детали без секретов),
       `GET /api/audit` (ADMIN) + страница `/admin/audit`; покрыты CRUD устройств/конфигураций/групп/
       приложений, команды, bulk/import, push `/send`, подтверждения reset/reboot/password с устройства.
-- [ ] Ретеншен и ротация логов/телеметрии на сервере — ⚠️ в основном закрыто:
-      `DetailedInfoRetentionJob` (@Scheduled 03:30) для detailed info + `LocationRetentionJob`
-      (@Scheduled 04:00) для геолокации + ручной purge по API (`/api/device-logs/purge`).
-      **Автоматическая ротация `device_log` — реализована 2026-11-16 (B4):**
-      `DeviceLogRetentionJob` (@Scheduled 04:30) удаляет записи старше `configurations.log_retention_days`
-      (миграция **V25**, дефолт 30 дней; индекс `idx_dlog_received_at`), пишет аудит
-      `DELETE`/`DEVICE_LOG` (scope `retention`) только при фактическом удалении. **Ещё не выкачено на прод.**
-- [ ] Метрики/алерты по парку устройств — Prometheus-эндпоинт экспонируется
-      (`management.endpoints.web.exposure.include: health,info,metrics,prometheus`), но дашбордов и алертов нет.
+- [x] **План §15 доведён до конца: срок хранения refresh-токенов в «Хранение данных»** —
+      ✅ **Выкачено 2026-11-25** (тем же днём). Реализация в первом заходе была неполной: джоб и
+      ключ БД `retention.refresh.token.days` (V35) созданы, но раздел UI/DTO не обновлён — ключ был
+      «сиротой» (8 соседних сроков редактируются в панели). Завершено: `RetentionSettingsDto` +
+      `RetentionSettingsService` (чтение/запись/describe), `types/index.ts`,
+      `RetentionSettingsForm.tsx` (поле «Refresh-токены (истёкшие/отозванные)»). План → `search`/
+      `retrieve` Modern Web Guidance (`form`/`validate-input-after-interaction`) выполнен.
+      Точечная выкатка `temp/authrefreshdeploy/apply_retention.sh` (4 файла, без yml-патча, без
+      миграций): **`MD5_ALL_OK (4)`**, `bake exit=0`, backend healthy, Flyway остался **v35**;
+      прод подтверждён (класс + бандл). Тесты **397/397**, `typecheck:all` ✅, `lint` ✅.
+      Safety-теги `pre_retention_20261125_172205`, бэкап `/home/hmdm/authretention_backup_20261125_172205`.
+- [x] **Просроченный JWT: нет уведомления о перелогине, данные не отображаются** —
+      ✅ **Исправлено И ВЫКАЧЕНО на прод 2026-11-25** (§0.0.95, вариант Б). Причины: `extractUsername`
+      без `try/catch` → `ExpiredJwtException` → `/error` → **500** вместо `401`; нет
+      `AuthenticationEntryPoint`/`AccessDeniedHandler` (аноним получал 403); в `client.ts` редирект
+      на `/login` **закомментирован**; SSE бесконечно ретраил протухшим токеном; refresh-токенов не
+      было. Исправление: `JwtAuthenticationFilter` под try/catch + `JsonAuthenticationEntryPoint` (401)
+      / `JsonAccessDeniedHandler` (403); **refresh-токены** (миграция **V35** `refresh_tokens`,
+      `RefreshTokenService` с ротацией и отзывом цепочки, `POST /api/auth/refresh` + `/logout`,
+      аудит `AUTH_*`); фронт: `api/tokens.ts` (single-flight refresh), `client.ts` (401 → refresh →
+      повтор; 403 сессию не завершает), `AuthContext.sessionExpired` (уведомление + `/login`),
+      `events.ts` (без вечного ретрая). Тесты **397/397** (+16), Contract Guard — только **+2 маршрута**,
+      `typecheck`/`lint`/`build` ✅. **Прод:** `MD5_ALL_OK (26)`, **Flyway v35**, backend healthy,
+      аноним → **401** (было 403), refresh(мусор) → **401** (было 500), соседние сайты не тронуты;
+      safety-теги `pre_auth_20261125_161324`, бэкап `/home/hmdm/authrefresh_backup_20261125_161324`,
+      скрипты `temp/authrefreshdeploy/`.
+- [x] **Дефект №43 — геозона не сохранялась (400 на `PUT /api/geofences/{id}`)** — ✅ **Исправлено
+      и выкачено 2026-11-25** (§0.0.94). Причина: рукописный `isActive()` в JSONB-DTO
+      `GeofenceAction` под Lombok `@Data` давал Jackson-свойство `active`, которое писалось в JSONB,
+      но не читалось обратно; Hibernate при dirty-check (`deepCopy` = `fromString(toString(...))`)
+      отвергал его штатным Jackson (`FAIL_ON_UNKNOWN_PROPERTIES=true`) → `Could not deserialize string
+      to java type`. Исправление: `@JsonIgnore` на `isActive()` + `@JsonIgnoreProperties(ignoreUnknown=true)`
+      на классе; новый регрессионный `GeofenceActionJsonTest` (**4** теста, строгий `ObjectMapper`).
+      Тесты **381/381**. Выкатка точечная (только backend; `temp/g5deploy/apply_fix.sh`), прод
+      **bytecode- и runtime-проверен**: в `app.jar` `@JsonIgnore` на `isActive()`, round-trip на
+      прод-классах `ROUND_TRIP_OK=true`, `HAS_ACTIVE_FIELD=false`. Правило внесено в
+      `02-server-backend.md` §6a.2.7 и `03-api-contracts.md` §4.9-бис.
+- [x] **Выкатка G5 + журнал аудита на прод** — ✅ **Выполнено 2026-11-25** (§0.0.93):
+      23 файла (15 изменённых + 8 новых), `MD5_ALL_OK`, дифф без `ONLY_PROD`; `buildx bake`
+      `exit=0`; **Flyway V34 применена** (`now at version v34`); backend healthy ~50 с,
+      `/actuator/health` UP; колонки БД на месте, 2 существующие зоны работают с `actions=NULL`
+      (обратная совместимость), `/api/geofences` и `/api/audit` без токена → 403; бандл — 8/8
+      маркеров. Safety-теги `pre_g5_20261125_091030`, бэкап `/home/hmdm/g5_backup_20261125_091030`.
+      Скрипты — `temp/g5deploy/`.
+- [x] **G5 — действия при входе/выходе из геозоны** — ✅ **Реализовано 2026-11-24** (§0.0.92):
+      миграция **V34** (`geofences.actions` JSONB, `allow_dangerous_actions`,
+      `geofence_device_state.pending_inside_count`/`last_action_at`); `GeofenceAction`,
+      `GeofenceActionPolicy` (SAFE/DANGEROUS), `GeofenceActionExecutor` (afterCommit,
+      идемпотентность, аудит `GEOFENCE_ACTION`); подтверждение **N=2** точками + cooldown 5 мин;
+      опасные действия — только `ROLE_ADMIN` + флаг зоны (403/400, перепроверка при исполнении);
+      панель — `GeofenceActionsEditor`, колонка «Правила». **Клиент не меняется** (push-типы уже
+      поддерживаются) → выкатка без нового APK. Разбор — `adr-007-geofence-actions.md`,
+      `03-api-contracts.md` §4.9-бис.
+- [x] **Аудит-лог: человекочитаемые объекты и детали** — ✅ **Выполнено 2026-11-24** (§0.0.91):
+      вместо сырого `entityId` в колонке «Объект» показывается **имя** (из снимка `details.name`/
+      `username`), «Детали» — пары «метка: значение» вместо JSON, справочники id→имя для ссылок
+      (группа/конфигурация/приложение), бейдж «опасная». Backend: DELETE-точки
+      `ConfigurationController`/`GroupController`/`ApplicationController`/`GeofenceController`
+      дополнены `name` (берётся до удаления). Новый `frontend/src/utils/audit.ts`;
+      `.clinerules/03-api-contracts.md` §4.4a — правило человекочитаемости.
+- [x] **QR-развёртывание: «Не удалось настроить устройство» — ✅ ИСПРАВЛЕНО 2026-11-24 (дефект №42).**
+      Отказ происходил **до** сетевого запроса: `PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME`
+      отдавался без слэша (`kz.qurity.mdm.launcher.AdminReceiver`), AOSP
+      `StoreUtils.stringToComponentName` парсит это в `null`, `ProvisioningParams.validateFields()`
+      бросает `IllegalArgumentException`. Исправлено: flattened-форма `package/class`
+      (`flattenComponent`), страховочный `PROVISIONING_DEVICE_ADMIN_PACKAGE_NAME`,
+      тесты `DeviceQrControllerTest` **5 → 9**. Разбор — `activeContext.md` §0.0.88,
+      `systemPatterns.md` §6.3, `.clinerules/03-api-contracts.md` (D13).
+- [x] **QR-развёртывание: разбор ошибки на Redmi Go — ✅ ИСПРАВЛЕНО И ВЫКАЧЕНО НА ПРОД 2026-11-24.**
+      Найдено 4 причины: (1) **рассогласование ключей** QR-бандла — сервер клал `mdmServerUrl`, а
+      клиент читает `kz.qurity.mdm.BASE_URL`/`DEVICE_ID`; (2) QR не нёс `DEVICE_ID` (ручной ввод);
+      (3) **IMEI в конфигурации enrollment не использует** — он нужен в карточке **устройства**
+      (`findByImeiOrDeviceId`), иначе 403; (4) дефолт `PROVISIONING_DPC_PACKAGE=com.hmdm.launcher`
+      ≠ `kz.qurity.mdm.launcher` → нет APK DPC в QR. Исправлено: клиентские ключи в bundle,
+      `DEVICE_ID` в QR, **409** при отсутствии APK, дефолт пакета, отбрасывание чужого receiver-компонента.
+      `DeviceQrControllerTest` (5). Разбор — `activeContext.md` §0.0.86, `systemPatterns.md` §6.3.
+- [x] **G7 — метрики Prometheus + Grafana — ✅ РЕАЛИЗОВАНО И ВЫКАЧЕНО НА ПРОД 2026-11-24.**
+      Бизнес-метрики: `config/MdmMetrics` (счётчики: enrollment, команды, push, телеметрия,
+      артефакты, удалённые сессии) + `job/MetricsGaugeJob` (gauge раз в минуту: устройства по
+      статусам/онлайн, **размеры таблиц телеметрии** — видно работу ретеншена, активные сессии).
+      Экспорт `/actuator/prometheus` (`micrometer-registry-prometheus`). **Доступ — HTTP Basic с
+      технической ролью `MONITORING`** (отдельная `SecurityFilterChain` `@Order(1)` +
+      `security/MetricsAccessFilter`; учётные данные только из env, **fail-closed 401**,
+      constant-time; не JWT панели). **`management.endpoint.prometheus.access` удалён** — в SB
+      **3.3.11** его нет (молчаливый no-op, ложная защита). Инфраструктура — профиль `monitoring`
+      (`docker compose --profile monitoring up -d prometheus grafana`): Prometheus наружу не
+      публикуется, Grafana — `127.0.0.1:3001`; datasource + дашборд (13 панелей) провижнятся из
+      `monitoring/grafana/**`. Секреты — `.env`. **Проверки:** backend **350 тестов** (0 падений;
+      +7 `MetricsAccessFilterTest`), `docker compose config` ✅, JSON дашборда ✅. Разбор —
+      `techContext.md` §3.3c, `.clinerules/03-api-contracts.md` §7.4, `04-security-mdm.md` §3a.3.
+      **Выкатка (2026-11-24):** код G7 в образе backend (`MetricsAccessFilter`,
+      `MdmMetrics`, `BOOT-INF/lib/micrometer-registry-prometheus-1.13.13.jar`).
+      Активация мониторинга — **отдельным аддитивным шагом** (файлы с секретом контура
+      не выкатываются целиком): `qmdm.metrics` в прод-`application.yml`, env `QMDM_METRICS_*`
+      + сервисы prometheus/grafana под профилем `monitoring` в прод-`docker-compose.yml`,
+      `monitoring/**` в `/home/hmdm/qmdm`. `docker compose config` → **COMPOSE_OK**;
+      без профиля основной стек не меняется. **Запуск — по решению владельца:**
+      задать `QMDM_METRICS_USERNAME/PASSWORD` и `GRAFANA_ADMIN_PASSWORD` в `.env`,
+      затем `docker compose --profile monitoring up -d prometheus grafana`.
+- [x] **Ретеншен и ротация логов/телеметрии на сервере — ✅ ЗАКРЫТО 2026-11-22 (вариант B + новые джобы).**
+      Единый раздел «Хранение данных» (`/api/settings/retention`, S7/S8; миграция **V33**,
+      `service/RetentionSettingsService`) — все сроки в одном месте; per-config политика
+      (логи/detailed info) остаётся **переопределением**. Закрыты пробелы: **`audit_log`**
+      (365 дней, `AuditLogRetentionJob` 05:50) и **`push_history`** (90 дней,
+      `PushHistoryRetentionJob` 05:55) — раньше **не ротировались вовсе**; геолокация получила
+      **свой** срок (`retention.location.days`, ранее брала чужое поле detailed info).
+      Устройства **без конфигурации** теперь тоже чистятся (глобальные ключи `retention.*`).
+      **Каскад uploads (Ф3):** файл версии удаляется вместе с версией/приложением, только если
+      URL не используется другой версией. **Ротация Docker-логов:** `docker-compose.yml` —
+      `logging: json-file` + `max-size 10m`/`max-file 5`. Аудит удаления — `scope=retention`;
+      самоочистка `audit_log` фиксируется системной записью (`username=system`).
+      Проверки: backend **343 теста** (+4 класса ретеншена), Contract Guard +2 маршрута,
+      frontend `tsc`/`lint`/`build` ✅, V33 проверена на живой БД (транзакция+ROLLBACK).
+      **ВЫКАЧЕНО НА ПРОД 2026-11-23:** V33 применена (`33|true`), backend healthy,
+      `GET /api/settings/retention` → 200; **ротация Docker-логов** применена (6 qmdm-сервисов,
+      `json-file max-size=10m max-file=5`, соседи не тронуты). §0.0.84-бис.
+      **Осталось:** Grafana-дашборды — отдельная задача (G7).
+- [x] **G7 — метрики/дашборды по парку — ✅ РЕАЛИЗОВАНО 2026-11-23** (см. выше: Prometheus + Grafana, профиль `monitoring`).
       **Версия сборки доступна:** `GET /actuator/info` (build-info, B5′.4) — требует аутентификации, nginx не проксирует.
 - [x] **B1.1 — compliance-политики (Спринт B):** миграция **V26**, `ComplianceEvaluator`
       (7 кодов нарушений), `ComplianceService`, `ComplianceEvaluationJob` (ежечасно),
@@ -599,14 +809,81 @@
       APK. Без `WRITE_SECURE_SETTINGS` приложение не падает — `ensureEnabled` возвращает
       `false`, пишется `WARN`, `MainActivity` показывает диалог ручного включения;
       `listFiles`/`pullFile` работают и без сервиса.
-- [ ] **G10 — удалённое управление (remote control):** **свой агент** на новых технологиях
+- [x] **G10 — удалённое управление (remote control): ✅ ЗАВЕРШЕНО, ВЫКАЧЕНО И ПРОВЕРЕНО
+      НА ЖИВОМ УСТРОЙСТВЕ (2026-11-20).** **Свой агент** на новых технологиях
       (aPuppet-код **не копируем**: LICENSE отсутствует, `github.com/h-mdm/apuppet-android` снят,
-      `apuppet.org` перешёл к Perforce Puppet). Выполнять **после приёмки B3**. Нужен ADR по
-      транспорту (WebRTC/Janus либо свой MJPEG-контур) и хосту/портам.
-- [ ] Спринт B (P1 из `competitive-analysis.md`) — **осталось:** G10 (remote control),
-      G13 (аналитика таймсерий). **Выполнены:** B3.1–B3.4 (remote support: сервер + Android +
+      `apuppet.org` перешёл к Perforce Puppet). Выполнено **после приёмки B3**.
+      ✅ **Проектирование завершено 2026-11-19** — **ADR-004** принят
+      (`memory-bank/adr-004-remote-control-transport.md`): транспорт **WebSocket `wss://`**
+      через существующий nginx (порт не добавляется), кадры **JPEG** из
+      `AccessibilityService.takeScreenshot()`; инъекция — `dispatchGesture` + `ACTION_SET_TEXT`
+      (`INJECT_EVENTS` невозможен: `signature|privileged`); агент — **в лаунчере**
+      (`kz.qurity.mdm.launcher.remote`), сессия живёт в **`RemoteControlService`** (FGS,
+      `NOTIFICATION_ID = 114`) с TTL, heartbeat, watchdog и обязательным индикатором.
+      Отклонены: **WebRTC/Janus** (`MediaProjection` требует диалога согласия у экрана —
+      для безлюдного киоска неприменимо), **MQTT-WS** (контур устройств, ADR-002),
+      **отдельный APK** (второй контур R8/CI), **сессия внутри accessibility-сервиса**
+      (смешение вечного сервиса с короткой сессией). Правило §1.1 `01-android-client.md`
+      уточнено (1.1.1 фон / 1.1.2 существующие сервисы / 1.1.3 интерактивная сессия) —
+      запрет **скрытого** фона сохранён. Контракт помечен в `03-api-contracts.md` §4.10.
+      ✅ **Спайк G10.0 ВЫПОЛНЕН 2026-11-19 на `RF8N90KMN9J`** (временный прибор в
+      `CheckForegroundAppAccessibilityService`, после замеров удалён): **480p JPEG q60 =
+      113–153 мс, 24.8–36.5 КБ, ≈0.6–0.9 Мбит/с при 3 fps**; **платформенный rate-limit**
+      `takeScreenshot` (без паузы 1/10, 250 мс — 10/10, 300 мс — стабильно) ⇒ рабочая частота
+      **3 fps**, `errorCode=3` = backpressure; **A/B-доказательство по жестам**: без
+      `canPerformGestures` `dispatchGesture()` вернул `true`, но callback НЕ пришёл (жест не
+      выполнен), с атрибутом — `completed=true`; **узлы чужого приложения доступны** при
+      существующем `packageNames`-фильтре. Добавлен `canPerformGestures="true"`
+      (release APK 4.44 МБ, тесты 32/32, Device Owner сохранён, MQTT/config/логи работают).
+      Техдолг **№35 закрыт**, **№36** (rate-limit) учтён.
+      ✅ **G10.1 (серверная часть) РЕАЛИЗОВАНА 2026-11-19:** миграция **V29**
+      (`remote_sessions` + 4 ключа настроек), модель/репозиторий, DTO `dto/remote/`,
+      **`RemoteControlPolicy`** (чистые функции), `RemoteSessionTokenService` (одноразовый
+      токен, в БД только SHA-256), `RemoteSessionService` (guard'ы: 409/403/404),
+      `RemoteSessionController` (RT1–RT3), контур устройств **R17–R19**
+      (`claim`/`config`/`close`), команды `START|STOP_REMOTE_CONTROL` + push-маппинг,
+      аудит `REMOTE_SESSION`, SSE `remote.session`, `RemoteSessionWatchdogJob`
+      (TTL каждую минуту + ретеншен 30 дней), правила `SecurityConfig` **выше** общих
+      `/api/devices/**`. **Тесты: 282 (было 244) → +38** (политика 15, сервис 16, токены 7),
+      **0 падений**; Contract Guard — дифф **только 6 добавлений**, удалений нет;
+      **V29 проверена на живой БД** (транзакция + ROLLBACK: `TABLES=1`, `KEYS=4`).
+      **Найдено и исправлено 2 дефекта в собственном коде:** NPE от `Map.of` с null-значением
+      (заменено на `LinkedHashMap`) и **порядок правил в `SecurityConfig`** — общие
+      `/api/devices/**` перекрывали новое правило (Spring применяет первое совпавшее).
+      ✅ **G10.1b + G10.2 + G10.3 + G10.4 РЕАЛИЗОВАНЫ И ВЫКАЧЕНЫ НА ПРОД (2026-11-19/20):**
+      серверный WS-контур **R20**, клиент `kz.qurity.mdm.launcher.remote` (+ FGS `RemoteControlService`),
+      панель (`components/remote/**`), итоговая документация (ADR-004 §«G10.4»). Прогон на живом
+      устройстве нашёл **4 реальных дефекта** (push-топик, HMAC на `wss`, «мёртвый» лимит Tomcat 8 КБ,
+      потреблённый тикет) — все исправлены. **Итог E2E:** `PENDING → ACTIVE (0 с) → кадр 67 691 Б JPEG
+      → ввод → CLOSED/STOP`, Device Owner сохранён; backend **319** / Android **89** тестов, APK 4.46 МБ.
+      Замеры боевого прогона: кадр **~101 КБ**, **1.97 fps**, **1.65 Мбит/с**. **Техдолги №37/№38 закрыты,
+      ВЫКАЧЕНЫ НА ПРОД И ПРОВЕРЕНЫ НА УСТРОЙСТВЕ (2026-11-20):** V30 применена (`30|30|t`),
+      кадр **384×854** / **36.3 КБ** / **2.39 fps** / **0.71 Мбит/с**, `framesSent=18` при остановке
+      с панели, устройство **0 FATAL**.
+      Разбор — `activeContext.md` §0.0.78/§0.0.77/§0.0.76, `adr-004` §«G10.4-бис»/§«G10.4».
+- [x] **G13 — аналитика таймсерий устройств — ✅ РЕАЛИЗОВАНО И ВЫКАЧЕНО НА ПРОД 2026-11-24.**
+      `GET /api/stats/timeseries?range=24h|7d|30d|90d` (`stats:read`), `TimeseriesService`
+      (непрерывный ряд, пустые бакеты = 0), native-агрегаты `date_trunc`+`to_char` по
+      **стеночным** колонкам (`device_log.received_at`, `commands.created_at`,
+      `devices.enrolled_at`); панель — страница «Аналитика» + `ActivityTimeseriesChart`
+      (2 оси), SSE-инвалидация `['timeseries']`; **новых миграций/индексов не требуется**.
+      Тесты `TimeseriesServiceTest` (7). Разбор — `activeContext.md` §0.0.87,
+      `03-api-contracts.md` §4.5. **Выкатка (2026-11-24):** 37 файлов, `MD5_ALL_OK`,
+      `only_prod=0` (откатов нет), safety-теги `pre_g13_20261124_080051`, backend
+      `BUILD SUCCESSFUL in 10m 3s` / frontend `built in 4m 46s`, backend **healthy**;
+      **прод-проверка:** `7d` → `interval=DAY`, logs 4096 / commands 3 / enrollments 1;
+      `24h` → `interval=HOUR` (24 точки); `42y` → откат к `7d`.
+- [x] Спринт B (P1 из `competitive-analysis.md`) — **закрыт:** G13 (аналитика таймсерий) выкачен на прод 2026-11-24.
+      **Выполнены:** B3.1–B3.4 (remote support: сервер + Android +
       панель, приёмка на `test3` — §0.0.58/§0.0.59), B1.1 (compliance), B4 (ретеншен логов),
-      B5′ (версионирование/Contract Guard), B2 + B2.5 (геозоны с оповещениями).
+      B5′ (версионирование/Contract Guard), B2 + B2.5 (геозоны с оповещениями),
+      **G10 — удалённое управление (см. выше)**.
+- [x] **G9 — Certificate / VPN / encryption policy (Спринт C, P2)** — ✅ **Реализовано 2026-11-22**
+      (всё три, решением владельца): миграция **V32**, `/api/certificates` (C1–C4), R21
+      `/rest/devicesecurity/public/{number}`, раздача CA в `ServerConfig.caCertificates`,
+      клиент `SecurityPolicyManager`, compliance +3 кода, UI (страница «Сертификаты» + блок
+      «Безопасность» в форме конфигурации). См. `adr-005-security-policies.md`, `activeContext.md` §0.0.81.
+      **Осталось:** прогон на устройстве и выкатка.
 - [ ] Multi-tenant режим (если потребуется).
 
 ---

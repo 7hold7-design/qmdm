@@ -52,9 +52,36 @@
 | Стили | Tailwind CSS 4 |
 | Формы | react-hook-form + zod |
 | Графики | recharts |
-| Карты | **Leaflet 1.9.4** (BSD-2-Clause) + тонкая собственная обёртка `components/map/` — растровые тайлы (`{z}/{x}/{y}.png`); `react-leaflet` **не используется** (лицензия Hippocratic-2.1), `maplibre-gl` — избыточен. **Источник тайлов задаётся в UI** (раздел «Настройки» → `GET`/`PUT /api/settings/map`, БД `app_settings`); по умолчанию — внешний `https://tile.openstreetmap.org/{z}/{x}/{y}.png`. Ранее задавался build-arg `VITE_MAP_TILES_URL` (требовал пересборки) — подход упразднён. **Геозоны:** редактор `/geofences` (`components/geofence/GeofenceMapEditor.tsx`, клик = центр или вершина) и слой зон на карте трека устройства (`LocationMap.zones`, отдельная Leaflet-панель ниже трека — у `LayerGroup` опция `pane` дочерним слоям **не** наследуется). Отбор зон для устройства — чистые функции `utils/geofence.ts` (зеркалит серверный `GeofenceService.findApplicable`) |
+| Карты | **MapLibre GL JS v5** (BSD-3-Clause) + тонкая собственная обёртка `components/map/` — **растровые и векторные** тайлы. Растровый режим (`kind = RASTER`, внешний OSM по умолчанию) собирает синтетический стиль на клиенте (`buildRasterStyle` в `config/map.ts`); векторный (`kind = VECTOR`) загружает `style.json` (TileServer GL) — чётче при любом зуме, меньше трафика, плавный зум. `react-leaflet` **не используется** (лицензия Hippocratic-2.1); **Leaflet удалён (2026-11-22)** — прежняя запись «`maplibre-gl` избыточен» отменена вместе с появлением векторных тайлов. WebGL: v5 использует **dual-stack контекста** (`webgl2` → `webgl`, проверено в `dist/maplibre-gl.js`), поэтому работает и на РМ без WebGL2; при полном отсутствии WebGL показывается понятное сообщение вместо пустого блока (`utils/webgl.ts`). Движок грузится **динамически** (`React.lazy` в `DeviceTrackPanel`/`GeofenceFormModal`) — на остальные страницы не попадает. **Источник карты задаётся в UI** (раздел «Настройки» → `GET`/`PUT /api/settings/map`, БД `app_settings`, ключи `map.style.kind`/`map.style.url` — миграция **V31**); по умолчанию — внешний `https://tile.openstreetmap.org/{z}/{x}/{y}.png`. **Геозоны:** редактор `/geofences` (`components/geofence/GeofenceMapEditor.tsx`, клик = центр или вершина) и слой зон на карте трека (`LocationMap.zones`). В MapLibre нет «круга в метрах», поэтому радиус разворачивается в геодезический полигон чистой функцией `circleToPolygon` (`utils/geo.ts`); порядок координат — **GeoJSON `[lng, lat]`** (в Leaflet было `[lat, lng]`, функция `toLngLats`). Отбор зон для устройства — чистые функции `utils/geofence.ts` (зеркалит серверный `GeofenceService.findApplicable`) |
+| Привязка трека к дорогам | **OSRM** (self-hosted, `ghcr.io/project-osrm/osrm-backend`): вместо отправки координат внешнему сервису — свой движок в `docker-compose.yml` (compose-профиль `matching`: `osrm-car` → `--profile driving`, `osrm-foot` → `--profile walking`, подготовка — `osrm-prepare` через `osrm/prepare/prepare.sh`, MLD: `extract → partition → customize`). Порты наружу **не публикуются**, доступ только из backend по `qmdm-network`; адреса — только env (`QMDM_OSRM_CAR_URL`/`QMDM_OSRM_FOOT_URL`). Backend: `service/matching/**` (дедупликация `timestamps`, чанкование с перехлёстом, `gaps=split`, скорость из аннотаций), эндпоинт **D16a** `GET /api/devices/{deviceId}/locations/track/snapped`, настройки **S9/S10** (`app_settings`: `map.matching.*`), кэш LRU 128/TTL 5 мин, метрика `qmdm.mapmatching.requests`. Панель: переключатель «Привязать к дорогам» (по умолчанию **выключен**), профиль Авто/Пешком, подпись `source=RAW`+`reason` вместо 5xx. Данные OSRM (`osrm/data/**`, `*.osm.pbf`, `*.osrm*`) — в `.gitignore`; руководство — `osrm/README.md`, решения — `adr-008-track-map-matching.md` |
 | Уведомления | react-hot-toast |
 | Раздача | nginx (контейнер `qmdm-frontend`) |
+
+### 1.4. Даты и часовой пояс — инвариант «одной зоны»
+
+> **Контракт формата дат — `.clinerules/03-api-contracts.md` §1.4** (пункт 5).
+> Здесь — практическая часть: где что лежит и почему.
+
+| Что | Факт |
+|---|---|
+| Зона контура | **`TZ=Asia/Almaty`** — задаётся в `.env` (`TZ=...`), дефолт прописан в `docker-compose.yml` у сервисов `backend` и `postgres` (`TZ` + `PGTZ`) |
+| Почему дефолт в compose | без него контейнеры оставались в **UTC** (зависит от хоста) — локальный стенд расходился с продом; дефект найден 2026-11-21 (`docker exec … date` → UTC, `TZ=[]`) |
+| `tzdata` | устанавливается в `backend/Dockerfile` (`apk add --no-cache tzdata`): без файла зоны JVM **молча игнорирует** `TZ` |
+| Колонки времени | `TIMESTAMP WITHOUT TIME ZONE` → `LocalDateTime` (модели через `LocalDateTime.now()` / `@CreationTimestamp`) |
+| Исключение | `audit_log.created_at` и `device_locations.received_at` — `TIMESTAMPTZ` → `OffsetDateTime` (абсолютный момент с офсетом) |
+| Панель | `frontend/src/utils/date.ts`: `parseServerDate` (строка без зоны → **локальное** время) и `toServerLocalIso` (обратно, для исходящих `LocalDateTime`-параметров) |
+| Трек геолокации | `frontend/src/api/locations.ts` шлёт `toISOString()` — сервер принимает `OffsetDateTime`, это **корректно** |
+
+**Что это значит на практике.** Время в JSON вида `2026-11-20T19:25:23` (без `Z`) — это
+«настенное» время сервера. Панель НЕ должна добавлять `Z` (иначе время уезжает на разницу
+зон), и должна отправлять фильтры периодов в том же «стенном» виде. Парсер и сериализатор —
+в `utils/date.ts`, дублировать эту логику в компонентах нельзя.
+
+**Ограничение.** «Относительное» время (`formatDistanceToNow`, статус «Онлайн» через
+`getEffectiveStatus`) сравнивает серверное время с `Date.now()` браузера. Корректно, только
+если браузер администратора — **в зоне сервера**. Если панель используется из другой зоны —
+нужен иной подход (сервер должен отдавать абсолютный момент), решение фиксируется в
+`.clinerules/03-api-contracts.md` даже если это меняет контракт.
 
 ## 2. Окружение разработки
 
@@ -444,6 +471,191 @@ adb shell pm grant kz.qurity.mdm.launcher android.permission.WRITE_SECURE_SETTIN
 - признаки работоспособного сервиса:
   `adb shell dumpsys accessibility | findstr /C:"capabilities"` → `isDefault=true`,
   `capabilities=129` (128 = `CAN_TAKE_SCREENSHOT`, 1 = `CAN_RETRIEVE_WINDOW_CONTENT`).
+  **Актуальное состояние после G10.0 (2026-11-19):** `dumpsys accessibility` →
+  `capabilities=161` (было `129`; **разница `+32` = `CAN_PERFORM_GESTURES`**),
+  `canTakeScreenshot=true`, `canPerformGestures=true`, `canRetrieveWindowContent=true`.
+  Проверять факт применения атрибутов **по `dumpsys`**, а не по XML.
+
+**Замеры G10.0 на `RF8N90KMN9J` (2026-11-19, API 31, 1080×2400) — исходные данные для сессии:**
+
+| Метрика | Значение |
+|---|---|
+| `takeScreenshot` 480p → JPEG q60 | **113–153 мс**, кадр **24.8–36.5 КБ** |
+| FPS (цикл) | **6.5–8.8**, но платформа ограничивает: 300 мс → 10/10, без паузы → 1/10 |
+| Трафик при 3 fps | **≈ 0.6–0.9 Мбит/с** |
+| `dispatchGesture` без атрибута | `true`, но callback НЕ пришёл → **жест не выполнен** |
+| `dispatchGesture` с атрибутом | `completed=true` → жест выполнен |
+| Узлы чужого приложения при `packageNames`-фильтре | **доступны** (`com.android.settings`) |
+
+> Полные данные и разбор — `memory-bank/adr-004-remote-control-transport.md` §«Спайк G10.0».
+
+**Замеры БОЕВОГО прогона G10 (2026-11-20, `RF8N90KMN9J` = `test3`, прод `hmdm.qrity.kz`) —
+цифры, которые следует использовать как рабочие, а не спайковые:**
+
+| Метрика | Спайк (план) | Боевой прогон G10.4 | **После №38 (этот прогон)** |
+|---|---|---|---|
+| Размер кадра | 24.8–36.5 КБ (480p **ландшафт**) | ~101 КБ (портретный 854×1850) | **36.3 КБ (384×854)** |
+| Фактический fps | ориентир 3 | 1.97 | **2.39** |
+| Интервал кадров | 300 мс (лимит платформы) | avg **528** мс (min 54 / max 1053) | avg **456** мс (max 500) |
+| Трафик | 0.6–0.9 Мбит/с | **1.65 Мбит/с** | **0.71 Мбит/с** |
+| Кадров за окно | — | 24 / 12.16 с | 12 / 5.0 с |
+
+**Разбор расхождений.** `max-width` ограничивал **только ширину** ⇒ портретный экран давал в
+~3.9 раза больше пикселей; стоимость `takeScreenshot+encode+send` добавляется **до** паузы
+`frameIntervalMs()`. **Исправлено (техдолг №38 ЗАКРЫТ И ПРОВЕРЕН 2026-11-20):** ограничение кадра
+перенесено на **длинную** сторону (`maxLongSide`, ключ `remote.session.max.long.side`,
+миграция **V30** — применена на проде, `30|30|t`); прогон `RF8N90KMN9J` дал кадр
+**384×854** (длинная сторона ровно 854 вместо 1850), **36.3 КБ**, **2.39 fps**, **0.71 Мбит/с**.
+Второй дефект прогона — **техдолг №37 (закрыт и проверен)**: `framesSent` при остановке сессии
+с панели заполняет серверный счётчик (`RemoteSessionRegistry`, `LongAdder`) — прогон дал
+`framesSent=18` (было `NULL`).
+Полный разбор — `adr-004` §«G10.4-бис», `activeContext.md` §0.0.78.
+Инструменты: `temp/g10deploy/verify_3738.py` (SOF-маркеры + `framesSent`),
+`temp/g10deploy/measure_prod.py`.
+
+> **Важно про `wss` на проде (иначе не заработает):** `REQUIRE_SIGNATURE=true` +
+> дефолтный лимит Tomcat 8 КБ рвали сессию. Обязательны: исключение `Upgrade: websocket`
+> из HMAC-проверки и `ServletServerContainerFactoryBean` (2 МБ binary / 64 КБ text).
+
+### 3.3a. Политики безопасности (G9, 2026-11-22)
+**Что добавлено.** CA-сертификаты (из панели), шифрование/парольная политика, VPN
+(always-on/lockdown). Миграция **V32**, контракты — `.clinerules/03-api-contracts.md` §4.11,
+разбор решений — `memory-bank/adr-005-security-policies.md`.
+
+| Что | Где |
+|---|---|
+| Реестр публичных CA | `managed_certificates` + `configuration_certificates` (M2M) |
+| Панель | `/api/certificates` (C1–C4; POST/DELETE — только `ROLE_ADMIN`), страница `/admin/certificates` |
+| Устройство (раздача CA) | `ServerConfig.caCertificates[]` (PEM + sha256) |
+| Устройство (отчёт) | `POST /rest/devicesecurity/public/{number}` (R21) |
+| Клиент | `helper/SecurityPolicyManager` (из `ConfigUpdater.updatePolicies()`) |
+
+**Инварианты (обязательны к соблюдению):**
+
+1. **Только публичные CA.** Содержимое с `PRIVATE KEY` отвергается сервером (400). Приватные
+   ключи и пароли VPN через панель **не передаются никогда** (`04-security-mdm.md` §1, §4).
+2. **Хеш сертификата — от нормализованной PEM-строки** (не DER): устройство получает PEM и
+   сверяет тот же SHA-256 перед `installCaCert`. Несовпадение → сертификат **не** устанавливается.
+3. **`requireEncryption` — требование, а не «включение».** На FBE (Android 7+)
+   `setStorageEncryption` — no-op; статус приходит отчётом и проверяется compliance.
+4. **VPN lockdown — только при установленном VPN-пакете** (`isPackageInstalled`), иначе трафик
+   блокируется без VPN и устройство теряет связь. В UI — предупреждение + подтверждение (§3).
+5. **API-guard'ы при `minSdk 16`:** `installCaCert` ≥ 21, `setAlwaysOnVpnPackage` ≥ 24 —
+   управляемая деградация с записью в лог, без падения.
+
+
+**Важно про `adb` в этой среде (проверено 2026-11-19):** `adb` **не в `PATH`**.
+Полный путь (он же в `local.properties` → `sdk.dir`):
+
+```powershell
+$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"   # C:\Users\<user>\AppData\Local\Android\Sdk\platform-tools\adb.exe
+& $adb devices -l
+```
+
+**Две «грабли» работы с `adb` в этом окружении:**
+1. **Первый запуск `adb` (старт демона) не возвращает управление** в терминал Cline —
+   команда выглядит «зависшей». Обход: запускать через `Start-Process ... -RedirectStandardOutput`.
+2. **Пустой `adb devices` ≠ сломанный стенд** — это значит «устройство не подключено».
+   Сначала проверить `& $adb devices -l`, и только потом строить планы по прогону.
+### 3.3b. Ретеншен (ротация) телеметрии и журналов — 2026-11-22
+
+**Единый раздел «Хранение данных»** в панели (`/api/settings/retention`, S7/S8) управляет
+сроками ротации. Значения — в `app_settings` (миграция **V33**), применяются ежедневными
+джобами без пересборки/перезапуска. Полный контракт — `.clinerules/03-api-contracts.md` §4.8b.
+
+| Джоб (`job/`) | UTC | Источник срока | Таблица |
+|---|---|---|---|
+| `DetailedInfoRetentionJob` | 03:30 | per-config `detailed_info_retention_days` (приоритет) + `retention.detailed.info.days` (по умолчанию) | `device_detailed_info` |
+| `LocationRetentionJob` | 04:00 | `retention.location.days` | `device_locations` |
+| `DeviceLogRetentionJob` | 04:30 | per-config `log_retention_days` (приоритет) + `retention.device.log.days` | `device_log` |
+| `AlertRetentionJob` | 05:00 | `alerts.retention.days` | `alerts` |
+| `ArtifactRetentionJob` | 05:30 | `artifacts.retention.days` + `listing-retention-days` | `device_artifacts`, `device_file_listings` |
+| `RemoteSessionWatchdogJob` | 15с / 05:45 | `remote.session.retention.days` | добивание TTL + `remote_sessions` |
+| `AuditLogRetentionJob` (**новый**) | 05:50 | `retention.audit.log.days` (365) | `audit_log` |
+| `PushHistoryRetentionJob` (**новый**) | 05:55 | `retention.push.history.days` (90) | `push_history` |
+
+**Инварианты (обязательны к сохранению):**
+
+1. **`0` = «не удалять автоматически»** (безопасный дефолт: лучше не удалить, чем удалить лишнее).
+2. **Тип cutoff = тип колонки:** `OffsetDateTime` (UTC-офсет) для `TIMESTAMPTZ` (`audit_log.created_at`,
+   `device_locations.received_at`); `LocalDateTime` («стенка») для `TIMESTAMP` (`push_history.created_at`,
+   `device_log.received_at`, `device_detailed_info.ts`). Иначе сравнение сдвинется на разницу зон.
+3. **Аудит удаления** — `scope=retention`, только при фактическом удалении; содержимого нет.
+   **Факт самоочистки `audit_log` пишется одной системной записью** (`username=system`,
+   `action=DELETE`, `entityType=AUDIT_LOG`) — журнал «очистка журнала» остаётся видимым.
+4. **Устройства без конфигурации** теперь тоже чистятся — по глобальным ключам `retention.*`
+   (закрыт пробел «нет конфигурации → нет политики»).
+5. **Uploads** (`/app/uploads`) отдельного срока **не имеют** — файл версии удаляется каскадом
+   с версией/приложением, **только если URL не используется другой версией** (`existsByUrl`).
+6. **Ротация Docker-логов обязательна:** в `docker-compose.yml` — `logging: json-file`,
+   `max-size: 10m`, `max-file: 5` (якорь `x-logging`). Без лимита json-file растёт до заполнения диска.
+   **Статус на проде (2026-11-23): применено** — 6 qmdm-сервисов имеют `max-size=10m max-file=5`.
+   ⚠️ Прод-`docker-compose.yml` **отличается** от репозитория (обслуживает 3 домена) — править
+   **точечно на сервере**, пересоздавать только qmdm-сервисы (`up -d --no-build --no-deps <svc>`).
+
+### 3.3c. Мониторинг: метрики Prometheus + Grafana (G7) — 2026-11-23
+
+**Где метрики.** Backend экспонирует `/actuator/prometheus` (`micrometer-registry-prometheus`).
+Дополнительно к стандартным JVM/HTTP/DB-метрикам есть **бизнес-метрики** (дашборд про «парк
+устройств» без них был бы пустым):
+
+| Источник | Метрики |
+|---|---|
+| `config/MdmMetrics` (счётчики, low-cardinality) | `qmdm_enrollments_total`, `qmdm_commands_sent_total{type}`, `qmdm_commands_status_total{status}`, `qmdm_push_sent_total{messageType}`, `qmdm_telemetry_logs_total`, `qmdm_telemetry_locations_total`, `qmdm_telemetry_detailed_info_total`, `qmdm_artifacts_declared_total{kind}`, `qmdm_artifacts_status_total{status}`, `qmdm_remote_sessions_requested_total`, `qmdm_remote_sessions_closed_total{reason}` |
+| `job/MetricsGaugeJob` (gauge, раз в минуту) | `qmdm_devices_total{status}`, `qmdm_devices_online`, `qmdm_telemetry_table_bytes{table}`, `qmdm_remote_sessions_active` |
+
+> **Кардинальность — инвариант:** в метки идут только низкокардинальные значения (тип, статус,
+> вид). Идентификаторы устройств/приложений в метки **не попадают**, иначе число временных
+> рядов растёт вместе с парком. Секретов в метриках нет (`04-security-mdm.md` §7).
+
+> **`qmdm_telemetry_table_bytes`** — единственная метрика, по которой видно **работу ретеншена**
+> (§3.3b): рост днём и ночное падение после джобов. Без неё «ротация включена, но не работает»
+> осталось бы незамеченным до заполнения диска.
+
+**Доступ — HTTP Basic, техническая роль MONITORING (не роль панели).** Эндпоинт защищён
+отдельной `SecurityFilterChain` (`@Order(1)`, `securityMatcher("/actuator/prometheus")`) +
+`security/MetricsAccessFilter`:
+
+1. **Без JWT панели.** Prometheus не умеет токен панели, а учётная запись мониторинга не должна
+   давать доступ к панели — поэтому проверка Basic локальна для эндпоинта и **не попадает** в
+   общий `AuthenticationManager` (`04-security-mdm.md` §6.3).
+2. **Fail-closed.** `qmdm.metrics.username/password` (только из env) пусты → **401**, а не
+   «открыто всем».
+3. **Constant-time** сравнение (`MessageDigest.isEqual`), роль `ROLE_MONITORING` ≠ `ROLE_ADMIN`.
+4. **Наружу не публикуется:** nginx `/actuator/**` не проксирует.
+
+> ⚠️ **`management.endpoint.prometheus.access` НЕ ИСПОЛЬЗОВАТЬ** — в Spring Boot **3.3.11** такого
+> свойства нет (тип `Access` появился в 3.4); оно молча игнорируется и **создаёт ложное
+> впечатление защиты**. Проверено `javap` по `spring-boot-actuator-3.3.11.jar` — класса нет.
+
+**Инфраструктура (профиль `monitoring`, отдельно от основного стека):**
+
+```powershell
+# Обычный запуск мониторинг НЕ тянет (профиль нужен, т.к. на проде диск ~86% занят):
+docker compose --profile monitoring up -d prometheus grafana
+```
+
+| Сервис | Образ | Публикация | Данные |
+|---|---|---|---|
+| `prometheus` | `prom/prometheus:v2.55.1` | **нет** (`ports` отсутствует — с хоста недоступен) | `prometheus_data`, ретеншен 15d |
+| `grafana` | `grafana/grafana:11.3.0` | **`127.0.0.1:3001`** (только localhost — доступ через SSH-туннель) | `grafana_data`, provisioning из репозитория |
+
+- Prometheus скрейпит `backend:8080` **изнутри docker-сети**; учётные данные подставляет
+  `prometheus.yml` через `${QMDM_METRICS_USERNAME}`/`${QMDM_METRICS_PASSWORD}` (env-подстановка
+  в конфиге Prometheus с 2.24).
+- Grafana: datasource и дашборд **провижнятся из репозитория** (`monitoring/grafana/**`), ручная
+  настройка не нужна → воспроизводимо. Анонимный доступ и регистрация выключены (`GF_AUTH_ANONYMOUS_ENABLED=false`).
+- Дашборд — `monitoring/grafana/dashboards/qmdm-overview.json` (13 панелей: доступность, статусы
+  и онлайн устройств, enrollment, команды, push, телеметрия, удалённые сессии, размеры таблиц,
+  p95/p99 и 5xx, heap).
+- Метки контура: `application`/`env` несут сами метрики (`management.metrics.tags`), в
+  `prometheus.yml` их дублировать нельзя (иначе Prometheus переименует в `exported_*`).
+
+**Секреты (04-security-mdm.md §4):** `QMDM_METRICS_PASSWORD`, `GRAFANA_ADMIN_PASSWORD` — только
+`.env`; в репозитории/`application.yml`/compose дефолтов нет (пусто = закрыто/не поднимется).
+
+
+
 
 ### 3.4. Frontend
 
@@ -546,6 +758,8 @@ Backend читает параметры из `application.yml` с подстан
 - `activeContext.md` — текущий фокус работ.
 - `progress.md` — состояние работ и техдолг.
 - `.clinerules/04-security-mdm.md` — обязательные правила безопасности.
+- `adr-001-no-room.md`, `adr-002-live-updates-sse.md`, `adr-003-api-versioning.md`,
+  **`adr-004-remote-control-transport.md`** (G10: транспорт/захват/инъекция) — принятые решения.
 
 ## 7. Агент-скиллы (`.agents/skills/**`)
 

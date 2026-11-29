@@ -187,7 +187,7 @@ $env:PATH = "$N;$N\node_modules\npm\bin;" + $env:PATH
    ```tsx
    const dialogRef = useRef<HTMLDialogElement | null>(null);
    const anchorRef = useRef<HTMLButtonElement | null>(null);
-   const mapRef = useRef<L.Map | null>(null);          // так уже сделано в components/map/
+   const mapRef = useRef<maplibregl.Map | null>(null);  // так уже сделано в components/map/
    ```
 5. **Обработчики событий** — типы React (`React.ChangeEvent<HTMLInputElement>`,
    `React.MouseEvent<HTMLButtonElement>`, `React.KeyboardEvent<HTMLInputElement>`);

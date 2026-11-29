@@ -49,7 +49,7 @@
 | **Compliance / отчёты соответствия** | ✅ | ✅ | ❌ | ❌ **нет** |
 | **Отчёты (inventory/commands/logs/audit)** | ✅ | ✅ | ✅ CSV-экспорт (2026-11-14) | ✅ есть |
 | **Аудит-лог действий администратора** | ✅ | ✅ | ✅ `/api/audit` + UI (2026-11-14) | ✅ есть |
-| Certificate / VPN / encryption policy | ✅ | ✅ | ⚠️ только CA из assets клиента | ❌ почти нет |
+| Certificate / VPN / encryption policy | ✅ | ✅ | ✅ **реализовано 2026-11-22 (G9)**: публичные CA из панели, требование шифрования (проверка), VPN always-on/lockdown | ✅ есть |
 | Content management (secure browser/hub) | ✅ (SOTI Hub/Surf) | ⚠️ | ❌ | ❌ нет |
 | FOTA / OS-update / patch | ✅ (Zebra FOTA, XTreme Hub) | ⚠️ | ⚠️ `systemUpdatePolicy` | ⚠️ частично |
 | Оптимизация доставки (распределённые сети) | ✅ (XTreme Hub) | ⚠️ | ❌ | ❌ нет |
@@ -74,9 +74,9 @@
 | G4 | Compliance-политики + статус «соответствует» | Высокая | Средняя | P1 | ⏳ запланировано |
 | G5 | Геозоны + алёрты (вход/выход) | Средняя | Средняя | P1 | ⏳ запланировано |
 | G6 | Алерты по событиям (offline / failed command) | Средняя | Средняя | P1 | ⏳ запланировано |
-| G7 | Ротация `device_log` + Grafana-дашборды | Средняя | Низкая-средняя | P1 | ⏳ запланировано |
+| G7 | Ротация `device_log` + Grafana-дашборды | Средняя | Низкая-средняя | P1 | ✅ **закрыто**: ретеншен — 2026-11-22 (единый раздел «Хранение данных»); **Grafana-дашборды + метрики — 2026-11-23** (Prometheus `/actuator/prometheus` под Basic/MONITORING, профиль `monitoring`, дашборд из 13 панелей; `techContext.md` §3.3c) |
 | G8 | Remote support: screenshot + remote file list | Средняя | Средняя | P1 | ⏳ запланировано |
-| G9 | Certificate / VPN / encryption policy | Высокая | Высокая | P2 | ⏳ запланировано |
+| G9 | Certificate / VPN / encryption policy | Высокая | Высокая | P2 | ✅ **закрыто 2026-11-22 (G9)**: CA из панели, шифрование (требование+проверка), VPN always-on/lockdown; `adr-005` |
 | G10 | Полный Remote Control экрана | Средняя | Очень высокая | P2 | ⏳ запланировано |
 | G11 | Work Profile / BYOD | Средняя | Очень высокая | P2 | ⏳ запланировано |
 | G12 | Managed Google Play, LDAP/AD, SSO, мульти-тенант, iOS/Windows | — | — | — | вне scope |

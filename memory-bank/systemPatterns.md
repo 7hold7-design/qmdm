@@ -71,6 +71,24 @@
   `@PreAuthorize("hasAuthority('device:read')")`.
 - Все мутирующие операции — под ролью (см. `security/SecurityConfig`).
 
+**Сессия панели: access + refresh (2026-11-25).** Access-токен — короткоживущий JWT
+(`qmdm.security.jwt.expiration`, 15 мин). Refresh-токен — опаковый секрет
+(`RefreshTokenService`, таблица `refresh_tokens`, миграция **V35**): в БД только SHA-256,
+сравнение constant-time, **ротация** при каждом продлении; повторное предъявление отозванного
+токена — инцидент (отзыв всей цепочки пользователя + аудит `AUTH_TOKEN_REUSE`).
+Эндпоинты: `POST /api/auth/refresh`, `POST /api/auth/logout`.
+
+**Почему так:** JWT не отзывается, поэтому access короткий, а продление — прозрачное
+(`frontend/src/api/client.ts`: 401 → refresh → повтор запроса; `api/tokens.ts` — single-flight,
+чтобы параллельные 401 не запускали несколько ротаций). Если продлить не удалось — панель
+показывает уведомление и уводит на `/login` (`AuthContext.sessionExpired`). **`403` (нет прав)
+сессию не завершает** — оно отличается от `401`.
+
+**Единый формат ошибок доступа:** `JsonAuthenticationEntryPoint` (401, «сессия истекла /
+недействительна», `WWW-Authenticate: Bearer`) и `JsonAccessDeniedHandler` (403). До исправления
+анонимный запрос давал `403`, а просроченный токен — `500` (исключение из
+`JwtAuthenticationFilter` уходило в `/error`), поэтому панель «тихо» переставала работать.
+
 **Правило:** новый функционал для устройств — в `/rest/**` с hmdm-DTO; для панели — в `/api/**` с JWT.
 
 ## 3. Синхронизация конфигурации: polling + push
@@ -246,6 +264,109 @@ JPA-настройки: `ddl-auto: validate` — **схему меняет то�
 - `ApkSignatureService` (apksig) считает SHA-256 подпись APK → `applications.signature_checksum`
   → попадает в QR как `PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM` (защита от подмены APK).
 
+**Контракт ключей QR (обязателен к соблюдению, найдено 2026-11-23).** Сервер и клиент должны
+использовать **одни и те же** имена ключей в `PROVISIONING_ADMIN_EXTRAS_BUNDLE`:
+
+| Сервер кладёт (`DeviceQrController`) | Клиент читает (`AdminReceiver.updateSettings`, `Const.QR_*_ATTR`) |
+|---|---|
+| `kz.qurity.mdm.DEVICE_ID` | `kz.qurity.mdm.DEVICE_ID` — ID устройства из QR (без ручного ввода) |
+| `kz.qurity.mdm.BASE_URL` | `kz.qurity.mdm.BASE_URL` — адрес сервера |
+| `kz.qurity.mdm.SECONDARY_BASE_URL` | `kz.qurity.mdm.SECONDARY_BASE_URL` |
+| `kz.qurity.mdm.SERVER_PROJECT` | `kz.qurity.mdm.SERVER_PROJECT` (**пустая строка** — backend слушает `/rest/**` без префикса) |
+| `mdmServerUrl` | (обратная совместимость; клиент это имя **не** читает) |
+
+> **Дефект №41 (найден на развёртывании Redmi Go, 2026-11-23).** Сервер клал в bundle **только**
+> `mdmServerUrl`, а клиент читает `kz.qurity.mdm.*` → адрес сервера и ID устройства из QR
+> **терялись**. Плюс QR вообще не нёс `DEVICE_ID`, поэтому `DEVICE_ID_CHOICE="user"` показывал
+> ручной диалог. Разбор — `activeContext.md` §0.0.86.
+
+**Три обязательных условия успешного QR-развёртывания (иначе «выдаёт ошибку»):**
+
+1. **Устройство должно существовать в БД.** Enrollment (`DeviceService.getHmdmConfigForDevice`)
+   строго ищет по `devices.device_id` **или** по IMEI (`findByImeiOrDeviceId`: `device_id` |
+   `properties->>'imei'` | `info->>'imei'`). Не найдено → **403** «Устройство не найдено в базе».
+   **IMEI, заданный в КОНФИГУРАЦИИ, при enrollment не используется** — он нужен в самом устройстве.
+2. **ID устройства в QR** должен совпадать с `devices.device_id` (иначе клиент ищет по другому номеру).
+   Теперь сервер кладёт его в `kz.qurity.mdm.DEVICE_ID` — ручной ввод на устройстве не требуется.
+3. **APK DPC (лаунчер) должен существовать в БД** с package name, равным `mainApp` конфигурации
+   (`kz.qurity.mdm.launcher`), и иметь `apk_url` + `signature_checksum`. Если APK не найден —
+   `GET /qr-payload` теперь отдаёт **409** (раньше молча отдавал QR без ссылки на приложение,
+   и провижининг падал без внятной причины).
+
+**Четвёртое условие — ФОРМАТ `PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME` (дефект №42, найдено
+2026-11-24 на заводском сбросе рабочего телефона).**
+
+> **Симптом:** сканер QR на «чистом» устройстве пишет общее **«Не удалось настроить устройство»**
+> (Setup Wizard: «Couldn't set up your device»), **до** обращения к серверу: в логах backend
+> запроса `/rest/public/sync/configuration/**` нет вовсе.
+
+**Причина (доказана по AOSP, а не предположена).** Значение
+`EXTRA_PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME` мастер настройки разбирает через
+`StoreUtils.stringToComponentName` (AOSP `ManagedProvisioning/common/StoreUtils.java`):
+
+```java
+public static ComponentName stringToComponentName(String str) {
+    int sep = str.indexOf('/');
+    if (sep < 0 || (sep+1) >= str.length()) {
+        return null;                       // ← без '/' → null
+    }
+    ...
+```
+
+Далее `ProvisioningParams.validateFields()`:
+
+```java
+checkArgument(deviceAdminPackageName != null || deviceAdminComponentName != null);
+```
+
+Мы отдавали **только** `COMPONENT_NAME` со значением `kz.qurity.mdm.launcher.AdminReceiver`
+(**без слэша**) и не отдавали `PACKAGE_NAME`. Компонент парсился в `null`, второе поле тоже
+пусто → `IllegalArgumentException` → мастер настройки показывает общую ошибку.
+
+**Формат обязателен — flattened (`package/class`).** Так же в официальном примере Google
+(`googlesamples/android-testdpc`, QR provisioning):
+
+```json
+"android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME":
+    "com.afwsamples.testdpc/com.afwsamples.testdpc.DeviceAdminReceiver"
+```
+
+**Исправление (`DeviceQrController`, 2026-11-24):**
+1. `resolveComponentName` **всегда** возвращает плоскую форму
+   (`<pkg>/<pkg>.AdminReceiver`), а не «голое» имя класса;
+2. `flattenComponent(...)` принимает оба варианта настройки администратора
+   (`pkg.Class` и `pkg/pkg.Class`) и разворачивает относительный вид (`pkg/.Class`);
+3. payload дополнительно несёт `PROVISIONING_DEVICE_ADMIN_PACKAGE_NAME` — страховка на случай,
+   если компонент почему-то не разберётся (AOSP предпочитает компонент, если заданы оба:
+   `inferDeviceAdminComponentName` → `if (deviceAdminComponentName != null) return ...`);
+4. тесты `DeviceQrControllerTest` дополнены (**9**): плоская форма, страховочный `PACKAGE_NAME`,
+   нормализация «голого»/относительного вида.
+
+**Что НЕ является причиной (проверено на проде, чтобы не чинить лишнее):**
+
+| Проверялось | Результат |
+|---|---|
+| `signature_checksum` в QR vs подпись APK | ✅ совпадает (`yKLpvM9ZfC-…`, SHA-256 по нормализованному PEM/DER сертификата) |
+| Padding в checksum (43 симв. без `=`) | ✅ не нужен: Android `Base64.decode(str, URL_SAFE)` — «padding … considered optional» |
+| APK по URL | ✅ 200, `application/vnd.android.package-archive`, 8.8 МБ, v5.25, `kz.qurity.mdm.launcher` |
+| TLS-цепочка `hmdm.qrity.kz` | ✅ валидна (Sectigo DV, `Verify return code: 0`) |
+| `AdminReceiver` в APK | ✅ `kz.qurity.mdm.launcher.AdminReceiver`, `BIND_DEVICE_ADMIN`, `DEVICE_ADMIN_ENABLED` |
+| Устройство в БД | ✅ `test4` (PENDING) — enrollment нашёл бы запись |
+
+> **Урок:** отказ QR **до** первого сетевого запроса — всегда синтаксис payload, а не сервер.
+> Начинать разбор с формата `PROVISIONING_*`-полей (особенно flattened-компонента), а не
+> с логов backend (их при таком отказе просто нет).
+
+
+> **Дефолт `PROVISIONING_DPC_PACKAGE`** приведён к реальному `kz.qurity.mdm.launcher`
+> (`application.yml` + `docker-compose.yml`). Прежний `com.hmdm.launcher` не совпадал ни с
+> `applicationId`, ни с записью в `applications` → `apkUrl=NULL` → провал QR.
+
+> **Компонент admin-receiver** (`configurations.event_receiving_component`) принимается, только
+> если его пакет совпадает с пакетом DPC. Устаревшее значение от прежней сборки
+> (`com.hmdm.launcher.AdminReceiver`) игнорируется — иначе Android связал бы провижининг с
+> несуществующим ресивером.
+
 ### 6.4. Логика удалённого логирования (важно!)
 
 1. Клиент при загрузке конфигурации делает `GET /rest/plugins/devicelog/log/rules/{number}`.
@@ -405,8 +526,144 @@ POST /api/devices/{id}/commands
 Подробности — `.clinerules/03-api-contracts.md` (§3 R13–R16, §4.8a), `activeContext.md`
 §0.0.54–0.0.56.
 
-### 6.9. Живое обновление панели (события → SSE)
+### 6.11. Удалённое управление (G10) — ✅ реализовано и проверено на боевом контуре (2026-11-20)
 
+Отличие от B3 (§6.10) принципиальное: там «запрос командой → результат артефактом» (одноразово),
+здесь — **живая двусторонняя сессия** (кадры к панели, ввод к устройству) длительностью минуты.
+
+```
+ПАНЕЛЬ                    СЕРВЕР                         УСТРОЙСТВО
+POST /api/devices/{id}/remote-sessions  ──►  guard: apiLevel ≥ 30      → 409
+ (JWT, ROLE_ADMIN)                           guard: disableScreenshots → 403
+                                             guard: не VIEWER          → 403
+                                             remote_sessions: PENDING (V29)
+                                             push START_REMOTE_CONTROL
+                                                            ─────────►  RemoteControlService (FGS, id 114)
+                                                                        startForeground → уведомление-ИНДИКАТОР
+                                             POST /rest/remote/claim/{n} ◄──┘ (HMAC)
+                                             ← sessionToken (одноразовый, TTL)
+        wss://…/rest/remote/stream?token=…  ◄──────── WebSocket ◄────────►
+            кадры (binary, JPEG, ~3 fps)   ◄──────┐         ┌──────►  сообщения ввода (text)
+            события ввода → инъекция      ──────►┘         └──►  takeScreenshot / dispatchGesture
+                                             POST /rest/remote/close/{n} ◄──┘ (причина: STOP/TTL/heartbeat/error)
+ПАНЕЛЬ: SSE remote.session ──► индикатор сессии
+```
+
+Пять решений, которые **нельзя** «упростить» без потери свойства:
+
+| Решение | Почему нельзя иначе |
+|---|---|
+| **`takeScreenshot`**, не `MediaProjection` | `MediaProjection` показывает **диалог согласия у экрана**; Device Owner его **не снимает** (публичного API нет) ⇒ безлюдный киоск невозможен |
+| **`dispatchGesture`**, не `INJECT_EVENTS` | `INJECT_EVENTS` — `protectionLevel="signature\|privileged"`: обычному приложению не выдаётся, `pm grant` не помогает |
+| Сессия — в **отдельном FGS**, а не в accessibility-сервисе | Accessibility-сервис обязан жить **всегда** (нужен для снимков B3 и контроля foreground-app); сессия обязана быть короткой. Смешение даёт «сессия не закрылась / сервис упал — умер B3» |
+| **Уведомление-индикатор обязателен** | Платформенный признак «на устройстве смотрят экран»; юридически скрытое наблюдение недопустимо (`04-security-mdm.md` §3.1) |
+| **Отдельный FGS**, а не WorkManager | Долгая работа в WorkManager всё равно выполняется через `setForeground()` — это тот же FGS с лишним слоем. Скилл: «user-visible ongoing task → foreground service» |
+
+Правило §1.1 `01-android-client.md` уточнено (1.1.1 фон / 1.1.2 существующие сервисы /
+1.1.3 интерактивная сессия) — **запрет скрытого фона сохранён**.
+Подробности — `memory-bank/adr-004-remote-control-transport.md`,
+`.clinerules/03-api-contracts.md` §4.10, `activeContext.md` §0.0.69.
+
+**Статус: серверная часть реализована (G10.1, 2026-11-19).** Поток:
+
+```
+ПАНЕЛЬ (ADMIN/OPERATOR)                      СЕРВЕР                          УСТРОЙСТВО
+POST /api/devices/{id}/remote-sessions ──► RemoteSessionService.request
+  (JWT, device:write)                        ├─ не VIEWER                → 403
+                                             ├─ apiLevel ≥ 30            → 409
+                                             ├─ disableScreenshots=false → 403
+                                             ├─ нет живой сессии         → 409
+                                             ├─ remote_sessions: PENDING (V29)
+                                             ├─ injectionAllowed = (ROLE_ADMIN)
+                                             └─ push START_REMOTE_CONTROL {sessionId}
+                                                            ──────────►  RemoteControlService (FGS, id 114)
+                                                                         ↑ уведомление-ИНДИКАТОР обязательно
+                                             POST /rest/remote/claim/{n} ◄──┘ (HMAC)
+                                               ├─ повторная проверка политики
+                                               ├─ token = SecureRandom → в БД только SHA-256
+                                               └─ статус ACTIVE, startedAt
+                                             ← {sessionToken, maxWidth(legacy), maxLongSide,
+                                                fps, injectionAllowed}
+         ✅ R20 wss://…/rest/remote/stream?token=…  (G10.1b: кадры binary, ввод text)
+                                             POST /rest/remote/close/{n} ◄──┘ (причина + счётчик кадров)
+                                               └─ CLOSED (или FAILED при ERROR);
+                                                  framesSent: отчёт устройства, иначе серверный счётчик
+DELETE /api/remote-sessions/{id} ─────────► stop() → push STOP_REMOTE_CONTROL
+ПАНЕЛЬ: SSE remote.session ──► индикатор сессии
+JOB: RemoteSessionWatchdogJob — раз в минуту закрывает сессии старше TTL (причина TTL)
+```
+
+Три решения, которые **нельзя** «упростить»:
+
+| Решение | Почему нельзя иначе |
+|---|---|
+| Токен выдаёт **`claim`**, а не push | Push идёт через брокер (MQTT/polling) — не место для секретов. Токен идёт по **HMAC-подписанному** вызову после **повторной** проверки политики |
+| **`config` не отдаёт токен** | Повторная выдача токена «по запросу» возобновила бы уже завершённый доступ к экрану |
+| **Watchdog обязателен** | Без него потеря связи оставляла бы фантомную сессию: панель «думает, что смотрит», устройство нельзя подключить повторно (409), причина закрытия не записана |
+
+**Схема меняется только Flyway** (`ddl-auto: validate`): V29 проверена на живой БД
+(`BEGIN; V29; ROLLBACK` → таблица и 4 настройки создаются). **V30** (`max_long_side` +
+ключ `remote.session.max.long.side`) добавлена для техдолга №38 и **применена на проде**
+(`30|30|t`). Правила `SecurityConfig`
+для сессий стоят **выше** общих `/api/devices/**` — Spring применяет первое совпавшее правило,
+и при обратном порядке VIEWER прошёл бы по «GET — все роли».
+
+**Статус: РЕАЛИЗОВАНО, ВЫКАЧЕНО И ПРОВЕРЕНО (G10.1–G10.4, 2026-11-20); техдолги №37/№38 закрыты
+и проверены на устройстве.**
+Backend R17–R20 + RT1–RT4, клиент (`kz.qurity.mdm.launcher.remote`, FGS id 114),
+панель (`components/remote/**`), SSE `remote.session`. Сквозной прогон на боевом контуре
+`hmdm.qrity.kz` с реальным устройством `RF8N90KMN9J`: `PENDING → ACTIVE (0 с) → 12 кадров
+(384×854 / 36.3 КБ) → ввод → CLOSED/STOP`, `framesSent=18`, устройство **0 FATAL**.
+Тесты: backend **319**, Android **89**, APK 4.46 МБ.
+
+**Два дефекта, найденных замерами прогона (закрыты 2026-11-20):**
+
+| Дефект | Причина | Решение |
+|---|---|---|
+| **№37:** `framesSent` пуст при остановке с панели | Остановка из панели (RT3) закрывает сессию сразу ⇒ отчёт устройства (R19) получает `404` | Считает **сервер**: `RemoteSessionRegistry.frameCounters` (`LongAdder` в **отдельной** карте — переживает разрыв связи), инкремент при успешной доставке; отчёт устройства **приоритетнее** |
+| **№38:** кадр ограничен по **ширине**, а не длинной стороне | Портретный 854×1850 давал ~101 КБ вместо ~26 КБ (в 3.9 раза больше пикселей) ⇒ fps 1.97 | `maxLongSide` + downscale по `Math.max(w,h)`; ключ `remote.session.max.long.side` (fallback на legacy-ширину); `maxWidth` сохранён как **legacy** |
+
+**Два инварианта транспорта, найденные только на живом канале (обязательны к сохранению):**
+
+| Инвариант | Почему |
+|---|---|
+| **Рукопожатие `wss` не проверяется HMAC-подписью** (`HmacSignatureFilter`: `Upgrade: websocket`) | Браузер **не может** передать `X-Signature` при `new WebSocket(...)`. Аутентификация не ослаблена: одноразовый токен (устройство) / тикет (панель) проверяются в `RemoteSessionHandshakeInterceptor` **до** открытия соединения |
+| **Лимит сообщения задаётся контейнеру** (`ServletServerContainerFactoryBean`: 2 МБ binary / 64 КБ text) | Дефолт Tomcat — **8 КБ**; даже после №38 кадр (~26 КБ) его превышает, а до исправления портретный кадр был **~101 КБ** и рвал соединение сразу после открытия |
+
+### 6.12. Политики безопасности: «панель задаёт требования, устройство отчитывается» (G9)
+
+```
+Панель: /api/certificates (CA, только ADMIN) + форма конфигурации (шифрование/пароль/VPN)
+      │  Configuration (configurations.security_*/vpn_*) + привязка configuration_certificates
+      ▼
+DeviceService.getHmdmConfigForDevice ──► ServerConfig.caCertificates[] + флаги безопасности
+      │  (HMAC-контур /rest/public/sync/configuration/{number})
+      ▼
+Клиент (ConfigUpdater.updatePolicies → SecurityPolicyManager.applyAndReport):
+      │  1) CA: сверка SHA-256 → installCaCert;  2) VPN: setAlwaysOnVpnPackage (≥24);
+      │  3) readEncryptionStatus / getAlwaysOnVpnPackage
+      ▼
+POST /rest/devicesecurity/public/{number}  (R21, HMAC; секретов нет)
+      │
+DeviceSecurityService: normalizeEncryption → devices.security_* → ComplianceService
+      │
+ComplianceEvaluator: ENCRYPTION_DISABLED / VPN_NOT_ACTIVE / CERT_MISSING
+```
+
+**Инварианты (обязательны к сохранению):**
+
+| Инвариант | Почему |
+|---|---|
+| **Только публичные CA**; `PRIVATE KEY` → **400** | Приватный ключ в БД панели — утечка секрета (`04-security-mdm.md` §1, §4) |
+| Хеш сертификата — от **нормализованной PEM-строки** (не DER) | Устройство получает PEM; DER-хеш делал бы проверку на клиенте всегда провальной |
+| `requireEncryption` — **требование и проверка**, не «включение» | На FBE (Android 7+) `setStorageEncryption` — no-op |
+| VPN: панель передаёт **только флаги**, профиль — на устройстве | Ключи/пароли VPN в панели — та же утечка |
+| **Lockdown только при установленном VPN-пакете** | Иначе трафик блокируется без VPN → потеря связи без физического доступа (§3) |
+| Загрузка/удаление CA — **только ADMIN** + аудит `CERTIFICATE` | Подмена корневого CA = доверие всего парка (§6.3) |
+| Требование шифрования/VPN **без отчёта** → `UNKNOWN` | Оценить нельзя; ложное нарушение хуже «неизвестно» |
+
+
+### 6.9. Живое обновление панели (события → SSE)
 ```
 Service (DeviceService / DeviceLogService / LocationService / PushService / AuditService)
       │  DomainEventPublisher.deviceUpdated(...)  (публикация после коммита транзакции)
@@ -437,48 +694,82 @@ ApplicationEventPublisher ──@EventListener──► EventStreamService
 | Публикация через `TransactionSynchronization.afterCommit` | Фронт не перезапросит данные до фиксации транзакции |
 | Транспорт изолирован в `EventStreamService` | Замена на Redis Pub/Sub / RabbitMQ при >1 инстансе — правка в одной точке |
 
-### 6.6. Карта геолокации: Leaflet + растровые тайлы (источник задаётся в UI)
+### 6.6. Карта геолокации: MapLibre GL JS — растр и вектор (источник задаётся в UI)
 
 Карта трека устройства живёт **только на клиенте** (фронтенд панели) — сервер отдаёт
-исключительно координаты; тайлы браузер запрашивает **напрямую** у источника (внешний
-OpenStreetMap или собственный TileServer GL). Источник настраивается в рантайме.
+исключительно координаты; тайлы (или `style.json`) браузер запрашивает **напрямую** у
+источника (внешний OpenStreetMap, собственный TileServer GL). Источник настраивается в рантайме.
 
 ```
-панель: Настройки → PUT /api/settings/map   (ADMIN)   ──► БД app_settings (V24)
+панель: Настройки → PUT /api/settings/map   (ADMIN)   ──► БД app_settings (V24 / V31)
                                                         GET /api/settings/map (все роли)
                                                              │
 frontend: DeviceDetail → DeviceTrackPanel             (состояние: выбор периода)
-                              │                        useMapTileConfig() ← tilesUrl/zoom/attribution
+                              │                        useMapConfig() ← RASTER{tilesUrl,zoom,attr} | VECTOR{styleUrl}
                               ├─ TrackRangePicker      выбор: пресет {hours} | custom {from,to}
                               │                         (НЕ хранит абсолютное время — см. ниже)
                               ├─ useDeviceTrack(deviceId, selection, maxPoints)
                               │     queryFn: resolveTrackRange(selection, Date.now())
                               │              → GET /api/devices/{id}/locations/track?from&to&maxPoints
                               │
-                              └─ LocationMap           L.map + L.tileLayer + L.polyline + divIcon A/B
+                              └─ LocationMap (React.lazy)  maplibregl.Map + geojson source/layer + Marker A/B
                                      │
-                                     ▼ напрямую из браузера (шаблон {z}/{x}/{y} из настроек)
-                              https://tile.openstreetmap.org/{z}/{x}/{y}.png  (по умолчанию)
-                              https://<свой TileServer>/styles/basic/{z}/{x}/{y}.png (если задан)
+                                     ▼ напрямую из браузера
+                              RASTER: синтетический стиль (buildRasterStyle) + tiles {z}/{x}/{y}
+                              VECTOR: style.json (источники/слои/зум/атрибуция — внутри стиля)
 ```
 
 | Решение | Обоснование |
 |---|---|
-| **Leaflet 1.9.4** + собственная обёртка (вместо `react-leaflet`) | `react-leaflet` = Hippocratic-2.1 (недопустимая лицензия); Leaflet — BSD-2-Clause |
-| **Растровые** тайлы `{z}/{x}/{y}.png`, не vector/GL | `maplibre-gl` ≈29 МБ + WebGL избыточны; и OSM, и TileServer отдают PNG |
-| **Источник тайлов — runtime-настройка в БД** (`app_settings`, V24), а не build-arg | смена источника не требует пересборки frontend; значение имеет смысл и вне контейнера (дефолт — внешний OSM) |
-| Хранится **полный шаблон URL** (а не «база + стиль») | поддерживается любой источник без правки кода: OSM, TileServer `/styles/{style}/...`, коммерческий провайдер |
+| **MapLibre GL JS v5** + собственная обёртка (вместо `react-leaflet`/`react-maplibre`) | `react-leaflet` = Hippocratic-2.1 (недопустимая лицензия); MapLibre — **BSD-3-Clause** |
+| **Растр И вектор** (`kind` в контракте) | векторные тайлы дают чёткость при любом зуме и меньше трафика; растровый режим сохранён как совместимый дефолт (внешний OSM) |
+| **Источник карты — runtime-настройка в БД** (`app_settings`, V24/V31), а не build-arg | смена источника не требует пересборки frontend; значение имеет смысл и вне контейнера |
+| Хранится **полный шаблон URL** (`RASTER`) / **полный адрес `style.json`** (`VECTOR`) | поддерживается любой источник без правки кода: OSM, TileServer `/styles/{style}/...`, коммерческий провайдер |
+| Обязательность полей **зависит от `kind`** → проверяет сервис, не Bean Validation | Bean Validation не выражает зависимость между полями; в `VECTOR` подстановки `{z}{x}{y}` **запрещены** |
 | Период хранится как **`TrackSelection`** (`{kind:'preset'|'custom'}`), а не как метки времени | `Date.now()` в рендере запрещён (`react-hooks/purity`); метки вычисляются в `queryFn` — окно не «замерзает», ключ кэша стабилен |
-| Инстанс карты в `useRef`, создаётся один раз; **слой тайлов** пересоздаётся при смене настроек | `DeviceDetail` перерисовывается по `useTick(15s)` — пересоздание карты давало бы мигание и повторную загрузку тайлов, но смена источника должна применяться без перезагрузки страницы |
-| `fitBounds` только при **первом** появлении данных | иначе SSE-обновление сбрасывало бы пользовательский зум/позицию |
-| Свои `divIcon`-маркеры (SVG/inline-CSS) | `L.Icon.Default` ломается в бандлерах (пути к PNG) |
-| `attribution` берётся из настроек (дефолт `© OpenStreetMap contributors`) | данные OSM производные — лицензия **ODbL** требует указания авторства |
+| Инстанс карты в `useRef`, создаётся один раз; **смена источника — `setStyle`**, а собственные слои пересобирает `style.load` | `DeviceDetail` перерисовывается по `useTick(15s)` — пересоздание карты давало бы мигание и повторную загрузку тайлов; `setStyle` сохраняет текущий вид |
+| `fitBounds`/`jumpTo` только при **первом** появлении данных | иначе SSE-обновление сбрасывало бы пользовательский зум/позицию |
+| Маркеры A/B — `maplibregl.Marker` с **собственным DOM-элементом** | стилей `divIcon` в MapLibre нет; свой элемент даёт тот же вид «флажка» без внешних иконок |
+| Круг зоны → **геодезический полигон** (`circleToPolygon`, `utils/geo.ts`) | в MapLibre нет «круга в метрах» — рисуются только GeoJSON-источники; функция чистая и общая для трека и редактора |
+| Порядок координат — **GeoJSON `[lng, lat]`** (`toLngLats`) | Leaflet использовал `[lat, lng]`; инверсия незаметна в коде, но видна на карте — поэтому порядок назван в имени типа |
+| Порядок слоёв: зоны добавляются **перед** слоем трека (`addLayer(…, before)`) | замена Leaflet-панели `pane` с меньшим `z-index`; заливка зоны не закрывает линию трека |
+| Проверка WebGL — **в инициализаторе состояния** (`utils/webgl.ts`), а не в эффекте | `setState` синхронно из эффекта запрещён (`react-hooks/set-state-in-effect`); при отсутствии WebGL — понятное сообщение |
+| Движок карт — **динамический `import()`** (`React.lazy`) | MapLibre ≈1 МБ не должен грузиться на каждой странице панели |
+| `attribution`/зум: из настроек (`RASTER`) или **из стиля** (`VECTOR`) | данные OSM производные — лицензия **ODbL** требует указания авторства |
 | Клиентский `FALLBACK_MAP_CONFIG` | пока настройка не загружена/сервер недоступен, карта не «моргает» пустым слоем |
+| Валидация URL на сервере (`http(s)://`, без пробелов; `{z}{x}{y}` обязательны для `RASTER` и запрещены для `VECTOR`) | URL приходит от пользователя — недоверенный ввод (`04-security-mdm.md` §2); запрет `javascript:`/`data:` |
 | Валидация шаблона на сервере (`http(s)://` + `{z}{x}{y}`) | URL приходит от пользователя — недоверенный ввод (`04-security-mdm.md` §2); запрет `javascript:`/`data:` |
 
 **Фильтр трека — по `ts`, не по `receivedAt`:** `ts` — время точки на устройстве (совпадает
 с сортировкой D14), `receivedAt` — время приёма сервером (используется только ретеншеном).
 Трек строится по возрастанию `ts` (порядок рисования линии).
+
+### 6.12. Представление против данных: трек и привязка к дорогам (ADR-008)
+
+Повторяющийся в проекте приём, впервые проявленный на треке: **вычисляемое представление
+никогда не подменяет данные**.
+
+| Слой | Данные | Представление |
+|---|---|---|
+| Трек геолокации | `device_locations` (точки как есть, D16) | подготовка на клиенте (`utils/track.ts`: выбросы, стоянки, сглаживание по непрерывным участкам) + привязка к дорогам (D16a, OSRM) |
+| Аудит / лог | строки БД | панель лишь форматирует |
+
+Инварианты, которые нельзя терять при доработках:
+
+1. **`source` всегда подписан.** Ответ D16a содержит `SNAPPED`/`RAW`, `confidence` и
+   `reason` — приглаженная линия не выдаётся за проверенный маршрут.
+2. **Нет данных — это штрих, а не прямая.** Разрыв определяется по времени/расстоянию/
+   скорости и по факту удаления недостоверной точки; штриховые участки исключены из
+   «пройдено» и из статистики скоростей.
+3. **Внешний движок деградирует мягко.** Недоступность движения → `200` + `source=RAW`,
+   никогда 5xx: у панели уже есть исходные данные, показывать «ошибку» вместо них нельзя.
+4. **Настройки представления — не секреты и не адреса.** Включатель/профиль/радиус живут
+   в `app_settings` (панель), адреса движка — только в окружении (`04-security-mdm.md` §4).
+
+Подробности и отклонённые варианты — `memory-bank/adr-008-track-map-matching.md`;
+эксплуатация движка — `osrm/README.md`.
+
+---
 
 ## 7. Диаграмма последовательности: доставка команды reboot
 
