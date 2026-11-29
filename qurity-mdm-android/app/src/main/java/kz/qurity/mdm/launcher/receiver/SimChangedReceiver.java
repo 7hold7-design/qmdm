@@ -25,10 +25,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.telephony.TelephonyManager;
 
+import androidx.localbroadcastmanager.content.LocalBroadcastManager;
+
 import kz.qurity.mdm.launcher.Const;
 
 
 import kz.qurity.mdm.launcher.pro.ProUtils;
+import kz.qurity.mdm.launcher.ui.LockActivity;
 import kz.qurity.mdm.launcher.util.DeviceInfoProvider;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
 
@@ -105,6 +108,11 @@ public class SimChangedReceiver extends BroadcastReceiver {
                     RemoteLogger.log(context, Const.LOG_WARN,
                             "Failed to lock the screen on SIM change: " + e.getMessage());
                 }
+            } else {
+                // Разрешённая SIM вернулась — снимаем ранее показанный SIM-экран.
+                // Кнопки UNLOCK на экране блокировки больше нет, поэтому это единственный
+                // автоматический путь выхода из SIM-блокировки (не «забриковываем» устройство).
+                dismissSimLock(context);
             }
             if (phoneNumber != null && phoneNumber.length() > 0) {
                 message += ". New phone number: " + phoneNumber;
@@ -115,6 +123,25 @@ public class SimChangedReceiver extends BroadcastReceiver {
 
         if (message != null) {
             RemoteLogger.log(context, Const.LOG_INFO, message);
+        }
+    }
+
+    /**
+     * Закрывает экран блокировки, если он был показан именно из-за SIM-события.
+     *
+     * <p>Сигнал идёт через {@link LocalBroadcastManager} (тот же процесс, что и
+     * {@code LockActivity}): экран блокировки пропускает закрытие только при
+     * {@code lockReason == "sim"} и не снимает admin-блокировку
+     * ({@code configurations.lock}). Если экран не показан — сигнал просто игнорируется.
+     */
+    private static void dismissSimLock(final Context context) {
+        try {
+            LocalBroadcastManager.getInstance(context)
+                    .sendBroadcast(new Intent(LockActivity.ACTION_CLOSE_SIM_LOCK));
+            RemoteLogger.log(context, Const.LOG_INFO, "Allowed SIM detected, dismissing SIM lock screen");
+        } catch (Exception e) {
+            RemoteLogger.log(context, Const.LOG_WARN,
+                    "Failed to dismiss SIM lock screen: " + e.getMessage());
         }
     }
 

@@ -42,6 +42,7 @@ import kz.qurity.mdm.launcher.db.RemoteFileTable;
 import kz.qurity.mdm.launcher.json.Action;
 import kz.qurity.mdm.launcher.json.Application;
 import kz.qurity.mdm.launcher.json.DeviceInfo;
+import kz.qurity.mdm.launcher.json.DeviceSecurityReport;
 import kz.qurity.mdm.launcher.json.PushMessage;
 import kz.qurity.mdm.launcher.json.RemoteFile;
 import kz.qurity.mdm.launcher.json.ServerConfig;
@@ -474,7 +475,67 @@ public class ConfigUpdater {
             uiNotifier.onPoliciesUpdated();
         }
         Log.d(Const.LOG_TAG, "updatePolicies(): proceed to updating files");
+        // G9: применяем CA/VPN и отправляем отчёт о состоянии безопасности.
+        applySecurityPolicies();
         checkAndUpdateFiles();
+    }
+
+    /**
+     * Применяет политики безопасности (G9): CA-сертификаты, VPN, шифрование — и отправляет
+     * отчёт о состоянии на сервер.
+     *
+     * <p>Отчёт не прерывает основной поток обновления: он отправляется отдельным запросом
+     * (WorkManager не требуется — это «запрос → продолжение» с повторной отправкой при
+     * обрыве связи, как у остальных выгрузок через {@code ServerService}).
+     */
+    private void applySecurityPolicies() {
+        DeviceSecurityReport report = SecurityPolicyManager.applyAndReport(context, settingsHelper.getConfig());
+        sendSecurityReport(report);
+    }
+
+    /** Отправка отчёта о состоянии безопасности (primary → secondary). */
+    private void sendSecurityReport(DeviceSecurityReport report) {
+        new BackgroundRunner<Void, Void, Integer>() {
+            @Override
+            protected Integer doInBackground(Void... voids) {
+                String deviceId = settingsHelper.getDeviceId();
+                String project = settingsHelper.getServerProject();
+                // primary
+                try {
+                    retrofit2.Call<okhttp3.ResponseBody> call =
+                            ServerServiceKeeper.getServerServiceInstance(context)
+                                    .reportDeviceSecurity(project, deviceId, report);
+                    retrofit2.Response<okhttp3.ResponseBody> response = call.execute();
+                    if (response.isSuccessful()) {
+                        return Const.TASK_SUCCESS;
+                    }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
+                // secondary
+                try {
+                    retrofit2.Call<okhttp3.ResponseBody> call =
+                            ServerServiceKeeper.getSecondaryServerServiceInstance(context)
+                                    .reportDeviceSecurity(project, deviceId, report);
+                    retrofit2.Response<okhttp3.ResponseBody> response = call.execute();
+                    if (response.isSuccessful()) {
+                        return Const.TASK_SUCCESS;
+                    }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
+                return Const.TASK_NETWORK_ERROR;
+            }
+
+            @Override
+            protected void onPostExecute(Integer result) {
+                if (result != null && result == Const.TASK_SUCCESS) {
+                    RemoteLogger.log(context, Const.LOG_INFO, "Device security report sent");
+                } else {
+                    RemoteLogger.log(context, Const.LOG_WARN, "Failed to send device security report");
+                }
+            }
+        }.execute();
     }
 
     private void checkAndUpdateFiles() {

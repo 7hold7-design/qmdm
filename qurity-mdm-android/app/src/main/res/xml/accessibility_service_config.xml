@@ -22,6 +22,17 @@
   android:canTakeScreenshot="true" — обязательный атрибут для тихого снимка экрана (B3).
   Без него AccessibilityService.takeScreenshot() отклоняет запрос (начиная с Android 11,
   API 30), и кнопка «Снимок экрана» в панели не сработает при живом сервисе.
+
+  android:canPerformGestures="true" — обязательный атрибут для инъекции жестов (G10).
+  Проверено спайком на RF8N90KMN9J (2026-11-19, API 31) методом A/B:
+    БЕЗ атрибута: canPerformGestures=false,
+                  dispatchGesture() вернул true, но callback НЕ пришёл (жест не выполнен);
+    С атрибутом:  canPerformGestures=true,
+                  callback пришёл, completed=true (жест выполнен).
+  Вывод: без атрибута dispatchGesture() терпит неудачу МОЛЧА — код возврата true
+  не является доказательством доставки. Признак корректной конфигурации — бит
+  CAPABILITY_CAN_PERFORM_GESTURES: в `dumpsys accessibility` capabilities было 129
+  (128=снимок + 1=дерево), стало 161 (+32 = жесты).
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged"
@@ -29,6 +40,7 @@
     android:accessibilityFlags="flagDefault|flagIncludeNotImportantViews"
     android:canRetrieveWindowContent="true"
     android:canTakeScreenshot="true"
+    android:canPerformGestures="true"
     android:notificationTimeout="100"
     android:packageNames="com.sec.android.app.launcher,com.android.systemui"
     android:description="@string/accessibility_service_description" />

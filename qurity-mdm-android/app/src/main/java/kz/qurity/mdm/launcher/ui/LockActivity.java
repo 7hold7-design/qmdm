@@ -20,15 +20,24 @@
 package kz.qurity.mdm.launcher.ui;
 
 import android.annotation.SuppressLint;
+import android.annotation.TargetApi;
 import android.app.ActivityManager;
+import android.app.admin.DevicePolicyManager;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.UserManager;
 import android.util.Log;
+import android.view.KeyEvent;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -38,7 +47,11 @@ import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.R;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.ServerConfig;
+import kz.qurity.mdm.launcher.pro.LockScreenPolicy;
+import kz.qurity.mdm.launcher.pro.ProUtils;
+import kz.qurity.mdm.launcher.util.LegacyUtils;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
+import kz.qurity.mdm.launcher.util.Utils;
 
 public class LockActivity extends AppCompatActivity {
 
@@ -56,10 +69,42 @@ public class LockActivity extends AppCompatActivity {
     /** Обновление текста уже показанного экрана блокировки (без пересоздания активности). */
     public static final String ACTION_MESSAGE_CHANGED = "kz.qurity.mdm.launcher.LOCK_MESSAGE_CHANGED";
 
+    /**
+     * Сигнал «SIM снова разрешена» — снимает ТОЛЬКО SIM-блокировку (не admin-lock).
+     * Кнопки UNLOCK на экране блокировки нет, поэтому это штатный путь выхода из
+     * блокировки по SIM-событию (см. {@code SimChangedReceiver}).
+     */
+    public static final String ACTION_CLOSE_SIM_LOCK = "kz.qurity.mdm.launcher.LOCK_CLOSE_SIM";
+
     /** Ключ extras с текстом блокировки (совпадает с MainActivity / ProUtils). */
     public static final String EXTRA_MESSAGE = "txtMessageSet";
 
+    /** Причина показа экрана блокировки. */
+    public static final String EXTRA_LOCK_REASON = "lockReason";
+    /** Показ из-за неразрешённой SIM-карты ({@code SimChangedReceiver}). */
+    public static final String LOCK_REASON_SIM = "sim";
+    /** Показ по admin-блокировке ({@code configurations.lock} / {@code devices.locked}). */
+    public static final String LOCK_REASON_ADMIN = "admin";
+
     private TextView txtMessage;
+
+    /** Причина показа: {@link #LOCK_REASON_ADMIN} или {@link #LOCK_REASON_SIM}. */
+    private String lockReason = LOCK_REASON_ADMIN;
+
+    /** Применено ли «жёсткое» состояние (lock task, статус-бар, оверлеи). */
+    private boolean lockedStateApplied = false;
+
+    /** Сохранённая маска lock task-фич киоска (для восстановления при разблокировке). */
+    private int savedLockTaskFeatures = -1;
+
+    /**
+     * Фаза 2: применялось ли нами на время блокировки ограничение
+     * {@link UserManager#DISALLOW_CREATE_WINDOWS} (чтобы снять только своё).
+     */
+    private boolean windowCreationRestrictionApplied = false;
+
+    private View statusBarBlockerView;
+    private View rightBlockerView;
 
     private final BroadcastReceiver lockReceiver = new BroadcastReceiver() {
         @Override
@@ -71,6 +116,12 @@ public class LockActivity extends AppCompatActivity {
                 if (ACTION_CLOSE_LOCK.equals(action)) {
                     Log.i("LockActivity", "Close requested by MainActivity");
                     closeAndReturnHome();
+                } else if (ACTION_CLOSE_SIM_LOCK.equals(action)) {
+                    // Закрываем только SIM-блокировку и только если admin-lock не требуется.
+                    if (LOCK_REASON_SIM.equals(lockReason) && !isLockRequiredByConfig()) {
+                        Log.i("LockActivity", "Close requested: allowed SIM restored");
+                        closeAndReturnHome();
+                    }
                 } else if (ACTION_MESSAGE_CHANGED.equals(action)) {
                     applyMessage(intent.getStringExtra(EXTRA_MESSAGE));
                 }
@@ -111,10 +162,18 @@ public class LockActivity extends AppCompatActivity {
         txtMessage = findViewById(R.id.txtMessage);
 
         Intent myIntent = getIntent();
+        lockReason = myIntent.getStringExtra(EXTRA_LOCK_REASON);
+        if (lockReason == null || lockReason.length() == 0) {
+            lockReason = LOCK_REASON_ADMIN;
+        }
+
         applyVisibility(R.id.imgLogoSupervisor, myIntent.getStringExtra("imgLogoSupervisorVisible"), "0");
         applyVisibility(R.id.txtTitleSupervisor, myIntent.getStringExtra("txtTitleSupervisorVisible"), "0");
         applyVisibility(R.id.txtNameSupervisor, myIntent.getStringExtra("txtNameSupervisorVisible"), "0");
-        applyVisibility(R.id.btnUnlock, myIntent.getStringExtra("btnUnlockVisible"), "0");
+        // По умолчанию кнопка UNLOCK СКРЫТА (View.INVISIBLE = 4): блокировка снимается
+        // только администратором из панели. Раньше при отсутствии extra она становилась
+        // видимой — то есть экран блокировки можно было закрыть «мимо» панели.
+        applyVisibility(R.id.btnUnlock, myIntent.getStringExtra("btnUnlockVisible"), String.valueOf(View.INVISIBLE));
 
         View btnUnlock = findViewById(R.id.btnUnlock);
         btnUnlock.setOnClickListener(view -> unlockScreen());
@@ -124,9 +183,14 @@ public class LockActivity extends AppCompatActivity {
         // (типично при lockTaskMode="always" и оверлее), ACTION_CLOSE_LOCK не доходил.
         IntentFilter filter = new IntentFilter(ACTION_CLOSE_LOCK);
         filter.addAction(ACTION_MESSAGE_CHANGED);
+        filter.addAction(ACTION_CLOSE_SIM_LOCK);
         LocalBroadcastManager.getInstance(this).registerReceiver(lockReceiver, filter);
 
         applyMessage(myIntent.getStringExtra(EXTRA_MESSAGE));
+
+        // «Жёсткий» режим блокировки: lock task без системных возможностей, запрет
+        // раскрытия статус-бара и immersive-скрытие (см. applyLockedState).
+        applyLockedState();
     }
 
     @Override
@@ -135,6 +199,12 @@ public class LockActivity extends AppCompatActivity {
             LocalBroadcastManager.getInstance(this).unregisterReceiver(lockReceiver);
         } catch (Exception e) {
             // Ресивер мог быть не зарегистрирован — игнорируем
+        }
+        // Снимаем общесистемные настройки (lock task / статус-бар / оверлеи) только если
+        // блокировка действительно завершена. Если она всё ещё требуется конфигурацией,
+        // оставляем всё как есть — иначе заблокированное устройство «отпустило» бы UI.
+        if (!isLockRequiredByConfig()) {
+            releaseLockedState();
         }
         super.onDestroy();
     }
@@ -157,6 +227,229 @@ public class LockActivity extends AppCompatActivity {
         findViewById(viewId).setVisibility(visibility);
     }
 
+    /**
+     * Переводит устройство в «жёсткий» режим блокировки (идемпотентно).
+     *
+     * <p>Состав (по возрастанию API):
+     * <ul>
+     *   <li>lock task без системных возможностей ({@code LOCK_TASK_FEATURE_NONE}, API 28+);
+     *       ниже API 28 lock task и так блокирует Home/Recents/шаттер;</li>
+     *   <li>{@code DevicePolicyManager.setStatusBarDisabled} (API 23+) — запрет раскрытия
+     *       статус-бара на системном уровне;</li>
+     *   <li>immersive-скрытие статус-бара (визуально);</li>
+     *   <li>прозрачные оверлеи-заглушки на «свайпабельные» зоны — fallback для API 16–22,
+     *       где DPM-способа нет.</li>
+     * </ul>
+     */
+    private void applyLockedState() {
+        if (lockedStateApplied) {
+            // Уже применено — повторно подтверждаем только «хрупкие» настройки.
+            ProUtils.disableStatusBar(true, this);
+            applyImmersive();
+            return;
+        }
+        lockedStateApplied = true;
+
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
+            ComponentName admin = LegacyUtils.getAdminComponentName(this);
+
+            if (Utils.isDeviceOwner(this) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dpm != null && admin != null) {
+                    try {
+                        savedLockTaskFeatures = dpm.getLockTaskFeatures(admin);
+                    } catch (Exception e) {
+                        savedLockTaskFeatures = -1;
+                    }
+                }
+                // Наш пакет должен быть в белом списке lock task (киоск мог не запускаться).
+                ProUtils.ensureOwnPackageInLockTask(this);
+                if (!ProUtils.isKioskModeRunning(this)) {
+                    try {
+                        startLockTask();
+                    } catch (Exception e) {
+                        RemoteLogger.log(this, Const.LOG_WARN,
+                                "Lock screen: failed to enter lock task: " + e.getMessage());
+                    }
+                }
+                // Выключаем ВСЕ системные возможности (Home, Recents, шаттер, питание).
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dpm != null && admin != null) {
+                    try {
+                        dpm.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_NONE);
+                    } catch (Exception e) {
+                        RemoteLogger.log(this, Const.LOG_WARN,
+                                "Lock screen: failed to set lock task features: " + e.getMessage());
+                    }
+                }
+            }
+
+            // Статус-бар: системный запрет раскрытия (API 23+), ниже — только оверлей.
+            ProUtils.disableStatusBar(true, this);
+
+            // Визуально скрываем статус-бар.
+            applyImmersive();
+
+            // Второй слой: прозрачные заглушки на верхнюю и правую «свайпабельные» зоны.
+            statusBarBlockerView = ProUtils.preventStatusBarExpansion(this);
+            rightBlockerView = ProUtils.preventApplicationsList(this);
+
+            // Фаза 2 (API 23+, device owner): запрещаем СТОРОННИМ приложениям создавать окна
+            // поверх экрана блокировки (тосты, full-screen intent входящего вызова,
+            // оверлеи-«обманки»). Ограничение общесистемное — снимается при разблокировке.
+            applyWindowCreationRestriction(true);
+
+            // Диагностика: после включения ограничения проверяем, что наши оверлеи-заглушки
+            // остались прикреплены (важно, чтобы фаза 2 не сняла собственный барьер).
+            RemoteLogger.log(this, Const.LOG_DEBUG,
+                    "Lock screen: blockers attached: statusBar=" + isAttached(statusBarBlockerView)
+                            + ", right=" + isAttached(rightBlockerView)
+                            + ", windowsRestriction=" + windowCreationRestrictionApplied);
+        } catch (Throwable e) {
+            RemoteLogger.log(this, Const.LOG_WARN,
+                    "Lock screen: failed to apply locked state: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Скрывает статус-бар (immersive). Основной API — {@code WindowInsetsController}
+     * (Android 11+); ниже используется устаревший {@code setSystemUiVisibility}, который
+     * на этих версиях — единственный доступный способ.
+     */
+    private void applyImmersive() {
+        try {
+            Window window = getWindow();
+            if (window == null) {
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.setDecorFitsSystemWindows(false);
+                WindowInsetsController controller = window.getInsetsController();
+                if (controller != null) {
+                    controller.hide(WindowInsets.Type.statusBars());
+                    controller.setSystemBarsBehavior(
+                            WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                }
+            } else {
+                window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                int flags = View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+                    // IMMERSIVE_STICKY добавлен в API 19; на 16–18 достаточно FLAG_FULLSCREEN
+                    // (иначе lint сообщает InlinedApi, а значение всё равно игнорируется).
+                    flags |= View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+                }
+                window.getDecorView().setSystemUiVisibility(flags);
+            }
+        } catch (Throwable e) {
+            // Скрытие статус-бара не критично: DPM-запрет раскрытия и оверлей
+            // продолжают действовать.
+        }
+    }
+
+    /**
+     * Снимает общесистемные настройки блокировки и возвращает состояние, заданное
+     * конфигурацией (иначе киоск «залипнет» без Home/Recents).
+     */
+    private void releaseLockedState() {
+        if (!lockedStateApplied) {
+            return;
+        }
+        lockedStateApplied = false;
+        try {
+            ServerConfig cfg = SettingsHelper.getInstance(this).getConfig();
+            boolean lockStatusBarByConfig = cfg != null && cfg.getLockStatusBar() != null
+                    && cfg.getLockStatusBar();
+            // Возвращаем статус-бар в состояние, требуемое конфигурацией (а не «всегда выключено»).
+            ProUtils.disableStatusBar(lockStatusBarByConfig, this);
+
+            if (Utils.isDeviceOwner(this) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
+                ComponentName admin = LegacyUtils.getAdminComponentName(this);
+                if (dpm != null && admin != null) {
+                    int restore = savedLockTaskFeatures >= 0
+                            ? savedLockTaskFeatures : ProUtils.kioskFeatures(cfg);
+                    dpm.setLockTaskFeatures(admin, restore);
+                }
+            }
+
+            // Фаза 2: снимаем ограничение «запрет чужих окон» (только если ставили его мы).
+            applyWindowCreationRestriction(false);
+
+            ProUtils.removeBlockingBar(this, statusBarBlockerView);
+            ProUtils.removeBlockingBar(this, rightBlockerView);
+            statusBarBlockerView = null;
+            rightBlockerView = null;
+        } catch (Throwable e) {
+            RemoteLogger.log(this, Const.LOG_WARN,
+                    "Lock screen: failed to release locked state: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Фаза 2: запрет СТОРОННИМ приложениям создавать окна поверх экрана блокировки
+     * ({@link UserManager#DISALLOW_CREATE_WINDOWS}) — тосты, full-screen intent входящего
+     * вызова, оверлеи-«обманки».
+     *
+     * <p><b>Почему только с API 23.</b> Ниже нет {@code setStatusBarDisabled}, и единственный
+     * барьер статус-бара — наш оверлей {@code BlockingBar}. Включать общесистемное ограничение,
+     * которое может запретить и собственные окна, «под собственным барьером» нельзя.
+     *
+     * <p><b>Почему учитывается конфигурация.</b> Если ограничение уже задано политикой
+     * администратора ({@code configurations.restrictions}), мы им не управляем вообще —
+     * иначе разблокировка молча отменила бы политику.
+     */
+    @TargetApi(Build.VERSION_CODES.M)
+    private void applyWindowCreationRestriction(boolean disabled) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || !Utils.isDeviceOwner(this)) {
+            return;
+        }
+        if (isWindowRestrictionRequiredByConfig()) {
+            return;
+        }
+        DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
+        ComponentName admin = LegacyUtils.getAdminComponentName(this);
+        if (dpm == null || admin == null) {
+            return;
+        }
+        try {
+            if (disabled) {
+                dpm.addUserRestriction(admin, UserManager.DISALLOW_CREATE_WINDOWS);
+                windowCreationRestrictionApplied = true;
+            } else if (windowCreationRestrictionApplied) {
+                dpm.clearUserRestriction(admin, UserManager.DISALLOW_CREATE_WINDOWS);
+                windowCreationRestrictionApplied = false;
+            }
+        } catch (Exception e) {
+            RemoteLogger.log(this, Const.LOG_WARN,
+                    "Lock screen: failed to toggle window creation restriction: " + e.getMessage());
+        }
+    }
+
+    /** Требует ли конфигурация ограничение «запрет чужих окон» (тогда мы им не управляем). */
+    @TargetApi(Build.VERSION_CODES.M)
+    private boolean isWindowRestrictionRequiredByConfig() {
+        ServerConfig cfg = SettingsHelper.getInstance(this).getConfig();
+        if (cfg == null) {
+            return false;
+        }
+        return LockScreenPolicy.isRestrictionRequired(
+                cfg.getRestrictions(), UserManager.DISALLOW_CREATE_WINDOWS);
+    }
+
+    /**
+     * Диагностика: прикреплён ли оверлей-заглушка к окну. Нужна, чтобы на устройстве
+     * убедиться, что ограничение фазы 2 не снимает наш собственный барьер.
+     */
+    private boolean isAttached(View view) {
+        if (view == null) {
+            return false;
+        }
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT
+                ? view.isAttachedToWindow()
+                : view.getParent() != null;
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -172,6 +465,8 @@ public class LockActivity extends AppCompatActivity {
         // Конфигурация могла обновиться, пока экран был в фоне: передаём null,
         // чтобы текст был пересобран из актуального ServerConfig.
         applyMessage(null);
+        // Система могла сбросить часть настроек блокировки — подтверждаем их снова.
+        applyLockedState();
     }
 
     @Override
@@ -179,6 +474,47 @@ public class LockActivity extends AppCompatActivity {
     @SuppressLint("MissingSuperCall")
     public void onBackPressed() {
         // Блокируем кнопку назад
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        return blocksKey(keyCode) || super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    public boolean onKeyUp(int keyCode, KeyEvent event) {
+        return blocksKey(keyCode) || super.onKeyUp(keyCode, event);
+    }
+
+    @Override
+    public boolean onKeyLongPress(int keyCode, KeyEvent event) {
+        return blocksKey(keyCode) || super.onKeyLongPress(keyCode, event);
+    }
+
+    /**
+     * Клавиши, которые на экране блокировки не должны работать вообще:
+     * «Назад», «Домой», «Недавние» и «Меню».
+     *
+     * <p>Основной барьер — lock task без соответствующих {@code LOCK_TASK_FEATURE_*};
+     * этот перехват — дополнительная защита для прошивок, которые всё же доставляют
+     * клавишу приложению.
+     */
+    private boolean blocksKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_BACK
+                || keyCode == KeyEvent.KEYCODE_HOME
+                || keyCode == KeyEvent.KEYCODE_APP_SWITCH
+                || keyCode == KeyEvent.KEYCODE_MENU;
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            // Система может сбросить immersive-флаги и разрешение статус-бара при
+            // возврате фокуса — подтверждаем «жёсткие» настройки снова.
+            ProUtils.disableStatusBar(true, this);
+            applyImmersive();
+        }
     }
 
     /**
@@ -191,6 +527,13 @@ public class LockActivity extends AppCompatActivity {
      */
     private void stopLockTaskIfRunning() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+            return;
+        }
+        // Если киоск требуется (в т.ч. включён командой enableKiosk), lock task принадлежит киоску:
+        // снимать его здесь нельзя. Иначе закрытие экрана блокировки по UNLOCK_DEVICE гасило бы
+        // только что включённый киоск (гонка двух push-команд: enableKiosk + unlock/configUpdated).
+        if (ProUtils.kioskModeRequired(this)) {
+            Log.i("LockActivity", "Kiosk is required: lock task is kept running");
             return;
         }
         try {
@@ -245,6 +588,9 @@ public class LockActivity extends AppCompatActivity {
             finish();
             return;
         }
+        // Сначала возвращаем общесистемные настройки (фичи lock task, статус-бар, оверлеи),
+        // затем выходим из lock task и возвращаем пользователя на рабочий стол.
+        releaseLockedState();
         stopLockTaskIfRunning();
         finish();
         pressHome();

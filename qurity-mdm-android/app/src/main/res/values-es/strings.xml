@@ -122,4 +122,12 @@
     <string name="work_profile_message">Este dispositivo obtendrá un perfil de trabajo administrado que pertenece a su organización. El perfil de trabajo está separado de su perfil privado y puede cambiar de perfil en cualquier momento.</string>
     <string name="overlays_not_supported">Lamentablemente, las superposiciones no son compatibles con su dispositivo.</string>
     <string name="admin_not_supported">YSu dispositivo no tiene ninguna opción de administrador de dispositivos. Haga clic en Omitir para continuar.</string>
+
+
+    <!-- Remote control (G10) -->
+    <string name="remote_control_channel_name">Remote control</string>
+    <string name="remote_control_channel_description">Notification that remote screen viewing is in progress</string>
+    <string name="remote_control_notification_title">Remote control is active</string>
+    <string name="remote_control_notification_text">Your screen is being viewed by an administrator. Tap "Stop" to end it.</string>
+    <string name="remote_control_notification_stop">Stop</string>
 </resources>

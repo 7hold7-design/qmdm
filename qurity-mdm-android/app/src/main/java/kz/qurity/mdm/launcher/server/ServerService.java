@@ -29,8 +29,12 @@ import kz.qurity.mdm.launcher.json.DetailedInfo;
 import kz.qurity.mdm.launcher.json.DetailedInfoConfigResponse;
 import kz.qurity.mdm.launcher.json.DeviceCreateOptions;
 import kz.qurity.mdm.launcher.json.DeviceInfo;
+import kz.qurity.mdm.launcher.json.DeviceSecurityReport;
 import kz.qurity.mdm.launcher.json.FileListingRequest;
 import kz.qurity.mdm.launcher.json.PushResponse;
+import kz.qurity.mdm.launcher.json.RemoteClaimRequest;
+import kz.qurity.mdm.launcher.json.RemoteClaimResponse;
+import kz.qurity.mdm.launcher.json.RemoteCloseRequest;
 import kz.qurity.mdm.launcher.json.RemoteLogConfigResponse;
 import kz.qurity.mdm.launcher.json.RemoteLogItem;
 import kz.qurity.mdm.launcher.json.ServerConfigResponse;
@@ -155,5 +159,46 @@ public interface ServerService {
     Call<ResponseBody> reportArtifactStatus(@Path("project") String project,
                                             @Path("number") String number,
                                             @Body ArtifactStatusRequest status);
+
+    /**
+     * Отчёт о состоянии безопасности устройства (G9): статус шифрования, активность VPN,
+     * число установленных CA. Секретов не содержит — только состояние.
+     */
+    @POST("{project}/rest/devicesecurity/public/{number}")
+    @Headers("Content-Type: application/json")
+    Call<ResponseBody> reportDeviceSecurity(@Path("project") String project,
+                                            @Path("number") String number,
+                                            @Body DeviceSecurityReport report);
+
+    // ==================== Удалённое управление (G10) ====================
+
+    /**
+     * Подтверждение готовности устройства к сессии: выдаёт одноразовый токен.
+     *
+     * <p>Подпись HMAC ставится автоматически ({@code SignatureInterceptor}), как и у
+     * остального контура: именно ею подтверждается, что устройство — это оно, а не кто-то,
+     * заявляющий готовность за него.
+     *
+     * <p><b>Токен получают здесь, а не из push.</b> Push идёт через брокер (MQTT/polling) —
+     * это не место для секретов: токен выдаётся по подписанному запросу, после проверки
+     * политики на сервере.
+     */
+    @POST("{project}/rest/remote/claim/{number}")
+    @Headers("Content-Type: application/json")
+    Call<RemoteClaimResponse> claimRemoteSession(@Path("project") String project,
+                                                 @Path("number") String number,
+                                                 @Body RemoteClaimRequest request);
+
+    /**
+     * Отчёт о завершении сессии: причина + счётчик кадров.
+     *
+     * <p>Без этого вызова сервер не узнал бы, что сессия закончилась, и в панели осталась бы
+     * «висящая» запись, а устройство нельзя было бы подключить повторно.
+     */
+    @POST("{project}/rest/remote/close/{number}")
+    @Headers("Content-Type: application/json")
+    Call<ResponseBody> closeRemoteSession(@Path("project") String project,
+                                          @Path("number") String number,
+                                          @Body RemoteCloseRequest request);
 
 }

@@ -58,6 +58,16 @@ public class SettingsHelper {
     private static final String PREF_KEY_INTEGRATED_PROVISIONING_FLOW = ".helpers.INTEGRATED_PROVISIONING_FLOW";
     private static final String PREF_KEY_LAST_APP_UPDATE_STATE = ".helpers.LAST_APP_UPDATE_STATE";
     private static final String PREF_KEY_APP_START_TIME = ".helpers.APP_START_TIME";
+
+    /**
+     * Локальный флаг «киоск требуется» от команд сервера ({@code enableKiosk}/{@code disableKiosk},
+     * действия геозон G5).
+     *
+     * <p>Команда <b>не меняет конфигурацию</b>: она лишь переопределяет её до противоположного
+     * действия или до переустановки конфигурации администратором. Значение не секретное —
+     * хранится в обычных настройках.
+     */
+    private static final String PREF_KEY_KIOSK_OVERRIDE = ".helpers.KIOSK_OVERRIDE";
     // This prefix is for the compatibility with a legacy package name
     private static String PACKAGE_NAME;
 
@@ -272,6 +282,33 @@ public class SettingsHelper {
 
     public long getAppStartTime() {
         return sharedPreferences.getLong(PACKAGE_NAME + PREF_KEY_APP_START_TIME, 0);
+    }
+
+    /**
+     * Переопределение «киоск требуется» командой сервера.
+     *
+     * @param value {@code TRUE} — включить киоск, {@code FALSE} — выключить,
+     *              {@code null} — снять переопределение (режим определяется конфигурацией)
+     */
+    public boolean setKioskOverride(Boolean value) {
+        if (value == null) {
+            return sharedPreferences.edit().remove(PACKAGE_NAME + PREF_KEY_KIOSK_OVERRIDE).commit();
+        }
+        return sharedPreferences.edit()
+                .putBoolean(PACKAGE_NAME + PREF_KEY_KIOSK_OVERRIDE, value.booleanValue()).commit();
+    }
+
+    /**
+     * Значение переопределения киоска, выставленного командой сервера.
+     *
+     * @return {@code null}, если переопределения нет — режим определяется конфигурацией
+     */
+    public Boolean getKioskOverride() {
+        String key = PACKAGE_NAME + PREF_KEY_KIOSK_OVERRIDE;
+        if (!sharedPreferences.contains(key)) {
+            return null;
+        }
+        return sharedPreferences.getBoolean(key, false);
     }
 
     public boolean setCreateOptionConfigName(String configName) {

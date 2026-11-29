@@ -122,4 +122,12 @@
     <string name="work_profile_message">このデバイスは、組織に属する管理対象の仕事用プロファイルを取得します。 仕事用プロファイルはプライベート プロファイルから分離されており、いつでもプロファイルを切り替えることができます。</string>
     <string name="overlays_not_supported">お使いのデバイスではオーバーレイがサポートされていません.</string>
     <string name="admin_not_supported">お使いのデバイスにはデバイス管理者オプションがありません。続けるには [スキップ] をクリックして下さい。</string>
+
+
+    <!-- Remote control (G10) -->
+    <string name="remote_control_channel_name">Remote control</string>
+    <string name="remote_control_channel_description">Notification that remote screen viewing is in progress</string>
+    <string name="remote_control_notification_title">Remote control is active</string>
+    <string name="remote_control_notification_text">Your screen is being viewed by an administrator. Tap "Stop" to end it.</string>
+    <string name="remote_control_notification_stop">Stop</string>
 </resources>

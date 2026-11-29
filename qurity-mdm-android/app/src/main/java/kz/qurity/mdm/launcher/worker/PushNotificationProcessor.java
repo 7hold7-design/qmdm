@@ -20,6 +20,7 @@
 
 package kz.qurity.mdm.launcher.worker;
 
+import android.app.admin.DevicePolicyManager;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Environment;
@@ -34,6 +35,7 @@ import kz.qurity.mdm.launcher.json.ArtifactDeclareRequest;
 import kz.qurity.mdm.launcher.json.DeviceInfo;
 import kz.qurity.mdm.launcher.json.FileListingRequest;
 import kz.qurity.mdm.launcher.json.PushMessage;
+import kz.qurity.mdm.launcher.remote.RemoteControlStarter;
 import kz.qurity.mdm.launcher.server.ServerService;
 import kz.qurity.mdm.launcher.server.ServerServiceKeeper;
 import kz.qurity.mdm.launcher.task.ConfirmDeviceResetTask;
@@ -41,6 +43,7 @@ import kz.qurity.mdm.launcher.task.ConfirmPasswordResetTask;
 import kz.qurity.mdm.launcher.util.BackgroundRunner;
 import kz.qurity.mdm.launcher.util.FileAccessPolicy;
 import kz.qurity.mdm.launcher.util.InstallUtils;
+import kz.qurity.mdm.launcher.util.LegacyUtils;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
 import kz.qurity.mdm.launcher.util.ResponseUtils;
 import kz.qurity.mdm.launcher.util.SystemUtils;
@@ -131,6 +134,25 @@ public class PushNotificationProcessor {
             // Перечисление каталога (B3): ответ — снимок каталога, артефакт не создаётся.
             BackgroundRunner.run(() -> listFiles(context, message.getPayloadJSON()));
             return;
+        } else if (message.getMessageType().equals(PushMessage.TYPE_START_REMOTE_CONTROL)) {
+            // Сессия удалённого управления (G10): поднимаем foreground-сервис с уведомлением.
+            // Сервис сам подтвердит готовность на сервере (claim) и получит токен — в push
+            // токена нет: брокер не место для секретов.
+            RemoteControlStarter.start(context);
+            return;
+        } else if (message.getMessageType().equals(PushMessage.TYPE_STOP_REMOTE_CONTROL)) {
+            // Остановка: пользователь обязан увидеть, что наблюдение прекратилось.
+            RemoteControlStarter.stop(context);
+            return;
+        } else if (message.getMessageType().equals(PushMessage.TYPE_ENABLE_KIOSK)) {
+            // Киоск включён командой (действие геозоны ENABLE_KIOSK): команда имеет приоритет
+            // над полем kioskMode конфигурации (для включения достаточно заданного mainApp).
+            setKioskMode(context, true);
+            return;
+        } else if (message.getMessageType().equals(PushMessage.TYPE_DISABLE_KIOSK)) {
+            // Киоск выключен командой (действие геозоны DISABLE_KIOSK).
+            setKioskMode(context, false);
+            return;
         }
 
         // Send broadcast to all plugins
@@ -140,6 +162,42 @@ public class PushNotificationProcessor {
             intent.putExtra(Const.INTENT_PUSH_NOTIFICATION_EXTRA, jsonObject.toString());
         }
         context.sendBroadcast(intent);
+    }
+
+    /**
+     * Переключает киоск командой сервера (действия геозон {@code ENABLE_KIOSK}/{@code DISABLE_KIOSK}).
+     *
+     * <p><b>Что меняется.</b> Только локальный флаг «киоск требуется»
+     * ({@link SettingsHelper#setKioskOverride}); конфигурация не меняется. Сам режим применяет
+     * {@code MainActivity} через единую политику ({@code KioskCommandPolicy}) — запуск COSU-режима
+     * требует активной Activity, поэтому решение принимается в лаунчере, а не здесь.
+     *
+     * <p><b>Зачем флаг, а не только broadcast.</b> Лаунчер может быть перезапущен (обновление,
+     * перезагрузка): без сохранённого флага режим вернулся бы к значению конфигурации, и выключенный
+     * киоск включился бы сам.
+     *
+     * <p><b>Дополнительно при выключении.</b> Пакет снимается с белого списка lock task: если
+     * лаунчер сейчас в COSU-режиме, система выйдет из lock task даже когда Activity недоступна
+     * и broadcast обрабатывать некому ({@code ProUtils.unlockKiosk} делает то же самое из Activity).
+     */
+    private static void setKioskMode(Context context, boolean enabled) {
+        try {
+            SettingsHelper.getInstance(context).setKioskOverride(enabled);
+            if (!enabled && Utils.isDeviceOwner(context)
+                    && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                DevicePolicyManager dpm =
+                        (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
+                if (dpm != null) {
+                    dpm.setLockTaskPackages(LegacyUtils.getAdminComponentName(context), new String[0]);
+                }
+            }
+            LocalBroadcastManager.getInstance(context).sendBroadcast(
+                    new Intent(Const.ACTION_KIOSK_MODE).putExtra(Const.KIOSK_MODE_ENABLED, enabled));
+            RemoteLogger.log(context, Const.LOG_INFO,
+                    "Kiosk mode " + (enabled ? "enabled" : "disabled") + " by a push message");
+        } catch (Exception e) {
+            RemoteLogger.log(context, Const.LOG_WARN, "Kiosk mode switch failed: " + e.getMessage());
+        }
     }
 
     private static void runApplication(Context context, JSONObject payload) {

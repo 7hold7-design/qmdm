@@ -103,6 +103,7 @@ import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.Application;
 import kz.qurity.mdm.launcher.json.RemoteFile;
 import kz.qurity.mdm.launcher.json.ServerConfig;
+import kz.qurity.mdm.launcher.pro.KioskCommandPolicy;
 import kz.qurity.mdm.launcher.pro.ProUtils;
 import kz.qurity.mdm.launcher.pro.service.CheckForegroundAppAccessibilityService;
 import kz.qurity.mdm.launcher.pro.service.CheckForegroundApplicationService;
@@ -365,6 +366,13 @@ public class MainActivity
 
                 case Const.ACTION_EXIT:
                     finish();
+                    break;
+
+                case Const.ACTION_KIOSK_MODE:
+                    // Команда сервера (enableKiosk/disableKiosk — действия геозон G5): локальный
+                    // флаг «киоск требуется» уже выставлен в PushNotificationProcessor, здесь
+                    // применяем ту же политику, что и при отрисовке рабочего стола.
+                    applyKioskMode(ProUtils.kioskModeRequired(MainActivity.this));
                     break;
 
                 case Const.ACTION_POLICY_VIOLATION:
@@ -821,6 +829,8 @@ public class MainActivity
         intentFilter.addAction(Const.ACTION_HIDE_SCREEN);
         intentFilter.addAction(Const.ACTION_EXIT);
         intentFilter.addAction(Const.ACTION_POLICY_VIOLATION);
+        // Команда киоска (enableKiosk/disableKiosk): переключение режима по push от геозоны.
+        intentFilter.addAction(Const.ACTION_KIOSK_MODE);
         // Страховка: LockActivity уведомляет о разблокировке широковещательным интентом
         // (на случай, если результат onActivityResult не был доставлен).
         intentFilter.addAction(LockActivity.RESULT_UNLOCKED);
@@ -1259,6 +1269,10 @@ public class MainActivity
         }else {
             ProUtils.disableStatusBar(false, this);
         }
+
+        // Фаза 2: само-восстановление. Если процесс погиб на экране блокировки, снимаем
+        // «залипшее» ограничение «запрет чужих окон» (кроме случая, когда его требует конфигурация).
+        ProUtils.clearTransientWindowRestriction(this);
 
         if (checkAllFilesAccess()) {
             return;
@@ -2523,32 +2537,11 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
             orientationLocked = false;
         }
 
-        if (ProUtils.kioskModeRequired(this)) {
-            String kioskApp = settingsHelper.getConfig().getMainApp();
-            if (kioskApp != null && kioskApp.trim().length() > 0 &&
-                    // If Qurity MDM itself is set as kiosk app, the kiosk mode is already turned on;
-                    // So here we just proceed to drawing the content
-                    (!kioskApp.equals(getPackageName()) || !ProUtils.isKioskModeRunning(this))) {
-                if (ProUtils.getKioskAppIntent(kioskApp, this) != null && startKiosk(kioskApp)) {
-                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                    return;
-                } else {
-                    Log.e(Const.LOG_TAG, "Kiosk mode failed, proceed with the default flow");
-                }
-            } else {
-                if (kioskApp != null && kioskApp.equals(getPackageName()) && ProUtils.isKioskModeRunning(this)) {
-                    // Here we go if the configuration is changed when launcher is in the kiosk mode
-                    ProUtils.updateKioskAllowedApps(kioskApp, this, false);
-                } else {
-                    Log.e(Const.LOG_TAG, "Kiosk mode disabled: please setup the main app!");
-                }
-            }
-        } else {
-            if (ProUtils.isKioskModeRunning(this)) {
-                // Turn off kiosk and show desktop if it is turned off in the configuration
-                ProUtils.unlockKiosk(this);
-                openDefaultLauncher();
-            }
+        // Киоск: решение принимает единая политика (KioskCommandPolicy) — та же, что применяется
+        // командой сервера enableKiosk/disableKiosk (действия геозон G5).
+        if (applyKioskMode(ProUtils.kioskModeRequired(this))) {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            return;
         }
         binding.setShowContent(true);
         // TODO: Somehow binding is null here which causes a crash. Not sure why this could happen.
@@ -2682,6 +2675,53 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
+    /**
+     * Применяет режим киоска по текущему состоянию («требуется ли киоск»).
+     *
+     * <p><b>Единая точка применения режима.</b> Вызывается и при отрисовке рабочего стола
+     * ({@code showContent}), и по команде сервера {@code enableKiosk}/{@code disableKiosk}
+     * (действия геозон G5 приходят push-сообщениями и обрабатываются в ресивере). Решение
+     * о конкретном действии принимает не зависящая от Android политика
+     * ({@link KioskCommandPolicy}), поэтому ветвления режима не дублируются.
+     *
+     * @param kioskRequired требуется ли киоск ({@code ProUtils.kioskModeRequired}, учитывает
+     *                      локальное переопределение, выставленное командой сервера)
+     * @return {@code true}, если киоск запущен — вызывающий обязан прервать отрисовку контента
+     */
+    private boolean applyKioskMode(boolean kioskRequired) {
+        String kioskApp = settingsHelper != null && settingsHelper.getConfig() != null
+                ? settingsHelper.getConfig().getMainApp() : null;
+        KioskCommandPolicy.Action action = KioskCommandPolicy.decide(
+                kioskRequired, kioskApp, getPackageName(), ProUtils.isKioskModeRunning(this));
+
+        switch (action) {
+            case START:
+                if (ProUtils.getKioskAppIntent(kioskApp, this) != null && startKiosk(kioskApp)) {
+                    return true;
+                }
+                Log.e(Const.LOG_TAG, "Kiosk mode failed, proceed with the default flow");
+                return false;
+
+            case UPDATE_ALLOWED_APPS:
+                // Конфигурация изменилась, лаунчер уже в киоске — обновляем список приложений.
+                ProUtils.updateKioskAllowedApps(kioskApp, this, false);
+                return false;
+
+            case UNLOCK:
+                // Киоск больше не требуется — выходим из lock task и показываем рабочий стол.
+                ProUtils.unlockKiosk(this);
+                openDefaultLauncher();
+                return false;
+
+            case NONE:
+            default:
+                if (kioskRequired && (kioskApp == null || kioskApp.trim().isEmpty())) {
+                    Log.e(Const.LOG_TAG, "Kiosk mode disabled: please setup the main app!");
+                }
+                return false;
+        }
+    }
+
     // Added an option to delay restarting the kiosk app
     // Because some apps need time to finish their work
     private boolean startKiosk(String kioskApp) {
@@ -2715,59 +2755,67 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
     private void showLockScreen() {
         final String lockMessage = LockActivity.buildLockMessage(this);
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            if (lockScreenShown) {
-                // Экран уже показан: передаём только новый текст (LockActivity обработает в onNewIntent)
-                Intent messageChanged = new Intent(LockActivity.ACTION_MESSAGE_CHANGED);
-                messageChanged.putExtra(LockActivity.EXTRA_MESSAGE, lockMessage);
-                LocalBroadcastManager.getInstance(this).sendBroadcast(messageChanged);
-                RemoteLogger.log(this, Const.LOG_DEBUG, "showLockScreen skipped: already shown");
-                return;
-            }
-            lockScreenShown = true;
+        if (lockScreenShown) {
+            // Экран уже показан: передаём только новый текст (LockActivity обработает в onNewIntent)
+            Intent messageChanged = new Intent(LockActivity.ACTION_MESSAGE_CHANGED);
+            messageChanged.putExtra(LockActivity.EXTRA_MESSAGE, lockMessage);
+            LocalBroadcastManager.getInstance(this).sendBroadcast(messageChanged);
+            RemoteLogger.log(this, Const.LOG_DEBUG, "showLockScreen skipped: already shown");
+            return;
+        }
+        lockScreenShown = true;
 
-            syncDeviceOwnerLockScreenInfo(lockMessage);
+        syncDeviceOwnerLockScreenInfo(lockMessage);
 
+        // Единый путь для ВСЕХ версий Android: LockActivity — это настоящее «окно»
+        // (lock task + скрытый статус-бар), а не оверлей. Оверлей оставлен только как
+        // аварийный fallback, если активность не удалось запустить.
+        try {
             Intent intent2 = new Intent(this.getApplicationContext(), LockActivity.class);
             intent2.putExtra("txtMessageVisible", "0");
             intent2.putExtra(LockActivity.EXTRA_MESSAGE, lockMessage);
+            intent2.putExtra(LockActivity.EXTRA_LOCK_REASON, LockActivity.LOCK_REASON_ADMIN);
             intent2.putExtra("imgLogoSupervisorVisible", "4");
             intent2.putExtra("txtTitleSupervisorVisible", "4");
             intent2.putExtra("txtNameSupervisorVisible", "4");
+            // Кнопка UNLOCK скрыта: блокировка снимается только администратором.
             intent2.putExtra("btnUnlockVisible", "4");
             intent2.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             this.startActivityForResult(intent2, REQUEST_CODE_LOCK_ACTIVITY);
             RemoteLogger.log(this, Const.LOG_DEBUG, "Lock screen shown");
-
-        }else {
+        } catch (Exception e) {
+            RemoteLogger.log(this, Const.LOG_WARN,
+                    "Failed to start LockActivity, falling back to overlay: " + e.getMessage());
             if (lockScreen == null) {
                 createLockScreen();
-                if (lockScreen == null) {
-                    // Why cannot we create the lock screen? Give up and return
-                    // The locked device will show the launcher, but still cannot run any application
-                    return;
-                }
             }
-            lockScreenShown = true;
-            TextView textView = lockScreen.findViewById(R.id.message);
-            textView.setText(lockMessage);
-            lockScreen.setVisibility(View.VISIBLE);
+            if (lockScreen != null) {
+                TextView textView = lockScreen.findViewById(R.id.message);
+                textView.setText(lockMessage);
+                lockScreen.setVisibility(View.VISIBLE);
+            } else {
+                // Создать экран не удалось: заблокированное устройство покажет лаунчер,
+                // но запустить приложения всё равно не сможет.
+                lockScreenShown = false;
+            }
         }
     }
 
     private void hideLockScreen(Context context) {
         lockScreenShown = false;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            clearDeviceOwnerLockScreenInfo();
-            // Явный сигнал надёжнее finishActivity(): LockActivity запускается с
-            // FLAG_ACTIVITY_NEW_TASK и lockTaskMode="always".
-            LocalBroadcastManager.getInstance(context)
-                    .sendBroadcast(new Intent(LockActivity.ACTION_CLOSE_LOCK));
+        clearDeviceOwnerLockScreenInfo();
+        // Явный сигнал надёжнее finishActivity(): LockActivity запускается с
+        // FLAG_ACTIVITY_NEW_TASK и lockTaskMode="always".
+        LocalBroadcastManager.getInstance(context)
+                .sendBroadcast(new Intent(LockActivity.ACTION_CLOSE_LOCK));
+        try {
             finishActivity(REQUEST_CODE_LOCK_ACTIVITY);
-         }else {
-            if (lockScreen != null && lockScreen.getVisibility() == View.VISIBLE) {
-                lockScreen.setVisibility(View.GONE);
-            }
+        } catch (Exception e) {
+            // Активность могла быть уже закрыта — не критично.
+        }
+        // Оверлей-фолбэк (если использовался вместо LockActivity).
+        if (lockScreen != null && lockScreen.getVisibility() == View.VISIBLE) {
+            lockScreen.setVisibility(View.GONE);
         }
     }
 

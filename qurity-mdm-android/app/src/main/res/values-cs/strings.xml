@@ -122,4 +122,12 @@
     <string name="work_profile_message">Na tomto zařízení se vytvoří pracovní profil, který patří vaší organizaci. Pracovní profil je oddělen od vašeho soukromého a lze mezi nimi kdykoliv přepínat.</string>
     <string name="overlays_not_supported">Překreslování obrazovku bohužel není podporováno na vašem zařízení.</string>
     <string name="admin_not_supported">Vaše zařízení nemá možnost vytvoření administrátora zařízení. Vyberte přeskočit pro pokračování.</string>
+
+
+    <!-- Remote control (G10) -->
+    <string name="remote_control_channel_name">Remote control</string>
+    <string name="remote_control_channel_description">Notification that remote screen viewing is in progress</string>
+    <string name="remote_control_notification_title">Remote control is active</string>
+    <string name="remote_control_notification_text">Your screen is being viewed by an administrator. Tap "Stop" to end it.</string>
+    <string name="remote_control_notification_stop">Stop</string>
 </resources>

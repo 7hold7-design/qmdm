@@ -109,6 +109,19 @@ public class ServerConfig {
     private String appName;
     private String vendor;
 
+    // ================= Политики безопасности (G9) =================
+    // Устройство получает требования; статус их выполнения отправляется отчётом
+    // (DeviceSecurityReport). Секретов здесь нет.
+
+    private Boolean requireEncryption;
+    private Integer passwordMinLength;
+    private Integer passwordExpirationDays;
+    private Integer keyguardTimeoutSecs;
+    private Boolean vpnEnabled;
+    private String vpnPackage;
+    private Boolean vpnAlwaysOn;
+    private Boolean vpnLockdown;
+
     private List<Application> applications = new LinkedList();
 
     private List<ApplicationSetting> applicationSettings = new LinkedList();
@@ -116,6 +129,9 @@ public class ServerConfig {
     private List<RemoteFile> files = new LinkedList();
 
     private List<Action> actions = new LinkedList();
+
+    /** Публичные CA-сертификаты, привязанные к конфигурации (устройство их устанавливает). */
+    private List<CaCertificate> caCertificates = new LinkedList();
 
     public static final String TITLE_NONE = "none";
     public static final String TITLE_DEVICE_ID = "deviceId";
@@ -198,6 +214,80 @@ public class ServerConfig {
 
     public void setApplications( List< Application > applications ) {
         this.applications = applications;
+    }
+
+    // ================= Политики безопасности (G9) =================
+
+    public Boolean getRequireEncryption() {
+        return requireEncryption;
+    }
+
+    public void setRequireEncryption(Boolean requireEncryption) {
+        this.requireEncryption = requireEncryption;
+    }
+
+    public Integer getPasswordMinLength() {
+        return passwordMinLength;
+    }
+
+    public void setPasswordMinLength(Integer passwordMinLength) {
+        this.passwordMinLength = passwordMinLength;
+    }
+
+    public Integer getPasswordExpirationDays() {
+        return passwordExpirationDays;
+    }
+
+    public void setPasswordExpirationDays(Integer passwordExpirationDays) {
+        this.passwordExpirationDays = passwordExpirationDays;
+    }
+
+    public Integer getKeyguardTimeoutSecs() {
+        return keyguardTimeoutSecs;
+    }
+
+    public void setKeyguardTimeoutSecs(Integer keyguardTimeoutSecs) {
+        this.keyguardTimeoutSecs = keyguardTimeoutSecs;
+    }
+
+    public Boolean getVpnEnabled() {
+        return vpnEnabled;
+    }
+
+    public void setVpnEnabled(Boolean vpnEnabled) {
+        this.vpnEnabled = vpnEnabled;
+    }
+
+    public String getVpnPackage() {
+        return vpnPackage;
+    }
+
+    public void setVpnPackage(String vpnPackage) {
+        this.vpnPackage = vpnPackage;
+    }
+
+    public Boolean getVpnAlwaysOn() {
+        return vpnAlwaysOn;
+    }
+
+    public void setVpnAlwaysOn(Boolean vpnAlwaysOn) {
+        this.vpnAlwaysOn = vpnAlwaysOn;
+    }
+
+    public Boolean getVpnLockdown() {
+        return vpnLockdown;
+    }
+
+    public void setVpnLockdown(Boolean vpnLockdown) {
+        this.vpnLockdown = vpnLockdown;
+    }
+
+    public List< CaCertificate > getCaCertificates() {
+        return caCertificates;
+    }
+
+    public void setCaCertificates( List< CaCertificate > caCertificates ) {
+        this.caCertificates = caCertificates;
     }
 
     public List< ApplicationSetting > getApplicationSettings() {

@@ -34,13 +34,17 @@ public class LocationTable {
                     "_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
                     "ts INTEGER, " +
                     "lat REAL, " +
-                    "lon REAL " +
+                    "lon REAL, " +
+                    // v8: метаданные фикса от провайдера (могут отсутствовать — NULL)
+                    "accuracy REAL, " +
+                    "speed REAL, " +
+                    "bearing REAL " +
                     ")";
     private static final String SELECT_LAST_LOCATION =
             "SELECT * FROM locations ORDER BY ts LIMIT ?";
     private static final String INSERT_LOCATIONS =
-            "INSERT OR IGNORE INTO locations(ts, lat, lon) " +
-            "VALUES (?, ?, ?)";
+            "INSERT OR IGNORE INTO locations(ts, lat, lon, accuracy, speed, bearing) " +
+            "VALUES (?, ?, ?, ?, ?, ?)";
     private static final String DELETE_FROM_LOCATION =
             "DELETE FROM locations WHERE _id=?";
     private static final String DELETE_OLD_ITEMS =
@@ -51,6 +55,18 @@ public class LocationTable {
         private long ts;
         private double lat;
         private double lon;
+        /**
+         * Радиус неточности фикса, метры ({@code null} — провайдер не сообщил).
+         *
+         * <p>Зачем в очереди: точность — это часть измерения. Сервер по ней понимает,
+         * «шум» это или реальное перемещение, а движок привязки к дорогам берёт её как
+         * радиус поиска дороги. Без неё остаётся только угадывать по скорости.
+         */
+        private Float accuracy;
+        /** Скорость по данным провайдера, м/с ({@code null} — неизвестна). */
+        private Float speed;
+        /** Курс, градусы 0..360 ({@code null} — неизвестен). */
+        private Float bearing;
 
         public Location() {}
 
@@ -58,6 +74,11 @@ public class LocationTable {
             this.ts = location.getTime();
             this.lat = location.getLatitude();
             this.lon = location.getLongitude();
+            // hasAccuracy()/hasSpeed()/hasBearing() различают «ноль» и «неизвестно»:
+            // без проверки в БД попадали бы нули, которые затем трактуются как факт.
+            this.accuracy = location.hasAccuracy() ? location.getAccuracy() : null;
+            this.speed = location.hasSpeed() ? location.getSpeed() : null;
+            this.bearing = location.hasBearing() ? location.getBearing() : null;
         }
 
         @SuppressLint("Range")
@@ -66,6 +87,23 @@ public class LocationTable {
             ts = cursor.getLong(cursor.getColumnIndex("ts"));
             lat = cursor.getDouble(cursor.getColumnIndex("lat"));
             lon = cursor.getDouble(cursor.getColumnIndex("lon"));
+            accuracy = readOptionalFloat(cursor, "accuracy");
+            speed = readOptionalFloat(cursor, "speed");
+            bearing = readOptionalFloat(cursor, "bearing");
+        }
+
+        /**
+         * Чтение необязательной колонки REAL: {@code null}, если колонки нет (старая БД
+         * до миграции) или значение NULL. Иначе {@code getFloat} вернул бы 0.0 — то есть
+         * «идеально точный фикс», чего на практике не бывает.
+         */
+        @SuppressLint("Range")
+        private static Float readOptionalFloat(Cursor cursor, String column) {
+            int index = cursor.getColumnIndex(column);
+            if (index < 0 || cursor.isNull(index)) {
+                return null;
+            }
+            return cursor.getFloat(index);
         }
 
         public long getId() {
@@ -99,6 +137,33 @@ public class LocationTable {
         public void setLon(double lon) {
             this.lon = lon;
         }
+
+        /** Точность фикса, метры ({@code null} — неизвестна). Уходит на сервер как `accuracy`. */
+        public Float getAccuracy() {
+            return accuracy;
+        }
+
+        public void setAccuracy(Float accuracy) {
+            this.accuracy = accuracy;
+        }
+
+        /** Скорость провайдера, м/с ({@code null} — неизвестна). */
+        public Float getSpeed() {
+            return speed;
+        }
+
+        public void setSpeed(Float speed) {
+            this.speed = speed;
+        }
+
+        /** Курс, градусы ({@code null} — неизвестен). */
+        public Float getBearing() {
+            return bearing;
+        }
+
+        public void setBearing(Float bearing) {
+            this.bearing = bearing;
+        }
     }
 
     public static String getCreateTableSql() {
@@ -120,7 +185,10 @@ public class LocationTable {
             db.execSQL(INSERT_LOCATIONS, new Object[]{
                     location.getTs(),
                     location.getLat(),
-                    location.getLon()
+                    location.getLon(),
+                    location.getAccuracy(),
+                    location.getSpeed(),
+                    location.getBearing()
             });
         } catch (SQLException e) {
             e.printStackTrace();

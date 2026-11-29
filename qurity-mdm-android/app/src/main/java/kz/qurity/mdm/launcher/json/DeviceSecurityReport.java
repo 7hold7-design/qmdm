@@ -1,0 +1,83 @@
+/*
+ * Qurity MDM: Open Source Android MDM Software
+ * https://qurity.kz
+ *
+ * Copyright (C) 2026 Qurity MDM
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package kz.qurity.mdm.launcher.json;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+
+import java.util.List;
+
+/**
+ * Отчёт устройства о состоянии безопасности (G9):
+ * {@code POST /rest/devicesecurity/public/{number}}.
+ *
+ * <p>Сервер использует его для проверки выполнения требований политики
+ * (шифрование, always-on VPN, наличие CA) и для оценки соответствия.
+ * <b>Секретов не содержит</b> — только состояние и счётчики.
+ */
+@JsonIgnoreProperties(ignoreUnknown = true)
+public class DeviceSecurityReport {
+
+    /** Статус шифрования: ENCRYPTED / UNENCRYPTED / UNKNOWN. */
+    private String encryptionStatus;
+    private Boolean vpnActive;
+    private String vpnPackage;
+    private Integer caCount;
+    private List<String> installedCaSha256;
+
+    public String getEncryptionStatus() {
+        return encryptionStatus;
+    }
+
+    public void setEncryptionStatus(String encryptionStatus) {
+        this.encryptionStatus = encryptionStatus;
+    }
+
+    public Boolean getVpnActive() {
+        return vpnActive;
+    }
+
+    public void setVpnActive(Boolean vpnActive) {
+        this.vpnActive = vpnActive;
+    }
+
+    public String getVpnPackage() {
+        return vpnPackage;
+    }
+
+    public void setVpnPackage(String vpnPackage) {
+        this.vpnPackage = vpnPackage;
+    }
+
+    public Integer getCaCount() {
+        return caCount;
+    }
+
+    public void setCaCount(Integer caCount) {
+        this.caCount = caCount;
+    }
+
+    public List<String> getInstalledCaSha256() {
+        return installedCaSha256;
+    }
+
+    public void setInstalledCaSha256(List<String> installedCaSha256) {
+        this.installedCaSha256 = installedCaSha256;
+    }
+}

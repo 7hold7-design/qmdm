@@ -122,4 +122,12 @@
     <string name="admin_clear_restrictions">Wyłącz ograniczenia</string>
     <string name="reboot_failed">Niewystarczające uprawnienia do ponownego uruchomienia urządzenia.</string>
     <string name="empty_configuration">Konfiguracja nie jest ustawiona, ponawianie próby pobrania jej z serwera!</string>
+
+
+    <!-- Remote control (G10) -->
+    <string name="remote_control_channel_name">Remote control</string>
+    <string name="remote_control_channel_description">Notification that remote screen viewing is in progress</string>
+    <string name="remote_control_notification_title">Remote control is active</string>
+    <string name="remote_control_notification_text">Your screen is being viewed by an administrator. Tap "Stop" to end it.</string>
+    <string name="remote_control_notification_stop">Stop</string>
 </resources>

@@ -97,6 +97,24 @@ public class ServerServiceKeeper {
     private static Retrofit.Builder createBuilder( String baseUrl ) {
         Retrofit.Builder builder = new Retrofit.Builder();
 
+        builder.client(baseClient());
+
+        builder.baseUrl( baseUrl )
+                .addConverterFactory( JacksonConverterFactory.create( new ObjectMapper()) );
+
+        return builder;
+    }
+
+    /**
+     * Базовый HTTP-клиент: та же политика TLS и подписи, что у остальных запросов.
+     *
+     * <p><b>Зачем отдельный метод.</b> WebSocket-соединение сессии удалённого управления
+     * (G10) должно доверять тем же сертификатам, что и REST-контур ({@code TRUST_ANY_CERTIFICATE}
+     * учитывается здесь, а не дублируется в транспорте). Раньше клиент создавался только внутри
+     * {@link #createBuilder(String)} — то есть «достать» его для сокета было нельзя, и появился
+     * бы второй клиент со своей политикой TLS: расхождение, которое заметили бы уже в бою.
+     */
+    public static OkHttpClient baseClient() {
         OkHttpClient.Builder clientBuilder;
         if (BuildConfig.TRUST_ANY_CERTIFICATE) {
             // ВНИМАНИЕ: небезопасный клиент — только для локальной отладки (LAN, self-signed).
@@ -113,11 +131,6 @@ public class ServerServiceKeeper {
         // остальные эндпоинты уходили незащищёнными.
         clientBuilder.addInterceptor(new SignatureInterceptor(signatureContext));
 
-        builder.client(clientBuilder.build());
-
-        builder.baseUrl( baseUrl )
-                .addConverterFactory( JacksonConverterFactory.create( new ObjectMapper()) );
-
-        return builder;
+        return clientBuilder.build();
     }
 }

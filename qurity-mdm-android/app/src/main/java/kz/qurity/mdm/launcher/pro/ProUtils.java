@@ -24,6 +24,7 @@ package kz.qurity.mdm.launcher.pro;
 
 
 
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.admin.DevicePolicyManager;
@@ -41,6 +42,7 @@ import android.location.Location;
 import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.UserManager;
 import android.telephony.data.ApnSetting;
 import android.util.Log;
 import android.view.View;
@@ -76,11 +78,38 @@ public class ProUtils {
         return true;
     }
 
+    /**
+     * Требуется ли режим киоска.
+     *
+     * <p>Базовое значение берётся из конфигурации ({@code kioskMode}), но команда сервера
+     * ({@code enableKiosk}/{@code disableKiosk} — действия геозон) имеет <b>приоритет</b>:
+     * зона может включать киоск при входе и выключать при выходе, не меняя конфигурацию.
+     * Значение переопределения хранит {@link SettingsHelper#getKioskOverride()}:
+     * {@code null} — переопределения нет.
+     *
+     * <p><b>Включение требует основного приложения</b> ({@code mainApp}): киоск запускается
+     * именно на нём (или на самом лаунчере). Без него включать нечего — возвращаем {@code false},
+     * чтобы не оставить устройство в неработающем режиме.
+     */
     public static boolean kioskModeRequired(Context context) {
 
         //return false;
-        ServerConfig config = SettingsHelper.getInstance(context).getConfig();
-        return config != null && config.getKioskMode() != null && config.getKioskMode().booleanValue() && isPro();
+        SettingsHelper helper = SettingsHelper.getInstance(context);
+        ServerConfig config = helper.getConfig();
+        if (config == null || !isPro()) {
+            return false;
+        }
+
+        Boolean override = helper.getKioskOverride();
+        if (override != null) {
+            if (!override.booleanValue()) {
+                return false;
+            }
+            String mainApp = config.getMainApp();
+            return mainApp != null && !mainApp.trim().isEmpty();
+        }
+
+        return config.getKioskMode() != null && config.getKioskMode().booleanValue();
     }
 
     public static void initCrashlytics(Context context) {
@@ -105,7 +134,11 @@ public class ProUtils {
 
     // Add a transparent view on top of the status bar which prevents user interaction with the status bar
    public static boolean disableStatusBar(Boolean disabled, Context context) {
-       if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+       // DevicePolicyManager.setStatusBarDisabled добавлен в API 23 (Android 6.0) — до этой
+       // версии вызова нет вообще, и статус-бар закрывается только оверлеем
+       // (preventStatusBarExpansion). Ранее здесь стоял порог S (API 31), поэтому на
+       // Android 6–11 отключение статус-бара молча не выполнялось.
+       if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
 
            DevicePolicyManager devicePolicyManager = (DevicePolicyManager) context.getSystemService(
                    Context.DEVICE_POLICY_SERVICE);
@@ -131,15 +164,18 @@ public class ProUtils {
                      | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                      | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
             layoutParams.width = -1;
+            // Высоту берём из системного ресурса; раньше было жёстко 79px, а отладочный
+            // Toast печатал пользователю id ресурса (утечка + мусор на экране).
             int identifier = activity.getResources().getIdentifier("status_bar_height", "dimen", "android");
-            // layoutParams.height = identifier > 0 ? activity.getResources().getDimensionPixelSize(identifier) : 60;
-            layoutParams.height = 79;
+            layoutParams.height = identifier > 0
+                    ? activity.getResources().getDimensionPixelSize(identifier) : 79;
             layoutParams.format = -2;
             BlockingBar blockingBar = new BlockingBar(activity);
-            Toast.makeText(activity, identifier, Toast.LENGTH_LONG).show();
             try {
                 windowManager.addView(blockingBar, layoutParams);
-                return null;
+                // Всегда возвращаем view: вызывающий код снимает его сам
+                // (removeBlockingBar), поэтому «null при успехе» было ошибкой.
+                return blockingBar;
             } catch (Exception e) {
                 e.printStackTrace();
                 return blockingBar;
@@ -164,7 +200,8 @@ public class ProUtils {
         BlockingBar blockingBar = new BlockingBar(activity);
         try {
             windowManager.addView(blockingBar, layoutParams);
-            return null;
+            // Всегда возвращаем view — вызывающий снимает его через removeBlockingBar.
+            return blockingBar;
         } catch (Exception e) {
             e.printStackTrace();
             return blockingBar;
@@ -279,34 +316,9 @@ public class ProUtils {
                     // Раньше здесь использовалось значение 16 (GLOBAL_ACTIONS) как «база», а для
                     // Recents применялось `8|4` — это принудительно включало и кнопку Home,
                     // из-за чего кнопка «Недавние» оставалась доступной.
-                    int features = DevicePolicyManager.LOCK_TASK_FEATURE_NONE;
-                    ServerConfig cfg = instance.getConfig();
-
-                    if (cfg.getKioskHome() != null && cfg.getKioskHome()) {
-                        features |= DevicePolicyManager.LOCK_TASK_FEATURE_HOME;
-                    }
-                    if (cfg.getKioskRecents() != null && cfg.getKioskRecents()) {
-                        // «Недавние» = OVERVIEW. Если разрешена кнопка Home — обычно нужна и OVERVIEW,
-                        // но БЕЗ неявного включения Home (как было в `8|4`).
-                        features |= DevicePolicyManager.LOCK_TASK_FEATURE_OVERVIEW;
-                    }
-                    if (cfg.getKioskNotifications() != null && cfg.getKioskNotifications()) {
-                        features |= DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS;
-                    }
-                    if (cfg.getKioskSystemInfo() != null && cfg.getKioskSystemInfo()) {
-                        features |= DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO;
-                    }
-                    if (cfg.getKioskKeyguard() != null && cfg.getKioskKeyguard()) {
-                        features |= DevicePolicyManager.LOCK_TASK_FEATURE_KEYGUARD;
-                    }
-                    // Диалог питания (GLOBAL_ACTIONS = 16) — ОБРАТНАЯ семантика поля:
-                    //   kioskLockButtons == true  -> «заблокировать кнопку питания» -> GLOBAL_ACTIONS НЕ разрешаем;
-                    //   kioskLockButtons == false -> прежнее поведение: диалог питания был доступен (база 16).
-                    boolean blockPowerButton = cfg.getKioskLockButtons() != null && cfg.getKioskLockButtons();
-                    if (!blockPowerButton) {
-                        features |= DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS;
-                    }
-
+                    // Маску считает единая чистая функция (см. kioskFeatures): та же логика
+                    // нужна экрану блокировки, чтобы корректно восстановить возможности.
+                    int features = kioskFeatures(instance.getConfig());
                     Log.i(Const.LOG_TAG, "Kiosk lock task features: " + features);
                     devicePolicyManager.setLockTaskFeatures(adminComponentName, features);
                 } catch (Exception e) {
@@ -364,6 +376,145 @@ public class ProUtils {
                 e.printStackTrace();
             }
     }
+    /**
+     * Маска разрешённых системных возможностей lock task для киоска (Android 9+, API 28).
+     *
+     * <p>Единый источник истины: используется и запуском киоска
+     * ({@link #startCosuKioskMode}), и экраном блокировки — чтобы после снятия
+     * блокировки вернуть ровно те возможности, которые заданы конфигурацией.
+     * Раньше логика была продублирована внутри {@code startCosuKioskMode}; при
+     * расхождении копий экран блокировки «возвращал» бы пользователю не те настройки.
+     *
+     * <p>Семантика: начинаем с «всё выключено» ({@code LOCK_TASK_FEATURE_NONE}) и
+     * включаем только разрешённое. Поле {@code kioskLockButtons} — ОБРАТНОЕ:
+     * {@code true} означает «заблокировать кнопку питания», поэтому
+     * {@code GLOBAL_ACTIONS} (диалог питания) в этом случае НЕ разрешается.
+     */
+    public static int kioskFeatures(ServerConfig cfg) {
+        if (cfg == null) {
+            return KioskFeaturePolicy.FEATURE_NONE;
+        }
+        return KioskFeaturePolicy.features(
+                isTrue(cfg.getKioskHome()),
+                isTrue(cfg.getKioskRecents()),
+                isTrue(cfg.getKioskNotifications()),
+                isTrue(cfg.getKioskSystemInfo()),
+                isTrue(cfg.getKioskKeyguard()),
+                // ОБРАТНАЯ семантика: kioskLockButtons == true → «заблокировать питание».
+                isTrue(cfg.getKioskLockButtons()));
+    }
+
+    /** null-safe чтение Boolean-поля конфигурации (недоверенный JSON). */
+    private static boolean isTrue(Boolean value) {
+        return value != null && value;
+    }
+
+    /**
+     * Гарантирует, что наш пакет входит в белый список lock task, НЕ удаляя оттуда
+     * другие приложения (например, основное приложение киоска).
+     *
+     * <p>Нужно экрану блокировки: он должен уметь войти в lock task даже если киоск
+     * ещё ни разу не запускался и {@code setLockTaskPackages} не вызывался.
+     *
+     * @return {@code true}, если список удалось обновить.
+     */
+    public static boolean ensureOwnPackageInLockTask(Activity activity) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+            return false;
+        }
+        DevicePolicyManager dpm = (DevicePolicyManager) activity.getSystemService(Context.DEVICE_POLICY_SERVICE);
+        ComponentName admin = LegacyUtils.getAdminComponentName(activity);
+        if (dpm == null || admin == null) {
+            return false;
+        }
+        try {
+            HashSet<String> packages = new HashSet<String>();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                // getLockTaskPackages() появился только в API 26.
+                String[] current = dpm.getLockTaskPackages(admin);
+                if (current != null) {
+                    for (String pkg : current) {
+                        if (pkg != null && pkg.length() > 0) {
+                            packages.add(pkg);
+                        }
+                    }
+                }
+            } else {
+                // Ниже API 26 список получить нельзя — восстанавливаем его из конфигурации
+                // так же, как это делает запуск киоска.
+                SettingsHelper helper = SettingsHelper.getInstance(activity);
+                ServerConfig cfg = helper != null ? helper.getConfig() : null;
+                if (cfg != null) {
+                    String[] allowed = getAllowedApps(cfg.getMainApp(), activity, false);
+                    for (String pkg : allowed) {
+                        if (pkg != null && pkg.length() > 0) {
+                            packages.add(pkg);
+                        }
+                    }
+                }
+            }
+            packages.add(activity.getPackageName());
+            dpm.setLockTaskPackages(admin, packages.toArray(new String[packages.size()]));
+            return true;
+        } catch (Exception e) {
+            Log.w(Const.LOG_TAG, "Failed to ensure lock task packages: " + e.getMessage());
+            return false;
+        }
+    }
+
+    /** Снимает оверлей-заглушку, добавленный {@link #preventStatusBarExpansion} / {@link #preventApplicationsList}. */
+    public static void removeBlockingBar(Activity activity, View view) {
+        if (activity == null || view == null) {
+            return;
+        }
+        try {
+            WindowManager windowManager =
+                    (WindowManager) activity.getApplicationContext().getSystemService(Context.WINDOW_SERVICE);
+            boolean attached = Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT
+                    ? view.isAttachedToWindow()
+                    : view.getParent() != null;
+            if (windowManager != null && attached) {
+                windowManager.removeView(view);
+            }
+        } catch (Exception e) {
+            Log.w(Const.LOG_TAG, "Failed to remove blocking bar: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Само-восстановление фазы 2 экрана блокировки.
+     *
+     * <p>Экран блокировки включает общесистемное ограничение {@code DISALLOW_CREATE_WINDOWS}
+     * и снимает его при разблокировке. Если процесс приложения погибнет, пока блокировка
+     * показана, снять ограничение будет некому: оно «залипнет» и сломает всплывающие окна
+     * всем приложениям до перезагрузки. Поэтому при каждом старте лаунчера ограничение
+     * снимается — кроме случая, когда оно задано политикой администратора
+     * ({@code configurations.restrictions}).
+     */
+    @TargetApi(Build.VERSION_CODES.M)
+    public static void clearTransientWindowRestriction(Context context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || !Utils.isDeviceOwner(context)) {
+            return;
+        }
+        SettingsHelper helper = SettingsHelper.getInstance(context);
+        ServerConfig cfg = helper != null ? helper.getConfig() : null;
+        if (LockScreenPolicy.isRestrictionRequired(
+                cfg != null ? cfg.getRestrictions() : null, UserManager.DISALLOW_CREATE_WINDOWS)) {
+            // Ограничение требуется политикой администратора — не трогаем.
+            return;
+        }
+        try {
+            DevicePolicyManager dpm =
+                    (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
+            ComponentName admin = LegacyUtils.getAdminComponentName(context);
+            if (dpm != null && admin != null) {
+                dpm.clearUserRestriction(admin, UserManager.DISALLOW_CREATE_WINDOWS);
+            }
+        } catch (Exception e) {
+            Log.w(Const.LOG_TAG, "Failed to clear transient window restriction: " + e.getMessage());
+        }
+    }
+
     private static SharedPreferences getProPreferences(Context context) {
         String packageName = context.getPackageName();
         // Direct Boot: Pro-настройки (имя приложения) должны быть доступны сразу после загрузки,
@@ -420,10 +571,13 @@ public class ProUtils {
         Intent intent2 = new Intent(context.getApplicationContext(), LockActivity.class);
         intent2.putExtra("txtMessageVisible","0");
         intent2.putExtra(LockActivity.EXTRA_MESSAGE, LockActivity.buildLockMessage(context));
+        // Причина = SIM: экран закроется автоматически, когда вернётся разрешённая SIM
+        // (кнопки UNLOCK на экране блокировки больше нет).
+        intent2.putExtra(LockActivity.EXTRA_LOCK_REASON, LockActivity.LOCK_REASON_SIM);
         intent2.putExtra("imgLogoSupervisorVisible","0");
         intent2.putExtra("txtTitleSupervisorVisible","0");
         intent2.putExtra("txtNameSupervisorVisible","0");
-        intent2.putExtra("btnUnlockVisible","0");
+        intent2.putExtra("btnUnlockVisible","4");
         intent2.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         context.startActivity(intent2);
     }

@@ -40,6 +40,16 @@ public class Const {
     public static final String ACTION_INSTALL_COMPLETE = "INSTALL_COMPLETE";
     public static final String ACTION_DISABLE_BLOCK_WINDOW = "DISABLE_BLOCK_WINDOW";
 
+    /**
+     * Переключение киоска командой сервера (push {@code enableKiosk}/{@code disableKiosk}).
+     * Обрабатывается {@code MainActivity}: решение принимает {@link ProUtils#kioskModeRequired},
+     * учитывающий локальный флаг {@code SettingsHelper#setKioskOverride}.
+     */
+    public static final String ACTION_KIOSK_MODE = "KIOSK_MODE";
+
+    /** Дополнительное поле {@link #ACTION_KIOSK_MODE}: {@code true} — включить киоск. */
+    public static final String KIOSK_MODE_ENABLED = "KIOSK_MODE_ENABLED";
+
     public static final String EXTRA_ENABLED = "ENABLED";
 
     public static long CONNECTION_TIMEOUT = 10000;

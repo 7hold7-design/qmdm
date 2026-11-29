@@ -682,6 +682,47 @@ public class Utils {
     }
 
     /**
+     * Применяет расширенные требования к экранному паролю из политики безопасности (G9):
+     * минимальную длину, срок действия и тайм-аут блокировки экрана.
+     *
+     * <p>Дополняет {@link #setPasswordMode(String, Context)}: режим задаёт качество пароля,
+     * эти поля — конкретные числовые требования. Незаданное ({@code null}/0) не применяется,
+     * чтобы пустое поле в панели не превращалось в невыполнимое требование.
+     *
+     * <p>Корректность: вызывать <b>после</b> {@code setPasswordMode}, иначе обнуление
+     * минимумов сбросит установленную длину.
+     */
+    public static void applyExtendedPasswordPolicy(Context context, Integer minLength,
+                                                   Integer expirationDays, Integer timeoutSecs) {
+        if (!isDeviceOwner(context)) {
+            return;
+        }
+        DevicePolicyManager dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
+        if (dpm == null) {
+            return;
+        }
+        ComponentName admin = LegacyUtils.getAdminComponentName(context);
+        try {
+            if (minLength != null && minLength > 0) {
+                dpm.setPasswordMinimumLength(admin, minLength);
+            }
+            if (expirationDays != null && expirationDays > 0) {
+                // Срок действия задаётся в миллисекундах.
+                dpm.setPasswordExpirationTimeout(admin, (long) expirationDays * 24L * 60L * 60L * 1000L);
+            }
+            if (timeoutSecs != null && timeoutSecs > 0) {
+                dpm.setMaximumTimeToLock(admin, (long) timeoutSecs * 1000L);
+            }
+            RemoteLogger.log(context, Const.LOG_DEBUG,
+                    "Extended password policy applied: minLen=" + minLength
+                            + " expDays=" + expirationDays + " timeoutSecs=" + timeoutSecs);
+        } catch (Exception e) {
+            // Не прерываем настройку конфигурации: часть прошивок не поддерживает сеттеры.
+            RemoteLogger.log(context, Const.LOG_WARN, "Failed to apply extended password policy: " + e.getMessage());
+        }
+    }
+
+    /**
      * Устанавливает требования к экранному паролю согласно режиму из конфигурации.
      *
      * <p><b>Важно (stateful-API).</b> Индивидуальные минимумы пароля

@@ -270,6 +270,22 @@
 
         <service android:name=".service.LocationService"/>
 
+        <!--
+            Сессия удалённого управления (G10).
+
+            Сервис живёт ровно одну сессию: стартует по команде администратора, показывает
+            постоянное уведомление-индикатор (пользователь должен видеть, что его экран
+            смотрят) и завершается по остановке, TTL или потере связи.
+            Разбор решений — memory-bank/adr-004-remote-control-transport.md.
+
+            Тип foreground-сервиса не указывается (targetSdk 30, как у .service.LocationService):
+            явный тип и разрешение FOREGROUND_SERVICE_SPECIAL_USE потребуются только при
+            подъёме targetSdk до 34.
+        -->
+        <service
+            android:name=".service.RemoteControlService"
+            android:exported="false" />
+
         <service android:name=".service.StatusControlService" android:directBootAware="true"/>
 
         <service android:name="org.eclipse.paho.android.service.MqttService" android:directBootAware="true"/>

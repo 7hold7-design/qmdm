@@ -122,4 +122,12 @@
 	<string name="work_profile_message">此設備將獲得屬於您的組織的受管理工作配置文件。 工作資料與您的私人資料分開，您可以隨時在資料之間切換。</string>
 	<string name="overlays_not_supported">不幸的是，您的設備不支持覆蓋。</string>
 	<string name="admin_not_supported">您的設備沒有設備管理員選項。 單擊跳過以繼續。</string>
+
+
+    <!-- Remote control (G10) -->
+    <string name="remote_control_channel_name">Remote control</string>
+    <string name="remote_control_channel_description">Notification that remote screen viewing is in progress</string>
+    <string name="remote_control_notification_title">Remote control is active</string>
+    <string name="remote_control_notification_text">Your screen is being viewed by an administrator. Tap "Stop" to end it.</string>
+    <string name="remote_control_notification_stop">Stop</string>
 </resources>

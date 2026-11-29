@@ -33,7 +33,9 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     // v6 — индексы по ts для таблиц-очередей (logs/locations/info_history)
     // v7 — декларативная идемпотентная схема (единый applySchema для onCreate/onUpgrade),
     //      устраняет дрейф onCreate↔onUpgrade и «duplicate column» при ALTER TABLE
-    private static final int DATABASE_VERSION = 7;
+    // v8 — точность/скорость/курс фикса: locations.accuracy/speed/bearing (метаданные
+    //      измерения нужны серверу для «разброса» и привязки к дорогам)
+    private static final int DATABASE_VERSION = 8;
     public static final String DATABASE_NAME = "qurity.mdm.launcher.sqlite";
 
     private static DatabaseHelper sInstance;
@@ -112,6 +114,12 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         // Колонки, появившиеся в v4 (ALTER TABLE ADD COLUMN) — добавляем только если их нет.
         ensureColumn(db, "info_history", "deviceMemoryTotal", "INTEGER");
         ensureColumn(db, "info_history", "deviceMemoryAvailable", "INTEGER");
+
+        // v8: метаданные фикса в очереди геолокации. Добавляются к существующим БД
+        // (устройство, обновившее APK, сохраняет свою неотправленную очередь).
+        ensureColumn(db, "locations", "accuracy", "REAL");
+        ensureColumn(db, "locations", "speed", "REAL");
+        ensureColumn(db, "locations", "bearing", "REAL");
     }
 
     /**

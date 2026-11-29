@@ -157,6 +157,16 @@
     <string name="enable_overlay_message">Please allow "Display over other apps" permission for Qurity MDM to show custom Recents screen.</string>
     <string name="app_closed">Closed:</string>
     <string name="wallpaper_set_ok">Wallpaper applied</string>
+
+    <!-- Удалённое управление (G10): уведомление-индикатор сессии.
+         Текст сознательно «говорящий»: пользователь устройства должен понимать,
+         что его экран в данный момент просматривают и им могут управлять. -->
+    <string name="remote_control_channel_name">Удалённое управление</string>
+    <string name="remote_control_channel_description">Уведомление о том, что идёт удалённый просмотр экрана</string>
+    <string name="remote_control_notification_title">Идёт удалённое управление</string>
+    <string name="remote_control_notification_text">Ваш экран просматривается администратором. Нажмите «Остановить», чтобы прекратить.</string>
+    <string name="remote_control_notification_stop">Остановить</string>
+
     <string name="wallpaper_set_failed">Failed to set wallpaper</string>
 
 

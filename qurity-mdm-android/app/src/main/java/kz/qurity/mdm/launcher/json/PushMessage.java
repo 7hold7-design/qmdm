@@ -53,6 +53,32 @@ public class PushMessage {
     /** Выгрузка файла с устройства (B3): ответ уходит артефактом. */
     public static final String TYPE_PULL_FILE = "pullFile";
 
+    // ==================== Удалённое управление (G10) ====================
+    //
+    // Отличие от B3 (выше) принципиальное: там «команда → один результат», здесь —
+    // живая сессия. Устройство поднимает FOREGROUND-сервис с ВИДИМЫМ уведомлением
+    // (пользователь обязан видеть, что его экран смотрят), работает и закрывается
+    // по команде остановки, по истечении срока или при потере связи.
+    // Разбор решений — memory-bank/adr-004-remote-control-transport.md.
+
+    /** Начать сессию удалённого управления: поднять сервис и подключиться к потоку. */
+    public static final String TYPE_START_REMOTE_CONTROL = "startRemoteControl";
+
+    /** Остановить сессию: снять уведомление-индикатор и закрыть соединение. */
+    public static final String TYPE_STOP_REMOTE_CONTROL = "stopRemoteControl";
+
+    /**
+     * Киоск: включить COSU-режим (действие геозоны {@code ENABLE_KIOSK}).
+     *
+     * <p>Команда лишь <b>переключает</b> киоск: сам режим (основное приложение, набор
+     * разрешённых возможностей) по-прежнему описывает конфигурация. Конфигурация не меняется —
+     * состояние действует до противоположного действия или команды администратора.
+     */
+    public static final String TYPE_ENABLE_KIOSK = "enableKiosk";
+
+    /** Киоск: выйти из COSU-режима (действие геозоны {@code DISABLE_KIOSK}). */
+    public static final String TYPE_DISABLE_KIOSK = "disableKiosk";
+
     public String getMessageType() {
         return messageType;
     }
