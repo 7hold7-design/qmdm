@@ -17,6 +17,18 @@ public interface GroupMapper {
 
     GroupMapper INSTANCE = Mappers.getMapper(GroupMapper.class);
 
+    /**
+     * Сущность → DTO. {@code id/name/description/color/parentId/defaultConfigurationId/
+     * createdAt/updatedAt} переносятся автоматически (имена совпадают).
+     *
+     * <p>Игнорируемые поля — <b>вычисляемые</b>: их проставляет {@code GroupService}
+     * (счётчики устройств, имя родителя, путь и дети строятся по дереву).
+     */
     @Mapping(target = "deviceCount", ignore = true)
+    @Mapping(target = "subtreeDeviceCount", ignore = true)
+    @Mapping(target = "parentName", ignore = true)
+    @Mapping(target = "path", ignore = true)
+    @Mapping(target = "defaultConfigurationName", ignore = true)
+    @Mapping(target = "children", ignore = true)
     GroupDTO toDto(Group group);
 }

@@ -6,6 +6,7 @@ import com.qmdm.dto.*;
 import com.qmdm.dto.hmdm.*;
 import com.qmdm.model.*;
 import com.qmdm.model.Configuration;
+import com.qmdm.config.MdmMetrics;
 import com.qmdm.event.DomainEventPublisher;
 import com.qmdm.mapper.ActionMapper;
 import com.qmdm.mapper.ApplicationSettingMapper;
@@ -14,10 +15,12 @@ import com.qmdm.mapper.RemoteFileMapper;
 import com.qmdm.mapper.ServerConfigMapper;
 import com.qmdm.mqtt.MqttPublisher;
 import com.qmdm.repository.*;
+import com.qmdm.service.group.GroupTreePolicy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -38,6 +41,8 @@ public class DeviceService {
     private final CommandRepository commandRepository;
     private final MqttPublisher mqttPublisher;
     private final ConfigurationRepository configurationRepository;
+    /** Дерево групп: разбор пути из enrollment («My Company/Sales Devices»). */
+    private final GroupRepository groupRepository;
     private final ConfigurationApplicationRepository configurationApplicationRepository;
     private final ConfigurationApplicationSettingRepository configurationApplicationSettingRepository;
     private final ConfigurationFileRepository configurationFileRepository;
@@ -45,6 +50,12 @@ public class DeviceService {
     private final DeviceDetailedInfoRepository deviceDetailedInfoRepository;
     private final LoggingRuleRepository loggingRuleRepository;
     private final ApplicationVersionService applicationVersionService;
+
+    /** Публичные CA-сертификаты (G9) — раздаются устройству вместе с конфигурацией. */
+    private final CertificateService certificateService;
+
+    /** Бизнес-метрики (G7): enrollment/команды/push — для дашборда Grafana. */
+    private final MdmMetrics metrics;
     /** Оценка соответствия политике (B1.1) — переоценка при поступлении данных. */
     private final ComplianceService complianceService;
     /** Публикация событий для real-time панели (SSE), см. {@code event/}. */
@@ -122,17 +133,157 @@ public class DeviceService {
             command.setCompletedAt(LocalDateTime.now());
             commandRepository.save(command);
         });
+        // G7: факт завершения команды (устройство отчиталось) — для дашборда.
+        metrics.commandStatus(Command.CommandStatus.COMPLETED.name());
     }
 
+    /**
+     * Отправляет устройству команду «проснуться» (G10: старт/стоп удалённого управления).
+     *
+     * <p><b>Почему именно push, а не {@code publishCommand}.</b> Устройство подписано на
+     * топик <b>равный своему {@code deviceId}</b> и разбирает сообщения как
+     * {@code {"messageType":…, "payload":…}} (см. {@code PushNotificationMqttWrapper.subscribe}
+     * и {@code publishPushMessage}). Публикация в {@code qmdm/commands/<id>} уходила в топик,
+     * который клиент не слушает, — команда молча терялась, а сессия оставалась в {@code PENDING}.
+     * Это и подтвердил прогон на устройстве.
+     *
+     * <p><b>Токен здесь не передаётся.</b> Push только «будит» устройство; одноразовый
+     * токен выдаётся отдельным HMAC-подписанным вызовом {@code POST /rest/remote/claim/{number}}
+     * ({@code 04-security-mdm.md} §7: секретам не место в брокере).
+     */
     public void sendCommandToDevice(String deviceId, Command.CommandType type,
                                     Map<String, Object> parameters) {
+        sendCommandToDevice(deviceId, type, parameters, DEFAULT_COMMAND_TTL_MINUTES);
+    }
+
+    /** TTL панельных команд: устройство должно забрать их в пределах сессии администратора. */
+    public static final int DEFAULT_COMMAND_TTL_MINUTES = 5;
+
+    /**
+     * Доставка команды устройству <b>через правильный push-тип</b>
+     * ({@code DeviceService.toPushMessage}) с настраиваемым TTL.
+     *
+     * <p><b>Зачем возвращаемый результат.</b> Вызывающему (в т.ч. действиям геозон) важно
+     * отличать «push ушёл» от «тип вообще не поддержан клиентом»: без этого аудит писал бы
+     * «применено» для команды, которую устройство не умеет исполнять (дефект геозон: действие
+     * всегда слало {@code configUpdated}, поэтому {@code reboot}/{@code wipeData}/{@code passwordReset}
+     * до устройства не доходили, а в журнале значились выполненными).
+     *
+     * @param ttlMinutes срок жизни команды (offline-устройство забирает её при выходе на связь)
+     * @return {@link Delivery#PUBLISHED} — push отправлен; {@link Delivery#QUEUED_FOR_POLLING} —
+     *         тип поддержан, но MQTT недоступен (устройство заберёт polling-ом);
+     *         {@link Delivery#UNSUPPORTED} — у команды нет push-маппинга (клиент её не исполняет)
+     */
+    @Transactional
+    public Delivery sendCommandToDevice(String deviceId, Command.CommandType type,
+                                        Map<String, Object> parameters, int ttlMinutes) {
+        PreparedCommand prepared = prepareCommandToDevice(deviceId, type, parameters, ttlMinutes);
+        return publishPrepared(deviceId, type, prepared);
+    }
+
+    /**
+     * Подготовленная (но ещё не отправленная) команда: запись в БД уже сделана.
+     *
+     * @param id   {@code commands.id}
+     * @param push готовое push-сообщение; {@code null} — у типа команды нет push-маппинга,
+     *             то есть клиент её не исполнит
+     */
+    public record PreparedCommand(String id, com.qmdm.dto.hmdm.PushMessage push) {
+
+        /** Поддержан ли тип команды клиентом (есть push-маппинг). */
+        public boolean pushSupported() {
+            return push != null;
+        }
+    }
+
+    /**
+     * Записывает команду (статус {@code PENDING}) и возвращает готовый push, <b>ничего не публикуя</b>.
+     *
+     * <p><b>Зачем запись отделена от отправки.</b> Запись обязана попасть в транзакцию
+     * <i>вызывающего</i>. Вызов из {@code TransactionSynchronization.afterCommit} присоединяется
+     * к уже закоммиченной транзакции, и такой «вложенный по REQUIRED» вызов молча не коммитится:
+     * команда и флаги устройства исчезали (дефект: действие геозоны показывало {@code applied},
+     * а на устройстве ничего не происходило). Поэтому записи делает фаза планирования, а
+     * после коммита выполняются только побочные эффекты — публикация и отметка статуса
+     * в отдельной транзакции ({@link #markCommandSent}).
+     *
+     * <p><b>Побочный эффект на стороне сервера</b> (флаг {@code locked} для LOCK/UNLOCK)
+     * выполняется здесь же: клиент блокирует экран по флагу, приходящему в конфигурации,
+     * а не по самому push-сообщению.
+     */
+    @Transactional
+    public PreparedCommand prepareCommandToDevice(String deviceId, Command.CommandType type,
+                                                  Map<String, Object> parameters, int ttlMinutes) {
         Command command = new Command();
         command.setDeviceId(deviceId);
         command.setType(type);
         command.setParameters(parameters);
-        command.setExpiresAt(LocalDateTime.now().plusMinutes(5));
+        command.setStatus(Command.CommandStatus.PENDING);
+        command.setExpiresAt(LocalDateTime.now().plusMinutes(ttlMinutes));
         command = commandRepository.save(command);
-        mqttPublisher.publishCommand(deviceId, command);
+
+        // Флаг блокировки — часть карточки устройства и источник поля `lock` в конфигурации.
+        if (type == Command.CommandType.LOCK_DEVICE) {
+            setDeviceLocked(deviceId, true, extractLockMessage(parameters));
+        } else if (type == Command.CommandType.UNLOCK_DEVICE) {
+            setDeviceLocked(deviceId, false, null);
+        }
+
+        com.qmdm.dto.hmdm.PushMessage push = toPushMessage(command);
+        if (push == null) {
+            log.warn("No push mapping for command {} ({}), device {}: unsupported by client",
+                    command.getId(), type, deviceId);
+        }
+        return new PreparedCommand(command.getId(), push);
+    }
+
+    /**
+     * Публикует подготовленную команду и отмечает её отправленной. Выполняется в
+     * <b>собственной</b> транзакции ({@link Propagation#REQUIRES_NEW}).
+     *
+     * <p><b>Зачем отдельная транзакция.</b> Метод вызывается <i>после коммита</i> основной
+     * транзакции (действия геозон, G5). В этот момент ресурс транзакции ещё привязан к потоку,
+     * поэтому обычный {@code REQUIRED}-вызов присоединился бы к уже закоммиченной транзакции —
+     * и отметка {@code SENT} молча не сохранилась бы (та же ловушка, что описана в
+     * {@link #prepareCommandToDevice}).
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Delivery publishPreparedCommand(String deviceId, Command.CommandType type, PreparedCommand prepared) {
+        return publishPrepared(deviceId, type, prepared);
+    }
+
+    /** Публикует подготовленную команду и сообщает её судьбу вызывающему. */
+    private Delivery publishPrepared(String deviceId, Command.CommandType type, PreparedCommand prepared) {
+        if (!prepared.pushSupported()) {
+            return Delivery.UNSUPPORTED;
+        }
+        boolean published = mqttPublisher.publishPushMessage(deviceId, prepared.push());
+        if (published) {
+            commandRepository.findById(prepared.id()).ifPresent(command -> {
+                command.setStatus(Command.CommandStatus.SENT);
+                command.setSentAt(LocalDateTime.now());
+                commandRepository.save(command);
+            });
+            eventPublisher.commandStatus(deviceId, prepared.id());
+            log.info("Command published to device {}: {}", deviceId, type);
+        } else {
+            // MQTT недоступен: устройство заберёт команду polling-ом (не теряется).
+            log.warn("Push not published for command {} ({}), device {}: left PENDING for polling",
+                    prepared.id(), type, deviceId);
+        }
+        // G7: метрика отправки команды (по типу) — общий счётчик панельных и геозонных команд.
+        metrics.commandSent(type == null ? null : type.name());
+        return published ? Delivery.PUBLISHED : Delivery.QUEUED_FOR_POLLING;
+    }
+
+    /** Результат доставки команды устройству (см. {@link #sendCommandToDevice}). */
+    public enum Delivery {
+        /** Push опубликован в брокер. */
+        PUBLISHED,
+        /** Тип поддержан, но MQTT недоступен — команда ждёт polling-а (доставится). */
+        QUEUED_FOR_POLLING,
+        /** У команды нет push-маппинга: клиент такой тип не исполняет. */
+        UNSUPPORTED
     }
 
     public List<DeviceDTO> getAllDevices() {
@@ -178,6 +329,8 @@ public class DeviceService {
                         command.getId(), command.getType(), deviceId);
             }
         }
+        // G7: метрика отправки команды (по типу) — общий путь панельных команд.
+        metrics.commandSent(commandDTO.getType() == null ? null : commandDTO.getType().name());
     }
 
     @Transactional
@@ -259,6 +412,32 @@ public class DeviceService {
                 .stream().map(CommandDTO::fromEntity).collect(Collectors.toList());
     }
 
+    /**
+     * Привязка устройства к группе (компании/проекту); {@code groupId} пустой/{@code null} — отвязать.
+     *
+     * <p><b>Почему это в сервисе и в транзакции.</b> Раньше контроллер делал
+     * {@code findById(...)} + {@code repository.save(...)} <b>без транзакции</b>: сущность
+     * возвращалась уже отсоединённой, {@code save} уходил в {@code em.merge}, а Hibernate
+     * отказывается сливать сущность с пустым {@code @Version} —
+     * «detached entity … has an uninitialized version value 'null'». В транзакции сущность
+     * управляемая, и изменение пишется обычной проверкой «грязных» полей (дефект найден
+     * прогоном на стенде 2026-11-29).
+     *
+     * @throws ResponseStatusException 404 — устройство не найдено, 400 — группа не найдена
+     */
+    public DeviceDTO assignGroup(String deviceUuid, String groupId) {
+        Device device = deviceRepository.findById(deviceUuid)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Устройство не найдено"));
+
+        String target = (groupId == null || groupId.isBlank()) ? null : groupId;
+        if (target != null && !groupRepository.existsById(target)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Группа не найдена");
+        }
+        device.setGroupId(target);
+        log.info("Device {} group set to {}", device.getDeviceId(), target);
+        return DeviceDTO.fromEntity(device);
+    }
+
     // ==================== HMDM config ====================
 
     public ServerConfigResponse getHmdmConfigForDevice(String deviceNumber,
@@ -295,9 +474,55 @@ public class DeviceService {
                     "Устройство с IMEI " + (imei != null ? imei : deviceNumber) + " не найдено в базе. Обратитесь к администратору.");
         }
 
-        // 4. Если у импортированного устройства нет конфигурации — назначаем дефолтную
+        // 4. Компания/проект из enrollment: groups = ["My Company/Sales Devices"].
+        //    Группа ставится только «на входе» (когда она ещё не назначена): иначе повторный sync
+        //    затирал бы решение администратора, принятое в панели после развёртывания.
+        if (device.getGroupId() == null && options != null && options.getGroups() != null) {
+            String groupPath = options.getGroups().stream()
+                    .filter(g -> g != null && !g.isBlank())
+                    .findFirst().orElse(null);
+            if (groupPath != null) {
+                List<Group> allGroups = groupRepository.findAll();
+                GroupTreePolicy.ResolveResult resolved = GroupTreePolicy.resolveByPath(groupPath, allGroups);
+                if (resolved.found()) {
+                    device.setGroupId(resolved.group().getId());
+                    log.info("Enrollment: device {} assigned to group '{}' (path: {})",
+                            device.getDeviceId(), resolved.group().getName(),
+                            String.join("/", GroupTreePolicy.pathNames(resolved.group().getId(),
+                                    GroupTreePolicy.byId(allGroups))));
+                } else {
+                    // Enrollment не ломаем: устройство подключится без группы, причина — в логе.
+                    log.warn("Enrollment group '{}' not applied for device {}: {}",
+                            groupPath, device.getDeviceId(), resolved.problem());
+                }
+            }
+        }
+
+        // 4a. Конфигурация: явная из enrollment → «по умолчанию» у компании/проекта → исторический дефолт.
+        //     Как и группа — только если конфигурация ещё не назначена (панель приоритетнее повторного sync).
         if (device.getConfigurationId() == null) {
-            device.setConfigurationId("00000000-0000-0000-0000-000000000001");
+            String chosen = null;
+            if (options != null && options.getConfiguration() != null && !options.getConfiguration().isBlank()) {
+                String raw = options.getConfiguration().trim();
+                chosen = configurationRepository.findById(raw).map(Configuration::getId)
+                        .or(() -> configurationRepository.findFirstByName(raw).map(Configuration::getId))
+                        .orElse(null);
+                if (chosen == null) {
+                    log.warn("Enrollment configuration '{}' not found for device {}", raw, device.getDeviceId());
+                }
+            }
+            if (chosen == null && device.getGroupId() != null) {
+                String groupDefault = groupRepository.findById(device.getGroupId())
+                        .map(Group::getDefaultConfigurationId).orElse(null);
+                if (groupDefault != null && configurationRepository.existsById(groupDefault)) {
+                    chosen = groupDefault;
+                    log.info("Enrollment: device {} took default configuration of its group ({})",
+                            device.getDeviceId(), groupDefault);
+                } else if (groupDefault != null) {
+                    log.warn("Group default configuration {} not found for device {}", groupDefault, device.getDeviceId());
+                }
+            }
+            device.setConfigurationId(chosen != null ? chosen : "00000000-0000-0000-0000-000000000001");
             deviceRepository.save(device);
         }
 
@@ -408,6 +633,13 @@ public class DeviceService {
                 .collect(Collectors.toList());
         serverConfig.setActions(actionsForResponse);
 
+        // CA-сертификаты (G9): публичные CA, привязанные к конфигурации. Устройство
+        // скачивает их, сверяет sha256 и устанавливает через installCaCert.
+        serverConfig.setCaCertificates(certificateService.findByConfiguration(config.getId()));
+
+        // G7: метрика enrollment — устройство, известное серверу, получило конфигурацию.
+        metrics.enrollment();
+
         ServerConfigResponse response = new ServerConfigResponse();
         response.setStatus("OK");
         response.setData(serverConfig);
@@ -479,6 +711,11 @@ public class DeviceService {
     public void saveDetailedInfo(String deviceNumber, List<DetailedInfo> infoItems) {
         Device device = deviceRepository.findByDeviceId(deviceNumber)
                 .orElseThrow(() -> new RuntimeException("Device not found: " + deviceNumber));
+
+        // G7: метрика принятой телеметрии (подробная информация) — для дашборда.
+        if (infoItems != null && !infoItems.isEmpty()) {
+            metrics.detailedInfoIngested(infoItems.size());
+        }
 
         try {
             ObjectMapper mapper = new ObjectMapper();
@@ -711,10 +948,63 @@ public class DeviceService {
                 return push;
             }
 
+            // ==================== Удалённое управление (G10) ====================
+            //
+            // Push здесь — только «разбудить» устройство: ни токен, ни параметры соединения
+            // в payload не попадают (токен выдаётся отдельным HMAC-подписанным вызовом
+            // POST /rest/remote/claim/{number}). Payload несёт только sessionId — по нему
+            // устройство понимает, к какой сессии относится команда.
+            case START_REMOTE_CONTROL: {
+                push.setMessageType("startRemoteControl");
+                push.setPayload(buildSessionPayload(params));
+                return push;
+            }
+
+            case STOP_REMOTE_CONTROL: {
+                push.setMessageType("stopRemoteControl");
+                push.setPayload(buildSessionPayload(params));
+                return push;
+            }
+
+            // ==================== Киоск (действия геозон) ====================
+            //
+            // Клиент переключает киоск по команде: входит в COSU-режим / выходит из lock task.
+            // Конфигурация при этом не меняется — состояние действует, пока администратор
+            // (или противоположное действие зоны) его не снимет. Без этих веток действия
+            // ENABLE_KIOSK/DISABLE_KIOSK вообще не доходили до устройства (не было маппинга).
+            case ENABLE_KIOSK_MODE:
+                push.setMessageType("enableKiosk");
+                push.setPayload(null);
+                return push;
+
+            case DISABLE_KIOSK_MODE:
+                push.setMessageType("disableKiosk");
+                push.setPayload(null);
+                return push;
+
             default:
                 log.warn("No HMDM push mapping for {}", cmd.getType());
                 return null;
         }
+    }
+
+    /**
+     * Payload для команд удалённого управления (G10).
+     *
+     * <p>Содержит только {@code sessionId}. Ни токен сессии, ни параметры кадров в push не
+     * кладутся: push идёт через брокер и может быть доставлен по MQTT или polling, поэтому
+     * он не место для секретов ({@code 04-security-mdm.md} §7). Значение формирует сервер,
+     * поэтому вставляется как число, без экранирования.
+     */
+    private String buildSessionPayload(Map<String, Object> params) {
+        if (params == null) {
+            return null;
+        }
+        Object sessionId = params.get("sessionId");
+        if (sessionId == null) {
+            return null;
+        }
+        return "{\"sessionId\":" + sessionId + "}";
     }
 
     /**

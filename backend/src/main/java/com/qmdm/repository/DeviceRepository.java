@@ -9,6 +9,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -37,6 +38,16 @@ public interface DeviceRepository extends JpaRepository<Device, String>, JpaSpec
     // ============================================================
     long countByGroupId(String groupId);
 
+    /**
+     * Устройства нескольких узлов — счётчик «в узле и подгруппах» и фильтр с
+     * {@code includeDescendants=true} (список id поддерева считает {@code GroupTreePolicy}).
+     */
+    long countByGroupIdIn(Collection<String> groupIds);
+
+    /** «Узел → число устройств» одним запросом: счётчики дерева групп (иначе N запросов на список). */
+    @Query("select d.groupId, count(d) from Device d where d.groupId is not null group by d.groupId")
+    List<Object[]> countDevicesByGroup();
+
     List<Device> findByGroupId(String groupId);
 
     /** Для фильтра «без группы» (URL: /api/devices?groupId=__none__) */
@@ -55,5 +66,23 @@ public interface DeviceRepository extends JpaRepository<Device, String>, JpaSpec
      */
     @Query(value = "SELECT * FROM devices WHERE device_id = :imei OR properties->>'imei' = :imei OR info->>'imei' = :imei LIMIT 1", nativeQuery = true)
     Optional<Device> findByImeiOrDeviceId(@Param("imei") String imei);
+
+    /**
+     * Аналитика (G13): устройства, поставленные на учёт по бакетам времени enrollment.
+     *
+     * <p>Native-запрос: {@code date_trunc}/{@code to_char} недоступны в JPQL.
+     * {@code enrolled_at} — {@code TIMESTAMP WITHOUT TIME ZONE} (стенное время сервера),
+     * поэтому бакет соответствует тому, что видел администратор.
+     */
+    @Query(value = """
+            SELECT to_char(date_trunc(:unit, enrolled_at), :pattern) AS bucket, COUNT(*) AS cnt
+            FROM devices
+            WHERE enrolled_at >= :from AND enrolled_at < :to
+            GROUP BY 1 ORDER BY 1
+            """, nativeQuery = true)
+    List<Object[]> countEnrollmentsByBucket(@Param("from") LocalDateTime from,
+                                            @Param("to") LocalDateTime to,
+                                            @Param("unit") String unit,
+                                            @Param("pattern") String pattern);
 
 }

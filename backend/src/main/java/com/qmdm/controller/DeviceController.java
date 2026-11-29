@@ -9,6 +9,7 @@ import com.qmdm.dto.ConfigurationResponse;
 import com.qmdm.dto.BulkGroupRequest;
 import com.qmdm.dto.DeviceRequest;
 import com.qmdm.dto.location.DeviceLocationDto;
+import com.qmdm.dto.location.SnappedTrackDto;
 import com.qmdm.model.Command;
 import com.qmdm.model.Device;
 import com.qmdm.model.Group;
@@ -18,6 +19,7 @@ import com.qmdm.repository.ConfigurationRepository;
 import com.qmdm.repository.GroupRepository;
 import com.qmdm.service.DeviceService;
 import com.qmdm.service.ConfigurationService;
+import com.qmdm.service.GroupService;
 import com.qmdm.service.LocationService;
 import com.qmdm.service.RemoteSupportService;
 import com.qmdm.event.DomainEventPublisher;
@@ -58,6 +60,7 @@ public class DeviceController {
     private final ConfigurationRepository configurationRepository;
     private final GroupRepository groupRepository;
     private final ConfigurationService configurationService;
+    private final GroupService groupService;
     private final LocationService locationService;
     private final com.qmdm.service.AuditService auditService;
     private final com.qmdm.service.RemoteSupportService remoteSupportService;
@@ -99,19 +102,50 @@ public class DeviceController {
         return ResponseEntity.ok(locationService.getTrack(deviceId, from, to, maxPoints));
     }
 
+    /**
+     * Трек с привязкой к дорогам (map matching) — представление, а не источник истины.
+     *
+     * <p>Всегда отвечает {@code 200}: если движок выключен или недоступен, в теле будет
+     * {@code source = RAW} и причина. Отдавать 5xx нельзя — панель обязана показать
+     * исходный трек, а не «ошибку» (см. {@code 03-api-contracts.md} D16a).
+     *
+     * <p>{@code profile} — недоверенный ввод: значение нормализуется на сервере
+     * (неизвестное трактуется как {@code driving}), а не подставляется в запрос к движку
+     * как есть.
+     */
+    @GetMapping("/{deviceId}/locations/track/snapped")
+    @PreAuthorize("hasAuthority('device:read')")
+    public ResponseEntity<SnappedTrackDto> getSnappedLocationTrack(
+            @PathVariable String deviceId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime to,
+            @RequestParam(required = false) String profile) {
+        return ResponseEntity.ok(locationService.getSnappedTrack(deviceId, from, to, profile));
+    }
+
     @GetMapping
     @PreAuthorize("hasAuthority('device:read')")
     public ResponseEntity<List<DeviceDTO>> getAllDevices(
             @RequestParam(required = false) String groupId,
             @RequestParam(required = false) String configurationId,
             @RequestParam(required = false) String search,
-            @RequestParam(required = false) String compliance) {
+            @RequestParam(required = false) String compliance,
+            @RequestParam(defaultValue = "false") boolean includeDescendants) {
+
+        // «Включая подгруппы»: id поддерева считает дерево групп (GroupTreePolicy внутри сервиса).
+        // По умолчанию false — поведение прежних версий: фильтр по КОНКРЕТНОМУ узлу.
+        final List<String> subtreeIds = (includeDescendants && groupId != null && !groupId.isBlank()
+                && !"__none__".equals(groupId))
+                ? groupService.subtreeIds(groupId)
+                : null;
 
         Specification<Device> spec = (root, query, cb) -> {
             List<Predicate> ps = new ArrayList<>();
 
             if ("__none__".equals(groupId)) {
                 ps.add(cb.isNull(root.get("groupId")));
+            } else if (subtreeIds != null) {
+                ps.add(root.get("groupId").in(subtreeIds));
             } else if (groupId != null && !groupId.isBlank()) {
                 ps.add(cb.equal(root.get("groupId"), groupId));
             }
@@ -145,8 +179,8 @@ public class DeviceController {
         List<Device> devices = deviceRepository.findAll(spec);
         List<DeviceDTO> result = devices.stream().map(DeviceDTO::fromEntity).toList();
 
-        log.info("getAllDevices(groupId={}, configurationId={}, search={}, compliance={}) -> {} items",
-                groupId, configurationId, search, compliance, result.size());
+        log.info("getAllDevices(groupId={}, includeDescendants={}, configurationId={}, search={}, compliance={}) -> {} items",
+                groupId, includeDescendants, configurationId, search, compliance, result.size());
         return ResponseEntity.ok(result);
     }
 
@@ -472,10 +506,10 @@ public class DeviceController {
     public DeviceDTO assignGroup(
             @PathVariable String id,
             @RequestParam(required = false) String groupId) {
-        Device device = deviceRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Устройство не найдено"));
-        device.setGroupId(emptyToNull(groupId));
-        DeviceDTO saved = DeviceDTO.fromEntity(deviceRepository.save(device));
+        // Логика — в сервисе и в транзакции: без транзакции сущность выходит отсоединённой,
+        // save() уходит в merge, и Hibernate падает на пустом @Version
+        // («detached entity … uninitialized version value 'null'», дефект 2026-11-29).
+        DeviceDTO saved = deviceService.assignGroup(id, groupId);
         auditService.record(com.qmdm.service.AuditService.ACTION_UPDATE,
                 com.qmdm.service.AuditService.ENTITY_DEVICE, saved.getDeviceId(),
                 Map.of("groupId", groupId != null ? groupId : "__none__"));
