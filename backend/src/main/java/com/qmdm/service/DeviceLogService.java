@@ -1,5 +1,6 @@
 package com.qmdm.service;
 
+import com.qmdm.config.MdmMetrics;
 import com.qmdm.dto.hmdm.RemoteLogItem;
 import com.qmdm.dto.log.DeviceLogEntryDto;
 import com.qmdm.dto.log.DeviceLogFilter;
@@ -30,6 +31,8 @@ public class DeviceLogService {
     private final DeviceLogRepository logRepository;
     private final DeviceRepository deviceRepository;
     private final DomainEventPublisher eventPublisher;
+    /** Бизнес-метрики (G7): телеметрия — для дашборда. */
+    private final MdmMetrics metrics;
 
     /**
      * Жёсткий верхний предел строк для экспорта отчёта. Отчёт формируется вне
@@ -65,6 +68,8 @@ public class DeviceLogService {
         logRepository.saveAll(entities);
         log.debug("Saved {} log entries from device {}", entities.size(), number);
         eventPublisher.logCreated(number, entities.size());
+        // G7: метрика принятой телеметрии (логи) — для дашборда.
+        metrics.logsIngested(entities.size());
         return entities.size();
     }
 

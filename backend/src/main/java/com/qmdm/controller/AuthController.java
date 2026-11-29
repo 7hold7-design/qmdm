@@ -2,7 +2,10 @@ package com.qmdm.controller;
 
 import com.qmdm.dto.auth.LoginRequest;
 import com.qmdm.dto.auth.LoginResponse;
+import com.qmdm.dto.auth.RefreshRequest;
+import com.qmdm.dto.auth.TokenResponse;
 import com.qmdm.service.AuthService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -11,6 +14,7 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.LockedException;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -54,9 +58,42 @@ public class AuthController {
         } catch (Exception e) {
             log.error("Login failed for user: {}", request.getUsername(), e);
             Map<String, String> error = new HashMap<>();
-            error.put("error", "Internal server error: " + e.getMessage());
+            // Без деталей внутренней ошибки наружу (02-server-backend.md §3.1).
+            error.put("error", "Internal server error");
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
         }
+    }
+
+    /**
+     * Продление сессии по refresh-токену (ротация: выдаётся новая пара).
+     *
+     * <p>Контур {@code /api/auth/**} публичный ({@code permitAll}) — аутентификация здесь
+     * выполняется самим refresh-токеном (опаковый секрет, хранится в БД только хешем).
+     * Недействительный refresh → {@code 401} с понятным телом (панель уводит на вход).
+     */
+    @PostMapping("/refresh")
+    public ResponseEntity<?> refresh(@Valid @RequestBody RefreshRequest request) {
+        try {
+            TokenResponse response = authService.refresh(request.getRefreshToken());
+            return ResponseEntity.ok(response);
+        } catch (ResponseStatusException e) {
+            Map<String, String> error = new HashMap<>();
+            error.put("message", e.getReason() != null ? e.getReason() : "Сессия истекла, войдите заново");
+            error.put("status", "error");
+            return ResponseEntity.status(e.getStatusCode()).body(error);
+        }
+    }
+
+    /**
+     * Выход: отзыв refresh-токена на сервере (клиент также чистит localStorage).
+     * Идемпотентно: неизвестный/пустой токен не является ошибкой.
+     */
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(@RequestBody(required = false) RefreshRequest request) {
+        if (request != null) {
+            authService.logout(request.getRefreshToken());
+        }
+        return ResponseEntity.noContent().build();
     }
 
 }

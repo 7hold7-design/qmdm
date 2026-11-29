@@ -66,6 +66,19 @@ public class GeofenceDto {
 
     private Boolean enabled = true;
 
+    /**
+     * Действия при входе/выходе. Пустой список — «только оповещение».
+     * Bean Validation ограничивает размер и формат; сквозные зависимости проверяет сервис.
+     */
+    @Size(max = 10, message = "Действий в зоне: не более 10")
+    private List<GeofenceAction> actions;
+
+    /**
+     * Разрешены ли в зоне опасные действия. По умолчанию {@code false} (безопасный дефолт);
+     * установить {@code true} может только {@code ROLE_ADMIN} ({@code 04-security-mdm.md} §3.2).
+     */
+    private Boolean allowDangerousActions = false;
+
     private LocalDateTime createdAt;
 
     private LocalDateTime updatedAt;

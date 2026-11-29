@@ -64,6 +64,8 @@ public class ArtifactService {
     private final ArtifactUploadTokenService tokenService;
     private final ArtifactSettingsService settingsService;
     private final DomainEventPublisher eventPublisher;
+    /** Бизнес-метрики (G7): артефакты — для дашборда. */
+    private final com.qmdm.config.MdmMetrics metrics;
 
     /** Известные типы артефактов (недоверенный ввод — принимаем только их). */
     private static final Set<String> KNOWN_KINDS = Set.of(
@@ -148,6 +150,8 @@ public class ArtifactService {
         log.info("Artifact declared: id={} deviceId={} kind={} size={}",
                 artifact.getId(), number, artifact.getKind(), request.getSizeBytes());
         eventPublisher.artifactCreated(artifact.getId(), number, artifact.getKind(), "declared");
+        // G7: метрика заявки артефакта (по виду: SCREENSHOT/PULLED_FILE).
+        metrics.artifactDeclared(artifact.getKind());
 
         long expiresAtMs = expiresAt.toInstant(ZoneOffset.UTC).toEpochMilli();
         return new ArtifactDeclareResponse(artifact.getId(), token, expiresAtMs,
@@ -228,6 +232,8 @@ public class ArtifactService {
                 artifact.getId(), artifact.getDeviceId(), artifact.getKind(), written);
         eventPublisher.artifactCreated(artifact.getId(), artifact.getDeviceId(),
                 artifact.getKind(), "ready");
+        // G7: метрика успешно полученного артефакта.
+        metrics.artifactStatus(DeviceArtifact.STATUS_READY);
     }
 
     /**
@@ -276,6 +282,8 @@ public class ArtifactService {
 
         log.info("Artifact reported failed: id={} deviceId={}", artifact.getId(), number);
         eventPublisher.artifactCreated(artifact.getId(), number, artifact.getKind(), "failed");
+        // G7: метрика провала артефакта.
+        metrics.artifactStatus(DeviceArtifact.STATUS_FAILED);
     }
 
     // ================= Панель =================

@@ -52,6 +52,7 @@ class ArtifactServiceTest {
     @Mock private ArtifactStorage storage;
     @Mock private ArtifactSettingsService settingsService;
     @Mock private DomainEventPublisher eventPublisher;
+    @Mock private com.qmdm.config.MdmMetrics metrics;
 
     private ArtifactUploadTokenService tokenService;
     private ArtifactService service;
@@ -61,7 +62,7 @@ class ArtifactServiceTest {
         tokenService = new ArtifactUploadTokenService();
         org.springframework.test.util.ReflectionTestUtils.setField(tokenService, "tokenTtlMs", 300_000L);
         service = new ArtifactService(artifactRepository, deviceRepository, storage,
-                tokenService, settingsService, eventPublisher);
+                tokenService, settingsService, eventPublisher, metrics);
         lenient().when(settingsService.getMaxFileBytes()).thenReturn(25L * 1024 * 1024);
         lenient().when(artifactRepository.save(any(DeviceArtifact.class)))
                 .thenAnswer(inv -> inv.getArgument(0));

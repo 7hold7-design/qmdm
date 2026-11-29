@@ -34,10 +34,15 @@ ext {
 dependencies {
     // Spring Boot Starters
     implementation 'org.springframework.boot:spring-boot-starter-web'
+implementation 'org.springframework.boot:spring-boot-starter-websocket'
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    // G7: экспорт метрик в формате Prometheus (/actuator/prometheus).
+    // БЕЗ этого реестра endpoint объявлен в exposure.include, но фактически ничего не отдаёт:
+    // Micrometer собирает JVM/HTTP/DB-метрики, но не умеет их сериализовать в text/plain.
+    implementation 'io.micrometer:micrometer-registry-prometheus'
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     // B2 — канал доставки оповещений по e-mail (SMTP-доступы только из окружения, см. application.yml).
     implementation 'org.springframework.boot:spring-boot-starter-mail'

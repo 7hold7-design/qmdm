@@ -29,4 +29,10 @@ public interface ApplicationVersionRepository extends JpaRepository<ApplicationV
     List<ApplicationVersion> findActiveByApplicationId(@Param("appId") String appId);
 
     long countByApplicationId(String applicationId);
+
+    /** Есть ли хоть одна версия с таким URL (кроме указанной) — файл нельзя удалять. */
+    boolean existsByUrlAndIdNot(String url, Long id);
+
+    /** Есть ли хоть одна версия с таким URL (в любой конфигурации/приложении). */
+    boolean existsByUrl(String url);
 }

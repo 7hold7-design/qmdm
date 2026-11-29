@@ -95,5 +95,6 @@ public interface ServerConfigMapper {
     @Mapping(target = "applicationSettings", ignore = true)
     @Mapping(target = "files", ignore = true)
     @Mapping(target = "actions", ignore = true)
+    @Mapping(target = "caCertificates", ignore = true)
     ServerConfig toServerConfig(Configuration config);
 }

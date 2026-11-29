@@ -8,10 +8,12 @@ import com.qmdm.repository.ApplicationVersionRepository;
 import com.qmdm.repository.ConfigurationActionRepository;
 import com.qmdm.repository.ConfigurationApplicationRepository;
 import com.qmdm.repository.ConfigurationApplicationSettingRepository;
+import com.qmdm.repository.ConfigurationCertificateRepository;
 import com.qmdm.repository.ConfigurationFileRepository;
 import com.qmdm.repository.ConfigurationRepository;
 import com.qmdm.repository.DeviceRepository;
 import com.qmdm.repository.LoggingRuleRepository;
+import com.qmdm.repository.ManagedCertificateRepository;
 import com.qmdm.mqtt.MqttPublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -27,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
 /**
@@ -55,6 +58,9 @@ class ConfigurationServiceMainAppTest {
     @Mock private LoggingRuleRepository loggingRuleRepository;
     @Mock private DeviceRepository deviceRepository;
     @Mock private MqttPublisher mqttPublisher;
+    @Mock private ComplianceService complianceService;
+    @Mock private ManagedCertificateRepository certificateRepository;
+    @Mock private ConfigurationCertificateRepository configurationCertificateRepository;
 
     @InjectMocks
     private ConfigurationService service;
@@ -64,6 +70,9 @@ class ConfigurationServiceMainAppTest {
         // save() возвращает тот же объект, чтобы проверить санитизированное значение
         when(configurationRepository.save(any(Configuration.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
+        // G9: getCertificates() в toResponse обращается к привязкам; пустой список — валидно.
+        when(configurationCertificateRepository.findByConfigurationId(anyString()))
+                .thenReturn(java.util.Collections.emptyList());
     }
 
     private String createAndGetMainApp(String rawMainApp) {

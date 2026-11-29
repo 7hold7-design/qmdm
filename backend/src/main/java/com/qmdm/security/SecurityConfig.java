@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
@@ -37,6 +38,10 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthFilter;
     private final HmacSignatureFilter hmacSignatureFilter;
     private final EventTicketAuthenticationFilter eventTicketAuthFilter;
+    /** Единый формат 401 (просроченный/невалидный токен) вместо 500/403 (дефект «сессия не продлевается»). */
+    private final JsonAuthenticationEntryPoint jsonAuthenticationEntryPoint;
+    /** Единый формат 403 (недостаточно прав) — фронт отличает его от 401 и не выкидывает из панели. */
+    private final JsonAccessDeniedHandler jsonAccessDeniedHandler;
 
     /**
      * Разрешённые origin панели (CSV). Значения — только из конфигурации окружения,
@@ -45,7 +50,45 @@ public class SecurityConfig {
     @Value("${qmdm.security.cors.allowed-origins:http://localhost:3000,http://localhost:5173,http://frontend:3000}")
     private String allowedOriginsCsv;
 
+    /** G7: логин для чтения метрик Prometheus (не секрет). Пусто — эндпоинт закрыт. */
+    @Value("${qmdm.metrics.username:}")
+    private String metricsUsername;
+
+    /** G7: пароль для чтения метрик Prometheus. Только из окружения; пусто — эндпоинт закрыт. */
+    @Value("${qmdm.metrics.password:}")
+    private String metricsPassword;
+
+    /**
+     * Отдельная цепочка для эндпоинта метрик Prometheus (G7).
+     *
+     * <p><b>Почему отдельная и выше по порядку.</b> Метрики защищены HTTP Basic с технической
+     * ролью {@code MONITORING}, а не JWT панели: Prometheus не умеет JWT-токен панели, а учётная
+     * запись мониторинга не должна давать доступ к панели ({@code 04-security-mdm.md} §6.3).
+     * Цепочка {@code @Order(1)} перехватывает <b>единственный</b> путь
+     * {@code /actuator/prometheus} и не влияет на остальную защиту — все прочие запросы идут в
+     * основную цепочку.
+     *
+     * <p><b>Fail-closed.</b> Если логин/пароль не заданы, {@link MetricsAccessFilter} отдаёт 401:
+     * «не настроено» не означает «открыто».
+     */
     @Bean
+    @Order(1)
+    public SecurityFilterChain metricsSecurityFilterChain(HttpSecurity http) throws Exception {
+        MetricsAccessFilter metricsFilter = new MetricsAccessFilter(metricsUsername, metricsPassword);
+        http
+            .securityMatcher(MetricsAccessFilter.METRICS_PATH)
+            .csrf(AbstractHttpConfigurer::disable)
+            .sessionManagement(session -> session
+                .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            // Роль выставляет фильтр после успешной Basic-проверки; здесь она лишь
+            // подтверждает, что запрос аутентифицирован именно как мониторинг.
+            .authorizeHttpRequests(auth -> auth.anyRequest().hasRole(MetricsAccessFilter.ROLE))
+            .addFilterBefore(metricsFilter, UsernamePasswordAuthenticationFilter.class);
+        return http.build();
+    }
+
+    @Bean
+    @Order(2)
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
             .addFilterBefore(hmacSignatureFilter, UsernamePasswordAuthenticationFilter.class)
@@ -81,6 +124,13 @@ public class SecurityConfig {
               //  .anyRequest().permitAll()  // <- ВРЕМЕННО! 
 
                 // Эндпоинты с ограничениями по ролям
+                // Удалённое управление (G10) — ВЫШЕ общих правил /api/devices/**: Spring
+                // Security применяет первое совпавшее правило, а для сессий роль VIEWER
+                // недопустима (просмотр живого экрана рабочего места — доступ к приватным
+                // данным, 04-security-mdm.md §3.1). Право на инъекцию дополнительно сужено
+                // до ADMIN внутри RemoteSessionService.
+                .requestMatchers("/api/devices/*/remote-sessions/**").hasAnyRole("ADMIN", "OPERATOR")
+                .requestMatchers("/api/remote-sessions/**").hasAnyRole("ADMIN", "OPERATOR")
                 .requestMatchers(HttpMethod.GET, "/api/devices/**").hasAnyRole("ADMIN", "OPERATOR", "VIEWER")
                 .requestMatchers(HttpMethod.POST, "/api/devices/**").hasAnyRole("ADMIN", "OPERATOR")
                 .requestMatchers(HttpMethod.PUT, "/api/devices/**").hasAnyRole("ADMIN", "OPERATOR")
@@ -119,6 +169,12 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/applications/**").hasAnyRole("ADMIN", "OPERATOR")
                 .requestMatchers(HttpMethod.PUT, "/api/applications/**").hasAnyRole("ADMIN", "OPERATOR")
                 .requestMatchers(HttpMethod.DELETE, "/api/applications/**").hasRole("ADMIN")
+
+                // CA-сертификаты (G9): просмотр — все роли; загрузка/удаление — только ADMIN.
+                // Подмена корневого CA подменяет доверие всего парка (04-security-mdm.md §6.3).
+                .requestMatchers(HttpMethod.GET, "/api/certificates", "/api/certificates/**")
+                        .hasAnyRole("ADMIN", "OPERATOR", "VIEWER")
+                .requestMatchers("/api/certificates", "/api/certificates/**").hasRole("ADMIN")
                 // Эндпоинты для файлов
                 .requestMatchers(HttpMethod.DELETE, "/api/files/**").hasAnyRole("ADMIN", "OPERATOR")  
                 .requestMatchers(HttpMethod.GET, "/api/files/**").hasAnyRole("ADMIN", "OPERATOR", "VIEWER")
@@ -132,6 +188,12 @@ public class SecurityConfig {
                 .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
             )
             .authenticationProvider(authenticationProvider())
+            // Единые форматы ошибок доступа: 401 (сессия истекла/невалидна) и 403 (нет прав).
+            // Без authenticationEntryPoint анонимный запрос давал 403, а просроченный токен — 500.
+            .exceptionHandling(ex -> ex
+                .authenticationEntryPoint(jsonAuthenticationEntryPoint)
+                .accessDeniedHandler(jsonAccessDeniedHandler)
+            )
             // Тикет для SSE (EventSource не умеет слать Authorization) — до JWT-фильтра.
             .addFilterBefore(eventTicketAuthFilter, UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);

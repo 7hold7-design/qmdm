@@ -22,6 +22,79 @@ public class HmdmPublicApiController {
     private final com.qmdm.service.LocationService locationService;
     private final com.qmdm.service.AuditService auditService;
     private final com.qmdm.service.ArtifactService artifactService;
+    private final com.qmdm.service.remote.RemoteSessionService remoteSessionService;
+    private final com.qmdm.service.DeviceSecurityService deviceSecurityService;
+
+    // ==================== Удалённое управление (G10) ====================
+    //
+    // Порядок вызовов: сервер «будит» устройство push-командой START_REMOTE_CONTROL →
+    // устройство поднимает foreground-сервис (с ВИДИМЫМ уведомлением) → подтверждает
+    // готовность и получает одноразовый токен (claim) → работает → отчитывается о закрытии.
+    //
+    // Токен выдаётся не в push, а здесь: push идёт через брокер, а токен — секрет момента,
+    // который должен быть получен по HMAC-подписанному каналу (04-security-mdm.md §7).
+
+    /**
+     * Подтверждение готовности устройства к сессии: выдаёт одноразовый токен (R17).
+     *
+     * <p>Смысл вызова — «foreground-сервис поднят, уведомление-индикатор показано, готов
+     * подключаться». Сервер проверяет политику повторно (за время между запросом панели и
+     * этим вызовом конфигурация могла измениться) и только затем выдаёт токен.
+     *
+     * <p>Номер устройства берётся из <b>пути</b>, а не из тела: подписью подтверждается
+     * именно он, поэтому подделать «чужой номер» нельзя.
+     */
+    @PostMapping("/remote/claim/{number}")
+    public ResponseEntity<com.qmdm.dto.remote.RemoteClaimResponse> claimRemoteSession(
+            @PathVariable String number,
+            @RequestBody(required = false) com.qmdm.dto.remote.RemoteClaimRequest request) {
+        return ResponseEntity.ok(remoteSessionService.claim(number, request));
+    }
+
+    /**
+     * Параметры текущей сессии (R18): устройство может перечитать их при переподключении.
+     *
+     * <p>Отдаёт те же значения, что и {@code claim}, но <b>без токена</b>: повторная выдача
+     * токена «по запросу» позволила бы возобновить уже завершённый доступ к экрану.
+     *
+     * @return параметры сессии либо {@code 404}, если живой сессии нет
+     */
+    @GetMapping("/remote/config/{number}")
+    public ResponseEntity<Map<String, Object>> getRemoteSessionConfig(@PathVariable String number) {
+        return remoteSessionService.findLiveByDevice(number)
+                .map(session -> {
+                    // LinkedHashMap, а не Map.of: Map.of падает на null-значении,
+                    // а часть полей (fps/maxWidth) может быть не заполнена.
+                    Map<String, Object> body = new java.util.LinkedHashMap<>();
+                    body.put("sessionId", session.getId());
+                    body.put("status", session.getStatus());
+                    body.put("fps", session.getFps() == null ? 0 : session.getFps());
+                    body.put("maxWidth", session.getMaxWidth() == null ? 0 : session.getMaxWidth());
+                    // Длинная сторона (техдолг №38): новые клиенты читают это поле.
+                    body.put("maxLongSide", session.getMaxLongSide() == null
+                            ? (session.getMaxWidth() == null ? 0 : session.getMaxWidth())
+                            : session.getMaxLongSide());
+                    body.put("injectionAllowed", session.isInjectionAllowed());
+                    return ResponseEntity.ok(body);
+                })
+                .orElseThrow(() -> new ResponseStatusException(
+                        org.springframework.http.HttpStatus.NOT_FOUND,
+                        "Активной сессии не найдено"));
+    }
+
+    /**
+     * Отчёт устройства о завершении сессии (R19).
+     *
+     * <p>Причина обязательна — иначе индикатор в панели «висел» бы на несуществующей сессии,
+     * а по журналу нельзя было бы отличить остановку администратором от пропажи связи.
+     */
+    @PostMapping("/remote/close/{number}")
+    public ResponseEntity<Void> closeRemoteSession(
+            @PathVariable String number,
+            @RequestBody(required = false) com.qmdm.dto.remote.RemoteCloseRequest request) {
+        remoteSessionService.close(number, request);
+        return ResponseEntity.ok().build();
+    }
 
     // ==================== Удалённая поддержка (B3) ====================
 
@@ -169,6 +242,25 @@ public class HmdmPublicApiController {
         response.setStatus("OK");
         response.setData(deviceService.getDetailedInfoConfigForDevice(number));
         return ResponseEntity.ok(response);
+    }
+
+    // ==================== Состояние безопасности (G9) ====================
+
+    /**
+     * Отчёт устройства о состоянии безопасности (G9): статус шифрования, активность VPN,
+     * число установленных CA.
+     *
+     * <p>Почему отдельный эндпоинт, а не поле в detailed info: эти данные нужны compliance
+     * (оценка требования шифрования/VPN/сертификатов) и не зависят от расписания detailed info —
+     * устройство отправляет их после применения политик. Данные недоверенные, но <b>секретов
+     * не содержат</b> (только состояние и счётчики), поэтому проходят обычный HMAC-контур.
+     */
+    @PostMapping("/devicesecurity/public/{number}")
+    public ResponseEntity<Void> reportDeviceSecurity(
+            @PathVariable String number,
+            @RequestBody com.qmdm.dto.hmdm.DeviceSecurityReport report) {
+        deviceSecurityService.saveReport(number, report);
+        return ResponseEntity.ok().build();
     }
 
     // ==================== Плагин геолокации ====================

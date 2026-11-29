@@ -122,11 +122,21 @@ class DeviceServicePushMappingTest {
     }
 
     @Test
-    @DisplayName("Команды без push-маппинга -> null (CLEAR_APP_DATA, KIOSK-режим)")
+    @DisplayName("Киоск: ENABLE_KIOSK_MODE -> enableKiosk, DISABLE_KIOSK_MODE -> disableKiosk (без payload)")
+    void kioskCommandsMapToKioskPushTypes() {
+        PushMessage enable = map(Command.CommandType.ENABLE_KIOSK_MODE, null);
+        assertEquals("enableKiosk", enable.getMessageType());
+        assertNull(enable.getPayload());
+
+        PushMessage disable = map(Command.CommandType.DISABLE_KIOSK_MODE, null);
+        assertEquals("disableKiosk", disable.getMessageType());
+        assertNull(disable.getPayload());
+    }
+
+    @Test
+    @DisplayName("Команды без push-маппинга -> null (остался только CLEAR_APP_DATA)")
     void unmappedCommandsReturnNull() {
         assertNull(map(Command.CommandType.CLEAR_APP_DATA, null));
-        assertNull(map(Command.CommandType.ENABLE_KIOSK_MODE, null));
-        assertNull(map(Command.CommandType.DISABLE_KIOSK_MODE, null));
     }
 
     @Test

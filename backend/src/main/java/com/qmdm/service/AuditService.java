@@ -62,6 +62,16 @@ public class AuditService {
     /** Выгрузка отчёта (данные парка — факт выгрузки обязан быть в журнале). */
     public static final String ACTION_EXPORT = "EXPORT";
 
+    /**
+     * Сессия удалённого управления (G10): запрос, старт, остановка, закрытие.
+     *
+     * <p><b>Почему отдельное действие, а не {@code SEND_COMMAND}.</b> Наблюдение за экраном
+     * рабочего места — самостоятельный факт доступа к приватным данным: администратор должен
+     * иметь возможность ответить на вопрос «кто и когда смотрел экран этого устройства»,
+     * не выискивая среди команд. Кадры и введённый текст в аудит не пишутся никогда.
+     */
+    public static final String ACTION_REMOTE_SESSION = "REMOTE_SESSION";
+
     /** Типы сущностей. */
     public static final String ENTITY_DEVICE = "DEVICE";
     public static final String ENTITY_CONFIGURATION = "CONFIGURATION";
@@ -97,11 +107,42 @@ public class AuditService {
     public static final String ENTITY_ARTIFACT = "ARTIFACT";
 
     /**
+     * Публичный CA-сертификат (G9). Подмена корневого CA позволяет подменить трафик
+     * устройств парка, поэтому состав доверенных сертификатов фиксируется в журнале.
+     */
+    public static final String ENTITY_CERTIFICATE = "CERTIFICATE";
+
+    /**
      * Отдельное действие для запроса удалённой поддержки: команда как таковая
      * фиксируется {@code SEND_COMMAND}, но факт «администратор посмотрел экран
      * устройства» должен читаться в журнале однозначно.
      */
     public static final String ACTION_REMOTE_SUPPORT = "REMOTE_SUPPORT";
+
+    /**
+     * Действие, применённое геозоной при пересечении границы (G5).
+     *
+     * <p><b>Почему отдельное действие, а не {@code SEND_COMMAND}.</b> Действие инициировано
+     * не человеком, а сработавшей политикой зоны. Администратор должен видеть «это сделала
+     * геозона такая-то», а не искать источник среди команд. В {@code details} — deviceId,
+     * trigger, actionType, result (без секретов).
+     */
+    public static final String ACTION_GEOFENCE_ACTION = "GEOFENCE_ACTION";
+
+    /**
+     * Продление сессии панели по refresh-токену (успешное) — событие доступа к панели,
+     * фиксируется без значений токенов ({@code 04-security-mdm.md} §7).
+     */
+    public static final String ACTION_AUTH_REFRESH = "AUTH_REFRESH";
+
+    /** Выход из панели (отзыв refresh-токена). */
+    public static final String ACTION_AUTH_LOGOUT = "AUTH_LOGOUT";
+
+    /**
+     * Инцидент безопасности: предъявлен уже использованный (отозванный) refresh-токен.
+     * С высокой вероятностью токен украден — вся цепочка отозвана. Должно быть в журнале.
+     */
+    public static final String ACTION_AUTH_TOKEN_REUSE = "AUTH_TOKEN_REUSE";
 
 
     /**

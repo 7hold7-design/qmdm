@@ -79,10 +79,26 @@ public class ServerConfig {
     private String appName;
     private Boolean scheduleAppUpdate;
     private String vendor;
+
+    // ================= Политики безопасности (G9) =================
+    // Устройство получает требования; статус их выполнения возвращает отчётом
+    // (/rest/devicesecurity/public/{number}). Секретов здесь нет.
+
+    private Boolean requireEncryption;
+    private Integer passwordMinLength;
+    private Integer passwordExpirationDays;
+    private Integer keyguardTimeoutSecs;
+    private Boolean vpnEnabled;
+    private String vpnPackage;
+    private Boolean vpnAlwaysOn;
+    private Boolean vpnLockdown;
+
     private List<Application> applications = new LinkedList<>();
     private List<ApplicationSetting> applicationSettings = new LinkedList<>();
     private List<RemoteFile> files = new LinkedList<>();
     private List<Action> actions = new LinkedList<>();
+    /** Публичные CA-сертификаты, привязанные к конфигурации (устройство устанавливает их). */
+    private List<CaCertificate> caCertificates = new LinkedList<>();
 
     // Константы для удобства (не обязательны для сериализации)
     public static final String TITLE_NONE = "none";

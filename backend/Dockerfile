@@ -33,6 +33,11 @@ WORKDIR /app
 # Создаем пользователя для безопасности
 RUN addgroup -S spring && adduser -S spring -G spring
 
+# tzdata нужен, чтобы `TZ` (например, `Asia/Almaty`) реально применялся JVM.
+# В eclipse-temurin:21-jre-alpine зона может отсутствовать — тогда JVM молча
+# остаётся в UTC, и «стенное» время (`LocalDateTime`) расходится с продом.
+RUN apk add --no-cache tzdata
+
 # Копируем собранный jar из этапа build
 # Путь /app/build/libs/qmdm-backend.jar соответствует вашему build.gradle
 COPY --from=build /app/build/libs/qmdm-backend.jar app.jar

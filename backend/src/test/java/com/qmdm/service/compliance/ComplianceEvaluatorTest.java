@@ -204,4 +204,78 @@ class ComplianceEvaluatorTest {
         assertEquals("A,B", new ComplianceResult(ComplianceEvaluator.STATUS_VIOLATION,
                 List.of("A", "B"), NOW).violationsAsString());
     }
+
+    // ================= Политики безопасности (G9) =================
+
+    private static ComplianceEvaluator.DeviceState securityState(String encryption, Boolean vpnActive,
+                                                                  Integer installedCa, Integer requiredCa,
+                                                                  boolean hasReport) {
+        return new ComplianceEvaluator.DeviceState(null, null, null, null, null, null, NOW,
+                encryption, vpnActive, installedCa, requiredCa, hasReport);
+    }
+
+    @Test
+    @DisplayName("G9: требование шифрования без отчёта → UNKNOWN (а не ложное нарушение)")
+    void encryptionWithoutReportIsUnknown() {
+        CompliancePolicyDto p = enabledPolicy();
+        p.setRequireEncryption(true);
+
+        ComplianceResult r = ComplianceEvaluator.evaluate(p, securityState(null, null, null, null, false), NOW);
+        assertEquals(ComplianceEvaluator.STATUS_UNKNOWN, r.getStatus());
+    }
+
+    @Test
+    @DisplayName("G9: шифрование выключено при требовании → ENCRYPTION_DISABLED")
+    void encryptionDisabledIsViolation() {
+        CompliancePolicyDto p = enabledPolicy();
+        p.setRequireEncryption(true);
+
+        ComplianceResult r = ComplianceEvaluator.evaluate(p,
+                securityState("UNENCRYPTED", null, null, null, true), NOW);
+        assertEquals(ComplianceEvaluator.STATUS_VIOLATION, r.getStatus());
+        assertTrue(r.getViolations().contains(ComplianceEvaluator.VIOLATION_ENCRYPTION_DISABLED));
+    }
+
+    @Test
+    @DisplayName("G9: шифрование включено → нарушения нет")
+    void encryptionEnabledIsOk() {
+        CompliancePolicyDto p = enabledPolicy();
+        p.setRequireEncryption(true);
+
+        ComplianceResult r = ComplianceEvaluator.evaluate(p,
+                securityState("ENCRYPTED", null, null, null, true), NOW);
+        assertEquals(ComplianceEvaluator.STATUS_OK, r.getStatus());
+    }
+
+    @Test
+    @DisplayName("G9: VPN не активен при требовании → VPN_NOT_ACTIVE")
+    void vpnNotActiveIsViolation() {
+        CompliancePolicyDto p = enabledPolicy();
+        p.setRequireVpn(true);
+
+        ComplianceResult r = ComplianceEvaluator.evaluate(p,
+                securityState("ENCRYPTED", false, null, null, true), NOW);
+        assertTrue(r.getViolations().contains(ComplianceEvaluator.VIOLATION_VPN_NOT_ACTIVE));
+    }
+
+    @Test
+    @DisplayName("G9: установлено меньше CA, чем привязано → CERT_MISSING")
+    void missingCertificatesIsViolation() {
+        CompliancePolicyDto p = enabledPolicy();
+
+        ComplianceResult r = ComplianceEvaluator.evaluate(p,
+                securityState("ENCRYPTED", null, 1, 2, true), NOW);
+        assertEquals(ComplianceEvaluator.STATUS_VIOLATION, r.getStatus());
+        assertTrue(r.getViolations().contains(ComplianceEvaluator.VIOLATION_CERT_MISSING));
+    }
+
+    @Test
+    @DisplayName("G9: требование CA не действует, если к конфигурации ничего не привязано")
+    void noRequiredCertificatesMeansNoCheck() {
+        CompliancePolicyDto p = enabledPolicy();
+
+        ComplianceResult r = ComplianceEvaluator.evaluate(p,
+                securityState("ENCRYPTED", null, 0, 0, true), NOW);
+        assertEquals(ComplianceEvaluator.STATUS_OK, r.getStatus());
+    }
 }

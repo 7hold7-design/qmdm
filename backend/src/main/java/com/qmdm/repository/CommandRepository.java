@@ -28,4 +28,23 @@ public interface CommandRepository extends JpaRepository<Command, String> {
     
     @Query("SELECT c FROM Command c WHERE c.status = 'PENDING' AND c.expiresAt < :now")
     List<Command> findExpiredCommands(@Param("now") LocalDateTime now);
+
+    /**
+     * Аналитика (G13): команды по бакетам времени создания (всего и с ошибкой).
+     *
+     * <p>Native-запрос: {@code date_trunc}/{@code to_char} недоступны в JPQL. Ошибкой
+     * считается статус {@code FAILED} (терминальный сбой выполнения на устройстве).
+     */
+    @Query(value = """
+            SELECT to_char(date_trunc(:unit, created_at), :pattern) AS bucket,
+                   COUNT(*) AS total,
+                   COUNT(*) FILTER (WHERE status = 'FAILED') AS failed
+            FROM commands
+            WHERE created_at >= :from AND created_at < :to
+            GROUP BY 1 ORDER BY 1
+            """, nativeQuery = true)
+    List<Object[]> countCommandsByBucket(@Param("from") LocalDateTime from,
+                                         @Param("to") LocalDateTime to,
+                                         @Param("unit") String unit,
+                                         @Param("pattern") String pattern);
 }

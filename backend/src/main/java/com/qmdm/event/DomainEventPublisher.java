@@ -107,6 +107,24 @@ public class DomainEventPublisher {
                 deviceId, meta, Set.of(DomainEvent.ROLE_ADMIN, DomainEvent.ROLE_OPERATOR)));
     }
 
+    /**
+     * Изменилось состояние сессии удалённого управления (G10).
+     *
+     * <p>Метаданные — только {@code status}: ни кадров, ни введённого текста, ни
+     * идентификатора устройства в теле события нет (панель доберёт данные обычным REST,
+     * где работает {@code @PreAuthorize}). Видят ADMIN/OPERATOR: факт наблюдения за экраном
+     * рабочего места не должен быть виден роли «только чтение».
+     */
+    public void remoteSessionUpdated(Long sessionId, String deviceId, String status) {
+        Map<String, Object> meta = new LinkedHashMap<>();
+        if (status != null) {
+            meta.put("status", status);
+        }
+        publish(new DomainEvent(DomainEvent.REMOTE_SESSION,
+                sessionId != null ? String.valueOf(sessionId) : null,
+                deviceId, meta, Set.of(DomainEvent.ROLE_ADMIN, DomainEvent.ROLE_OPERATOR)));
+    }
+
     private void publish(DomainEvent event) {
         // Публикуем ПОСЛЕ коммита транзакции: иначе фронт, получив сигнал, мог бы
         // перезапросить данные до фиксации изменений и увидеть старое состояние.

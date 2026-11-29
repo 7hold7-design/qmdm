@@ -138,5 +138,36 @@ public class ConfigurationRequest {
    /** Через сколько часов без связи считать устройство нарушителем. */
    private Integer complianceMaxStaleHours;
 
+   // ================= Политики безопасности (G9, миграция V32) =================
+   // Шифрование/пароль/VPN. Секретов в контракте нет: приватные ключи и профиль VPN
+   // панель не передаёт (04-security-mdm.md §1, §4).
+
+   /** Требовать шифрование хранилища. */
+   private Boolean requireEncryption;
+
+   /** Минимальная длина пароля/PIN. */
+   private Integer passwordMinLength;
+
+   /** Срок действия пароля в днях. */
+   private Integer passwordExpirationDays;
+
+   /** Тайм-аут блокировки экрана в секундах. */
+   private Integer keyguardTimeoutSecs;
+
+   /** Включён ли always-on VPN. */
+   private Boolean vpnEnabled;
+
+   /** PackageId VPN-приложения. */
+   private String vpnPackage;
+
+   /** Всегда держать VPN включённым. */
+   private Boolean vpnAlwaysOn;
+
+   /** VPN lockdown (опасно — риск потери связи с устройством). */
+   private Boolean vpnLockdown;
+
+   /** Привязка CA-сертификатов к конфигурации (по id реестра managed_certificates). */
+   private List<Long> certificateIds;
+
    private List<LoggingRuleRequest> loggingRules;
 }

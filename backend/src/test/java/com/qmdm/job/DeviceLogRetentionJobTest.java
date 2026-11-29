@@ -6,6 +6,7 @@ import com.qmdm.repository.ConfigurationRepository;
 import com.qmdm.repository.DeviceLogRepository;
 import com.qmdm.repository.DeviceRepository;
 import com.qmdm.service.AuditService;
+import com.qmdm.service.RetentionSettingsService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -60,6 +61,9 @@ class DeviceLogRetentionJobTest {
     private DeviceLogRepository deviceLogRepository;
     @Mock
     private AuditService auditService;
+    /** Глобальные сроки (устройства без конфигурации) — добавлено с единым разделом «Хранение данных». */
+    @Mock
+    private RetentionSettingsService retentionSettingsService;
 
     @InjectMocks
     private DeviceLogRetentionJob job;

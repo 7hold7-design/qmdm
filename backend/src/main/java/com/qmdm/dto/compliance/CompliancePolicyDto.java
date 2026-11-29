@@ -38,4 +38,13 @@ public class CompliancePolicyDto {
 
     /** Через сколько часов без связи устройство считается нарушителем — {@code STALE}. */
     private Integer maxStaleHours;
+
+    // ================= Политики безопасности (G9) =================
+    // Оцениваются на данных отчёта устройства (devices.security_*).
+
+    /** Требовать шифрование хранилища — иначе {@code ENCRYPTION_DISABLED}. */
+    private Boolean requireEncryption;
+
+    /** Требовать активный always-on VPN — иначе {@code VPN_NOT_ACTIVE}. */
+    private Boolean requireVpn;
 }

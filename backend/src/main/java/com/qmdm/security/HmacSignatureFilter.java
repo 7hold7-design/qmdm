@@ -73,6 +73,19 @@ public class HmacSignatureFilter extends OncePerRequestFilter {
             return;
         }
 
+        // WebSocket-рукопожатие подписью НЕ проверяется — и это не ослабление защиты.
+        //
+        // Причина: браузер не может передать произвольные заголовки при открытии
+        // WebSocket, поэтому панель физически не способна прислать X-Signature/X-Timestamp.
+        // Аутентификация здесь СВОЯ и не слабее: устройство предъявляет одноразовый токен
+        // (выданный по HMAC-подписанному claim), панель — одноразовый тикет из JWT-контура;
+        // и то и другое проверяет `RemoteSessionHandshakeInterceptor` ДО открытия соединения
+        // (constant-time, привязка к сессии, роль из БД). Подпись запроса эту роль не несёт.
+        if (isWebSocketUpgrade(request)) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
         String signature = request.getHeader(SIGNATURE_HEADER);
         String timestamp = request.getHeader(TIMESTAMP_HEADER);
 
@@ -156,6 +169,18 @@ public class HmacSignatureFilter extends OncePerRequestFilter {
     }
 
     /** Проверяет, входит ли путь в список исключений (поддерживается шаблон {@code /**}). */
+    /**
+     * WebSocket-рукопожатие (RFC 6455): заголовок {@code Upgrade: websocket}.
+     *
+     * <p>Проверяем именно заголовок, а не путь: так правило не «привязано» к конкретному
+     * URL и не разойдётся, если путь потока изменится. Значение сравниваем без учёта
+     * регистра — клиенты присылают и {@code websocket}, и {@code WebSocket}.
+     */
+    private static boolean isWebSocketUpgrade(HttpServletRequest request) {
+        String upgrade = request.getHeader("Upgrade");
+        return upgrade != null && "websocket".equalsIgnoreCase(upgrade.trim());
+    }
+
     private boolean isExempt(String path) {
         if (exemptPaths == null) {
             return false;

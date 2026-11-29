@@ -35,5 +35,7 @@ public interface ConfigurationMapper {
     @Mapping(target = "files", ignore = true)
     @Mapping(target = "actions", ignore = true)
     @Mapping(target = "loggingRules", ignore = true)
+    // certificates заполняется сервисом из репозитория привязок (см. ConfigurationService.toResponse).
+    @Mapping(target = "certificates", ignore = true)
     ConfigurationResponse toResponse(Configuration config);
 }

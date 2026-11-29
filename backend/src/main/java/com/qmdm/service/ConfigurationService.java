@@ -21,6 +21,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -59,6 +60,10 @@ public class ConfigurationService {
     private final MqttPublisher mqttPublisher;
     /** Переоценка соответствия устройств конфигурации после изменения политики (B1.1). */
     private final ComplianceService complianceService;
+
+    /** Реестр и привязки CA-сертификатов (G9). */
+    private final ManagedCertificateRepository certificateRepository;
+    private final ConfigurationCertificateRepository configurationCertificateRepository;
 
     // ========== GET ==========
 
@@ -224,6 +229,37 @@ public class ConfigurationService {
         config.setComplianceForbidUsbStorage(Boolean.TRUE.equals(request.getComplianceForbidUsbStorage()));
         config.setComplianceMinBatteryLevel(percentOrNull(request.getComplianceMinBatteryLevel()));
         config.setComplianceMaxStaleHours(positiveOrNull(request.getComplianceMaxStaleHours()));
+
+        // Политики безопасности (G9): незаданные числовые требования = «не задано» (null),
+        // чтобы опечатка в панели не превратилась в невыполнимое требование.
+        config.setRequireEncryption(Boolean.TRUE.equals(request.getRequireEncryption()));
+        config.setPasswordMinLength(positiveOrNull(request.getPasswordMinLength()));
+        config.setPasswordExpirationDays(positiveOrNull(request.getPasswordExpirationDays()));
+        config.setKeyguardTimeoutSecs(positiveOrNull(request.getKeyguardTimeoutSecs()));
+        config.setVpnEnabled(Boolean.TRUE.equals(request.getVpnEnabled()));
+        config.setVpnPackage(sanitizePackageId(request.getVpnPackage()));
+        config.setVpnAlwaysOn(Boolean.TRUE.equals(request.getVpnAlwaysOn()));
+        config.setVpnLockdown(Boolean.TRUE.equals(request.getVpnLockdown()));
+    }
+
+    /**
+     * Нормализует packageId VPN-приложения.
+     *
+     * <p>Недоверенный ввод: тот же паттерн, что и для остальных packageId проекта.
+     * Пустое/невалидное значение — {@code null} (VPN без пакета не настраивается).
+     */
+    private String sanitizePackageId(String raw) {
+        if (raw == null) return null;
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) return null;
+        if (trimmed.length() > 255) {
+            trimmed = trimmed.substring(0, 255);
+        }
+        if (!PACKAGE_ID_PATTERN.matcher(trimmed).matches()) {
+            log.warn("Rejected invalid vpnPackage ({} chars), expected packageId format", trimmed.length());
+            return null;
+        }
+        return trimmed;
     }
 
     /** Положительное значение или {@code null} (нулевое/отрицательное = «требование не задано»). */
@@ -424,6 +460,30 @@ public class ConfigurationService {
                 configurationActionRepository.saveAll(actions);
             }
         }
+
+        // 5. CA-сертификаты (G9) — полная замена привязок.
+        // Сохраняем только существующие id: устаревшая ссылка из панели не должна
+        // создавать битую привязку (FK не пропустит, но лучше отсеять явно).
+        if (request.getCertificateIds() != null) {
+            configurationCertificateRepository.deleteByConfigurationId(config.getId());
+            List<ConfigurationCertificate> links = new ArrayList<>();
+            // LinkedHashSet: одно и то же id в запросе дважды (панель могла продублировать выбор)
+            // дало бы две идентичные привязки — то же нарушение ux_configuration_certificates,
+            // что и дефект insert-раньше-delete (2026-11-29).
+            for (Long certId : new LinkedHashSet<>(request.getCertificateIds())) {
+                if (certId == null || !certificateRepository.existsById(certId)) {
+                    log.warn("Skipping unknown certificate id {} for configuration {}", certId, config.getId());
+                    continue;
+                }
+                ConfigurationCertificate link = new ConfigurationCertificate();
+                link.setConfigurationId(config.getId());
+                link.setCertificateId(certId);
+                links.add(link);
+            }
+            if (!links.isEmpty()) {
+                configurationCertificateRepository.saveAll(links);
+            }
+        }
     }
 
     private ConfigurationResponse toResponse(Configuration config) {
@@ -466,7 +526,32 @@ public class ConfigurationService {
                 .map(LoggingRuleMapper.INSTANCE::toResponse)
                 .collect(Collectors.toList()));
 
+        // CA-сертификаты (G9): метаданные привязанных сертификатов для UI.
+        response.setCertificates(
+                configurationCertificateRepository.findByConfigurationId(config.getId()).stream()
+                        .map(ConfigurationCertificate::getCertificateId)
+                        .map(certificateRepository::findById)
+                        .filter(java.util.Optional::isPresent)
+                        .map(java.util.Optional::get)
+                        .map(this::toCertificateDto)
+                        .collect(Collectors.toList()));
+
         return response;
+    }
+
+    /** Метаданные сертификата для ответа панели (PEM здесь не нужен). */
+    private com.qmdm.dto.certificate.CertificateDto toCertificateDto(com.qmdm.model.ManagedCertificate e) {
+        com.qmdm.dto.certificate.CertificateDto dto = new com.qmdm.dto.certificate.CertificateDto();
+        dto.setId(e.getId());
+        dto.setName(e.getName());
+        dto.setSubject(e.getSubject());
+        dto.setIssuer(e.getIssuer());
+        dto.setSerial(e.getSerial());
+        dto.setNotBefore(e.getNotBefore());
+        dto.setNotAfter(e.getNotAfter());
+        dto.setSha256(e.getSha256());
+        dto.setExpired(e.isExpired());
+        return dto;
     }
 
     private void notifyDevicesAboutConfigUpdate(String configId) {

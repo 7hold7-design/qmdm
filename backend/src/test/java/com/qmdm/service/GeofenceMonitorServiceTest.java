@@ -45,6 +45,7 @@ class GeofenceMonitorServiceTest {
     @Mock private GeofenceDeviceStateRepository stateRepository;
     @Mock private AlertService alertService;
     @Mock private AlertSettingsService alertSettingsService;
+    @Mock private com.qmdm.service.geofence.GeofenceActionExecutor actionExecutor;
 
     private GeofenceMonitorService service;
 
@@ -54,7 +55,7 @@ class GeofenceMonitorServiceTest {
     @BeforeEach
     void setUp() {
         service = new GeofenceMonitorService(deviceRepository, locationRepository, geofenceService,
-                stateRepository, alertService, alertSettingsService);
+                stateRepository, alertService, alertSettingsService, actionExecutor);
         lenient().when(alertSettingsService.isGeofenceEnabled()).thenReturn(true);
         lenient().when(stateRepository.save(any(GeofenceDeviceState.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
@@ -258,5 +259,34 @@ class GeofenceMonitorServiceTest {
         verify(stateRepository).save(captor.capture());
         assertTrue(Boolean.TRUE.equals(captor.getValue().getInside()));
         assertEquals(7000L, captor.getValue().getLastTs());
+    }
+
+    @Test
+    @DisplayName("Выключенная зона: ни оповещения, ни действий, состояние не пишется")
+    void disabledZoneIsIgnoredEvenOnTransition() {
+        Device d = device();
+        Geofence z = zone(500);
+        z.setEnabled(false);
+        givenDeviceAndZone(d, z);
+
+        // Точка далеко снаружи — для включённой зоны это был бы GEOFENCE_EXIT.
+        int created = service.evaluateDevice(d.getDeviceId(), ZONE_LAT + 0.02, ZONE_LON, 2000L);
+
+        assertEquals(0, created, "выключенная зона не должна срабатывать");
+        verify(alertService, never()).create(any(Alert.class));
+        verify(actionExecutor, never()).planActions(any(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Страховочный джоб (evaluateAll) не оценивает выключенные зоны")
+    void evaluateAllSkipsDisabledZones() {
+        // Репозиторий отдаёт только включённые зоны (findByEnabledTrue) — маршрут джоба.
+        when(geofenceService.findEnabledEntities()).thenReturn(List.of());
+
+        int created = service.evaluateAll();
+
+        assertEquals(0, created);
+        // Выключенные зоны недоступны джобу вовсе — он не должен их даже запрашивать.
+        verify(alertService, never()).create(any(Alert.class));
     }
 }

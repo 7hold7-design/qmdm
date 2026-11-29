@@ -30,6 +30,19 @@ public interface DeviceLocationRepository extends JpaRepository<DeviceLocation, 
     int deleteByDeviceIdInAndReceivedAtBefore(@Param("deviceIds") List<String> deviceIds,
                                               @Param("cutoff") OffsetDateTime cutoff);
 
+    /**
+     * Ретеншен по глобальному сроку ({@code retention.location.days}): удаление точек,
+     * принятых раньше {@code cutoff}, <b>по всему парку</b>.
+     *
+     * <p>Раньше чистка шла по конфигурациям устройств, поэтому устройства без конфигурации
+     * не чистились вовсе. Глобальная политика делает поведение предсказуемым.
+     * Покрывается индексом {@code (received_at)}.
+     */
+    @Modifying
+    @Transactional
+    @Query("DELETE FROM DeviceLocation l WHERE l.receivedAt < :cutoff")
+    int deleteByReceivedAtBefore(@Param("cutoff") OffsetDateTime cutoff);
+
     /** Для отчётов: точки устройства в границах периода (по времени приёма). */
     List<DeviceLocation> findByDeviceIdAndReceivedAtBetweenOrderByTsDesc(String deviceId,
                                                                         OffsetDateTime from,

@@ -20,6 +20,7 @@ import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.jpa.domain.Specification;
 import com.qmdm.dto.push.PushHistoryFilter;
 import com.qmdm.event.DomainEventPublisher;
+import com.qmdm.config.MdmMetrics;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -35,6 +36,8 @@ public class PushService {
     private final MqttPublisher mqttPublisher;
     /** Событие «push создан» для панели (видят ADMIN/OPERATOR). */
     private final DomainEventPublisher eventPublisher;
+    /** Бизнес-метрики (G7): push-сообщения — для дашборда Grafana. */
+    private final MdmMetrics metrics;
 
     public Page<PushHistoryDto> getHistory(int page, int size, PushHistoryFilter filter) {
     Pageable pageable = PageRequest.of(
@@ -91,6 +94,8 @@ private boolean notBlank(String s) {
                 h.setSentAt(LocalDateTime.now());
                 pushHistoryRepository.save(h);
                 sent++;
+                // G7: успешная доставка push — для дашборда (по типу сообщения).
+                metrics.pushSent(req.getMessageType());
             }
         }
         log.info("Admin push '{}' sent to {}/{} devices", req.getMessageType(), sent, targets.size());

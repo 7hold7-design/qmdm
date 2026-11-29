@@ -1,13 +1,19 @@
 package com.qmdm.service;
 
+import com.qmdm.dto.geofence.GeofenceAction;
 import com.qmdm.dto.geofence.GeofenceDto;
 import com.qmdm.dto.geofence.GeofencePoint;
+import com.qmdm.model.Configuration;
 import com.qmdm.model.Geofence;
+import com.qmdm.repository.ConfigurationRepository;
 import com.qmdm.repository.GeofenceDeviceStateRepository;
 import com.qmdm.repository.GeofenceRepository;
+import com.qmdm.service.geofence.GeofenceActionPolicy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -37,6 +43,8 @@ public class GeofenceService {
 
     private final GeofenceRepository geofenceRepository;
     private final GeofenceDeviceStateRepository stateRepository;
+    /** Для проверки действий: существование конфигурации и её {@code newServerUrl} (опасность). */
+    private final ConfigurationRepository configurationRepository;
 
     @Transactional(readOnly = true)
     public List<GeofenceDto> findAll() {
@@ -45,10 +53,18 @@ public class GeofenceService {
                 .collect(Collectors.toList());
     }
 
-    /** Сущности зон (для оценочного джоба — ему нужна геометрия, а не DTO). */
+    /**
+     * Включённые зоны (для оценочного джоба — ему нужна геометрия, а не DTO).
+     *
+     * <p><b>Почему только включённые.</b> Раньше джоб брал {@code findAll()} и оценивал в том
+     * числе <b>выключенные</b> зоны (флаг {@code enabled} не проверялся) — выключенная зона
+     * выдавала оповещения о переходе и могла исполнить действия. Джоб — это «страховочный
+     * проход» по <b>действующей</b> политике, а выключенная зона политикой не является
+     * (та же логика, что в {@link #findApplicable}).
+     */
     @Transactional(readOnly = true)
-    public List<Geofence> findAllEntities() {
-        return geofenceRepository.findAll();
+    public List<Geofence> findEnabledEntities() {
+        return geofenceRepository.findByEnabledTrue();
     }
 
     @Transactional(readOnly = true)
@@ -144,6 +160,17 @@ public class GeofenceService {
         entity.setConfigurationId(trimToNull(request.getConfigurationId(), 255));
         entity.setEnabled(request.getEnabled() == null || request.getEnabled());
 
+        // Флаг опасных действий принимается только от ADMIN — иначе зона с «wipe» могла бы
+        // быть создана ролью, которой такие операции запрещены (04-security-mdm.md §3.2).
+        boolean requestedDangerous = request.getAllowDangerousActions() != null
+                && request.getAllowDangerousActions();
+        boolean allowDangerous = requestedDangerous && callerIsAdmin();
+        entity.setAllowDangerousActions(allowDangerous);
+
+        // Действия валидируются с учётом флага: опасное действие без разрешения зоны
+        // отвергается сразу (400), а не сохраняется «мёртвым грузом».
+        entity.setActions(validateActions(request.getActions(), allowDangerous));
+
         if (Geofence.KIND_CIRCLE.equals(kind)) {
             validateCircle(request);
             entity.setCenterLat(request.getCenterLat());
@@ -199,6 +226,116 @@ public class GeofenceService {
         return points;
     }
 
+    // ================= Действия геозоны =================
+
+    /**
+     * Валидирует и нормализует список действий (недоверенный ввод, {@code 04-security-mdm.md} §2).
+     *
+     * <p>Проверяется: допустимость триггера и типа; наличие поля, специфичного для типа;
+     * существование целевой конфигурации; допустимость типа команды; право на опасное действие
+     * (роль ADMIN). Любая ошибка → {@code 400}/{@code 403}; «сырые» строки не сохраняются.
+     */
+    private List<GeofenceAction> validateActions(List<GeofenceAction> raw, boolean allowDangerous) {
+        if (raw == null || raw.isEmpty()) return new ArrayList<>();
+        if (raw.size() > 10) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Действий в зоне: не более 10");
+        }
+
+        boolean admin = callerIsAdmin();
+        List<GeofenceAction> result = new ArrayList<>(raw.size());
+        for (GeofenceAction a : raw) {
+            if (a == null) continue;
+            result.add(validateAction(a, admin, allowDangerous));
+        }
+        return result;
+    }
+
+    private GeofenceAction validateAction(GeofenceAction a, boolean admin, boolean allowDangerous) {
+        String trigger = a.getTrigger() == null ? "" : a.getTrigger().trim().toUpperCase();
+        if (!GeofenceActionPolicy.isValidTrigger(trigger)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Триггер действия: ENTER или EXIT");
+        }
+        String type = a.getActionType() == null ? "" : a.getActionType().trim().toUpperCase();
+        if (!GeofenceActionPolicy.VALID_ACTION_TYPES.contains(type)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Неизвестный тип действия: " + a.getActionType());
+        }
+
+        GeofenceAction cleaned = new GeofenceAction();
+        cleaned.setTrigger(trigger);
+        cleaned.setActionType(type);
+        cleaned.setEnabled(a.getEnabled() == null || a.getEnabled());
+        cleaned.setDelaySeconds(normalizeDelay(a.getDelaySeconds()));
+
+        boolean targetHasNewServerUrl = false;
+        switch (type) {
+            case GeofenceAction.TYPE_ASSIGN_CONFIGURATION -> {
+                String configId = trimToNull(a.getConfigurationId(), 255);
+                if (configId == null) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "Для назначения конфигурации укажите configurationId");
+                }
+                Configuration target = configurationRepository.findById(configId)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                                "Конфигурация не найдена"));
+                targetHasNewServerUrl = target.getNewServerUrl() != null && !target.getNewServerUrl().isBlank();
+                cleaned.setConfigurationId(configId);
+            }
+            case GeofenceAction.TYPE_SEND_COMMAND -> {
+                String cmdRaw = trimToNull(a.getCommandType(), 64);
+                if (GeofenceActionPolicy.parseCommandType(cmdRaw) == null) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "Неизвестный тип команды: " + a.getCommandType());
+                }
+                cleaned.setCommandType(cmdRaw.toUpperCase());
+                cleaned.setParameters(a.getParameters());
+            }
+            case GeofenceAction.TYPE_SEND_PUSH -> {
+                String messageType = trimToNull(a.getMessageType(), 64);
+                if (messageType == null) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "Для push-действия укажите messageType");
+                }
+                cleaned.setMessageType(messageType);
+            }
+            case GeofenceAction.TYPE_LOCK_SCREEN ->
+                    cleaned.setLockMessage(trimToNull(a.getLockMessage(), 255));
+            default -> { /* UNLOCK_SCREEN / ENABLE_KIOSK / DISABLE_KIOSK — только триггер и тип */ }
+        }
+
+        // Право на опасное действие: сначала роль (403), затем флаг зоны (400).
+        // Так сообщение об ошибке объясняет ПРИЧИНУ, а не просто «нельзя».
+        boolean dangerous = GeofenceActionPolicy.DANGEROUS.equals(
+                GeofenceActionPolicy.classify(cleaned, targetHasNewServerUrl));
+        if (dangerous && !admin) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Опасное действие доступно только администратору: " + GeofenceActionPolicy.describe(cleaned));
+        }
+        if (dangerous && !allowDangerous) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Разрешите «опасные действия» для зоны, иначе действие отвергается: "
+                            + GeofenceActionPolicy.describe(cleaned));
+        }
+        return cleaned;
+    }
+
+    /** Задержка: 0..3600 с (иначе 0) — защита от «спящих» задержек. */
+    private static Integer normalizeDelay(Integer raw) {
+        if (raw == null || raw < 0) return 0;
+        return Math.min(raw, 3600);
+    }
+
+    /** Есть ли у вызывающего роль ADMIN (для опасных действий в зоне). */
+    private static boolean callerIsAdmin() {
+        try {
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            if (auth == null) return false;
+            return auth.getAuthorities().stream()
+                    .anyMatch(g -> "ROLE_ADMIN".equals(g.getAuthority()));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static String trimToNull(String value, int max) {
         if (value == null) return null;
         String trimmed = value.trim();
@@ -220,6 +357,8 @@ public class GeofenceService {
         d.setGroupId(e.getGroupId());
         d.setConfigurationId(e.getConfigurationId());
         d.setEnabled(e.getEnabled());
+        d.setActions(e.getActions() == null ? new ArrayList<>() : e.getActions());
+        d.setAllowDangerousActions(e.getAllowDangerousActions() != null && e.getAllowDangerousActions());
         d.setCreatedAt(e.getCreatedAt());
         d.setUpdatedAt(e.getUpdatedAt());
         return d;

@@ -55,6 +55,13 @@ public record DomainEvent(
      */
     public static final String ARTIFACT_CREATED = "artifact.created";
 
+    /**
+     * Изменилось состояние сессии удалённого управления (G10): запрошена, активна, закрыта,
+     * не удалась. Аудитория — ADMIN/OPERATOR: событие сообщает <b>факт</b> сессии (кто смотрит
+     * экран), а не её содержимое — кадры в поток событий не попадают никогда.
+     */
+    public static final String REMOTE_SESSION = "remote.session";
+
     /** Роли, которым доступны события управления (push/аудит). */
     public static final String ROLE_ADMIN = "ROLE_ADMIN";
     public static final String ROLE_OPERATOR = "ROLE_OPERATOR";

@@ -107,7 +107,8 @@ public class ApplicationService {
                     "Невозможно удалить приложение, у него есть версии (" + versionsCount + "). " +
                     "Сначала удалите все версии в карточке приложения.");
         }
-        if (app.getApkUrl() != null && !app.getApkUrl().isEmpty()) {
+        if (app.getApkUrl() != null && !app.getApkUrl().isEmpty()
+                && !applicationVersionRepository.existsByUrl(app.getApkUrl())) {
             fileService.deleteFileByUrl(app.getApkUrl());
         }
         applicationRepository.deleteById(id);

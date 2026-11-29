@@ -1,5 +1,6 @@
 package com.qmdm.dto;
 
+import com.qmdm.dto.certificate.CertificateDto;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -122,6 +123,27 @@ public class ConfigurationResponse {
 
     /** Через сколько часов без связи считать устройство нарушителем. */
     private Integer complianceMaxStaleHours;
+
+    // ================= Политики безопасности (G9, миграция V32) =================
+
+    /** Требовать шифрование хранилища. */
+    private Boolean requireEncryption;
+    /** Минимальная длина пароля/PIN. */
+    private Integer passwordMinLength;
+    /** Срок действия пароля в днях. */
+    private Integer passwordExpirationDays;
+    /** Тайм-аут блокировки экрана в секундах. */
+    private Integer keyguardTimeoutSecs;
+    /** Включён ли always-on VPN. */
+    private Boolean vpnEnabled;
+    /** PackageId VPN-приложения. */
+    private String vpnPackage;
+    /** Всегда держать VPN включённым. */
+    private Boolean vpnAlwaysOn;
+    /** VPN lockdown (опасно — риск потери связи). */
+    private Boolean vpnLockdown;
+    /** Привязанные CA-сертификаты (метаданные; PEM устройству отдаёт контур /rest). */
+    private List<CertificateDto> certificates;
 
 private List<ApplicationInfo> applications = new ArrayList<>();
 private List<ConfigurationApplicationSettingResponse> applicationSettings = new ArrayList<>();

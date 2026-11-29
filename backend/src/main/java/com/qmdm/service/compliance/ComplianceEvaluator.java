@@ -57,18 +57,34 @@ public final class ComplianceEvaluator {
     public static final String VIOLATION_LOW_BATTERY = "LOW_BATTERY";
     /** Устройство давно не выходило на связь. */
     public static final String VIOLATION_STALE = "STALE";
+    /** Шифрование хранилища выключено, хотя политика его требует (G9). */
+    public static final String VIOLATION_ENCRYPTION_DISABLED = "ENCRYPTION_DISABLED";
+    /** VPN не активен, хотя политика требует always-on VPN (G9). */
+    public static final String VIOLATION_VPN_NOT_ACTIVE = "VPN_NOT_ACTIVE";
+    /** Установлено меньше CA-сертификатов, чем привязано к конфигурации (G9). */
+    public static final String VIOLATION_CERT_MISSING = "CERT_MISSING";
 
     private ComplianceEvaluator() {
         // Утилитарный класс — только статические методы.
     }
 
     /**
-     * Снимок состояния устройства для оценки: только поля, уже имеющиеся в БД.
+     * Снимок состояния устройства для оценки: поля, уже имеющиеся в БД.
      *
      * <p>{@code null} означает «данных нет»: там, где требование задано, это
      * <b>не</b> считается пройденным условием (для API level — {@code UNKNOWN},
      * для флагов — нарушение не фиксируется, чтобы не ложно винить устройство,
      * которое просто ещё не присылало detailed info).
+     *
+     * <p>Поля безопасности (G9) заполняются из {@code devices.security_*} — отчёта
+     * устройства. {@code null} означает «отчёта не было»: требование шифрования/VPN
+     * в этом случае даёт {@code UNKNOWN} (оценить нельзя), а не ложное нарушение.
+     *
+     * @param encryptionStatus статус шифрования из отчёта ({@code ENCRYPTED}/{@code UNENCRYPTED}/...)
+     * @param vpnActive активен ли always-on VPN
+     * @param installedCaCount сколько CA установлено на устройстве
+     * @param requiredCaCount сколько CA привязано к конфигурации
+     * @param hasSecurityReport был ли получен отчёт о безопасности
      */
     public record DeviceState(
             Integer apiLevel,
@@ -77,8 +93,23 @@ public final class ComplianceEvaluator {
             Boolean bluetoothEnabled,
             Boolean usbStorageMounted,
             Integer batteryLevel,
-            LocalDateTime lastSeen
+            LocalDateTime lastSeen,
+            String encryptionStatus,
+            Boolean vpnActive,
+            Integer installedCaCount,
+            Integer requiredCaCount,
+            boolean hasSecurityReport
     ) {
+        /**
+         * Совместимый конструктор «без данных безопасности»: используется там, где
+         * отчёт ещё не приходил (и в существующих тестах B1.1, чтобы их не менять).
+         */
+        public DeviceState(Integer apiLevel, Boolean gpsEnabled, Boolean wifiEnabled,
+                           Boolean bluetoothEnabled, Boolean usbStorageMounted,
+                           Integer batteryLevel, LocalDateTime lastSeen) {
+            this(apiLevel, gpsEnabled, wifiEnabled, bluetoothEnabled, usbStorageMounted,
+                    batteryLevel, lastSeen, null, null, null, null, false);
+        }
     }
 
     /**
@@ -140,6 +171,39 @@ public final class ComplianceEvaluator {
                 violations.add(VIOLATION_STALE);
             } else if (Duration.between(state.lastSeen(), now).toHours() > policy.getMaxStaleHours()) {
                 violations.add(VIOLATION_STALE);
+            }
+        }
+
+        // --- Шифрование хранилища (G9) ---
+        // Политика требует шифрование, а отчёта ещё не было → оценить нельзя (UNKNOWN).
+        if (Boolean.TRUE.equals(policy.getRequireEncryption())) {
+            if (!state.hasSecurityReport()) {
+                return new ComplianceResult(STATUS_UNKNOWN, List.of(), now);
+            }
+            if (!"ENCRYPTED".equalsIgnoreCase(state.encryptionStatus())) {
+                violations.add(VIOLATION_ENCRYPTION_DISABLED);
+            }
+        }
+
+        // --- Always-on VPN (G9) ---
+        if (Boolean.TRUE.equals(policy.getRequireVpn())) {
+            if (!state.hasSecurityReport()) {
+                return new ComplianceResult(STATUS_UNKNOWN, List.of(), now);
+            }
+            if (!Boolean.TRUE.equals(state.vpnActive())) {
+                violations.add(VIOLATION_VPN_NOT_ACTIVE);
+            }
+        }
+
+        // --- CA-сертификаты установлены (G9) ---
+        // Требование действует, если к конфигурации привязан хотя бы один сертификат.
+        if (state.requiredCaCount() != null && state.requiredCaCount() > 0) {
+            if (!state.hasSecurityReport()) {
+                return new ComplianceResult(STATUS_UNKNOWN, List.of(), now);
+            }
+            int installed = state.installedCaCount() == null ? 0 : state.installedCaCount();
+            if (installed < state.requiredCaCount()) {
+                violations.add(VIOLATION_CERT_MISSING);
             }
         }
 

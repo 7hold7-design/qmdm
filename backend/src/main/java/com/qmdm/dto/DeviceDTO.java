@@ -41,6 +41,20 @@ public class DeviceDTO {
     /** Когда выполнялась последняя оценка соответствия. */
     private LocalDateTime complianceCheckedAt;
 
+    // ================= Состояние безопасности (G9, миграция V32) =================
+
+    /** Статус шифрования из отчёта устройства (ENCRYPTED/UNENCRYPTED/UNKNOWN). */
+    private String securityEncryptionStatus;
+
+    /** Активен ли always-on VPN на устройстве. */
+    private Boolean securityVpnActive;
+
+    /** Сколько CA-сертификатов установлено (из отчёта). */
+    private Integer securityCaCount;
+
+    /** Когда получен последний отчёт о безопасности. */
+    private LocalDateTime securityReportedAt;
+
     /**
      * Обратная совместимость: делегирует в {@link DeviceMapper} (MapStruct).
      * Компилятор генерирует реализацию маппинга — имена полей сверяются на этапе сборки.

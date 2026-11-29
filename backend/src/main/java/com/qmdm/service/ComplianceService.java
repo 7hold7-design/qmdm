@@ -7,6 +7,7 @@ import com.qmdm.model.Configuration;
 import com.qmdm.model.Device;
 import com.qmdm.model.DeviceDetailedInfo;
 import com.qmdm.repository.ConfigurationRepository;
+import com.qmdm.repository.ConfigurationCertificateRepository;
 import com.qmdm.repository.DeviceDetailedInfoRepository;
 import com.qmdm.repository.DeviceRepository;
 import com.qmdm.service.compliance.ComplianceEvaluator;
@@ -42,6 +43,8 @@ public class ComplianceService {
     private final DeviceRepository deviceRepository;
     private final ConfigurationRepository configurationRepository;
     private final DeviceDetailedInfoRepository deviceDetailedInfoRepository;
+    /** Привязки CA-сертификатов (G9): сколько CA требует конфигурация устройства. */
+    private final ConfigurationCertificateRepository configurationCertificateRepository;
     /** Событие «устройство изменилось» — карточка/список обновляются мгновенно (SSE). */
     private final DomainEventPublisher eventPublisher;
 
@@ -180,6 +183,9 @@ public class ComplianceService {
         dto.setForbidUsbStorage(Boolean.TRUE.equals(c.getComplianceForbidUsbStorage()));
         dto.setMinBatteryLevel(c.getComplianceMinBatteryLevel());
         dto.setMaxStaleHours(c.getComplianceMaxStaleHours());
+        // G9: требования безопасности. VPN-требование действует, если включён always-on VPN.
+        dto.setRequireEncryption(Boolean.TRUE.equals(c.getRequireEncryption()));
+        dto.setRequireVpn(Boolean.TRUE.equals(c.getVpnEnabled()) && Boolean.TRUE.equals(c.getVpnAlwaysOn()));
         return dto;
     }
 
@@ -215,7 +221,21 @@ public class ComplianceService {
                 bluetooth,
                 usbStorage,
                 batteryLevel,
-                device.getLastSeen());
+                device.getLastSeen(),
+                device.getSecurityEncryptionStatus(),
+                device.getSecurityVpnActive(),
+                device.getSecurityCaCount(),
+                requiredCaCountForDevice(device),
+                device.getSecurityReportedAt() != null);
+    }
+
+    /**
+     * Сколько CA-сертификатов привязано к конфигурации устройства (G9).
+     * {@code 0} — требование установки сертификатов не действует.
+     */
+    private int requiredCaCountForDevice(Device device) {
+        if (device.getConfigurationId() == null) return 0;
+        return (int) configurationCertificateRepository.countByConfigurationId(device.getConfigurationId());
     }
 }
 

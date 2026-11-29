@@ -43,6 +43,21 @@ public class GeofenceDeviceState {
     @Column(name = "last_ts")
     private Long lastTs;
 
+    /**
+     * Сколько подряд идущих точек подтверждают текущую сторону ({@link #inside}).
+     *
+     * <p><b>Зачем.</b> Алерт создаётся на «сыром» переходе (одна точка) — этого достаточно
+     * для уведомления. Но действие (смена конфигурации, блокировка) по одной шумной точке
+     * на границе зоны могло бы сработать из-за дрейфа GPS. Поэтому для зон С ДЕЙСТВИЯМИ
+     * переход считается подтверждённым только после N точек подряд на новой стороне.
+     */
+    @Column(name = "pending_inside_count", nullable = false)
+    private Integer pendingInsideCount = 0;
+
+    /** Когда последний раз применялось действие по этой зоне (cooldown от повторов). */
+    @Column(name = "last_action_at")
+    private LocalDateTime lastActionAt;
+
     @UpdateTimestamp
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;

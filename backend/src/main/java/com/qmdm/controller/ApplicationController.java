@@ -55,9 +55,13 @@ public class ApplicationController {
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAuthority('device:write')")
     public ResponseEntity<Void> delete(@PathVariable String id) {
+        // Имя берём ДО удаления: после него объект недостижим, а в журнале нужно
+        // человекочитаемое название, а не UUID.
+        String name = applicationService.getApplication(id).getName();
         applicationService.deleteApplication(id);
         auditService.record(com.qmdm.service.AuditService.ACTION_DELETE,
-                com.qmdm.service.AuditService.ENTITY_APPLICATION, id, null);
+                com.qmdm.service.AuditService.ENTITY_APPLICATION, id,
+                java.util.Map.of("name", name != null ? name : ""));
         return ResponseEntity.noContent().build();
     }
 

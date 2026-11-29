@@ -50,12 +50,13 @@ class AppSettingsServiceTest {
     }
 
     @Test
-    @DisplayName("Без записей в БД отдаётся внешний тайлсервер OpenStreetMap")
+    @DisplayName("Без записей в БД отдаётся внешний тайлсервер OpenStreetMap (режим RASTER)")
     void defaultsToExternalOpenStreetMap() {
         when(repository.findById(anyString())).thenReturn(Optional.empty());
 
         MapSettingsDto dto = service.getMapSettings();
 
+        assertEquals(AppSettingsService.KIND_RASTER, dto.getKind());
         assertEquals("https://tile.openstreetmap.org/{z}/{x}/{y}.png", dto.getTilesUrl());
         assertEquals(19, dto.getMaxNativeZoom());
         assertTrue(dto.getAttribution().contains("OpenStreetMap"));
@@ -119,7 +120,7 @@ class AppSettingsServiceTest {
     }
 
     @Test
-    @DisplayName("javascript:-схема отвергается (400) — защита от внедрения в Leaflet")
+    @DisplayName("javascript:-схема отвергается (400) — защита от внедрения в карту")
     void rejectsNonHttpScheme() {
         MapSettingsDto request = new MapSettingsDto();
         request.setTilesUrl("javascript:alert(1)/{z}/{x}/{y}");
@@ -137,7 +138,7 @@ class AppSettingsServiceTest {
     }
 
     @Test
-    @DisplayName("Шаблон без подстановок Leaflet отвергается (400)")
+    @DisplayName("Шаблон без подстановок {z}/{x}/{y} отвергается (400)")
     void rejectsTemplateWithoutPlaceholders() {
         MapSettingsDto request = new MapSettingsDto();
         request.setTilesUrl("https://tile.openstreetmap.org/tiles");
@@ -152,5 +153,78 @@ class AppSettingsServiceTest {
         request.setTilesUrl("   ");
 
         assertThrows(ResponseStatusException.class, () -> service.updateMapSettings(request));
+    }
+
+    @Test
+    @DisplayName("Отсутствие типа источника трактуется как RASTER (обратная совместимость)")
+    void missingKindDefaultsToRaster() {
+        MapSettingsDto request = new MapSettingsDto();
+        request.setTilesUrl("https://tile.openstreetmap.org/{z}/{x}/{y}.png");
+
+        assertEquals(AppSettingsService.KIND_RASTER, service.updateMapSettings(request).getKind());
+    }
+
+    @Test
+    @DisplayName("Режим VECTOR сохраняет style.json без подстановок тайлов")
+    void savesVectorStyle() {
+        Map<String, AppSetting> store = new HashMap<>();
+        when(repository.findById(anyString()))
+                .thenAnswer(inv -> Optional.ofNullable(store.get(inv.getArgument(0, String.class))));
+        when(repository.save(any(AppSetting.class))).thenAnswer(inv -> {
+            AppSetting s = inv.getArgument(0);
+            store.put(s.getKey(), s);
+            return s;
+        });
+
+        MapSettingsDto request = new MapSettingsDto();
+        request.setKind("VECTOR");
+        request.setStyleUrl("  https://maps.qrity.kz/styles/basic/style.json  ");
+
+        MapSettingsDto saved = service.updateMapSettings(request);
+
+        // Значение нормализуется (trim) перед сохранением.
+        assertEquals(AppSettingsService.KIND_VECTOR, saved.getKind());
+        assertEquals("https://maps.qrity.kz/styles/basic/style.json", saved.getStyleUrl());
+    }
+
+    @Test
+    @DisplayName("VECTOR без URL стиля отвергается (400)")
+    void rejectsVectorWithoutStyleUrl() {
+        MapSettingsDto request = new MapSettingsDto();
+        request.setKind("VECTOR");
+        request.setStyleUrl("   ");
+
+        assertThrows(ResponseStatusException.class, () -> service.updateMapSettings(request));
+    }
+
+    @Test
+    @DisplayName("VECTOR с javascript:-схемой в стиле отвергается (400)")
+    void rejectsVectorWithNonHttpScheme() {
+        MapSettingsDto request = new MapSettingsDto();
+        request.setKind("VECTOR");
+        request.setStyleUrl("javascript:alert(1)");
+
+        assertThrows(ResponseStatusException.class, () -> service.updateMapSettings(request));
+    }
+
+    @Test
+    @DisplayName("VECTOR с шаблоном тайлов вместо стиля отвергается (400)")
+    void rejectsVectorWithTileTemplate() {
+        MapSettingsDto request = new MapSettingsDto();
+        request.setKind("VECTOR");
+        request.setStyleUrl("https://maps.qrity.kz/styles/basic/{z}/{x}/{y}.png");
+
+        assertThrows(ResponseStatusException.class, () -> service.updateMapSettings(request));
+    }
+
+    @Test
+    @DisplayName("Неизвестный тип источника в БД не ломает раздел — используется RASTER")
+    void fallsBackOnUnknownKind() {
+        when(repository.findById(AppSettingsService.KEY_MAP_KIND))
+                .thenReturn(Optional.of(setting(AppSettingsService.KEY_MAP_KIND, "SATURN")));
+
+        MapSettingsDto dto = service.getMapSettings();
+
+        assertEquals(AppSettingsService.KIND_RASTER, dto.getKind());
     }
 }

@@ -1,5 +1,6 @@
 package com.qmdm.model;
 
+import com.qmdm.dto.geofence.GeofenceAction;
 import com.qmdm.dto.geofence.GeofencePoint;
 import jakarta.persistence.*;
 import lombok.Data;
@@ -10,6 +11,7 @@ import org.hibernate.annotations.UpdateTimestamp;
 import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -88,6 +90,27 @@ public class Geofence {
 
     @Column(nullable = false)
     private Boolean enabled = true;
+
+    /**
+     * Действия, применяемые при входе/выходе (JSONB-массив). Пустой список = «только оповещение»
+     * (поведение прежних зон, обратная совместимость).
+     *
+     * <p>Хранится как JSONB по образцу {@link #points} — без отдельной таблицы: действий мало
+     * (≤ 10), они всегда читаются вместе с зоной и не требуют запросов/join'ов.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(columnDefinition = "jsonb")
+    private List<GeofenceAction> actions = new ArrayList<>();
+
+    /**
+     * Разрешены ли в зоне <b>опасные</b> действия (wipe/reboot/lock/reset/clear-data).
+     *
+     * <p>По умолчанию {@code false}: безопасный дефолт ({@code 04-security-mdm.md} §3.2 —
+     * опасные операции не выполняются «сами собой»). Признак — часть явно сохранённой
+     * администратором политики; менять его может только {@code ROLE_ADMIN}.
+     */
+    @Column(name = "allow_dangerous_actions", nullable = false)
+    private Boolean allowDangerousActions = false;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)

@@ -24,6 +24,14 @@ import java.util.Map;
  * {@code UPDATE}/{@code DELETE} · {@code GEOFENCE}): геозона определяет, за чем
  * следит MDM, — изменение правила обязано быть восстановимо
  * ({@code 04-security-mdm.md} §7). В {@code details} — только название зоны.
+ *
+ * <p><b>Действия и опасные операции (G5).</b> {@code @PreAuthorize} на методах даёт
+ * {@code device:write} (то есть и OPERATOR) — этого достаточно для БЕЗОПАСНЫХ действий
+ * (push, разблокировка, назначение обычной конфигурации). Сохранение <b>опасного</b> действия
+ * (wipe/reboot/lock/reset/clear-data, конфигурация с {@code newServerUrl}) дополнительно
+ * требует роль ADMIN и флаг зоны {@code allowDangerousActions}; проверка — в
+ * {@code GeofenceService} (403 — нет роли, 400 — не разрешено зоной). Вызов действия
+ * перепроверяет политику на момент срабатывания ({@code GeofenceActionExecutor}).
  */
 @Slf4j
 @RestController
@@ -67,8 +75,12 @@ public class GeofenceController {
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAuthority('device:delete')")
     public ResponseEntity<Void> delete(@PathVariable String id) {
+        // Имя берём ДО удаления: после него объект недостижим, а в журнале нужно
+        // человекочитаемое название, а не UUID.
+        String name = geofenceService.findById(id).getName();
         geofenceService.delete(id);
-        auditService.record(AuditService.ACTION_DELETE, AuditService.ENTITY_GEOFENCE, id, null);
+        auditService.record(AuditService.ACTION_DELETE, AuditService.ENTITY_GEOFENCE, id,
+                Map.of("name", name != null ? name : ""));
         return ResponseEntity.noContent().build();
     }
 }

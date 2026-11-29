@@ -171,4 +171,35 @@ class HmacSignatureFilterTest {
         verify(chain).doFilter(eq(request), eq(response));
         verify(response, never()).sendError(any(Integer.class), anyString());
     }
+
+    @Test
+    @DisplayName("WebSocket-рукопожатие без подписи допускается (браузер не может слать X-Signature)")
+    void websocketUpgradeWithoutSignaturePassed() throws Exception {
+        // Панель открывает wss: заголовки Authorization/X-Signature задать невозможно.
+        // Аутентификация там своя — одноразовый тикет (панель) или токен (устройство),
+        // и её проверяет RemoteSessionHandshakeInterceptor до открытия соединения.
+        ReflectionTestUtils.setField(filter, "requireSignature", true);
+        configureRequest("GET", "/rest/remote/stream", null, null);
+        when(request.getHeader("Upgrade")).thenReturn("websocket");
+
+        filter.doFilterInternal(request, response, chain);
+
+        verify(chain).doFilter(eq(request), eq(response));
+        verify(response, never()).sendError(any(Integer.class), anyString());
+    }
+
+    @Test
+    @DisplayName("Обычный /rest/** без подписи по-прежнему отклоняется, даже если есть Upgrade-заголовок-обманка")
+    void nonWebsocketStillRejectedWhenUpgradeHeaderMissingWebsocketValue() throws Exception {
+        // Регрессия: исключение должно срабатывать ТОЛЬКО на настоящее рукопожатие.
+        // Значение Upgrade не «websocket» — значит подпись обязательна.
+        ReflectionTestUtils.setField(filter, "requireSignature", true);
+        configureRequest("POST", "/rest/plugins/devicelog/log/list/test3", null, null);
+        when(request.getHeader("Upgrade")).thenReturn("h2c");
+
+        filter.doFilterInternal(request, response, chain);
+
+        verify(chain, never()).doFilter(any(), any());
+        verify(response).sendError(eq(401), anyString());
+    }
 }

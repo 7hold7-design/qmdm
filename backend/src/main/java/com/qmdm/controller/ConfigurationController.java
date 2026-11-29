@@ -59,9 +59,13 @@ public class ConfigurationController {
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAuthority('device:delete')")
     public ResponseEntity<Void> delete(@PathVariable String id) {
+        // Имя берём ДО удаления: после него объект недостижим, а в журнале нужно
+        // человекочитаемое название, а не UUID (запрос: «вместо ID показывать имя»).
+        String name = configurationService.getConfigurationById(id).getName();
         configurationService.deleteConfiguration(id);
         auditService.record(com.qmdm.service.AuditService.ACTION_DELETE,
-                com.qmdm.service.AuditService.ENTITY_CONFIGURATION, id, null);
+                com.qmdm.service.AuditService.ENTITY_CONFIGURATION, id,
+                java.util.Map.of("name", name != null ? name : ""));
         return ResponseEntity.noContent().build();
     }
 }

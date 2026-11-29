@@ -23,6 +23,8 @@ public class ApplicationVersionService {
 
     private final ApplicationRepository applicationRepository;
     private final ApplicationVersionRepository applicationVersionRepository;
+    /** Удаление файла версии из uploads каскадом (Ф3 ретеншена: отдельного срока у uploads нет). */
+    private final FileService fileService;
 
     // ---------- CRUD ----------
 
@@ -75,7 +77,15 @@ public class ApplicationVersionService {
         ApplicationVersion v = applicationVersionRepository
                 .findByIdAndApplicationId(versionId, applicationId)
                 .orElseThrow(() -> new IllegalArgumentException("Version not found: " + versionId));
+        String url = v.getUrl();
         applicationVersionRepository.delete(v);
+
+        // Каскад uploads: файл версии удаляется вместе с ней — но только если тот же URL
+        // не используется другой версией (одна и та же сборка может быть привязана к
+        // нескольким приложениям/конфигурациям). Иначе удалили бы работающий APK.
+        if (url != null && !url.isBlank() && !applicationVersionRepository.existsByUrl(url)) {
+            fileService.deleteFileByUrl(url);
+        }
     }
 
     // ---------- Резолв для устройства ----------

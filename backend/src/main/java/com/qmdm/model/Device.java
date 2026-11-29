@@ -111,4 +111,29 @@ public class Device {
   /** Когда выполнялась последняя оценка соответствия. */
   @Column(name = "compliance_checked_at")
   private LocalDateTime complianceCheckedAt;
+
+  // ================= Отчёт о состоянии безопасности (G9, миграция V32) =================
+  //
+  // Результат отчёта устройства (/rest/devicesecurity/public/{number}). Денормализация:
+  // compliance и карточка устройства читают статус без пересчёта. Секретов не содержит.
+
+  /** Статус шифрования хранилища (ENCRYPTED/UNENCRYPTED/UNKNOWN/...). */
+  @Column(name = "security_encryption_status", length = 32)
+  private String securityEncryptionStatus;
+
+  /** Активен ли always-on VPN на устройстве. */
+  @Column(name = "security_vpn_active")
+  private Boolean securityVpnActive;
+
+  /** Пакет активного VPN (из отчёта). */
+  @Column(name = "security_vpn_package", length = 255)
+  private String securityVpnPackage;
+
+  /** Сколько CA-сертификатов установлено на устройстве (из отчёта). */
+  @Column(name = "security_ca_count")
+  private Integer securityCaCount;
+
+  /** Когда получен последний отчёт о состоянии безопасности. */
+  @Column(name = "security_reported_at")
+  private LocalDateTime securityReportedAt;
 }

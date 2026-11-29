@@ -276,6 +276,50 @@ public class Configuration {
     @Column(name = "detailed_info_retention_days")
     private Integer detailedInfoRetentionDays = 7;
 
+    // ================= Политики безопасности (G9, миграция V32) =================
+    //
+    // Шифрование, парольная политика и VPN. Секретов не содержат: приватные ключи и
+    // профиль VPN панель не хранит — только требования и (для VPN) packageId приложения.
+    // Оценка выполнения требований приходит в отчёте устройства (devices.security_*).
+
+    /** Требовать шифрование хранилища (на FBE-устройствах проверяется, а не включается). */
+    @Column(name = "require_encryption")
+    private Boolean requireEncryption = false;
+
+    /** Минимальная длина пароля/PIN ({@code null} — требование не задано). */
+    @Column(name = "password_min_length")
+    private Integer passwordMinLength;
+
+    /** Срок действия пароля в днях ({@code null} — требование не задано). */
+    @Column(name = "password_expiration_days")
+    private Integer passwordExpirationDays;
+
+    /** Тайм-аут блокировки экрана в секундах ({@code null} — требование не задано). */
+    @Column(name = "keyguard_timeout_secs")
+    private Integer keyguardTimeoutSecs;
+
+    /** Включён ли always-on VPN этой конфигурации. */
+    @Column(name = "vpn_enabled")
+    private Boolean vpnEnabled = false;
+
+    /** PackageId VPN-приложения (сам профиль VPN панель не хранит). */
+    @Column(name = "vpn_package")
+    private String vpnPackage;
+
+    /** Всегда держать VPN включённым. */
+    @Column(name = "vpn_always_on")
+    private Boolean vpnAlwaysOn = false;
+
+    /**
+     * VPN lockdown: трафик без VPN блокируется.
+     *
+     * <p><b>Опасная политика.</b> При недоступном VPN устройство теряет связь с сервером
+     * без физического доступа к нему ({@code 04-security-mdm.md} §3): в UI требуется явное
+     * подтверждение, клиент применяет lockdown только при установленном VPN-пакете.
+     */
+    @Column(name = "vpn_lockdown")
+    private Boolean vpnLockdown = false;
+
     /**
      * Срок хранения удалённых логов устройства (дни). {@code 0} — не удалять автоматически.
      *

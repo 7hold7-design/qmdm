@@ -58,6 +58,16 @@ public class JwtService {
         return (username.equals(userDetails.getUsername())) && !isTokenExpired(token);
     }
 
+    /** Срок жизни access-токена (мс) — для расчёта момента истечения на клиенте. */
+    public long getExpirationMs() {
+        return jwtExpiration;
+    }
+
+    /** Момент истечения только что выданного токена (epoch ms). */
+    public long expirationEpochMs() {
+        return System.currentTimeMillis() + jwtExpiration;
+    }
+
     private boolean isTokenExpired(String token) {
         return extractExpiration(token).before(new Date());
     }
