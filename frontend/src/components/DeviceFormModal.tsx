@@ -2,6 +2,7 @@ import React, { useId, useMemo, useState } from 'react';
 import { X, Save, Plus, Cpu } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useGroups } from '../api/groups';
+import GroupSelect from './GroupSelect';
 import { useConfigurations } from '../api/configurations';
 import { useCreateDevice, useUpdateDevice } from '../api/devices';
 import type { Device, DeviceRequest } from '../types';
@@ -266,17 +267,18 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Группа</label>
-                <select
-                  value={form.groupId ?? ''}
-                  onChange={(e) => setForm({ ...form, groupId: e.target.value || null })}
+                <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="device-group">
+                  Группа
+                </label>
+                {/* Дерево компаний и проектов: порядок узлов и полный путь — см. GroupSelect. */}
+                <GroupSelect
+                  id="device-group"
+                  groups={groups ?? []}
+                  value={form.groupId ?? null}
+                  onChange={(groupId) => setForm({ ...form, groupId })}
+                  emptyLabel="— Без группы —"
                   className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2 bg-white"
-                >
-                  <option value="">— Без группы —</option>
-                  {groups?.map((g) => (
-                    <option key={g.id} value={g.id}>{g.name}</option>
-                  ))}
-                </select>
+                />
               </div>
 
               <div className="sm:col-span-2">

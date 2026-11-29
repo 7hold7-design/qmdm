@@ -14,6 +14,7 @@ import DeviceInfoModal from './DeviceInfoModal';
 import { useTick } from '../hooks/useTick';
 import { parseServerDate } from '../utils/date';
 import { getEffectiveStatus } from '../utils/deviceStatus';
+import { flattenGroupTree, groupPathLabel } from '../utils/groupTree';
 import toast from 'react-hot-toast';
 import { getApiErrorMessage } from '../utils/apiError';
 import DeviceFormModal from './DeviceFormModal';
@@ -24,6 +25,8 @@ interface DevicesTableProps {
   search?: string;
   /** Фильтр по соответствию политике (B1.1): `OK` | `VIOLATION` | `UNKNOWN`. */
   compliance?: string;
+  /** «Включая подгруппы»: устройства выбранного узла и всего его поддерева (дерево групп). */
+  includeDescendants?: boolean;
   onShowQr?: (device: { id: string; name: string }) => void; // <-- ДОБАВЛЕН ПРОПС
 }
 
@@ -82,11 +85,18 @@ export default function DevicesTable({
   configurationId,
   search,
   compliance,
+  includeDescendants,
   onShowQr, // <-- ДЕСТРУКТУРИЗАЦИЯ
 }: DevicesTableProps) {
   useTick(15_000);
   const navigate = useNavigate()
-  const { data: devices, isLoading, error } = useDevices({ groupId, configurationId, search, compliance })
+  const { data: devices, isLoading, error } = useDevices({
+    groupId,
+    configurationId,
+    search,
+    compliance,
+    includeDescendants,
+  })
   const { data: groups } = useGroups();
   const bulkAssign = useBulkAssignGroup();
   const deleteMut = useDeleteDevice();
@@ -282,8 +292,12 @@ export default function DevicesTable({
             >
               <option value="">Назначить группу…</option>
               <option value="__none__">— снять группу —</option>
-              {groups?.map((g) => (
-                <option key={g.id} value={g.id}>{g.name}</option>
+              {flattenGroupTree(groups ?? []).map(({ group: g, depth }) => (
+                <option key={g.id} value={g.id}>
+                  {/* Порядок обхода дерева + полный путь: в нативном <select> иначе иерархию не видно. */}
+                  {'\u00A0\u00A0'.repeat(depth)}
+                  {depth === 0 ? g.name : groupPathLabel(g, groups ?? [])}
+                </option>
               ))}
             </select>
             <button

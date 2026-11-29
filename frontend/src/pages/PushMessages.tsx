@@ -9,6 +9,7 @@ import { usePushHistory, useSendPush } from '../api/push';
 import { useDevices } from '../api/devices';
 import { useConfigurations } from '../api/configurations';
 import { useGroups } from '../api/groups';
+import GroupSelect from '../components/GroupSelect';
 import { parseServerDate } from '../utils/date';
 import { getApiErrorMessage } from '../utils/apiError';
 import type { PushMessageType, Device, Configuration, Group } from '../types';
@@ -501,19 +502,18 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
 
           {target === 'GROUP' && (
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Группа</label>
-              <select
-                value={groupId}
-                onChange={(e) => setGroupId(e.target.value)}
+              <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="push-group">
+                Группа
+              </label>
+              {/* Дерево компаний и проектов: порядок узлов и полный путь — см. GroupSelect. */}
+              <GroupSelect
+                id="push-group"
+                groups={groups}
+                value={groupId || null}
+                onChange={(value) => setGroupId(value ?? '')}
+                emptyLabel="— выберите группу —"
                 className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-white"
-              >
-                <option value="">— выберите группу —</option>
-                {groups.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name} ({g.deviceCount ?? 0})
-                  </option>
-                ))}
-              </select>
+              />
               {selectedGroup && (
                 <div className="mt-2 rounded-lg bg-indigo-50 border border-indigo-200 p-3 flex items-start space-x-2">
                   <AlertTriangle className="h-4 w-4 text-indigo-600 flex-shrink-0 mt-0.5" />

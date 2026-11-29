@@ -7,6 +7,7 @@ import { QrCodeModal } from '../components/QrCodeModal'; // <-- ДОБАВИТЬ
 import { Plus, Layers, X, Upload, Search, Settings2, ShieldCheck } from 'lucide-react';
 import { useGroups } from '../api/groups';
 import { useConfigurations } from '../api/configurations';
+import { flattenGroupTree, groupPathLabel } from '../utils/groupTree';
 
 export default function Devices() {
   const [createOpen, setCreateOpen] = useState(false);
@@ -48,6 +49,17 @@ export default function Devices() {
     const next = new URLSearchParams(searchParams);
     if (val) next.set(key, val);
     else next.delete(key);
+    // «Включая подгруппы» относится к конкретному узлу: при смене группы флаг снимаем,
+    // иначе он молча распространялся бы на другую ветку дерева.
+    if (key === 'groupId') next.delete('subgroups');
+    setSearchParams(next, { replace: true });
+  };
+
+  /** «Включая подгруппы»: фильтр по узлу и всему его поддереву (дерево групп). */
+  const setIncludeDescendants = (enabled: boolean) => {
+    const next = new URLSearchParams(searchParams);
+    if (enabled) next.set('subgroups', '1');
+    else next.delete('subgroups');
     setSearchParams(next, { replace: true });
   };
 
@@ -66,10 +78,21 @@ export default function Devices() {
     setSearchParams(next, { replace: true });
   };
 
+  /**
+   * «Включая подгруппы» — только для конкретного узла: для «всех групп» и «без группы»
+   * поддерево смысла не имеет (и сервер флаг в этих случаях игнорирует).
+   */
+  const includeDescendants =
+    searchParams.get('subgroups') === '1' && !!currentGroupId && currentGroupId !== '__none__';
+
   const currentGroupName =
     currentGroupId === '__none__'
       ? 'Без группы'
-      : groups?.find((g) => g.id === currentGroupId)?.name;
+      : (() => {
+          const found = groups?.find((g) => g.id === currentGroupId);
+          // Полный путь, а не только имя: в дереве «Sales Devices» есть в разных компаниях.
+          return found ? groupPathLabel(found, groups) : undefined;
+        })();
 
   const currentConfigName =
     currentConfigurationId === '__none__'
@@ -158,12 +181,25 @@ export default function Devices() {
           >
             <option value="">Все группы</option>
             <option value="__none__">— Без группы —</option>
-            {groups?.map((g) => (
+            {flattenGroupTree(groups ?? []).map(({ group: g, depth }) => (
               <option key={g.id} value={g.id}>
-                {g.name} ({g.deviceCount ?? 0})
+                {/* Порядок дерева + путь: в нативном <select> иначе иерархию не видно. */}
+                {'\u00A0\u00A0'.repeat(depth)}
+                {depth === 0 ? g.name : groupPathLabel(g, groups ?? [])} ({g.deviceCount ?? 0})
               </option>
             ))}
           </select>
+          {currentGroupId && currentGroupId !== '__none__' && (
+            <label className="text-xs text-gray-600 inline-flex items-center gap-1.5 whitespace-nowrap">
+              <input
+                type="checkbox"
+                checked={includeDescendants}
+                onChange={(e) => setIncludeDescendants(e.target.checked)}
+                className="rounded border-gray-300"
+              />
+              включая подгруппы
+            </label>
+          )}
         </div>
 
         {/* Конфигурация */}
@@ -269,6 +305,7 @@ export default function Devices() {
           configurationId={currentConfigurationId}
           search={currentSearch}
           compliance={currentCompliance}
+          includeDescendants={includeDescendants}
           onShowQr={setQrDevice} // <-- ПЕРЕДАЕМ ФУНКЦИЮ В ТАБЛИЦУ
         />
       </div>

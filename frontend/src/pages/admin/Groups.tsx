@@ -1,60 +1,285 @@
-import React, { useRef, useState } from 'react';
-import { Plus, Search, Edit2, Trash2, Users, X, Download, Upload } from 'lucide-react';
-import toast from 'react-hot-toast';
+import { useMemo, useRef, useState } from 'react';
 import {
-  useGroups,
+  Building2,
+  ChevronRight,
+  Download,
+  Edit2,
+  FolderInput,
+  FolderPlus,
+  Layers,
+  Plus,
+  Search,
+  Settings2,
+  Trash2,
+  Upload,
+  Users,
+  X,
+} from 'lucide-react';
+import toast from 'react-hot-toast';
+import { useAuth } from '../../contexts/auth';
+import {
   useCreateGroup,
-  useUpdateGroup,
   useDeleteGroup,
   useExportGroups,
+  useGroups,
   useImportGroups,
+  useMoveGroup,
+  useUpdateGroup,
 } from '../../api/groups';
+import { useConfigurations } from '../../api/configurations';
+import GroupFormDialog from '../../components/groups/GroupFormDialog';
+import MoveGroupDialog from '../../components/groups/MoveGroupDialog';
+import DeleteGroupDialog from '../../components/groups/DeleteGroupDialog';
 import type { Group, GroupRequest } from '../../types';
+import { flattenGroupTree, groupPathLabel } from '../../utils/groupTree';
 import { getApiErrorMessage } from '../../utils/apiError';
 
-const COLOR_OPTIONS = ['#3b82f6', '#ef4444', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#64748b'];
+const ROW_BTN_CLS = 'p-1.5 rounded hover:bg-gray-100 text-gray-500';
 
+interface GroupRowProps {
+  group: Group;
+  depth: number;
+  hasChildren: boolean;
+  collapsed: boolean;
+  canWrite: boolean;
+  onToggle: (id: string) => void;
+  onAddChild: (parent: Group) => void;
+  onEdit: (group: Group) => void;
+  onMove: (group: Group) => void;
+  onDelete: (group: Group) => void;
+}
+
+/**
+ * Строка узла дерева: раскрытие, путь, счётчики и действия.
+ *
+ * <p>Раскрытие — кнопка с `aria-expanded` и `aria-label` (не `<details>`): в строке нужен
+ * блок действий, а вложенные интерактивные элементы внутри `<summary>` заставляют гасить
+ * всплытие клика, чтобы строка не сворачивалась при нажатии «изменить». Кнопка с
+ * `aria-expanded` — рекомендованный ARIA-паттерн для деревьев и работает с клавиатуры.
+ */
+function GroupRow({
+  group,
+  depth,
+  hasChildren,
+  collapsed,
+  canWrite,
+  onToggle,
+  onAddChild,
+  onEdit,
+  onMove,
+  onDelete,
+}: GroupRowProps) {
+  const path = groupPathLabel(group);
+  const isCompany = depth === 0;
+  return (
+    <div
+      className="flex items-center gap-2 px-3 py-2 border-b border-gray-100 hover:bg-gray-50 last:border-b-0"
+      style={{ paddingLeft: 12 + depth * 20 }}
+    >
+      {hasChildren ? (
+        <button
+          type="button"
+          onClick={() => onToggle(group.id)}
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? `Развернуть «${group.name}»` : `Свернуть «${group.name}»`}
+          className="p-1 rounded hover:bg-gray-200 text-gray-500"
+        >
+          <ChevronRight className={`w-4 h-4 transition-transform ${collapsed ? '' : 'rotate-90'}`} />
+        </button>
+      ) : (
+        <span className="w-6" aria-hidden="true" />
+      )}
+
+      <span className="w-4 h-4 rounded-full shrink-0" style={{ backgroundColor: group.color ?? '#cbd5e1' }} />
+
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          {isCompany ? (
+            <Building2 className="w-4 h-4 text-indigo-500 shrink-0" aria-hidden="true" />
+          ) : (
+            <Layers className="w-4 h-4 text-gray-400 shrink-0" aria-hidden="true" />
+          )}
+          <span className="font-medium text-gray-900 truncate">{group.name}</span>
+          {isCompany && (
+            <span className="text-[11px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600">компания</span>
+          )}
+          {group.defaultConfigurationName && (
+            <span
+              className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 inline-flex items-center gap-1"
+              title="Конфигурация по умолчанию для устройств, разворачиваемых в этот узел"
+            >
+              <Settings2 className="w-3 h-3" aria-hidden="true" />
+              {group.defaultConfigurationName}
+            </span>
+          )}
+        </div>
+        <div className="text-xs text-gray-500 truncate" title={path}>
+          {isCompany ? group.description ?? '—' : path}
+        </div>
+      </div>
+
+      <span
+        className="text-xs text-gray-600 inline-flex items-center gap-1"
+        title="Устройств в узле / в узле и подгруппах"
+      >
+        <Users className="w-3.5 h-3.5" aria-hidden="true" />
+        {group.deviceCount ?? 0}
+        {(group.subtreeDeviceCount ?? 0) !== (group.deviceCount ?? 0) && (
+          <span className="text-gray-400">({group.subtreeDeviceCount ?? 0} с подгруппами)</span>
+        )}
+      </span>
+
+      {canWrite && (
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onAddChild(group)}
+            className={ROW_BTN_CLS}
+            title="Добавить подгруппу"
+            aria-label={`Добавить подгруппу в «${group.name}»`}
+          >
+            <FolderPlus className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onEdit(group)}
+            className={ROW_BTN_CLS}
+            title="Изменить"
+            aria-label={`Изменить «${group.name}»`}
+          >
+            <Edit2 className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onMove(group)}
+            className={ROW_BTN_CLS}
+            title="Переместить"
+            aria-label={`Переместить «${group.name}»`}
+          >
+            <FolderInput className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onDelete(group)}
+            className="p-1.5 rounded hover:bg-red-50 text-red-500"
+            title="Удалить"
+            aria-label={`Удалить «${group.name}»`}
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Группы — дерево компаний и проектов.
+ *
+ * <p><b>Что видит администратор.</b> Компании верхнего уровня, внутри — проекты и подгруппы
+ * (пример: `My Company → Management Devices / Sales Devices / Warehouse Devices`). У каждого узла:
+ * раскрытие, путь, счётчики «в узле / с подгруппами», конфигурация по умолчанию и действия
+ * «добавить подгруппу», «изменить», «переместить», «удалить».
+ *
+ * <p><b>Почему фильтр на клиенте.</b> Сервер отдаёт плоский список (узлов десятки), а поиск по
+ * дереву нельзя делать «в отрыве»: если оставить только совпавшие узлы, они потеряют родителей.
+ * Поэтому поиск выполняется здесь, а предки совпадений остаются видимыми для контекста.
+ *
+ * <p><b>Права.</b> Структурные изменения — только `ROLE_ADMIN` (сервер проверяет это повторно:
+ * перемещение узла меняет области действия геозон и массовых операций). Остальным ролям дерево
+ * доступно для чтения и фильтрации устройств.
+ */
 export default function Groups() {
+  const { user } = useAuth();
+  const isAdmin = user?.roles?.includes('ROLE_ADMIN') ?? false;
+
   const [search, setSearch] = useState('');
-  const [showModal, setShowModal] = useState(false);
-  const [editing, setEditing] = useState<Group | null>(null);
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set<string>());
+  const [formState, setFormState] = useState<{
+    mode: 'create' | 'edit';
+    group: Group | null;
+    parent: Group | null;
+  } | null>(null);
+  const [moveTarget, setMoveTarget] = useState<Group | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Group | null>(null);
-  const [form, setForm] = useState<GroupRequest>({ name: '', description: '', color: COLOR_OPTIONS[0] });
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const { data: groups, isLoading } = useGroups(search);
+  const { data: groups = [], isLoading } = useGroups();
+  const { data: configurations = [] } = useConfigurations();
   const createMut = useCreateGroup();
   const updateMut = useUpdateGroup();
+  const moveMut = useMoveGroup();
   const deleteMut = useDeleteGroup();
   const exportMut = useExportGroups();
   const importMut = useImportGroups();
 
-  const openCreate = () => {
-    setEditing(null);
-    setForm({ name: '', description: '', color: COLOR_OPTIONS[0] });
-    setShowModal(true);
-  };
+  const query = search.trim().toLowerCase();
 
-  const openEdit = (g: Group) => {
-    setEditing(g);
-    setForm({ name: g.name, description: g.description ?? '', color: g.color ?? COLOR_OPTIONS[0] });
-    setShowModal(true);
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.name.trim()) return toast.error('Введите название группы');
-    try {
-      if (editing) {
-        await updateMut.mutateAsync({ id: editing.id, data: form });
-        toast.success('Группа обновлена');
-      } else {
-        await createMut.mutateAsync(form);
-        toast.success('Группа создана');
+  /** Порядок строк: дерево, из которого скрыты потомки свёрнутых узлов (и не попавшие в поиск). */
+  const visibleNodes = useMemo(() => {
+    const all = flattenGroupTree(groups);
+    let matched: Set<string> | null = null;
+    if (query) {
+      const byId = new Map(groups.map((group) => [group.id, group]));
+      matched = new Set<string>();
+      for (const group of groups) {
+        const haystack = `${group.name} ${group.description ?? ''}`.toLowerCase();
+        if (!haystack.includes(query)) continue;
+        matched.add(group.id);
+        // Предки совпадения остаются в списке: иначе узел «висит» без компании.
+        let parentId = group.parentId ?? null;
+        while (parentId && !matched.has(parentId)) {
+          matched.add(parentId);
+          parentId = byId.get(parentId)?.parentId ?? null;
+        }
       }
-      setShowModal(false);
+    }
+
+    const result: ReturnType<typeof flattenGroupTree> = [];
+    let hideDeeperThan = -1;
+    for (const node of all) {
+      if (hideDeeperThan >= 0 && node.depth > hideDeeperThan) continue;
+      hideDeeperThan = -1;
+      if (matched && !matched.has(node.group.id)) continue;
+      result.push(node);
+      // При поиске дерево раскрывается принудительно — иначе совпадение могло бы остаться скрытым.
+      if (!query && collapsed.has(node.group.id)) hideDeeperThan = node.depth;
+    }
+    return result;
+  }, [groups, collapsed, query]);
+
+  const toggleCollapse = (id: string) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleFormSubmit = async (data: GroupRequest) => {
+    try {
+      if (formState?.mode === 'edit' && formState.group) {
+        await updateMut.mutateAsync({ id: formState.group.id, data });
+        toast.success('Узел обновлён');
+      } else {
+        await createMut.mutateAsync(data);
+        toast.success(data.parentId ? 'Подгруппа создана' : 'Компания создана');
+      }
+      setFormState(null);
     } catch (err) {
       toast.error(getApiErrorMessage(err, 'Ошибка сохранения'));
+    }
+  };
+
+  const handleMove = async (parentId: string | null) => {
+    if (!moveTarget) return;
+    try {
+      await moveMut.mutateAsync({ id: moveTarget.id, parentId });
+      toast.success(parentId ? 'Узел перемещён' : 'Узел перенесён в корень');
+      setMoveTarget(null);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Ошибка перемещения'));
     }
   };
 
@@ -62,7 +287,7 @@ export default function Groups() {
     if (!deleteTarget) return;
     try {
       await deleteMut.mutateAsync(deleteTarget.id);
-      toast.success('Группа удалена');
+      toast.success('Узел удалён');
       setDeleteTarget(null);
     } catch (err) {
       toast.error(getApiErrorMessage(err, 'Ошибка удаления'));
@@ -81,24 +306,27 @@ export default function Groups() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      toast.success(`Экспортировано групп: ${data.length}`);
+      toast.success(`Экспортировано узлов: ${data.length}`);
     } catch {
       toast.error('Ошибка экспорта');
     }
   };
 
-  const handleImportClick = () => fileRef.current?.click();
-
-  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
     if (!file) return;
-    e.target.value = '';
+    event.target.value = '';
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
-      if (!Array.isArray(parsed)) return toast.error('Ожидается JSON-массив групп');
-      const res = await importMut.mutateAsync(parsed);
-      toast.success(`Импорт: +${res.imported} новых, ${res.updated} обновлено, ${res.skipped} пропущено`);
+      const parsed: unknown = JSON.parse(await file.text());
+      if (!Array.isArray(parsed)) {
+        toast.error('Ожидается JSON-массив групп');
+        return;
+      }
+      const res = await importMut.mutateAsync(parsed as GroupRequest[]);
+      toast.success(
+        `Импорт: +${res.imported} новых, ${res.updated} обновлено, ${res.skipped} пропущено` +
+          (res.unresolved ? `, ${res.unresolved} без родителя (проверьте файл)` : '')
+      );
     } catch (err) {
       toast.error(getApiErrorMessage(err, 'Ошибка импорта (проверьте JSON)'));
     }
@@ -107,173 +335,132 @@ export default function Groups() {
   const saving = createMut.isPending || updateMut.isPending;
 
   return (
-    <div className="p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Группы устройств</h1>
-          <p className="text-gray-500 text-sm mt-1">Организация и управление группами</p>
+          <h1 className="text-xl font-semibold text-gray-900">Компании и группы</h1>
+          <p className="text-sm text-gray-500">
+            Дерево организаций и проектов: устройства привязаны к узлам, фильтры и массовые операции — по узлу
+            или по всему поддереву.
+          </p>
         </div>
-        <div className="flex items-center gap-2">
-          <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={handleImportFile} />
-          <button
-            onClick={handleImportClick}
-            disabled={importMut.isPending}
-            className="flex items-center px-3 py-2 border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 disabled:opacity-50"
-          >
-            <Upload className="w-4 h-4 mr-2" />
-            {importMut.isPending ? 'Импорт...' : 'Импорт'}
-          </button>
-          <button
-            onClick={handleExport}
-            disabled={exportMut.isPending || !groups?.length}
-            className="flex items-center px-3 py-2 border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 disabled:opacity-50"
-          >
-            <Download className="w-4 h-4 mr-2" />
-            Экспорт
-          </button>
-          <button
-            onClick={openCreate}
-            className="flex items-center px-4 py-2 gradient-primary text-white rounded-lg hover:opacity-90 transition"
-          >
-            <Plus className="w-4 h-4 mr-2" /> Добавить
-          </button>
-        </div>
-      </div>
-
-      <div className="mb-6 relative max-w-md">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-        <input
-          type="text"
-          placeholder="Поиск по названию или описанию..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
-        />
-      </div>
-
-      {isLoading ? (
-        <div className="text-center py-12 text-gray-500">Загрузка...</div>
-      ) : !groups || groups.length === 0 ? (
-        <div className="text-center py-12 bg-white rounded-xl border border-gray-100">
-          <Users className="w-12 h-12 mx-auto mb-3 text-gray-300" />
-          <p className="text-gray-500">Групп пока нет</p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {groups.map((g) => (
-            <div key={g.id} className="bg-white rounded-xl border border-gray-100 p-5 hover:shadow-md transition">
-              <div className="flex items-start justify-between mb-3">
-                <div className="flex items-center space-x-3 flex-1 min-w-0">
-                  <div
-                    className="w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0"
-                    style={{ backgroundColor: (g.color ?? '#3b82f6') + '20', color: g.color ?? '#3b82f6' }}
-                  >
-                    <Users className="w-5 h-5" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <h3 className="font-semibold text-gray-900 truncate">{g.name}</h3>
-                    <p className="text-xs text-gray-500">{g.deviceCount ?? 0} устройств</p>
-                  </div>
-                </div>
-                <div className="flex items-center space-x-1 ml-2">
-                  <button onClick={() => openEdit(g)} className="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-gray-50 rounded">
-                    <Edit2 className="w-4 h-4" />
-                  </button>
-                  <button onClick={() => setDeleteTarget(g)} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded">
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-              {g.description && <p className="text-sm text-gray-600 line-clamp-2">{g.description}</p>}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {showModal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md">
-            <div className="flex items-center justify-between p-5 border-b border-gray-100">
-              <h2 className="text-lg font-semibold text-gray-900">
-                {editing ? 'Редактировать группу' : 'Новая группа'}
-              </h2>
-              <button onClick={() => setShowModal(false)} className="p-1 hover:bg-gray-100 rounded">
-                <X className="w-5 h-5 text-gray-500" />
-              </button>
-            </div>
-            <form onSubmit={handleSubmit} className="p-5 space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Название <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
-                  autoFocus
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Описание</label>
-                <textarea
-                  value={form.description}
-                  onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  rows={3}
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Цвет</label>
-                <div className="flex flex-wrap gap-2">
-                  {COLOR_OPTIONS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => setForm({ ...form, color: c })}
-                      className={`w-8 h-8 rounded-full transition ${form.color === c ? 'ring-2 ring-offset-2 ring-gray-400' : ''}`}
-                      style={{ backgroundColor: c }}
-                    />
-                  ))}
-                </div>
-              </div>
-              <div className="flex justify-end space-x-2 pt-2">
-                <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 text-gray-700 hover:bg-gray-100 rounded-lg">
-                  Отмена
-                </button>
-                <button type="submit" disabled={saving} className="px-4 py-2 gradient-primary text-white rounded-lg hover:opacity-90 disabled:opacity-50">
-                  {editing ? 'Сохранить' : 'Создать'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {deleteTarget && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6">
-            <h2 className="text-lg font-semibold text-gray-900 mb-2">Удалить группу?</h2>
-            <p className="text-sm text-gray-600 mb-4">
-              Группа <strong>{deleteTarget.name}</strong> будет удалена.
-              {(deleteTarget.deviceCount ?? 0) > 0 && (
-                <> Устройства ({deleteTarget.deviceCount}) будут отвязаны от неё.</>
-              )}
-            </p>
-            <div className="flex justify-end space-x-2">
-              <button onClick={() => setDeleteTarget(null)} className="px-4 py-2 text-gray-700 hover:bg-gray-100 rounded-lg">
-                Отмена
-              </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Поиск по названию"
+              aria-label="Поиск по дереву групп"
+              className="pl-9 pr-8 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
+            />
+            {search && (
               <button
-                onClick={handleDelete}
-                disabled={deleteMut.isPending}
-                className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50"
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Очистить поиск"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded hover:bg-gray-100"
               >
-                Удалить
+                <X className="w-3.5 h-3.5 text-gray-400" />
               </button>
-            </div>
+            )}
           </div>
+          <button
+            type="button"
+            onClick={handleExport}
+            className="px-3 py-2 text-sm border border-gray-200 rounded-lg hover:bg-gray-50 inline-flex items-center gap-1.5"
+          >
+            <Download className="w-4 h-4" /> Экспорт
+          </button>
+          {isAdmin && (
+            <>
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                className="px-3 py-2 text-sm border border-gray-200 rounded-lg hover:bg-gray-50 inline-flex items-center gap-1.5"
+              >
+                <Upload className="w-4 h-4" /> Импорт
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="application/json"
+                className="hidden"
+                onChange={handleImportFile}
+              />
+              <button
+                type="button"
+                onClick={() => setFormState({ mode: 'create', group: null, parent: null })}
+                className="px-3 py-2 text-sm gradient-primary text-white rounded-lg hover:opacity-90 inline-flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" /> Добавить компанию
+              </button>
+            </>
+          )}
         </div>
+      </div>
+
+      {!isAdmin && (
+        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
+          Структуру дерева меняет только администратор: здесь доступны просмотр и фильтрация устройств по узлам.
+        </p>
+      )}
+
+      <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
+        {isLoading ? (
+          <div className="p-6 text-sm text-gray-500">Загрузка…</div>
+        ) : visibleNodes.length === 0 ? (
+          <div className="p-6 text-sm text-gray-500">
+            {query ? 'Ничего не найдено' : 'Дерево пустое — создайте первую компанию.'}
+          </div>
+        ) : (
+          visibleNodes.map(({ group, depth, hasChildren }) => (
+            <GroupRow
+              key={group.id}
+              group={group}
+              depth={depth}
+              hasChildren={hasChildren}
+              collapsed={collapsed.has(group.id)}
+              canWrite={isAdmin}
+              onToggle={toggleCollapse}
+              onAddChild={(parent) => setFormState({ mode: 'create', group: null, parent })}
+              onEdit={(target) => setFormState({ mode: 'edit', group: target, parent: null })}
+              onMove={setMoveTarget}
+              onDelete={setDeleteTarget}
+            />
+          ))
+        )}
+      </div>
+
+      {formState && (
+        <GroupFormDialog
+          mode={formState.mode}
+          group={formState.group}
+          parent={formState.parent}
+          groups={groups}
+          configurations={configurations}
+          saving={saving}
+          onClose={() => setFormState(null)}
+          onSubmit={handleFormSubmit}
+        />
+      )}
+      {moveTarget && (
+        <MoveGroupDialog
+          group={moveTarget}
+          groups={groups}
+          saving={moveMut.isPending}
+          onClose={() => setMoveTarget(null)}
+          onSubmit={handleMove}
+        />
+      )}
+      {deleteTarget && (
+        <DeleteGroupDialog
+          group={deleteTarget}
+          saving={deleteMut.isPending}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={handleDelete}
+        />
       )}
     </div>
   );

@@ -7,20 +7,36 @@ export const useDevices = (params?: {
   configurationId?: string | null;
   search?: string | null;
   compliance?: string | null;
+  /**
+   * «Включая подгруппы»: устройства выбранного узла **и всего его поддерева** (дерево групп).
+   * По умолчанию — только конкретный узел, как в прежних версиях.
+   */
+  includeDescendants?: boolean;
 }) => {
   const groupId = params?.groupId === null ? '__none__' : (params?.groupId || undefined);
   const configurationId = params?.configurationId === null ? '__none__' : (params?.configurationId || undefined);
   const search = params?.search || undefined;
   const compliance = params?.compliance || undefined;
+  // Поддерево имеет смысл только для конкретного узла: для «всех групп» и «без группы» флаг игнорируем.
+  const includeDescendants =
+    params?.includeDescendants === true && !!groupId && groupId !== '__none__';
 
   return useQuery({
-    queryKey: ['devices', groupId ?? 'all', configurationId ?? 'all', search ?? '', compliance ?? 'any'],
+    queryKey: [
+      'devices',
+      groupId ?? 'all',
+      configurationId ?? 'all',
+      search ?? '',
+      compliance ?? 'any',
+      includeDescendants ? 'subtree' : 'node',
+    ],
     queryFn: async () => {
       const qs = new URLSearchParams();
       if (groupId) qs.set('groupId', groupId);
       if (configurationId) qs.set('configurationId', configurationId);
       if (search) qs.set('search', search);
       if (compliance) qs.set('compliance', compliance);
+      if (includeDescendants) qs.set('includeDescendants', 'true');
       const suffix = qs.toString() ? `?${qs.toString()}` : '';
       if (import.meta.env.DEV) {
         console.debug(`GET /api/devices${suffix}`);

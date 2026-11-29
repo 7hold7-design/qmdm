@@ -52,6 +52,25 @@ export const useUpdateGroup = () => {
   });
 };
 
+/**
+ * Перемещение узла дерева (структурная операция). Отдельный вызов, а не `PUT`:
+ * сервер намеренно НЕ меняет родителя при обновлении реквизитов — иначе «поле не прислали»
+ * означало бы «перенести в корень». Перенос в корень — это `parentId: null` здесь.
+ */
+export const useMoveGroup = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, parentId }: { id: string; parentId: string | null }) => {
+      const { data: res } = await apiClient.post<Group>(`/api/groups/${id}/move`, { parentId });
+      return res;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['groups'] });
+      qc.invalidateQueries({ queryKey: ['devices'] });
+    },
+  });
+};
+
 export const useDeleteGroup = () => {
   const qc = useQueryClient();
   return useMutation({
@@ -112,10 +131,13 @@ export const useImportGroups = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (groups: GroupRequest[]) => {
-      const { data } = await apiClient.post<{ imported: number; updated: number; skipped: number }>(
-        '/api/groups/import',
-        groups
-      );
+      const { data } = await apiClient.post<{
+        imported: number;
+        updated: number;
+        skipped: number;
+        /** Узлы, чей родитель не разрешился (битая ссылка или цикл в файле) — их не «теряем молча». */
+        unresolved?: number;
+      }>('/api/groups/import', groups);
       return data;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['groups'] }),

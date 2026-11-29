@@ -4,6 +4,7 @@ import type React from 'react';
 import { X, Plus, Trash2, Loader2, Save, MapPin } from 'lucide-react';
 import type { Geofence, GeofenceKind, GeofencePoint } from '../../types';
 import { useGroups } from '../../api/groups';
+import GroupSelect from '../GroupSelect';
 import { useConfigurations } from '../../api/configurations';
 import { useMapConfig } from '../../api/settings';
 import { FIELD_CLS, CHECKBOX_CLS, LABEL_CLS, HINT_CLS } from './formStyles';
@@ -176,19 +177,18 @@ export default function GeofenceFormModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className={LABEL_CLS}>Группа устройств</label>
-              <select
-                value={value.groupId ?? ''}
-                onChange={(e) => onChange({ ...value, groupId: e.target.value || null })}
+              <label className={LABEL_CLS} htmlFor="geofence-group">
+                Группа устройств
+              </label>
+              {/* Дерево компаний и проектов: порядок узлов и полный путь — см. GroupSelect. */}
+              <GroupSelect
+                id="geofence-group"
+                groups={groups ?? []}
+                value={value.groupId ?? null}
+                onChange={(groupId) => onChange({ ...value, groupId })}
+                emptyLabel="Все группы"
                 className={FIELD_CLS}
-              >
-                <option value="">Все группы</option>
-                {(groups ?? []).map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
-                ))}
-              </select>
+              />
               <p className={HINT_CLS}>Пусто — зона действует на весь парк.</p>
             </div>
             <div>

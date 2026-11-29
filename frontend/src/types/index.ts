@@ -603,15 +603,48 @@ export interface Group {
   name: string;
   description?: string;
   color?: string;
+  /** Родитель в дереве; `null`/undefined — корень (компания верхнего уровня). */
+  parentId?: string | null;
+  /** Имя родителя — для подписи и подтверждений, без дополнительных запросов. */
+  parentName?: string | null;
+  /** Путь от корня: `["My Company", "Sales Devices"]` — хлебные крошки и метка в селекте. */
+  path?: string[];
+  /** Конфигурация по умолчанию для устройств, разворачиваемых в этот узел. */
+  defaultConfigurationId?: string | null;
+  /** Имя конфигурации по умолчанию (если задана). */
+  defaultConfigurationName?: string | null;
+  /** Устройств непосредственно в узле. */
   deviceCount?: number;
+  /** Устройств в узле и всех подгруппах (включая сам узел). */
+  subtreeDeviceCount?: number;
+  /** Прямые дети узла (для быстрого рендера дерева). */
+  children?: GroupChild[];
   createdAt?: string;
   updatedAt?: string;
+}
+
+/** Короткая ссылка на узел дерева групп — зеркало Java `GroupChildDTO`. */
+export interface GroupChild {
+  id: string;
+  name: string;
 }
 
 export interface GroupRequest {
   name: string;
   description?: string;
   color?: string;
+  /** Родитель в дереве; `null`/пусто — корень. */
+  parentId?: string | null;
+  /** Имя родителя — используется экспортом/импортом (связь по имени на другой базе). */
+  parentName?: string | null;
+  /** Конфигурация по умолчанию для устройств узла. */
+  defaultConfigurationId?: string | null;
+}
+
+/** Перемещение узла дерева (`POST /api/groups/{id}/move`). */
+export interface GroupMoveRequest {
+  /** Новый родитель; `null` — перенос в корень. */
+  parentId: string | null;
 }
 
 export interface DeviceRequest {
