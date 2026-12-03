@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "claims": {
+    "licenseId": "LIC-2026-0001",
+    "customer": "ТОО Ромашка",
+    "issuedAt": "2026-12-02",
+    "validFrom": "2026-01-01",
+    "validUntil": "2027-01-01",
+    "maxSubscribers": 100,
+    "features": ["geofence","remote_control"],
+    "instanceFingerprint": "52ec0de6-48d5-4d60-9b8e-198e6028c3e4"
+  },
+  "sig": "K6GT+qBr4SnsmCQifUflKoMQ4o6biGXw5GlzBbZuNobnfWx7MP4LJzjuD0v94sWkYxqBGrmGbDZgqrYF2Y2IDQ=="
+}
