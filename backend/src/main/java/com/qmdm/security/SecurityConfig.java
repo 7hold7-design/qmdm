@@ -37,6 +37,8 @@ public class SecurityConfig {
     private final UserDetailsService userDetailsService;
     private final JwtAuthenticationFilter jwtAuthFilter;
     private final HmacSignatureFilter hmacSignatureFilter;
+    /** Фильтр офлайн-лицензии: при блокирующем состоянии оставляет только чтение и factory reset. */
+    private final com.qmdm.license.LicenseGuard licenseGuard;
     private final EventTicketAuthenticationFilter eventTicketAuthFilter;
     /** Единый формат 401 (просроченный/невалидный токен) вместо 500/403 (дефект «сессия не продлевается»). */
     private final JsonAuthenticationEntryPoint jsonAuthenticationEntryPoint;
@@ -146,6 +148,10 @@ public class SecurityConfig {
                 // Отчёты: чтение — все роли; экспорт аудита дополнительно ограничен @PreAuthorize.
                 .requestMatchers(HttpMethod.GET, "/api/reports/**").hasAnyRole("ADMIN", "OPERATOR", "VIEWER")
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                // Лицензия (офлайн-модель): статус читают все роли, перечитывание файла — только ADMIN.
+                .requestMatchers(HttpMethod.GET, "/api/license", "/api/license/**")
+                        .hasAnyRole("ADMIN", "OPERATOR", "VIEWER")
+                .requestMatchers("/api/license", "/api/license/**").hasRole("ADMIN")
                 // Настройки панели: чтение — все роли (карта видна в карточке устройства),
                 // изменение — только ADMIN (дублирует @PreAuthorize в SettingsController).
                 .requestMatchers(HttpMethod.GET, "/api/settings/**").hasAnyRole("ADMIN", "OPERATOR", "VIEWER")
@@ -196,6 +202,7 @@ public class SecurityConfig {
             )
             // Тикет для SSE (EventSource не умеет слать Authorization) — до JWT-фильтра.
             .addFilterBefore(eventTicketAuthFilter, UsernamePasswordAuthenticationFilter.class)
+            .addFilterBefore(licenseGuard, UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();

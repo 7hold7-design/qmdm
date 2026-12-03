@@ -72,6 +72,8 @@ public class ServerConfig {
     private String newServerUrl;
     private Boolean lockSafeSettings;
     private Boolean permissive;
+    /** Запрет запуска приложений вне списка конфигурации (V40). Устройство блокирует чужой foreground. */
+    private Boolean blockUnlistedApps;
     private Boolean kioskExit;
     private Boolean disableScreenshots;
     private Boolean autostartForeground;
@@ -93,12 +95,17 @@ public class ServerConfig {
     private Boolean vpnAlwaysOn;
     private Boolean vpnLockdown;
 
+    /** Включён ли override APN этой конфигурации (Device Owner, API 28+). */
+    private Boolean apnOverrideEnabled;
+
     private List<Application> applications = new LinkedList<>();
     private List<ApplicationSetting> applicationSettings = new LinkedList<>();
     private List<RemoteFile> files = new LinkedList<>();
     private List<Action> actions = new LinkedList<>();
     /** Публичные CA-сертификаты, привязанные к конфигурации (устройство устанавливает их). */
     private List<CaCertificate> caCertificates = new LinkedList<>();
+    /** Точки доступа (override APN). Пароль APN — учётные данные, в логи не пишется. */
+    private List<ApnSettings> apnSettings = new LinkedList<>();
 
     // Константы для удобства (не обязательны для сериализации)
     public static final String TITLE_NONE = "none";

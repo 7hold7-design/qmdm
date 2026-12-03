@@ -45,14 +45,18 @@ public class MetricsGaugeJob {
 
     private final MeterRegistry registry;
 
+    /** Лицензия: gauge «использовано/лимит/осталось дней» — по ним видно работу лицензирования. */
+    private final com.qmdm.license.LicenseService licenseService;
+
     /** Держатели значений gauge: ключ «имя|метки» → атомарное значение. */
     private final ConcurrentHashMap<String, AtomicLong> holders = new ConcurrentHashMap<>();
 
     @PersistenceContext
     private EntityManager entityManager;
 
-    public MetricsGaugeJob(MeterRegistry registry) {
+    public MetricsGaugeJob(MeterRegistry registry, com.qmdm.license.LicenseService licenseService) {
         this.registry = registry;
+        this.licenseService = licenseService;
     }
 
     /** Каждую минуту: замер состояния парка и объёмов телеметрии. */
@@ -63,6 +67,7 @@ public class MetricsGaugeJob {
             updateDeviceGauges();
             updateTelemetryGauges();
             updateRemoteSessionGauge();
+            updateLicenseGauges();
         } catch (Exception ex) {
             // Метрики — вспомогательный контур: их сбой не должен влиять на работу сервиса.
             log.debug("Metrics gauge update skipped: {}", ex.getMessage());
@@ -125,6 +130,26 @@ public class MetricsGaugeJob {
             setGauge("qmdm.remote.sessions.active", List.of(), ((Number) live).doubleValue());
         } catch (Exception ex) {
             log.debug("Remote session gauge skipped: {}", ex.getMessage());
+        }
+    }
+
+    /**
+     * Gauge лицензии: использовано/лимит абонентов и остаток дней.
+     *
+     * <p>Значения {@code -1} — «неизвестно» (лимит не задан / дней не определено): так по
+     * метрике видно, что лицензирование работает и насколько близко окончание срока.
+     * Секретов нет — только числа.
+     */
+    private void updateLicenseGauges() {
+        try {
+            com.qmdm.dto.license.LicenseStatusDto status = licenseService.getStatus();
+            setGauge("qmdm.license.devices.used", List.of(), status.getUsed());
+            setGauge("qmdm.license.devices.limit", List.of(),
+                    status.getLimit() == null ? -1 : status.getLimit());
+            setGauge("qmdm.license.days.left", List.of(),
+                    status.getDaysLeft() == null ? -1 : status.getDaysLeft());
+        } catch (Exception ex) {
+            log.debug("License gauge skipped: {}", ex.getMessage());
         }
     }
 }

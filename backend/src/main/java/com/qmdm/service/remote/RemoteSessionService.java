@@ -10,6 +10,7 @@ import com.qmdm.model.Command;
 import com.qmdm.model.Configuration;
 import com.qmdm.model.Device;
 import com.qmdm.model.RemoteSession;
+import com.qmdm.mqtt.MqttHealthService;
 import com.qmdm.repository.ConfigurationRepository;
 import com.qmdm.repository.DeviceRepository;
 import com.qmdm.repository.RemoteSessionRepository;
@@ -79,6 +80,8 @@ public class RemoteSessionService {
      * оба соединения: иначе панель продолжала бы показывать последний кадр как живой.
      */
     private final com.qmdm.remote.RemoteSessionRegistry registry;
+    /** Состояние MQTT-канала публикации: без него сессию невозможно доставить (F1). */
+    private final MqttHealthService mqttHealth;
 
     // ================= Панель =================
 
@@ -127,6 +130,21 @@ public class RemoteSessionService {
                     "На устройстве уже есть активная сессия удалённого управления");
         }
 
+        // F1: живой экран нельзя доставить 15-минутным опросом — TTL сессии (по умолчанию 600 с)
+        // истекает раньше, чем устройство опросит сервер (900 с), а watchdog закрывает «мёртвую»
+        // PENDING-сессию. Поэтому при недоступном MQTT честно отказываем СРАЗУ: вместо тихой
+        // поломки («нажал — ничего не происходит») администратор получает причину.
+        // Прод-инцидент 2026-12-03: бэкенд не мог публиковать (не совпал пароль брокера),
+        // панель молчала, команды уходили только опросом.
+        MqttHealthService.Snapshot mqtt = mqttHealth.snapshot();
+        if (!mqtt.healthy()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "MQTT недоступен — сессия удалённого управления не запущена"
+                            + (mqtt.lastError() != null ? " (" + mqtt.lastError() + ")" : "")
+                            + ". Команды сейчас доставляются только 15-минутным опросом,"
+                            + " для live-экрана это непригодно.");
+        }
+
         boolean injectionAllowed = RemoteControlPolicy.canInject(adminRole);
         RemoteControlPolicy.EffectiveParams params = RemoteControlPolicy.resolveParams(
                 request == null ? null : request.getFps(),
@@ -158,8 +176,20 @@ public class RemoteSessionService {
         // выглядело бы как «сервер сломался», хотя сессия уже создана.
         Map<String, Object> commandParams = new LinkedHashMap<>();
         commandParams.put("sessionId", session.getId());
-        deviceService.sendCommandToDevice(deviceId, Command.CommandType.START_REMOTE_CONTROL,
-                commandParams);
+        // Срок жизни команды — не меньше сессии: контур устройств отдаёт по опросу только
+        // PENDING, и «протухшая» через 5 минут команда выглядела бы в журнале необъяснимо.
+        int commandTtlMinutes = Math.max(
+                DeviceService.DEFAULT_COMMAND_TTL_MINUTES, (params.ttlSeconds() + 59) / 60);
+        DeviceService.Delivery delivery = deviceService.sendCommandToDevice(deviceId,
+                Command.CommandType.START_REMOTE_CONTROL, commandParams, commandTtlMinutes);
+
+        // Гонка: канал мог «сломаться» между проверкой состояния и публикацией. Сессию не
+        // оставляем — исключение откатывает транзакцию, поэтому «мёртвая» PENDING-запись не
+        // блокирует повторный запуск (иначе админ получал бы 409 и не понимал причины).
+        if (delivery != DeviceService.Delivery.PUBLISHED) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "MQTT недоступен: команда не доставлена — сессия удалённого управления не запущена");
+        }
 
         eventPublisher.remoteSessionUpdated(session.getId(), deviceId, session.getStatus());
 

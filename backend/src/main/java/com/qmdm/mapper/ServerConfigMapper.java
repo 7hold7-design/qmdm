@@ -79,6 +79,8 @@ public interface ServerConfigMapper {
             expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getLockSafeSettings()))")
     @Mapping(target = "permissive",
             expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getPermissive()))")
+    @Mapping(target = "blockUnlistedApps",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getBlockUnlistedApps()))")
     @Mapping(target = "kioskExit",
             expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getKioskExit()))")
     @Mapping(target = "disableScreenshots",
@@ -96,5 +98,8 @@ public interface ServerConfigMapper {
     @Mapping(target = "files", ignore = true)
     @Mapping(target = "actions", ignore = true)
     @Mapping(target = "caCertificates", ignore = true)
+    @Mapping(target = "apnSettings", ignore = true)
+    @Mapping(target = "apnOverrideEnabled",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getApnOverrideEnabled()))")
     ServerConfig toServerConfig(Configuration config);
 }

@@ -74,6 +74,8 @@ public class ConfigurationResponse {
     private String newServerUrl;
     private Boolean lockSafeSettings;
     private Boolean permissive;
+    /** Запрет запуска приложений вне списка конфигурации (V40). */
+    private Boolean blockUnlistedApps;
     private Boolean kioskExit;
     private Boolean disableScreenshots;
     private Boolean autostartForeground;
@@ -144,6 +146,14 @@ public class ConfigurationResponse {
     private Boolean vpnLockdown;
     /** Привязанные CA-сертификаты (метаданные; PEM устройству отдаёт контур /rest). */
     private List<CertificateDto> certificates;
+
+    // ================= Настройка APN (миграция V39) =================
+
+    /** Применять APN как override APN на устройстве (Device Owner, API 28+). */
+    private Boolean apnOverrideEnabled;
+
+    /** Точки доступа конфигурации (пароль — учётные данные, в логи не пишется). */
+    private List<ConfigurationApnResponse> apnSettings = new ArrayList<>();
 
 private List<ApplicationInfo> applications = new ArrayList<>();
 private List<ConfigurationApplicationSettingResponse> applicationSettings = new ArrayList<>();

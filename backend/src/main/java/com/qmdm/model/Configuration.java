@@ -220,6 +220,17 @@ public class Configuration {
 
     private Boolean permissive;
 
+    /**
+     * Запрет запуска приложений вне списка конфигурации (V40).
+     *
+     * <p>Реализуется на устройстве «монитором foreground-приложения» (собственный
+     * accessibility-сервис): приложение, отсутствующее в {@code applications}, возвращает
+     * пользователя на лаунчер. По умолчанию выключено — не меняет поведение уже развёрнутых
+     * устройств. См. .clinerules/01-android-client.md §2.
+     */
+    @Column(name = "block_unlisted_apps")
+    private Boolean blockUnlistedApps;
+
     @Column(name = "kiosk_exit")
     private Boolean kioskExit;
 
@@ -246,6 +257,24 @@ public class Configuration {
 
     @Column(name = "wifi_security")
     private String wifiSecurity;
+
+    // ================= Настройка APN (миграция V39) =================
+    //
+    // Список точек доступа конфигурации. На устройстве применяется как override APN
+    // (Device Owner, API 28+). Пароль APN — учётные данные: в логи не попадает.
+
+    /**
+     * Применять APN из {@code configuration_apns} как override APN на устройстве.
+     *
+     * <p><b>Опасная политика.</b> Неверная точка доступа может оборвать мобильную связь
+     * (аналог VPN-lockdown, {@code 04-security-mdm.md} §3): по умолчанию выключено,
+     * панель предупреждает администратора.
+     */
+    @Column(name = "apn_override_enabled")
+    private Boolean apnOverrideEnabled = false;
+
+    @OneToMany(mappedBy = "configuration", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<ConfigurationApn> apnSettings = new ArrayList<>();
 
     @OneToMany(mappedBy = "configuration", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<ConfigurationFile> files = new ArrayList<>();

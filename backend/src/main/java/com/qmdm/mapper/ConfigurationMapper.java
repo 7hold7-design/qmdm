@@ -37,5 +37,7 @@ public interface ConfigurationMapper {
     @Mapping(target = "loggingRules", ignore = true)
     // certificates заполняется сервисом из репозитория привязок (см. ConfigurationService.toResponse).
     @Mapping(target = "certificates", ignore = true)
+    // apnSettings заполняется сервисом из ConfigurationApnRepository (дочерняя таблица).
+    @Mapping(target = "apnSettings", ignore = true)
     ConfigurationResponse toResponse(Configuration config);
 }

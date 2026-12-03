@@ -5,6 +5,7 @@ import com.qmdm.dto.FileUploadResponse;
 import com.qmdm.service.ApkSignatureService;
 import com.qmdm.service.AuditService;
 import com.qmdm.service.FileService;
+import com.qmdm.util.SafeFileNamePolicy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.dongliu.apk.parser.ApkFile;
@@ -24,7 +25,6 @@ import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/files")
@@ -44,43 +44,56 @@ public class FileUploadController {
     private final AuditService auditService;
 
     /**
+     * Результат сохранения: публичный ответ + <b>фактический путь</b> на диске.
+     *
+     * <p>Путь возвращается явно, чтобы вызывающий код не «восстанавливал» его из строки URL:
+     * такая реконструкция зависела бы от формата {@code baseUrl} и снова строила путь из
+     * данных ответа (находка SAST {@code tainted-file-path}).
+     */
+    private record StoredFile(FileUploadResponse response, Path path) {}
+
+    /**
      * Стриминговая запись + стриминговый checksum.
      * Ни file.getBytes(), ни Files.readAllBytes() — heap не трогаем.
+     *
+     * <p><b>Имя файла не выводится из ввода клиента</b> (кроме строго проверенного
+     * расширения) — {@link SafeFileNamePolicy}. Прежний код брал «всё после последней
+     * точки», а вместе с ним разделители пути и {@code ..}, из-за чего запись могла уйти
+     * за пределы каталога загрузки (CWE-23, {@code 04-security-mdm.md} §2).
      */
-    private FileUploadResponse uploadFileInternal(MultipartFile file, String subDir) throws IOException {
-        Path uploadPath = Paths.get(uploadDir, subDir);
+    private StoredFile uploadFileInternal(MultipartFile file, String subDir) throws IOException {
+        Path uploadPath = Paths.get(uploadDir, subDir).toAbsolutePath().normalize();
         if (!Files.exists(uploadPath)) {
             Files.createDirectories(uploadPath);
         }
 
-        String originalFilename = file.getOriginalFilename();
-        String extension = "";
-        if (originalFilename != null && originalFilename.contains(".")) {
-            extension = originalFilename.substring(originalFilename.lastIndexOf("."));
-        }
-        String fileName = UUID.randomUUID() + extension;
-        Path filePath = uploadPath.resolve(fileName);
+        String fileName = SafeFileNamePolicy.safeFileName(file.getOriginalFilename());
+        // Двойная защита: даже при ошибке политики путь обязан остаться внутри каталога.
+        Path filePath = SafeFileNamePolicy.resolveWithin(uploadPath, fileName);
 
         // 1) запись: MultipartFile → Path стримом
         try (InputStream in = file.getInputStream()) {
             Files.copy(in, filePath, StandardCopyOption.REPLACE_EXISTING);
         }
 
-        // 2) checksum: тоже стримом (MessageDigest), в heap только 8KB буфер
+        // 2) checksum: тоже стримом (MessageDigest), в heap только 8KB буфер.
+        // SHA-256, а не MD5: MD5 известен коллизиями (находка MobSF «MD5 is a weak hash»).
+        // Клиент выбирает алгоритм по длине значения (64 hex — SHA-256, 32 hex — старый MD5),
+        // поэтому уже сохранённые конфигурации продолжают работать.
         String checksum;
         try (InputStream in = Files.newInputStream(filePath)) {
-            checksum = DigestUtils.md5Hex(in);
+            checksum = DigestUtils.sha256Hex(in);
         }
 
         String url = baseUrl + "/" + subDir + "/" + fileName;
-        return new FileUploadResponse(url, checksum);
+        return new StoredFile(new FileUploadResponse(url, checksum), filePath);
     }
 
     @PostMapping("/upload")
     @PreAuthorize("hasAuthority('device:write')")
     public ResponseEntity<FileUploadResponse> uploadFile(@RequestParam("file") MultipartFile file) {
         try {
-            FileUploadResponse uploaded = uploadFileInternal(file, "uploads");
+            FileUploadResponse uploaded = uploadFileInternal(file, "uploads").response();
             auditUpload(uploaded, file, "uploads");
             return ResponseEntity.ok(uploaded);
         } catch (IOException e) {
@@ -92,7 +105,7 @@ public class FileUploadController {
     @PreAuthorize("hasAuthority('device:write')")
     public ResponseEntity<FileUploadResponse> uploadApk(@RequestParam("file") MultipartFile file) {
         try {
-            FileUploadResponse uploaded = uploadFileInternal(file, "apk");
+            FileUploadResponse uploaded = uploadFileInternal(file, "apk").response();
             auditUpload(uploaded, file, "apk");
             return ResponseEntity.ok(uploaded);
         } catch (IOException e) {
@@ -101,14 +114,15 @@ public class FileUploadController {
     }
 
     @PostMapping("/upload-apk-info")
+    @PreAuthorize("hasAuthority('device:write')")
     public ResponseEntity<Map<String, Object>> uploadApkInfo(@RequestParam("file") MultipartFile file) {
         try {
-            FileUploadResponse uploaded = uploadFileInternal(file, "apk");
+            StoredFile stored = uploadFileInternal(file, "apk");
+            FileUploadResponse uploaded = stored.response();
             auditUpload(uploaded, file, "apk");
 
-            // Путь к уже сохранённому файлу — для парсинга (без temp-копии!)
-            Path savedPath = Paths.get(uploadDir, "apk",
-                    uploaded.getUrl().substring(uploaded.getUrl().lastIndexOf('/') + 1));
+            // Путь берём прямо из результата сохранения — не «восстанавливаем» его из URL.
+            Path savedPath = stored.path();
 
             Map<String, Object> response = new HashMap<>();
             response.put("url", uploaded.getUrl());
@@ -141,6 +155,7 @@ public class FileUploadController {
     }
 
     @DeleteMapping("/delete")
+    @PreAuthorize("hasAuthority('device:write')")
     public ResponseEntity<Void> deleteFile(@RequestBody DeleteFileRequest request) {
         fileService.deleteFileByUrl(request.getUrl());
         auditService.record(AuditService.ACTION_DELETE, AuditService.ENTITY_FILE,

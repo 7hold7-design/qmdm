@@ -21,6 +21,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li>выключенная политика → {@code null} (оценка не применяется);</li>
  *   <li>отсутствие данных ≠ «всё хорошо»: при заданном {@code minApiLevel} без данных → {@code UNKNOWN};</li>
  *   <li>для флагов отсутствие данных не превращается в нарушение (устройство могло не прислать снимок);</li>
+ *   <li>USB: требование «запрещать USB-накопители» проверяет <b>факт блокировки</b> на устройстве
+ *       (состояние применённой политики `configurations.usb_storage`), а не legacy-флаг
+ *       `usb_mass_storage_enabled` из снимка — иначе получается ложное «соответствует»;</li>
  *   <li>устаревание ({@code STALE}) считается по порогу в часах, {@code lastSeen = null} — нарушение.</li>
  * </ul>
  */
@@ -139,13 +142,33 @@ class ComplianceEvaluatorTest {
     }
 
     @Test
-    @DisplayName("USB-накопитель запрещён и подключён → USB_STORAGE_ENABLED")
-    void usbStorageForbidden() {
+    @DisplayName("USB запрещён политикой, но на устройстве НЕ заблокирован → USB_STORAGE_ENABLED")
+    void usbStorageForbiddenButNotBlockedIsViolation() {
         CompliancePolicyDto p = enabledPolicy();
         p.setForbidUsbStorage(true);
 
-        assertTrue(ComplianceEvaluator.evaluate(p, state(30, null, null, null, true, null, NOW), NOW)
+        // false = блокировка USB не включена (конфигурация разрешает USB) → требование не выполнено
+        assertTrue(ComplianceEvaluator.evaluate(p, state(30, null, null, null, false, null, NOW), NOW)
                 .getViolations().contains(ComplianceEvaluator.VIOLATION_USB_STORAGE_ENABLED));
+        // null (о блокировке ничего не известно) — тоже невыполненное требование
+        assertTrue(ComplianceEvaluator.evaluate(p, state(30, null, null, null, null, null, NOW), NOW)
+                .getViolations().contains(ComplianceEvaluator.VIOLATION_USB_STORAGE_ENABLED));
+    }
+
+    @Test
+    @DisplayName("USB запрещён и реально заблокирован → OK; требование не задано → OK (не проверяется)")
+    void usbStorageBlockedIsOk() {
+        CompliancePolicyDto p = enabledPolicy();
+        p.setForbidUsbStorage(true);
+
+        assertEquals(ComplianceEvaluator.STATUS_OK,
+                ComplianceEvaluator.evaluate(p, state(30, null, null, null, true, null, NOW), NOW).getStatus(),
+                "true = USB заблокирован на устройстве → требование выполнено");
+
+        assertEquals(ComplianceEvaluator.STATUS_OK,
+                ComplianceEvaluator.evaluate(enabledPolicy(), state(30, null, null, null, false, null, NOW), NOW)
+                        .getStatus(),
+                "незаданное требование не проверяется");
     }
 
     // ================= Батарея =================

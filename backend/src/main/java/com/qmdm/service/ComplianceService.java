@@ -192,16 +192,22 @@ public class ComplianceService {
     /**
      * Снимок состояния устройства для оценки.
      *
-     * <p>Флаги берутся из <b>последнего</b> detailed info (данные устройства недоверенные,
-     * но значения приведены к {@code Boolean} и используются только для сравнения).
-     * {@code usbStorageMounted} = наличие включённого USB-хранилища в снимке.
+     * <p>Флаги GPS/Wi-Fi/Bluetooth/заряд берутся из <b>последнего</b> detailed info
+     * (данные устройства недоверенные, но значения приведены к {@code Boolean} и
+     * используются только для сравнения).
+     *
+     * <p>{@code usbStorageBlocked} берётся <b>не</b> из снимка, а из применённой политики
+     * ({@code configurations.usb_storage} = «Блокировка USB диска»): требование
+     * «запрещать USB-накопители» выполнимо только тогда, когда клиент реально накладывает
+     * {@code DISALLOW_USB_FILE_TRANSFER} + {@code DISALLOW_MOUNT_PHYSICAL_MEDIA}.
+     * Legacy-флаг {@code usb_mass_storage_enabled} из detailed info для оценки не годится:
+     * он не отражает ни подключение накопителя, ни блокировку (проверено на проде).
      */
     private ComplianceEvaluator.DeviceState buildState(Device device) {
         Integer batteryLevel = null;
         Boolean gps = null;
         Boolean wifi = null;
         Boolean bluetooth = null;
-        Boolean usbStorage = null;
 
         Optional<DeviceDetailedInfo> info =
                 deviceDetailedInfoRepository.findFirstByDeviceIdOrderByTsDesc(device.getDeviceId());
@@ -211,7 +217,18 @@ public class ComplianceService {
             gps = i.getGpsEnabled();
             wifi = i.getWifiEnabled();
             bluetooth = i.getBluetooth();
-            usbStorage = i.getUsbStorage();
+            // i.getUsbStorage() сознательно не используется — см. javadoc выше.
+        }
+
+        // Конфигурацию берём из того же персистентного контекста — повторный findById
+        // обслуживается кэшем первого уровня (лишнего SQL нет).
+        // usbStorageBlocked: конфигурация реально запрещает USB («Блокировка USB диска»).
+        // null — блокировка не применяется/неизвестна → требование считать невыполненным.
+        Boolean usbStorageBlocked = null;
+        if (device.getConfigurationId() != null) {
+            usbStorageBlocked = configurationRepository.findById(device.getConfigurationId())
+                    .map(c -> Boolean.TRUE.equals(c.getUsbStorage()))
+                    .orElse(null);
         }
 
         return new ComplianceEvaluator.DeviceState(
@@ -219,7 +236,7 @@ public class ComplianceService {
                 gps,
                 wifi,
                 bluetooth,
-                usbStorage,
+                usbStorageBlocked,
                 batteryLevel,
                 device.getLastSeen(),
                 device.getSecurityEncryptionStatus(),

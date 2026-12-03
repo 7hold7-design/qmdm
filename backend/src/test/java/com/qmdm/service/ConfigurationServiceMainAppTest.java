@@ -6,6 +6,7 @@ import com.qmdm.model.Configuration;
 import com.qmdm.repository.ApplicationRepository;
 import com.qmdm.repository.ApplicationVersionRepository;
 import com.qmdm.repository.ConfigurationActionRepository;
+import com.qmdm.repository.ConfigurationApnRepository;
 import com.qmdm.repository.ConfigurationApplicationRepository;
 import com.qmdm.repository.ConfigurationApplicationSettingRepository;
 import com.qmdm.repository.ConfigurationCertificateRepository;
@@ -53,6 +54,8 @@ class ConfigurationServiceMainAppTest {
     @Mock private ConfigurationApplicationSettingRepository configurationApplicationSettingRepository;
     @Mock private ConfigurationFileRepository configurationFileRepository;
     @Mock private ConfigurationActionRepository configurationActionRepository;
+    /** APN (V39): {@code toResponse} читает список точек доступа отдельным репозиторием. */
+    @Mock private ConfigurationApnRepository configurationApnRepository;
     @Mock private ApplicationRepository applicationRepository;
     @Mock private ApplicationVersionRepository applicationVersionRepository;
     @Mock private LoggingRuleRepository loggingRuleRepository;

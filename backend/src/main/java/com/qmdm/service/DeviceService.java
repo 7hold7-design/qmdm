@@ -9,6 +9,7 @@ import com.qmdm.model.Configuration;
 import com.qmdm.config.MdmMetrics;
 import com.qmdm.event.DomainEventPublisher;
 import com.qmdm.mapper.ActionMapper;
+import com.qmdm.mapper.ApnSettingsMapper;
 import com.qmdm.mapper.ApplicationSettingMapper;
 import com.qmdm.mapper.CommandRequestMapper;
 import com.qmdm.mapper.RemoteFileMapper;
@@ -40,6 +41,8 @@ public class DeviceService {
     private final DeviceRepository deviceRepository;
     private final CommandRepository commandRepository;
     private final MqttPublisher mqttPublisher;
+    /** Лицензия (офлайн-модель): лимит абонентов и блокировка при недействительной/истёкшей лицензии. */
+    private final com.qmdm.license.LicenseService licenseService;
     private final ConfigurationRepository configurationRepository;
     /** Дерево групп: разбор пути из enrollment («My Company/Sales Devices»). */
     private final GroupRepository groupRepository;
@@ -47,6 +50,8 @@ public class DeviceService {
     private final ConfigurationApplicationSettingRepository configurationApplicationSettingRepository;
     private final ConfigurationFileRepository configurationFileRepository;
     private final ConfigurationActionRepository configurationActionRepository;
+    /** Точки доступа (APN) конфигурации — контур устройств (V39). */
+    private final ConfigurationApnRepository configurationApnRepository;
     private final DeviceDetailedInfoRepository deviceDetailedInfoRepository;
     private final LoggingRuleRepository loggingRuleRepository;
     private final ApplicationVersionService applicationVersionService;
@@ -214,6 +219,7 @@ public class DeviceService {
     @Transactional
     public PreparedCommand prepareCommandToDevice(String deviceId, Command.CommandType type,
                                                   Map<String, Object> parameters, int ttlMinutes) {
+        enforceCommandLicense(type);
         Command command = new Command();
         command.setDeviceId(deviceId);
         command.setType(type);
@@ -297,7 +303,22 @@ public class DeviceService {
         return DeviceDTO.fromEntity(device);
     }
 
+    /**
+     * Применяет лицензионную политику к команде: при блокирующем состоянии лицензии
+     * разрешён только сброс к заводским настройкам (factory reset). Остальные команды
+     * недоступны — управление приостановлено (решение владельца; {@code 04-security-mdm.md} §3).
+     */
+    private void enforceCommandLicense(Command.CommandType type) {
+        if (licenseService.isBlocking() && type != Command.CommandType.WIPE_DEVICE) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN,
+                    "Лицензия недействительна или истекла: доступен только сброс устройства "
+                            + "к заводским настройкам.");
+        }
+    }
+
     public void sendCommand(String deviceId, CommandDTO commandDTO) {
+        enforceCommandLicense(commandDTO.getType());
         Command command = new Command();
         command.setDeviceId(deviceId);
         command.setType(commandDTO.getType());
@@ -448,6 +469,8 @@ public class DeviceService {
     public ServerConfigResponse getHmdmConfigForDevice(String deviceNumber,
                                                        DeviceEnrollOptions options,
                                                        String cpuArch) {
+        // Лицензия: при недействительной/истёкшей — enrollment запрещён (403).
+        licenseService.assertEnrollmentAllowed();
         // 1. Безопасно извлекаем IMEI из пришедших данных (через Jackson, чтобы не зависеть от полей DTO)
         String imei = null;
         if (options != null) {
@@ -537,6 +560,8 @@ public class DeviceService {
                 configurationFileRepository.findByConfigurationId(config.getId());
         List<ConfigurationAction> actions =
                 configurationActionRepository.findByConfigurationId(config.getId());
+        List<ConfigurationApn> apns =
+                configurationApnRepository.findByConfigurationId(config.getId());
 
         // Плоские поля конфигурации — MapStruct (ServerConfigMapper);
         // lock/lockMessage/коллекции заполняются ниже (нужны устройство, репозитории, резолв версий).
@@ -636,6 +661,14 @@ public class DeviceService {
         // CA-сертификаты (G9): публичные CA, привязанные к конфигурации. Устройство
         // скачивает их, сверяет sha256 и устанавливает через installCaCert.
         serverConfig.setCaCertificates(certificateService.findByConfiguration(config.getId()));
+
+        // APN (V39): точки доступа конфигурации. Устройство применяет их как override APN
+        // (Device Owner, API 28+) только если apnOverrideEnabled = true. Пароль APN —
+        // учётные данные: передаётся по подписанному каналу и не логируется.
+        List<ApnSettings> apnsForResponse = apns.stream()
+                .map(ApnSettingsMapper.INSTANCE::toDto)
+                .collect(Collectors.toList());
+        serverConfig.setApnSettings(apnsForResponse);
 
         // G7: метрика enrollment — устройство, известное серверу, получило конфигурацию.
         metrics.enrollment();
@@ -945,6 +978,14 @@ public class DeviceService {
             case LIST_FILES: {
                 push.setMessageType("listFiles");
                 push.setPayload(buildArtifactPayload(params, cmd.getType()));
+                return push;
+            }
+
+            // Инвентарь приложений (V41): путь/артефакт не нужны — устройство сканирует
+            // PackageManager и высылает снимок на /rest/plugins/deviceapps/list/{number}.
+            case SCAN_APPS: {
+                push.setMessageType("scanApps");
+                push.setPayload(null);
                 return push;
             }
 

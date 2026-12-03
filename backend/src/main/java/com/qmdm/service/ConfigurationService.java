@@ -6,11 +6,13 @@ import com.qmdm.model.*;
 import com.qmdm.repository.*;
 import com.qmdm.dto.hmdm.PushMessage;
 import com.qmdm.mapper.ConfigurationActionMapper;
+import com.qmdm.mapper.ConfigurationApnMapper;
 import com.qmdm.mapper.ConfigurationApplicationMapper;
 import com.qmdm.mapper.ConfigurationApplicationSettingMapper;
 import com.qmdm.mapper.ConfigurationFileMapper;
 import com.qmdm.mapper.ConfigurationMapper;
 import com.qmdm.mapper.LoggingRuleMapper;
+import com.qmdm.service.restriction.RestrictionCatalog;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.codec.digest.DigestUtils;
@@ -23,7 +25,9 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.regex.Pattern;
 
@@ -38,6 +42,8 @@ public class ConfigurationService {
     private final ConfigurationApplicationSettingRepository configurationApplicationSettingRepository;
     private final ConfigurationFileRepository configurationFileRepository;
     private final ConfigurationActionRepository configurationActionRepository;
+    /** Точки доступа конфигурации (V39). */
+    private final ConfigurationApnRepository configurationApnRepository;
     private final ApplicationRepository applicationRepository;
     private final ApplicationVersionRepository applicationVersionRepository;
     private final LoggingRuleRepository loggingRuleRepository;
@@ -56,6 +62,15 @@ public class ConfigurationService {
 
     /** Максимальная длина mainApp (совпадает с ограничением колонки configurations.main_app). */
     private static final int MAX_MAIN_APP_LENGTH = 255;
+
+    /** Максимальное число точек доступа (APN) в конфигурации — защита от «залива» БД. */
+    private static final int MAX_APN_ENTRIES = 20;
+
+    /** Допустимая маска типов APN/сети (TelephonyManager.TYPE_* / NETWORK_TYPE_*) — 16 бит. */
+    private static final int APN_BITMASK_LIMIT = 0xFFFF;
+
+    /** Максимальный тип авторизации APN (0 NONE, 1 PAP, 2 CHAP, 3 PAP_OR_CHAP). */
+    private static final int AUTH_TYPE_MAX = 3;
     private final DeviceRepository deviceRepository;
     private final MqttPublisher mqttPublisher;
     /** Переоценка соответствия устройств конфигурации после изменения политики (B1.1). */
@@ -130,7 +145,10 @@ public class ConfigurationService {
 
     private void updateConfigurationFromRequest(Configuration config, ConfigurationRequest request) {
         if (request.getPassword() != null && !request.getPassword().isEmpty()) {
-            config.setPassword(DigestUtils.md5Hex(request.getPassword()).toUpperCase());
+            // SHA-256 (ранее MD5 — находка «MD5 is a weak hash»). Значения, сохранённые в БД
+            // до перехода, остаются MD5: клиент выбирает алгоритм по длине хеша (32/64),
+            // поэтому менять пароль у всего парка одновременно не требуется.
+            config.setPassword(DigestUtils.sha256Hex(request.getPassword()).toUpperCase());
         }
         config.setName(request.getName());
         config.setDescription(request.getDescription());
@@ -188,7 +206,7 @@ public class ConfigurationService {
         config.setKioskKeyguard(request.getKioskKeyguard());
         config.setKioskLockButtons(request.getKioskLockButtons());
         config.setKioskScreenOn(request.getKioskScreenOn());
-        config.setRestrictions(request.getRestrictions());
+        config.setRestrictions(sanitizeRestrictions(request.getRestrictions()));
         config.setCustom1(request.getCustom1());
         config.setCustom2(request.getCustom2());
         config.setCustom3(request.getCustom3());
@@ -196,6 +214,9 @@ public class ConfigurationService {
         config.setNewServerUrl(request.getNewServerUrl());
         config.setLockSafeSettings(request.getLockSafeSettings());
         config.setPermissive(request.getPermissive());
+        // Запрет запуска приложений вне списка (V40). null трактуем как false (без изменения
+        // поведения): блокировка включается только явным выбором администратора.
+        config.setBlockUnlistedApps(Boolean.TRUE.equals(request.getBlockUnlistedApps()));
         config.setKioskExit(request.getKioskExit());
         config.setDisableScreenshots(request.getDisableScreenshots());
         config.setAutostartForeground(request.getAutostartForeground());
@@ -204,6 +225,9 @@ public class ConfigurationService {
         config.setWifiSsid(request.getWifiSsid());
         config.setWifiPassword(request.getWifiPassword());
         config.setWifiSecurity(request.getWifiSecurity());
+        // Настройка APN (V39): тумблер по умолчанию выключен — неверная точка доступа
+        // может оборвать мобильную связь (аналог VPN-lockdown, 04-security-mdm.md §3).
+        config.setApnOverrideEnabled(Boolean.TRUE.equals(request.getApnOverrideEnabled()));
         config.setUpdatedAt(LocalDateTime.now());
         config.setShowWifi(request.getShowWifi());
         config.setDetailedInfoEnabled(request.getDetailedInfoEnabled() != null
@@ -292,6 +316,29 @@ public class ConfigurationService {
             return null;
         }
         return trimmed;
+    }
+
+    /**
+     * Нормализует список ограничений устройства ({@code restrictions}).
+     *
+     * <p>Недоверенный ввод ({@code 04-security-mdm.md} §2): строка уходит на устройство и
+     * применяется как {@code UserManager.DISALLOW_*} (клиент {@code Utils.lockUserRestrictions}).
+     * Каталог {@link RestrictionCatalog} канонизирует и дедуплицирует значения, а также отсеивает
+     * <b>невалидный формат</b> ключа (иначе ограничение молча не применилось бы на устройстве).
+     * Корректные значения вне каталога сохраняются (forward-compat режима «Дополнительно»).
+     * Пустой результат — {@code null}.
+     */
+    private String sanitizeRestrictions(String raw) {
+        int rejected = RestrictionCatalog.rejectedValues(raw).size();
+        int unknown = RestrictionCatalog.unknownValues(raw).size();
+        if (rejected > 0) {
+            // Значения не логируются, только количество (шум/безопасность).
+            log.warn("Dropped {} device restriction(s) with invalid key format", rejected);
+        }
+        if (unknown > 0) {
+            log.info("Accepted {} well-formed device restriction(s) outside the catalog", unknown);
+        }
+        return RestrictionCatalog.normalize(raw);
     }
 
     @Transactional
@@ -484,6 +531,125 @@ public class ConfigurationService {
                 configurationCertificateRepository.saveAll(links);
             }
         }
+
+        // 6. Настройка APN (V39) — полная замена списка (как files/actions).
+        // Пароль APN — учётные данные: не попадает ни в логи, ни в тексты исключений.
+        if (request.getApnSettings() != null) {
+            configurationApnRepository.deleteByConfigurationId(config.getId());
+            List<ConfigurationApn> apns = sanitizeApns(config, request.getApnSettings());
+            if (!apns.isEmpty()) {
+                configurationApnRepository.saveAll(apns);
+            }
+        }
+    }
+
+    /**
+     * Нормализует список APN конфигурации (недоверенный ввод).
+     *
+     * <p>Пустые строки превращаются в {@code null}, числовые поля ограничиваются
+     * диапазонами, MCC/MNC принимаются только как 2–3 цифры; записи без имени точки
+     * доступа и дубликаты по {@code entryName} отбрасываются (в лог — только счётчик,
+     * без значений: {@code 04-security-mdm.md} §1.2).
+     */
+    private List<ConfigurationApn> sanitizeApns(Configuration config,
+                                                List<ConfigurationApnRequest> requests) {
+        List<ConfigurationApn> result = new ArrayList<>();
+        Set<String> seenNames = new LinkedHashSet<>();
+        int skipped = 0;
+        for (ConfigurationApnRequest req : requests) {
+            if (req == null || result.size() >= MAX_APN_ENTRIES) {
+                skipped++;
+                continue;
+            }
+            String entryName = trimToNull(req.getEntryName(), 255);
+            String apn = trimToNull(req.getApn(), 255);
+            if (entryName == null && apn == null) {
+                // Ни имени, ни точки доступа — запись бессмысленна.
+                skipped++;
+                continue;
+            }
+            if (entryName != null && !seenNames.add(entryName.toLowerCase(Locale.ROOT))) {
+                skipped++;
+                continue;
+            }
+
+            ConfigurationApn entity = new ConfigurationApn();
+            entity.setConfiguration(config);
+            entity.setEntryName(entryName);
+            entity.setApn(apn);
+            entity.setMcc(digitsOrNull(req.getMcc()));
+            entity.setMnc(digitsOrNull(req.getMnc()));
+            // auth_type в БД NOT NULL: недопустимое значение приводим к NONE (0), а не к null —
+            // иначе вставка упала бы на констрейнте (default колонки Hibernate не использует).
+            entity.setAuthType(intOrZero(req.getAuthType(), AUTH_TYPE_MAX));
+            entity.setUser(trimToNull(req.getUser(), 255));
+            // Пароль не обрезаем по пробелам (это значение, а не текст); только ограничиваем длину.
+            entity.setPassword(lengthLimited(req.getPassword(), 255));
+            entity.setProxyHost(trimToNull(req.getProxyHost(), 255));
+            entity.setProxyPort(rangeOrNull(req.getProxyPort(), 1, 65535));
+            entity.setMmsc(trimToNull(req.getMmsc(), 512));
+            entity.setMmsProxyHost(trimToNull(req.getMmsProxyHost(), 255));
+            entity.setMmsProxyPort(rangeOrNull(req.getMmsProxyPort(), 1, 65535));
+            entity.setApnTypes(apnTypesOrDefault(req.getApnTypes()));
+            entity.setProtocol(intOrZero(req.getProtocol(), 2));
+            entity.setRoamingProtocol(intOrZero(req.getRoamingProtocol(), 2));
+            entity.setNetworkTypeBitmask(bitmaskOrNull(req.getNetworkTypeBitmask()));
+            entity.setCarrierEnabled(req.getCarrierEnabled() == null ? Boolean.TRUE : req.getCarrierEnabled());
+            entity.setMtuV4(rangeOrNull(req.getMtuV4(), 1, 65535));
+            entity.setMtuV6(rangeOrNull(req.getMtuV6(), 1, 65535));
+            entity.setLastUpdate(req.getLastUpdate() != null ? req.getLastUpdate() : System.currentTimeMillis());
+            result.add(entity);
+        }
+        if (skipped > 0) {
+            log.warn("Normalized APN settings for configuration {}: skipped {} invalid/duplicate entries",
+                    config.getId(), skipped);
+        }
+        return result;
+    }
+
+    /** Обрезка строки: пустое/пробельное значение — {@code null}, длина ограничена. */
+    private String trimToNull(String raw, int maxLength) {
+        if (raw == null) return null;
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) return null;
+        return trimmed.length() > maxLength ? trimmed.substring(0, maxLength) : trimmed;
+    }
+
+    /** Строка из 2–3 цифр (MCC/MNC); иначе {@code null}. */
+    private String digitsOrNull(String raw) {
+        if (raw == null) return null;
+        String trimmed = raw.trim();
+        if (trimmed.length() < 2 || trimmed.length() > 3) return null;
+        for (int i = 0; i < trimmed.length(); i++) {
+            if (!Character.isDigit(trimmed.charAt(i))) return null;
+        }
+        return trimmed;
+    }
+
+    /** Целое в диапазоне [min, max]; иначе {@code null}. */
+    private Integer rangeOrNull(Integer value, int min, int max) {
+        return value == null || value < min || value > max ? null : value;
+    }
+
+    /** Целое в диапазоне [0, max]; иначе 0 (значение по умолчанию). */
+    private int intOrZero(Integer value, int max) {
+        return value == null || value < 0 || value > max ? 0 : value;
+    }
+
+    /** Битовая маска: {@code null}/неположительное — «не задано», иначе ограничена 16 битами. */
+    private Integer bitmaskOrNull(Integer value) {
+        return value == null || value <= 0 ? null : (value & APN_BITMASK_LIMIT);
+    }
+
+    /** Маска типов APN: по умолчанию {@code default} (1), иначе ограничена 16 битами. */
+    private Integer apnTypesOrDefault(Integer value) {
+        return value == null || value <= 0 ? 1 : (value & APN_BITMASK_LIMIT);
+    }
+
+    /** Ограничение длины строки-секрета (значение в лог не пишется). */
+    private String lengthLimited(String raw, int maxLength) {
+        if (raw == null || raw.isEmpty()) return null;
+        return raw.length() > maxLength ? raw.substring(0, maxLength) : raw;
     }
 
     private ConfigurationResponse toResponse(Configuration config) {
@@ -517,6 +683,13 @@ public class ConfigurationService {
                 configurationActionRepository.findByConfigurationId(config.getId());
         response.setActions(actions.stream()
                 .map(ConfigurationActionMapper.INSTANCE::toResponse)
+                .collect(Collectors.toList()));
+
+        // APN (V39): список точек доступа конфигурации (пароль — учётные данные).
+        List<ConfigurationApn> apns =
+                configurationApnRepository.findByConfigurationId(config.getId());
+        response.setApnSettings(apns.stream()
+                .map(ConfigurationApnMapper.INSTANCE::toResponse)
                 .collect(Collectors.toList()));
 
         // Логирование

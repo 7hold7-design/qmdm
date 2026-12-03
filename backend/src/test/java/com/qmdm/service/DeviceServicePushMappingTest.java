@@ -134,6 +134,16 @@ class DeviceServicePushMappingTest {
     }
 
     @Test
+    @DisplayName("SCAN_APPS -> scanApps без payload (инвентарь приложений, V41)")
+    void scanAppsMapsToScanApps() {
+        PushMessage push = map(Command.CommandType.SCAN_APPS, null);
+
+        assertNotNull(push);
+        assertEquals("scanApps", push.getMessageType());
+        assertNull(push.getPayload(), "push только будит устройство: параметров/секретов нет");
+    }
+
+    @Test
     @DisplayName("Команды без push-маппинга -> null (остался только CLEAR_APP_DATA)")
     void unmappedCommandsReturnNull() {
         assertNull(map(Command.CommandType.CLEAR_APP_DATA, null));

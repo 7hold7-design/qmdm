@@ -51,7 +51,7 @@ public final class ComplianceEvaluator {
     public static final String VIOLATION_WIFI_DISABLED = "WIFI_DISABLED";
     /** Bluetooth включён, хотя политика его запрещает. */
     public static final String VIOLATION_BLUETOOTH_ENABLED = "BLUETOOTH_ENABLED";
-    /** Обнаружен USB-накопитель, хотя политика его запрещает. */
+    /** Обнаружено разрешённое USB-хранилище, хотя политика его запрещает. */
     public static final String VIOLATION_USB_STORAGE_ENABLED = "USB_STORAGE_ENABLED";
     /** Заряд батареи ниже минимального. */
     public static final String VIOLATION_LOW_BATTERY = "LOW_BATTERY";
@@ -85,13 +85,21 @@ public final class ComplianceEvaluator {
      * @param installedCaCount сколько CA установлено на устройстве
      * @param requiredCaCount сколько CA привязано к конфигурации
      * @param hasSecurityReport был ли получен отчёт о безопасности
+     * @param usbStorageBlocked запрещён ли USB на устройстве: конфигурация реально блокирует
+     *        USB-хранилище ({@code configurations.usb_storage = true} — «Блокировка USB диска»,
+     *        клиент накладывает {@code DISALLOW_USB_FILE_TRANSFER} +
+     *        {@code DISALLOW_MOUNT_PHYSICAL_MEDIA}). Именно состояние применённой политики,
+     *        а не legacy-флаг {@code usb_mass_storage_enabled} из снимка устройства: тот не
+     *        отражает ни подключение накопителя, ни блокировку (после factory reset равен 0),
+     *        из-за чего требование «запрещать USB-накопители» показывало «соответствует»
+     *        на устройстве с разрешённым USB.
      */
     public record DeviceState(
             Integer apiLevel,
             Boolean gpsEnabled,
             Boolean wifiEnabled,
             Boolean bluetoothEnabled,
-            Boolean usbStorageMounted,
+            Boolean usbStorageBlocked,
             Integer batteryLevel,
             LocalDateTime lastSeen,
             String encryptionStatus,
@@ -105,9 +113,9 @@ public final class ComplianceEvaluator {
          * отчёт ещё не приходил (и в существующих тестах B1.1, чтобы их не менять).
          */
         public DeviceState(Integer apiLevel, Boolean gpsEnabled, Boolean wifiEnabled,
-                           Boolean bluetoothEnabled, Boolean usbStorageMounted,
+                           Boolean bluetoothEnabled, Boolean usbStorageBlocked,
                            Integer batteryLevel, LocalDateTime lastSeen) {
-            this(apiLevel, gpsEnabled, wifiEnabled, bluetoothEnabled, usbStorageMounted,
+            this(apiLevel, gpsEnabled, wifiEnabled, bluetoothEnabled, usbStorageBlocked,
                     batteryLevel, lastSeen, null, null, null, null, false);
         }
     }
@@ -153,8 +161,14 @@ public final class ComplianceEvaluator {
             violations.add(VIOLATION_BLUETOOTH_ENABLED);
         }
 
-        // --- USB-накопитель подключён (запрещён) ---
-        if (Boolean.TRUE.equals(policy.getForbidUsbStorage()) && Boolean.TRUE.equals(state.usbStorageMounted())) {
+        // --- USB-хранилище: требование = «на устройстве USB ЗАПРЕЩЁН» (2026-11-30) ---
+        // Критерий — состояние ПРИМЕНЁННОЙ политики (configurations.usb_storage = «Блокировка
+        // USB диска»), а не legacy-флаг `usb_mass_storage_enabled` из detailed info.
+        // Почему заменено: флаг не отражал ни подключение накопителя, ни факт блокировки
+        // (на Android 12 после factory reset равен 0), поэтому при включённом требовании
+        // «запрещать USB-накопители» и РАЗРЕШЁННОМ USB устройство показывало «соответствует»
+        // (проверено на проде: test3). Теперь такая конфигурация сразу видна как нарушение.
+        if (Boolean.TRUE.equals(policy.getForbidUsbStorage()) && !Boolean.TRUE.equals(state.usbStorageBlocked())) {
             violations.add(VIOLATION_USB_STORAGE_ENABLED);
         }
 

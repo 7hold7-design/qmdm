@@ -67,6 +67,8 @@ public class DeviceController {
     private final ObjectMapper objectMapper;
     /** Событие «устройство изменилось» для живого обновления панели (SSE). */
     private final DomainEventPublisher eventPublisher;
+    /** Лицензия: лимит абонентов при создании/импорте устройств. */
+    private final com.qmdm.license.LicenseService licenseService;
 
     // ==================== Плагин геолокации ====================
 
@@ -192,6 +194,14 @@ public class DeviceController {
     public ResponseEntity<Void> sendCommand(
             @PathVariable String deviceId,
             @RequestBody CommandDTO command) {
+        // Лицензия: при блокирующем состоянии разрешён ТОЛЬКО factory reset. Проверяем в самом
+        // начале, чтобы до отказа не сработали боковые эффекты (напр. создание записи артефакта
+        // удалённой поддержки). Та же проверка дублируется в DeviceService на общем пути.
+        if (licenseService.isBlocking() && command.getType() != Command.CommandType.WIPE_DEVICE) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Лицензия недействительна или истекла: доступен только сброс устройства "
+                            + "к заводским настройкам.");
+        }
         // Аудит опасных (необратимых/блокирующих) операций: кто, какое устройство, какая команда.
         // ВАЖНО: сами значения секретов/паролей в лог не попадают — только тип и признак причины.
         if (isDangerousCommand(command.getType())) {
@@ -392,6 +402,9 @@ public class DeviceController {
         }
         resolveNamesToIds(req);
 
+        // Лицензия: новые абоненты сверх лимита не создаются (в режиме hard).
+        licenseService.assertCanAddSubscriber(1);
+
         Device d = new Device();
         d.setDeviceId(req.getDeviceId().trim());
         applyRequestToDevice(d, req, true);
@@ -464,6 +477,8 @@ public class DeviceController {
                     d.setEnrolledAt(LocalDateTime.now());
                     d.setCreatedAt(LocalDateTime.now());
                     isNew = true;
+                    // Лицензия: не создаём нового абонента сверх лимита (строка будет пропущена).
+                    licenseService.assertCanAddSubscriber(1);
                     created++;
                 }
                 applyRequestToDevice(d, req, isNew);

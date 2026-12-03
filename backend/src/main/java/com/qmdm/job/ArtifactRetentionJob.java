@@ -1,6 +1,7 @@
 package com.qmdm.job;
 
 import com.qmdm.model.DeviceArtifact;
+import com.qmdm.repository.DeviceAppInventoryRepository;
 import com.qmdm.repository.DeviceFileListingRepository;
 import com.qmdm.service.ArtifactService;
 import com.qmdm.service.ArtifactSettingsService;
@@ -41,6 +42,7 @@ public class ArtifactRetentionJob {
     private final ArtifactService artifactService;
     private final ArtifactSettingsService artifactSettingsService;
     private final DeviceFileListingRepository listingRepository;
+    private final DeviceAppInventoryRepository appInventoryRepository;
     private final AuditService auditService;
 
     /**
@@ -49,6 +51,13 @@ public class ArtifactRetentionJob {
      */
     @Value("${qmdm.artifacts.listing-retention-days:1}")
     private int listingRetentionDays;
+
+    /**
+     * Снимки списка приложений живут сутки: это «навигационный кэш» для выбора приложений
+     * при импорте в конфигурацию, а не данные.
+     */
+    @Value("${qmdm.deviceapps.retention-days:1}")
+    private int appInventoryRetentionDays;
 
     /** Каждый день в 05:30 UTC (после ретеншена оповещений 05:00). */
     @Scheduled(cron = "0 30 5 * * *")
@@ -80,6 +89,20 @@ public class ArtifactRetentionJob {
         }
 
         deleteExpiredListings();
+        deleteExpiredAppInventory();
+    }
+
+    /** Снимки списка приложений удаляются по своему сроку (по умолчанию — сутки). */
+    private void deleteExpiredAppInventory() {
+        if (appInventoryRetentionDays <= 0) {
+            return;
+        }
+        LocalDateTime cutoff = LocalDateTime.now().minusDays(appInventoryRetentionDays);
+        int deleted = appInventoryRepository.deleteOlderThan(cutoff);
+        if (deleted > 0) {
+            log.info("App inventory retention: deleted {} inventory(ies) older than {} ({} days)",
+                    deleted, cutoff, appInventoryRetentionDays);
+        }
     }
 
     /** Снимки каталогов удаляются по своему сроку (по умолчанию — сутки). */

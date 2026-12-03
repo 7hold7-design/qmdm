@@ -17,6 +17,7 @@ public class MqttPublisher {
     
     private final MessageChannel mqttOutboundChannel;
     private final ObjectMapper objectMapper;
+    private final MqttHealthService healthService;
     
     public void publishCommand(String deviceId, Command command) {
         try {
@@ -29,9 +30,12 @@ public class MqttPublisher {
                 .build();
             
             mqttOutboundChannel.send(message);
+            healthService.recordSuccess();
             log.info("Command published to device {}: {}", deviceId, command.getType());
         } catch (Exception e) {
-            log.error("Failed to publish command to device {}: {}", deviceId, e.getMessage());
+            healthService.recordFailure(e);
+            log.error("Failed to publish command to device {}: {}",
+                    deviceId, MqttHealthService.rootCause(e));
         }
     }
     
@@ -47,9 +51,11 @@ public class MqttPublisher {
                 .build();
             
             mqttOutboundChannel.send(message);
+            healthService.recordSuccess();
             log.debug("Device status published for: {}", deviceId);
         } catch (Exception e) {
-            log.error("Failed to publish device status: {}", e.getMessage());
+            healthService.recordFailure(e);
+            log.error("Failed to publish device status: {}", MqttHealthService.rootCause(e));
         }
     }
 public boolean publishPushMessage(String deviceId, com.qmdm.dto.hmdm.PushMessage push) {
@@ -64,10 +70,15 @@ public boolean publishPushMessage(String deviceId, com.qmdm.dto.hmdm.PushMessage
             .build();
 
         mqttOutboundChannel.send(message);
+        healthService.recordSuccess();
         log.info("Push published to device {}: {}", deviceId, push.getMessageType());
         return true;
     } catch (Exception e) {
-        log.error("Failed to publish push to {}: {}", deviceId, e.getMessage(), e);
+        // В лог — КОРЕНЬ причины (напр. «not authorised»), а не обёртка
+        // MessageHandlingException: иначе для разбора инцидента нужен ещё и лог брокера
+        // (именно так «команды не доставляются» выглядели необъяснимо, 2026-12-03).
+        healthService.recordFailure(e);
+        log.error("Failed to publish push to {}: {}", deviceId, MqttHealthService.rootCause(e), e);
         return false;
     }
 }

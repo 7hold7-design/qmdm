@@ -30,7 +30,11 @@ public class CompliancePolicyDto {
     /** Запрещать включённый Bluetooth — иначе {@code BLUETOOTH_ENABLED}. */
     private Boolean forbidBluetooth;
 
-    /** Запрещать USB-накопители — иначе {@code USB_STORAGE_ENABLED}. */
+    /**
+     * Запрещать USB-накопители. Требование выполнимо только тогда, когда конфигурация
+     * реально блокирует USB ({@code usb_storage = true} — «Блокировка USB диска»);
+     * иначе {@code USB_STORAGE_ENABLED}.
+     */
     private Boolean forbidUsbStorage;
 
     /** Минимальный заряд батареи (%); ниже — {@code LOW_BATTERY}. */

@@ -1,5 +1,6 @@
 package com.qmdm.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
@@ -82,6 +83,8 @@ public class ConfigurationRequest {
     private String newServerUrl;
     private Boolean lockSafeSettings;
     private Boolean permissive;
+    /** Запрет запуска приложений вне списка конфигурации (V40); по умолчанию выключено. */
+    private Boolean blockUnlistedApps;
     private Boolean kioskExit;
     private Boolean disableScreenshots;
     private Boolean autostartForeground;
@@ -93,6 +96,18 @@ public class ConfigurationRequest {
     private String wifiSsid;
     private String wifiPassword;
     private String wifiSecurity;
+    // ================= Настройка APN (миграция V39) =================
+    // Список точек доступа (полная замена). Пароль APN — учётные данные (не логируется);
+    // в UI тумблер выключен по умолчанию: неверный APN может оборвать мобильную связь.
+
+    /** Применять APN как override APN на устройстве (Device Owner, API 28+). */
+    private Boolean apnOverrideEnabled;
+
+    /** Точки доступа конфигурации (полная замена при сохранении). */
+    @Valid
+    @Size(max = 20, message = "apnSettings: не более 20 точек доступа")
+    private List<ConfigurationApnRequest> apnSettings;
+
     // Связанные сущности
     
     private List<ConfigurationApplicationRequest> applications;

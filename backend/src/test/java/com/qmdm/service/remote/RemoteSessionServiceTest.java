@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
@@ -57,6 +58,7 @@ class RemoteSessionServiceTest {
     @Mock private DomainEventPublisher eventPublisher;
     @Mock private com.qmdm.config.MdmMetrics metrics;
     @Mock private com.qmdm.remote.RemoteSessionRegistry registry;
+    @Mock private com.qmdm.mqtt.MqttHealthService mqttHealth;
 
     private RemoteSessionService service;
 
@@ -64,7 +66,15 @@ class RemoteSessionServiceTest {
     void setUp() {
         service = new RemoteSessionService(sessionRepository, deviceRepository,
                 configurationRepository, tokenService, settingsService, deviceService,
-                eventPublisher, metrics, registry);
+                eventPublisher, metrics, registry, mqttHealth);
+        // F1: для успешного старта сессии сервис требует здоровый MQTT-канал
+        // и подтверждённую публикацию (Delivery.PUBLISHED).
+        lenient().when(mqttHealth.isPublishHealthy()).thenReturn(true);
+        lenient().when(mqttHealth.snapshot())
+                .thenReturn(new com.qmdm.mqtt.MqttHealthService.Snapshot(
+                        true, java.time.Instant.now(), null, null, 0));
+        lenient().when(deviceService.sendCommandToDevice(anyString(), any(), any(), anyInt()))
+                .thenReturn(com.qmdm.service.DeviceService.Delivery.PUBLISHED);
         // Серверные границы по умолчанию — как в проде (3 fps / 854 px / 600 c).
         lenient().when(settingsService.getFps()).thenReturn(3);
         lenient().when(settingsService.getMaxWidth()).thenReturn(854);
@@ -90,7 +100,7 @@ class RemoteSessionServiceTest {
                 () -> service.request("dev1", null, "viewer1", false, false));
         assertEquals(403, ex.getStatusCode().value());
         // Команда на устройство не ушла: отказали ДО создания чего-либо.
-        verify(deviceService, never()).sendCommandToDevice(anyString(), any(), any());
+        verify(deviceService, never()).sendCommandToDevice(anyString(), any(), any(), anyInt());
     }
 
     @Test
@@ -137,7 +147,7 @@ class RemoteSessionServiceTest {
 
         assertEquals(409, ex.getStatusCode().value());
         // Ключевое: честный отказ вместо команды, которая заведомо не выполнится.
-        verify(deviceService, never()).sendCommandToDevice(anyString(), any(), any());
+        verify(deviceService, never()).sendCommandToDevice(anyString(), any(), any(), anyInt());
         verify(sessionRepository, never()).save(any());
     }
 
@@ -204,11 +214,33 @@ class RemoteSessionServiceTest {
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
         verify(deviceService).sendCommandToDevice(eq("dev1"),
-                eq(Command.CommandType.START_REMOTE_CONTROL), captor.capture());
+                eq(Command.CommandType.START_REMOTE_CONTROL), captor.capture(), anyInt());
 
         Map<String, Object> params = captor.getValue();
         assertEquals(1, params.size(), "В параметрах команды не должно быть ничего, кроме sessionId");
         assertEquals(42L, params.get("sessionId"));
+    }
+
+    @Test
+    @DisplayName("F1: MQTT недоступен → 503 и никакой сессии (а не «мёртвая» PENDING, блокирующая повтор)")
+    void mqttDownFailsFastWithoutSession() {
+        when(deviceRepository.findByDeviceId("dev1"))
+                .thenReturn(Optional.of(device("dev1", 31, null)));
+        when(sessionRepository.findByDeviceIdAndStatusIn(eq("dev1"), any()))
+                .thenReturn(List.of());
+        when(mqttHealth.snapshot()).thenReturn(new com.qmdm.mqtt.MqttHealthService.Snapshot(
+                false, null, java.time.Instant.now(), "MqttException: not authorised", 3));
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> service.request("dev1", null, "admin1", true, false));
+
+        assertEquals(503, ex.getStatusCode().value());
+        assertNotNull(ex.getReason());
+        assertTrue(ex.getReason().contains("not authorised"),
+                "администратор должен видеть причину, а не общее «не работает»");
+        // Сессия не создаётся: иначе она «висит» до watchdog и блокирует повторный запуск (409).
+        verify(sessionRepository, never()).save(any());
+        verify(deviceService, never()).sendCommandToDevice(anyString(), any(), any(), anyInt());
     }
 
     @Test

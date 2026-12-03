@@ -4,6 +4,9 @@ import com.qmdm.dto.ApplicationAttachmentRequest;
 import com.qmdm.dto.ApplicationAttachmentResponse;
 import com.qmdm.dto.ApplicationRequest;
 import com.qmdm.dto.ApplicationResponse;
+import com.qmdm.dto.app.AppEntryDto;
+import com.qmdm.dto.app.ImportAppsRequest;
+import com.qmdm.dto.app.ImportAppsResult;
 import com.qmdm.mapper.ApplicationMapper;
 import com.qmdm.model.Application;
 import com.qmdm.model.ApplicationVersion;
@@ -15,14 +18,19 @@ import com.qmdm.repository.ConfigurationApplicationRepository;
 import com.qmdm.repository.ConfigurationRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
@@ -35,6 +43,19 @@ public class ApplicationService {
     private final ConfigurationApplicationRepository configurationApplicationRepository;
     private final ConfigurationRepository configurationRepository;
     private final FileService fileService;
+
+    /** Максимальная длина идентификатора пакета. */
+    private static final int MAX_PACKAGE_LENGTH = 255;
+
+    /** Максимальная длина имени приложения. */
+    private static final int MAX_APP_NAME_LENGTH = 255;
+
+    /** Максимальная длина версии. */
+    private static final int MAX_APP_VERSION_LENGTH = 128;
+
+    /** Шаблон идентификатора пакета (тот же, что в {@code ConfigurationService}). */
+    private static final Pattern PACKAGE_PATTERN =
+            Pattern.compile("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$");
 
     public List<ApplicationResponse> getAllApplications() {
         return applicationRepository.findAll().stream()
@@ -185,6 +206,116 @@ public class ApplicationService {
                             ? ca.getApplicationVersion().getId() : null);
                     return resp;
                 }).collect(Collectors.toList());
+    }
+
+    /**
+     * Импортирует выбранные приложения устройства в конфигурацию (V41, инвентарь приложений).
+     *
+     * <p>Для каждого пакета находим запись каталога {@link Application} или создаём её:
+     * системные приложения уже установлены на устройстве, поэтому {@code apkUrl} не нужен —
+     * запись лишь разрешает/показывает приложение в конфигурации. Затем привязываем
+     * приложение к конфигурации ({@link ConfigurationApplication}).
+     *
+     * <p>Операция идемпотентна: повторный импорт уже привязанного приложения ничего не
+     * дублирует. Значения считаются недоверенными: имя/версия очищаются и обрезаются,
+     * пакет обязан соответствовать шаблону (иначе запись пропускается).
+     */
+    @Transactional
+    public ImportAppsResult importApps(String configurationId, List<AppEntryDto> entries) {
+        Configuration config = configurationRepository.findById(configurationId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Конфигурация не найдена: " + configurationId));
+
+        ImportAppsResult result = new ImportAppsResult();
+        result.setConfigurationId(configurationId);
+        result.setConfigurationName(config.getName());
+
+        List<AppEntryDto> raw = entries == null ? List.of() : entries;
+        if (raw.size() > ImportAppsRequest.MAX_PACKAGES) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Слишком много приложений в одном запросе (максимум "
+                            + ImportAppsRequest.MAX_PACKAGES + ")");
+        }
+
+        // Дубликаты в одном запросе не должны приводить к двойной работе.
+        Set<String> seen = new HashSet<>();
+
+        for (AppEntryDto entry : raw) {
+            String pkg = normalizePackage(entry != null ? entry.getPkg() : null);
+            if (pkg == null) {
+                result.setSkipped(result.getSkipped() + 1);
+                result.getErrors().add("Пропущено: некорректный идентификатор пакета");
+                continue;
+            }
+            if (!seen.add(pkg)) {
+                result.setSkipped(result.getSkipped() + 1);
+                continue;
+            }
+
+            Application app = applicationRepository.findByPkg(pkg).orElse(null);
+            if (app == null) {
+                app = new Application();
+                app.setId(UUID.randomUUID().toString());
+                app.setPkg(pkg);
+                String name = truncate(cleanText(entry != null ? entry.getName() : null), MAX_APP_NAME_LENGTH);
+                app.setName(name == null || name.isBlank() ? pkg : name);
+                app.setVersion(truncate(cleanText(entry != null ? entry.getVersion() : null), MAX_APP_VERSION_LENGTH));
+                app.setSystemApp(true);
+                app.setShowIcon(true);
+                app.setRunAfterInstall(false);
+                app.setRunAtBoot(false);
+                app.setArchType("universal");
+                app.setCreatedAt(LocalDateTime.now());
+                app.setUpdatedAt(LocalDateTime.now());
+                app = applicationRepository.save(app);
+                result.setCreated(result.getCreated() + 1);
+            }
+
+            if (configurationApplicationRepository
+                    .existsByConfigurationIdAndApplicationId(configurationId, app.getId())) {
+                result.setSkipped(result.getSkipped() + 1);
+                continue;
+            }
+
+            ConfigurationApplication ca = new ConfigurationApplication();
+            ca.setConfiguration(config);
+            ca.setApplication(app);
+            ca.setRemove(false);
+            ca.setShowIcon(true);
+            ca.setSortOrder(0);
+            ca.setKeycode(0);
+            ca.setBottom(false);
+            ca.setLongtap(false);
+            configurationApplicationRepository.save(ca);
+            result.setAttached(result.getAttached() + 1);
+        }
+
+        log.info("Imported device apps into configuration {}: created={} attached={} skipped={}",
+                configurationId, result.getCreated(), result.getAttached(), result.getSkipped());
+        return result;
+    }
+
+    /** Нормализует идентификатор пакета: без управляющих символов, обязан шаблону. */
+    private static String normalizePackage(String pkg) {
+        String value = cleanText(pkg);
+        if (value == null) return null;
+        value = value.trim();
+        if (value.isEmpty() || value.length() > MAX_PACKAGE_LENGTH
+                || !PACKAGE_PATTERN.matcher(value).matches()) {
+            return null;
+        }
+        return value;
+    }
+
+    /** Удаляет управляющие символы (в т.ч. перевод строки) — защита от порчи вывода в UI. */
+    private static String cleanText(String value) {
+        if (value == null) return null;
+        return value.replaceAll("[\\p{Cntrl}]", "");
+    }
+
+    private static String truncate(String value, int max) {
+        if (value == null) return null;
+        return value.length() <= max ? value : value.substring(0, max);
     }
 
     private void updateEntity(Application app, ApplicationRequest req) {

@@ -1,6 +1,7 @@
 package com.qmdm.controller;
 
 import com.qmdm.dto.DashboardStatsDTO;
+import com.qmdm.dto.stats.MqttStatusDto;
 import com.qmdm.dto.stats.TimeseriesResponseDto;
 import com.qmdm.service.StatsService;
 import com.qmdm.service.TimeseriesService;
@@ -27,6 +28,7 @@ public class StatsController {
     
     private final StatsService statsService;
     private final TimeseriesService timeseriesService;
+    private final com.qmdm.mqtt.MqttHealthService mqttHealthService;
     
     @GetMapping("/dashboard")
     @PreAuthorize("hasAuthority('stats:read')")
@@ -46,6 +48,43 @@ public class StatsController {
     public ResponseEntity<TimeseriesResponseDto> getTimeseries(
             @RequestParam(value = "range", required = false) String range) {
         return ResponseEntity.ok(timeseriesService.getTimeseries(range));
+    }
+
+    /**
+     * Состояние MQTT-канала публикации (F2).
+     *
+     * <p>Отвечает на вопрос «почему команды не приходят мгновенно»: без MQTT сервер не может
+     * опубликовать ни одного push, команды доставляются только 15-минутным опросом устройства,
+     * а удалённое управление не стартует вовсе. Секретов в ответе нет — только признак,
+     * времена попыток и текст ошибки (см. {@link MqttStatusDto}).
+     */
+    @GetMapping("/mqtt")
+    @PreAuthorize("hasAuthority('stats:read')")
+    public ResponseEntity<MqttStatusDto> getMqttStatus() {
+        return ResponseEntity.ok(toDto(mqttHealthService.snapshot()));
+    }
+
+    /** Маппинг снимка состояния MQTT в DTO панели (контракт, а не бизнес-логика). */
+    private static MqttStatusDto toDto(com.qmdm.mqtt.MqttHealthService.Snapshot snapshot) {
+        MqttStatusDto dto = new MqttStatusDto();
+        dto.setHealthy(snapshot.healthy());
+        dto.setLastSuccessAt(toUtc(snapshot.lastSuccessAt()));
+        dto.setLastFailureAt(toUtc(snapshot.lastFailureAt()));
+        dto.setLastError(truncate(snapshot.lastError()));
+        dto.setConsecutiveFailures(snapshot.consecutiveFailures());
+        return dto;
+    }
+
+    private static java.time.OffsetDateTime toUtc(java.time.Instant instant) {
+        return instant == null ? null : instant.atOffset(java.time.ZoneOffset.UTC);
+    }
+
+    /** Причина сбоя — диагностическое поле: обрезаем, чтобы ответ не разрастался. */
+    private static String truncate(String value) {
+        if (value == null) {
+            return null;
+        }
+        return value.length() <= 200 ? value : value.substring(0, 200);
     }
 
     @GetMapping("/whoami")

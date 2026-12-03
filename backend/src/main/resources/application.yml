@@ -192,6 +192,24 @@ qmdm:
     username: ${QMDM_METRICS_USERNAME:}
     password: ${QMDM_METRICS_PASSWORD:}
 
+  # Лицензирование (ОФЛАЙН-модель). Лицензия — подписанный файл; подпись проверяется
+  # встроенным публичным ключом Ed25519. Приватный ключ в продукт НЕ попадает — выпуск
+  # лицензий выполняет офлайн-инструмент вендора (tools/license-issuer).
+  #
+  # enforcement: hard — блокировать операции при недействительной/истёкшей лицензии
+  # (панель read-only, единственная команда устройству — factory reset);
+  # soft — только предупреждать. Для локальной разработки без лицензии задайте soft
+  # (QMDM_LICENSE_ENFORCEMENT=soft), иначе сервер будет работать в режиме read-only.
+  license:
+    file: ${QMDM_LICENSE_FILE:}
+    inline: ${QMDM_LICENSE:}
+    public-key: ${QMDM_LICENSE_PUBLIC_KEY:}
+    instance-file: ${QMDM_LICENSE_INSTANCE_FILE:}
+    enforcement: ${QMDM_LICENSE_ENFORCEMENT:hard}
+    grace-days: ${QMDM_LICENSE_GRACE_DAYS:7}
+    expiring-days: ${QMDM_LICENSE_EXPIRING_DAYS:30}
+    recheck-interval-ms: ${QMDM_LICENSE_RECHECK_MS:3600000}
+
   device:
     heartbeat-interval: 60
     command-timeout: 30
