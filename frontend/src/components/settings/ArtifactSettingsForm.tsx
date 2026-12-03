@@ -68,7 +68,7 @@ export default function ArtifactSettingsForm({
             и старые снимки каталогов; запросы без ответа устройства не удаляются.
           </p>
           {Number.isFinite(parsedRetention) && parsedRetention === 0 ? (
-            <p className="mt-1 inline-flex items-center text-xs text-amber-700">
+            <p className="mt-1 inline-flex items-center text-xs text-amber-700 dark:text-amber-300">
               <Info className="h-3.5 w-3.5 mr-1" />
               Автоочистка выключена — хранилище будет расти, следите за размером.
             </p>
@@ -97,7 +97,7 @@ export default function ArtifactSettingsForm({
       </div>
 
       {!valid ? (
-        <p className="text-xs text-red-600">
+        <p className="text-xs text-red-600 dark:text-red-300">
           Проверьте значения: срок хранения — 0..365, предел размера — 1..200 МБ.
         </p>
       ) : null}

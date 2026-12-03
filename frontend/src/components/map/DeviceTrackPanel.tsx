@@ -90,7 +90,7 @@ function TrackToggle({ checked, onChange, label, disabled = false }: TrackToggle
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
-        className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50"
+        className="rounded border-gray-300 text-indigo-600 dark:text-indigo-300 focus:ring-indigo-500 disabled:opacity-50"
       />
       <span>{label}</span>
     </label>
@@ -335,7 +335,7 @@ export default function DeviceTrackPanel({
           </select>
         </label>
         {snapActive && snappedLoading ? (
-          <RefreshCw className="h-3.5 w-3.5 text-indigo-500 animate-spin" />
+          <RefreshCw className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400 animate-spin" />
         ) : null}
         {!canSnap ? (
           <span className="text-[11px] text-gray-400">
@@ -347,9 +347,9 @@ export default function DeviceTrackPanel({
       </div>
 
       {isError ? (
-        <div className="flex items-start space-x-2 bg-amber-50 border border-amber-200 rounded-lg p-3">
-          <AlertTriangle className="h-4 w-4 text-amber-600 mt-0.5 flex-shrink-0" />
-          <div className="text-xs text-amber-800">
+        <div className="flex items-start space-x-2 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg p-3">
+          <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-300 mt-0.5 flex-shrink-0" />
+          <div className="text-xs text-amber-800 dark:text-amber-300">
             <p className="font-medium">Не удалось загрузить трек</p>
             <p className="mt-0.5">
               {error instanceof Error && error.message
@@ -382,7 +382,7 @@ export default function DeviceTrackPanel({
       />
 
       {snapNote ? (
-        <p className={`text-[11px] ${snapped?.source === 'SNAPPED' ? 'text-gray-500' : 'text-amber-700'}`}>
+        <p className={`text-[11px] ${snapped?.source === 'SNAPPED' ? 'text-gray-500' : 'text-amber-700 dark:text-amber-300'}`}>
           {snapNote}
         </p>
       ) : null}
@@ -394,7 +394,7 @@ export default function DeviceTrackPanel({
               key={zone.id ?? `legend-${index}`}
               className="inline-flex items-center text-[11px] text-gray-600"
             >
-              <ShieldCheck className="h-3 w-3 mr-1 text-amber-600" />
+              <ShieldCheck className="h-3 w-3 mr-1 text-amber-600 dark:text-amber-300" />
               {zone.name}
               <span className="text-gray-400 ml-1">— {geofenceGeometryLabel(zone)}</span>
             </p>
@@ -496,7 +496,7 @@ export default function DeviceTrackPanel({
           href={mapLink}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center text-xs text-indigo-600 hover:underline"
+          className="inline-flex items-center text-xs text-indigo-600 dark:text-indigo-300 hover:underline"
         >
           <Route className="h-3 w-3 mr-1" />
           Открыть последнюю точку на карте

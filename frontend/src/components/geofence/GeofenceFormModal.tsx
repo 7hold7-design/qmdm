@@ -105,7 +105,7 @@ export default function GeofenceFormModal({
       className="modal-dialog max-w-3xl"
       aria-labelledby={titleId}
     >
-      <div className="bg-white rounded-2xl shadow-2xl max-h-[calc(100dvh-2rem)] flex flex-col">
+      <div className="bg-surface rounded-2xl shadow-2xl max-h-[calc(100dvh-2rem)] flex flex-col">
         <div className="flex items-center justify-between p-5 border-b border-gray-100 flex-shrink-0">
           <h2 id={titleId} className="text-lg font-semibold text-gray-900">
             {editing ? 'Изменить геозону' : 'Новая геозона'}
@@ -125,7 +125,7 @@ export default function GeofenceFormModal({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className={LABEL_CLS}>
-                Название <span className="text-red-500">*</span>
+                Название <span className="text-red-500 dark:text-red-400">*</span>
               </label>
               <input
                 type="text"
@@ -278,7 +278,7 @@ function CircleFields({ value, onChange }: CircleFieldsProps) {
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
       <div>
         <label className={LABEL_CLS}>
-          Широта центра <span className="text-red-500">*</span>
+          Широта центра <span className="text-red-500 dark:text-red-400">*</span>
         </label>
         <input
           type="text"
@@ -291,7 +291,7 @@ function CircleFields({ value, onChange }: CircleFieldsProps) {
       </div>
       <div>
         <label className={LABEL_CLS}>
-          Долгота центра <span className="text-red-500">*</span>
+          Долгота центра <span className="text-red-500 dark:text-red-400">*</span>
         </label>
         <input
           type="text"
@@ -304,7 +304,7 @@ function CircleFields({ value, onChange }: CircleFieldsProps) {
       </div>
       <div>
         <label className={LABEL_CLS}>
-          Радиус, м <span className="text-red-500">*</span>
+          Радиус, м <span className="text-red-500 dark:text-red-400">*</span>
         </label>
         <input
           type="number"
@@ -353,7 +353,7 @@ function PolygonFields({ points, onRemove }: PolygonFieldsProps) {
               <button
                 type="button"
                 onClick={() => onRemove(i)}
-                className="p-1 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded"
+                className="p-1 text-gray-400 hover:text-red-600 dark:text-red-300 hover:bg-red-50 dark:bg-red-500/10 rounded"
                 title="Удалить вершину"
               >
                 <Trash2 className="h-3.5 w-3.5" />

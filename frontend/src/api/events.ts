@@ -125,6 +125,8 @@ export const useServerEvents = (options?: { enabled?: boolean }): LiveStatus => 
       switch (event.type) {
         case 'device.updated':
           queryClient.invalidateQueries({ queryKey: ['devices'] });
+          // Инвентарь приложений (V41): устройство прислало новый снимок списка приложений.
+          queryClient.invalidateQueries({ queryKey: ['device-apps'] });
           queryClient.invalidateQueries({ queryKey: ['stats'] });
           // Enrollment меняет ряд «Развёрнуто» (G13) — событие редкое, перезапрос оправдан.
           queryClient.invalidateQueries({ queryKey: ['timeseries'] });

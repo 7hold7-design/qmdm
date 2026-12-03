@@ -28,8 +28,8 @@ export const ROLE_LABELS: Record<string, string> = {
 
 /** Цветовые классы бейджей ролей (как в журнале аудита). */
 export const ROLE_CLS: Record<string, string> = {
-  ROLE_ADMIN: 'bg-red-50 text-red-700 ring-red-600/20',
-  ROLE_OPERATOR: 'bg-blue-50 text-blue-700 ring-blue-600/20',
+  ROLE_ADMIN: 'bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 ring-red-600/20',
+  ROLE_OPERATOR: 'bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-300 ring-blue-600/20',
   ROLE_VIEWER: 'bg-gray-100 text-gray-700 ring-gray-600/20',
 };
 

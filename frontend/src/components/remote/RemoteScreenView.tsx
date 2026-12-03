@@ -132,7 +132,7 @@ export default function RemoteScreenView({
 
   return (
     <div className="space-y-3">
-      <div className="relative bg-gray-900 rounded-lg overflow-hidden flex items-center justify-center min-h-[240px]">
+      <div className="relative bg-gray-900 dark:bg-black rounded-lg overflow-hidden flex items-center justify-center min-h-[240px]">
         {state.frameUrl ? (
           <div
             ref={screenRef}

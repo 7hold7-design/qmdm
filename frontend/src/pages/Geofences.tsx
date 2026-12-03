@@ -160,14 +160,14 @@ export default function Geofences() {
           Журнал оповещений
           {unacknowledged ? (
             <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[11px]
-                             font-semibold bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/20">
+                             font-semibold bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 ring-1 ring-inset ring-red-600/20">
               {unacknowledged}
             </span>
           ) : null}
         </Link>
       </div>
 
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100">
+      <div className="bg-surface rounded-2xl shadow-sm border border-gray-100">
         <div className="flex flex-wrap items-center gap-3 p-4 border-b border-gray-100">
           <div className="relative flex-1 min-w-[12rem]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
@@ -256,7 +256,7 @@ export default function Geofences() {
                         className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold
                                     ring-1 ring-inset ${
                                       z.enabled
-                                        ? 'bg-green-50 text-green-700 ring-green-600/20'
+                                        ? 'bg-green-50 dark:bg-green-500/10 text-green-700 dark:text-green-300 ring-green-600/20'
                                         : 'bg-gray-100 text-gray-600 ring-gray-600/20'
                                     }`}
                       >
@@ -267,7 +267,7 @@ export default function Geofences() {
                       {/* Переход к журналу по конкретной зоне — чтение, доступно всем ролям. */}
                       <Link
                         to={`/alerts?geofenceId=${encodeURIComponent(z.id ?? '')}`}
-                        className="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-gray-100 rounded inline-flex"
+                        className="p-1.5 text-gray-400 hover:text-indigo-600 dark:text-indigo-300 hover:bg-gray-100 rounded inline-flex"
                         title="Оповещения по этой зоне"
                       >
                         <BellRing className="h-4 w-4" />
@@ -285,7 +285,7 @@ export default function Geofences() {
                           <button
                             type="button"
                             onClick={() => setDeleteTarget(z)}
-                            className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded"
+                            className="p-1.5 text-gray-400 hover:text-red-600 dark:text-red-300 hover:bg-red-50 dark:bg-red-500/10 rounded"
                             title="Удалить"
                           >
                             <Trash2 className="h-4 w-4" />
@@ -315,7 +315,7 @@ export default function Geofences() {
 
       {deleteTarget && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6">
+          <div className="bg-surface rounded-2xl shadow-2xl w-full max-w-sm p-6">
             <h2 className="text-lg font-semibold text-gray-900 mb-2">Удалить геозону?</h2>
             <p className="text-sm text-gray-600 mb-4">
               Зона <strong>{deleteTarget.name}</strong> будет удалена. Сервер прекратит

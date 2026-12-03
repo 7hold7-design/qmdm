@@ -32,7 +32,7 @@ export default function Configurations() {
   if (error) {
     return (
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="bg-red-50 border border-red-100 text-red-700 px-6 py-4 rounded-xl">
+        <div className="bg-red-50 dark:bg-red-500/10 border border-red-100 dark:border-red-500/20 text-red-700 dark:text-red-300 px-6 py-4 rounded-xl">
           Ошибка загрузки конфигураций
         </div>
       </div>
@@ -57,7 +57,7 @@ export default function Configurations() {
       </div>
 
       {/* Таблица */}
-      <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+      <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100 overflow-hidden">
         
         {(!configurations || configurations.length === 0) ? (
           /* Красивое пустое состояние */
@@ -69,7 +69,7 @@ export default function Configurations() {
             <p className="text-sm text-gray-500 mb-4">У вас пока нет сохраненных конфигураций.</p>
             <button 
               onClick={() => navigate('/configurations/new')}
-              className="text-indigo-600 hover:text-indigo-800 font-medium text-sm transition-colors"
+              className="text-indigo-600 dark:text-indigo-300 hover:text-indigo-800 dark:text-indigo-300 font-medium text-sm transition-colors"
             >
               Создать первую конфигурацию →
             </button>
@@ -78,7 +78,7 @@ export default function Configurations() {
           /* `.table-scroll` — горизонтальная прокрутка внутри контейнера: страница
              не переполняется на узком экране (WCAG 1.4.10, гайд `responsive-table`). */
           <div
-            className="bg-white shadow-sm rounded-lg table-scroll"
+            className="bg-surface shadow-sm rounded-lg table-scroll"
             tabIndex={0}
             role="region"
             aria-label="Таблица конфигураций"
@@ -100,7 +100,7 @@ export default function Configurations() {
                   </th>
                 </tr>
               </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
+              <tbody className="bg-surface divide-y divide-gray-200">
                 {configurations.map((config) => (
                   <tr 
                     key={config.id} 
@@ -108,8 +108,8 @@ export default function Configurations() {
                   >
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="flex items-center">
-                        <div className="flex-shrink-0 w-8 h-8 bg-indigo-50 rounded-lg flex items-center justify-center group-hover:bg-indigo-100 transition-colors">
-                          <Settings className="h-5 w-5 text-indigo-600" />
+                        <div className="flex-shrink-0 w-8 h-8 bg-indigo-50 dark:bg-indigo-500/10 rounded-lg flex items-center justify-center group-hover:bg-indigo-100 dark:bg-indigo-500/15 transition-colors">
+                          <Settings className="h-5 w-5 text-indigo-600 dark:text-indigo-300" />
                         </div>
                         <span className="ml-3 text-sm font-medium text-gray-900">{config.name}</span>
                       </div>
@@ -136,14 +136,14 @@ export default function Configurations() {
                           <button
                           onClick={() => navigate(`/configurations/${config.id}`)}
                           title="Редактировать"
-                          className="text-indigo-600 hover:text-indigo-900 transition-colors"
+                          className="text-indigo-600 dark:text-indigo-300 hover:text-indigo-900 dark:text-indigo-200 transition-colors"
                         >
                           <Edit className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => handleDelete(config.id)}
                           title="Удалить"
-                          className="text-red-600 hover:text-red-900 transition-colors"
+                          className="text-red-600 dark:text-red-300 hover:text-red-900 dark:text-red-200 transition-colors"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>

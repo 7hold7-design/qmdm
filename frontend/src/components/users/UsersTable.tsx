@@ -21,7 +21,7 @@ export default function UsersTable({
 }: UsersTableProps) {
   if (users.length === 0) {
     return (
-      <div className="text-center py-12 bg-white rounded-xl border border-gray-100">
+      <div className="text-center py-12 bg-surface rounded-xl border border-gray-100">
         <Users className="w-12 h-12 mx-auto mb-3 text-gray-300" />
         <p className="text-gray-500">Пользователи не найдены</p>
       </div>
@@ -29,7 +29,7 @@ export default function UsersTable({
   }
 
   return (
-    <div className="bg-white rounded-xl border border-gray-100 overflow-hidden">
+    <div className="bg-surface rounded-xl border border-gray-100 overflow-hidden">
       <div className="overflow-x-auto">
         <table className="min-w-full divide-y divide-gray-100">
           <thead className="bg-gray-50">
@@ -52,7 +52,7 @@ export default function UsersTable({
                       <p className="text-sm font-medium text-gray-900">
                         {u.username}
                         {isSelf(u) && (
-                          <span className="ml-2 text-[11px] font-semibold text-indigo-600">(вы)</span>
+                          <span className="ml-2 text-[11px] font-semibold text-indigo-600 dark:text-indigo-300">(вы)</span>
                         )}
                       </p>
                       <p className="text-xs text-gray-500 truncate">{u.email}</p>
@@ -76,7 +76,7 @@ export default function UsersTable({
                 </td>
                 <td className="px-4 py-3">
                   {u.enabled ? (
-                    <span className="inline-flex items-center text-xs font-medium text-emerald-700">
+                    <span className="inline-flex items-center text-xs font-medium text-emerald-700 dark:text-emerald-300">
                       <ShieldCheck className="w-3.5 h-3.5 mr-1" /> Активен
                     </span>
                   ) : (
@@ -98,7 +98,7 @@ export default function UsersTable({
                     <button
                       type="button"
                       onClick={() => onResetPassword(u)}
-                      className="p-1.5 text-gray-400 hover:text-amber-600 hover:bg-amber-50 rounded"
+                      className="p-1.5 text-gray-400 hover:text-amber-600 dark:text-amber-300 hover:bg-amber-50 dark:bg-amber-500/10 rounded"
                       title="Сбросить пароль"
                     >
                       <KeyRound className="w-4 h-4" />
@@ -107,7 +107,7 @@ export default function UsersTable({
                       type="button"
                       onClick={() => onDelete(u)}
                       disabled={isSelf(u)}
-                      className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded disabled:opacity-30"
+                      className="p-1.5 text-gray-400 hover:text-red-600 dark:text-red-300 hover:bg-red-50 dark:bg-red-500/10 rounded disabled:opacity-30"
                       title={isSelf(u) ? 'Нельзя удалить свою учётную запись' : 'Удалить'}
                     >
                       <Trash2 className="w-4 h-4" />

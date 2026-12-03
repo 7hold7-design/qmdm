@@ -72,7 +72,7 @@ const Toggle = ({ checked, onChange, label, title }: ToggleProps) => (
     <div className="relative flex-shrink-0">
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="sr-only" />
       <div className={`w-11 h-6 rounded-full transition-colors duration-200 ${checked ? 'bg-indigo-600' : 'bg-gray-300'}`}>
-        <div className={`absolute top-0.5 left-0.5 bg-white w-5 h-5 rounded-full shadow transition-transform ${checked ? 'transform translate-x-5' : ''}`} />
+        <div className={`absolute top-0.5 left-0.5 bg-surface w-5 h-5 rounded-full shadow transition-transform ${checked ? 'transform translate-x-5' : ''}`} />
       </div>
     </div>
   </label>
@@ -270,10 +270,10 @@ export default function Applications() {
         </button>
       </div>
 
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+      <div className="bg-surface rounded-xl shadow-sm border border-gray-100 p-6">
         <div className="mb-4 flex flex-wrap gap-4 items-center justify-between">
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={showSystem} onChange={(e) => setShowSystem(e.target.checked)} className="rounded border-gray-300 text-indigo-600" />
+            <input type="checkbox" checked={showSystem} onChange={(e) => setShowSystem(e.target.checked)} className="rounded border-gray-300 text-indigo-600 dark:text-indigo-300" />
             <span className="text-sm">Показать системные</span>
           </label>
           <input
@@ -305,16 +305,16 @@ export default function Applications() {
                   <td className="px-6 py-4 text-sm text-gray-500">{app.version || '-'}</td>
                   <td className="px-6 py-4 text-sm text-gray-500 truncate max-w-xs">{app.apkUrl || '-'}</td>
                   <td className="px-6 py-4">
-                    {app.showIcon ? <Eye className="w-4 h-4 text-green-600" /> : <span className="text-gray-400">—</span>}
+                    {app.showIcon ? <Eye className="w-4 h-4 text-green-600 dark:text-green-300" /> : <span className="text-gray-400">—</span>}
                   </td>
                   <td className="px-6 py-4 text-right space-x-2 whitespace-nowrap">
-                    <button onClick={() => openEditModal(app)} className="text-indigo-600 hover:text-indigo-900 transition-colors" title="Редактировать">
+                    <button onClick={() => openEditModal(app)} className="text-indigo-600 dark:text-indigo-300 hover:text-indigo-900 dark:text-indigo-200 transition-colors" title="Редактировать">
                       <Edit className="w-4 h-4" />
                     </button>
-                    <button onClick={() => setVersionAppId(app.id)} className="text-emerald-600 hover:text-emerald-900 transition-colors" title="Версии">
+                    <button onClick={() => setVersionAppId(app.id)} className="text-emerald-600 dark:text-emerald-300 hover:text-emerald-900 dark:text-emerald-200 transition-colors" title="Версии">
                       <Layers className="w-4 h-4" />
                     </button>
-                    <button onClick={() => openAttachModal(app.id)} className="text-blue-600 hover:text-blue-900 transition-colors" title="Привязать к конфигурациям">
+                    <button onClick={() => openAttachModal(app.id)} className="text-blue-600 dark:text-blue-300 hover:text-blue-900 dark:text-blue-200 transition-colors" title="Привязать к конфигурациям">
                       <Link className="w-4 h-4" />
                     </button>
                     <button
@@ -334,7 +334,7 @@ export default function Applications() {
                           }
                         }
                       }}
-                      className="text-red-600 hover:text-red-900 transition-colors"
+                      className="text-red-600 dark:text-red-300 hover:text-red-900 dark:text-red-200 transition-colors"
                       title="Удалить"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -350,7 +350,7 @@ export default function Applications() {
       {/* ============ Модальное окно добавления/редактирования ============ */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setIsModalOpen(false)}>
-          <div className="bg-white rounded-xl p-6 w-full max-w-2xl max-h-[90vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-surface rounded-xl p-6 w-full max-w-2xl max-h-[90vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
             <h2 className="text-xl font-bold mb-4">{editingApp ? 'Редактирование приложения' : 'Новое приложение'}</h2>
             <form onSubmit={handleSubmit} className="space-y-4">
               <InputField label="ID пакета *" value={formData.packageName} onChange={(v: string) => setFormData({...formData, packageName: v})} required placeholder="Например, com.android.camera" title="ID пакета определяется автоматически при загрузке файла. Указывайте ID пакета вручную только для системных приложений." />
@@ -449,7 +449,7 @@ export default function Applications() {
       {/* ============ Модальное окно привязки к конфигурациям ============ */}
       {isAttachModalOpen && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setIsAttachModalOpen(false)}>
-          <div className="bg-white rounded-xl p-6 w-full max-w-2xl max-h-[90vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-surface rounded-xl p-6 w-full max-w-2xl max-h-[90vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
             <h2 className="text-xl font-bold mb-4">Привязать приложение к конфигурациям</h2>
             <div className="space-y-4">
               {configurations?.map(cfg => {
@@ -490,7 +490,7 @@ export default function Applications() {
                                 versionId: e.target.value ? Number(e.target.value) : null,
                               },
                             }))}
-                            className="rounded-md border-gray-300 border px-2 py-1 text-xs bg-white"
+                            className="rounded-md border-gray-300 border px-2 py-1 text-xs bg-surface"
                           >
                             <option value="">Авто (последняя под arch)</option>
                             {versionsForAttach?.map(v => (
@@ -587,7 +587,7 @@ function VersionModal({
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-xl p-6 w-full max-w-3xl max-h-[90vh] overflow-auto"
+        className="bg-surface rounded-xl p-6 w-full max-w-3xl max-h-[90vh] overflow-auto"
         onClick={e => e.stopPropagation()}
       >
         <h2 className="text-xl font-bold mb-4">Версии приложения «{appName}»</h2>
@@ -623,7 +623,7 @@ function VersionModal({
                 onChange={e =>
                   setDraft(p => ({ ...p, archType: e.target.value as ApplicationArchType }))
                 }
-                className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5 bg-white"
+                className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5 bg-surface"
               >
                 <option value="universal">Universal</option>
                 <option value="arm64">ARM64 (arm64-v8a)</option>
@@ -742,7 +742,7 @@ function VersionModal({
                       {v.deprecated ? (
                         <span className="text-gray-400">deprecated</span>
                       ) : (
-                        <span className="text-green-600 font-medium">active</span>
+                        <span className="text-green-600 dark:text-green-300 font-medium">active</span>
                       )}
                     </td>
                     <td className="px-3 py-3 text-right">
@@ -751,7 +751,7 @@ function VersionModal({
                           if (!window.confirm('Удалить версию?')) return;
                           await deleteVersion.mutateAsync({ appId, versionId: v.id });
                         }}
-                        className="text-red-600 hover:text-red-900"
+                        className="text-red-600 dark:text-red-300 hover:text-red-900 dark:text-red-200"
                         title="Удалить версию"
                       >
                         <Trash2 className="w-4 h-4 ml-auto" />

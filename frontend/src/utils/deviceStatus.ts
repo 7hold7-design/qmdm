@@ -8,11 +8,11 @@ export const statusConfig: Record<
   string,
   { icon: LucideIcon; color: string; bg: string; label: string }
 > = {
-  ACTIVE:    { icon: CheckCircle,  color: 'text-green-500',  bg: 'bg-green-100',  label: 'Активно' },
-  PENDING:   { icon: AlertCircle,  color: 'text-yellow-500', bg: 'bg-yellow-100', label: 'Ожидает' },
-  SUSPENDED: { icon: PauseCircle,  color: 'text-orange-500', bg: 'bg-orange-100', label: 'Приостановлено' },
+  ACTIVE:    { icon: CheckCircle,  color: 'text-green-500 dark:text-green-400',  bg: 'bg-green-100 dark:bg-green-500/15',  label: 'Активно' },
+  PENDING:   { icon: AlertCircle,  color: 'text-yellow-500 dark:text-yellow-400', bg: 'bg-yellow-100 dark:bg-yellow-500/15', label: 'Ожидает' },
+  SUSPENDED: { icon: PauseCircle,  color: 'text-orange-500 dark:text-orange-400', bg: 'bg-orange-100 dark:bg-orange-500/15', label: 'Приостановлено' },
   RETIRED:   { icon: XCircle,      color: 'text-gray-500',   bg: 'bg-gray-100',   label: 'Списано' },
-  ONLINE:    { icon: CheckCircle,  color: 'text-green-700',  bg: 'bg-green-100',  label: 'Онлайн' },
+  ONLINE:    { icon: CheckCircle,  color: 'text-green-700 dark:text-green-300',  bg: 'bg-green-100 dark:bg-green-500/15',  label: 'Онлайн' },
   OFFLINE:   { icon: XCircle,      color: 'text-gray-600',   bg: 'bg-gray-100',   label: 'Оффлайн' },
 };
 

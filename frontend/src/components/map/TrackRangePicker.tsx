@@ -42,13 +42,13 @@ export default function TrackRangePicker({ value, onChange, anchor, loading }: T
             className={`px-2.5 py-1 text-xs rounded-lg border transition-colors ${
               selectedPresetHours === preset.hours
                 ? 'bg-indigo-600 text-white border-indigo-600'
-                : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                : 'bg-surface text-gray-600 border-gray-200 hover:bg-gray-50'
             }`}
           >
             {preset.label}
           </button>
         ))}
-        {loading && <RefreshCw className="h-3.5 w-3.5 text-indigo-500 animate-spin" />}
+        {loading && <RefreshCw className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400 animate-spin" />}
       </div>
 
       {/*

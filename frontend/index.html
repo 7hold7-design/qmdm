@@ -2,6 +2,28 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- Тема оформления: объявляем поддержку ОБЕИХ схем до первой отрисовки (гайд `dark-mode`,
+         MANDATORY — уменьшает вспышку не той темы / FOUC). -->
+    <meta name="color-scheme" content="light dark" />
+    <!-- Единственная инлайн-логика темы: применяет сохранённый выбор ДО первой отрисовки.
+         НЕ type=module и НЕ defer — иначе возможна вспышка неверной темы.
+         Если JS не выполнится, meta останется `light dark` и панель пойдёт по системной теме. -->
+    <script>
+      (function () {
+        try {
+          var root = document.documentElement;
+          var meta = document.querySelector('meta[name="color-scheme"]');
+          var stored = localStorage.getItem('color-scheme');
+          var explicit = stored === 'dark' || stored === 'light' ? stored : null;
+          var dark = explicit ? explicit === 'dark'
+            : window.matchMedia('(prefers-color-scheme: dark)').matches;
+          root.classList.add(dark ? 'dark' : 'light');
+          if (meta) meta.setAttribute('content', explicit ? explicit : 'light dark');
+        } catch (e) {
+          /* localStorage недоступен — остаёмся на системной теме */
+        }
+      })();
+    </script>
     <!-- `viewport-fit=cover`: контент рисуется «от края до края» (нужно для safe-area
          на iPhone с вырезом); безопасные отступы задаются через env(safe-area-inset-*). -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />

@@ -808,8 +808,8 @@ export default function LocationMap({
 
   if (failed) {
     return (
-      <div className="h-80 w-full rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center p-4">
-        <p className="text-xs text-amber-800 text-center max-w-sm">
+      <div className="h-80 w-full rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 flex items-center justify-center p-4">
+        <p className="text-xs text-amber-800 dark:text-amber-300 text-center max-w-sm">
           Карта недоступна: браузер не смог создать графический контекст (WebGL). Проверьте,
           что аппаратное ускорение включено в настройках браузера. Данные трека в таблице ниже
           остаются корректными.

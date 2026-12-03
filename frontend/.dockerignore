@@ -1,0 +1,56 @@
+# ============================================================
+# frontend — .dockerignore (React + TypeScript + Vite -> nginx)
+# ============================================================
+#
+# Зачем нужен: Docker отправляет в демон весь каталог сборки. Без этого файла
+# в контекст попадали локальные node_modules (~246 МБ), dist/ и логи:
+#   * замедляло сборку образа (контекст рос до сотен МБ);
+#   * рисковало подменить УЖЕ установленные в образе зависимости файлами хоста,
+#     собранными под другую libc (хост — Windows/glibc, образ — alpine/musl),
+#     потому что `COPY . .` в Dockerfile идёт ПОСЛЕ `npm ci`.
+#
+# ВАЖНО: не исключать то, без чего сборка сломается:
+#   package*.json, tailwind.config.js, src/, index.html, vite.config.ts,
+#   tsconfig*.json, nginx.conf, nginx.prod.conf, qmdm_routes.conf,
+#   docker-entrypoint.sh
+
+# ---------- Зависимости ----------
+node_modules/
+.npm/
+.pnpm-store/
+
+# ---------- Артефакты сборки ----------
+dist/
+dist-ssr/
+build/
+.vite/
+*.tsbuildinfo
+
+# ---------- Логи / временные файлы ----------
+*.log
+build.pid
+build2.txt
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ---------- VCS / IDE / OS ----------
+.git/
+.gitignore
+.gitattributes
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# ---------- Документация / черновики ----------
+README.md
+*.md
+*_back
+*_backup
+*_old
+*.bak
+*.orig
+*.rej
+*~

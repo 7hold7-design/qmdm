@@ -138,9 +138,9 @@ export default function RemoteSupportPanel({
   };
 
   return (
-    <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+    <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100">
       <h3 className="text-base font-semibold text-gray-800 mb-4 flex items-center">
-        <Camera className="h-4 w-4 mr-2 text-indigo-600" />
+        <Camera className="h-4 w-4 mr-2 text-indigo-600 dark:text-indigo-300" />
         Удалённая поддержка
       </h3>
 

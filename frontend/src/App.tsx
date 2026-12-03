@@ -185,11 +185,12 @@ containerStyle={{ zIndex: 99999 }}
             toastOptions={{
               duration: 4000,
               style: {
-                background: 'white',
-                color: '#1f2937',
+                // Токены темы — уведомления следуют светлой/тёмной схеме.
+                background: 'var(--color-surface)',
+                color: 'var(--color-gray-800)',
                 boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)',
                 borderRadius: '0.5rem',
-                border: '1px solid #e5e7eb',
+                border: '1px solid var(--color-gray-200)',
               },
               success: {
                 iconTheme: {

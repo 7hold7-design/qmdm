@@ -61,9 +61,9 @@ export default function TrackMatchingSettingsForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       {!value.engineConfigured ? (
-        <div className="flex items-start space-x-2 bg-amber-50 border border-amber-200 rounded-lg p-3">
-          <Info className="h-4 w-4 text-amber-600 mt-0.5 flex-shrink-0" />
-          <p className="text-xs text-amber-800">
+        <div className="flex items-start space-x-2 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg p-3">
+          <Info className="h-4 w-4 text-amber-600 dark:text-amber-300 mt-0.5 flex-shrink-0" />
+          <p className="text-xs text-amber-800 dark:text-amber-300">
             Движок привязки не настроен в окружении сервера: включение ничего не изменит,
             панель покажет исходный трек. Адреса задаются переменными{' '}
             <code>QMDM_OSRM_CAR_URL</code> и <code>QMDM_OSRM_FOOT_URL</code>{' '}
@@ -78,7 +78,7 @@ export default function TrackMatchingSettingsForm({
           checked={enabled}
           disabled={!canEdit}
           onChange={(e) => setEnabled(e.target.checked)}
-          className="mt-0.5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+          className="mt-0.5 rounded border-gray-300 text-indigo-600 dark:text-indigo-300 focus:ring-indigo-500"
         />
         <span>
           <span className="text-sm font-medium text-gray-800">Разрешить привязку к дорогам</span>
@@ -153,7 +153,7 @@ export default function TrackMatchingSettingsForm({
       </div>
 
       {!valid ? (
-        <p className="text-xs text-red-600">
+        <p className="text-xs text-red-600 dark:text-red-300">
           Проверьте значения: радиус — 5..500 м, упрощение — 0..100 м.
         </p>
       ) : null}

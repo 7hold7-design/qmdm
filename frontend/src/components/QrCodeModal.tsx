@@ -129,7 +129,7 @@ export function QrCodeModal({ deviceId, deviceName, onClose }: QrCodeModalProps)
             </button>
           </>
         ) : (
-          <div className="py-20 text-red-500">{error ?? 'Ошибка загрузки данных'}</div>
+          <div className="py-20 text-red-500 dark:text-red-400">{error ?? 'Ошибка загрузки данных'}</div>
         )}
       </div>
     </dialog>

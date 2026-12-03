@@ -367,8 +367,8 @@ export default function DeviceInfoModal({
       aria-labelledby={titleId}
       closedby="any"
     >
-      <div className="bg-white max-h-[calc(100dvh-2rem)] flex flex-col">
-        <div className="sticky top-0 bg-white border-b border-gray-200 px-4 py-4 flex flex-wrap justify-between items-center gap-2 z-10 sm:px-6">
+      <div className="bg-surface max-h-[calc(100dvh-2rem)] flex flex-col">
+        <div className="sticky top-0 bg-surface border-b border-gray-200 px-4 py-4 flex flex-wrap justify-between items-center gap-2 z-10 sm:px-6">
           <h2 id={titleId} className="text-lg font-bold text-gray-900 min-w-0 sm:text-xl">
             Детальная информация устройства
             {deviceName ? ` — ${deviceName}` : ''}
@@ -377,20 +377,20 @@ export default function DeviceInfoModal({
             <button
               onClick={handleExportCsv}
               disabled={!canExport}
-              className="inline-flex items-center px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="inline-flex items-center px-3 py-1.5 text-sm font-medium text-gray-700 bg-surface border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
               title="Экспорт в CSV"
             >
-              <FileSpreadsheet className="w-4 h-4 mr-1.5 text-green-600" />
+              <FileSpreadsheet className="w-4 h-4 mr-1.5 text-green-600 dark:text-green-300" />
               CSV
             </button>
 
             <button
               onClick={handleExportPdf}
               disabled={!canExport}
-              className="inline-flex items-center px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="inline-flex items-center px-3 py-1.5 text-sm font-medium text-gray-700 bg-surface border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
               title="Экспорт в PDF"
             >
-              <FileText className="w-4 h-4 mr-1.5 text-red-600" />
+              <FileText className="w-4 h-4 mr-1.5 text-red-600 dark:text-red-300" />
               PDF
             </button>
           <button

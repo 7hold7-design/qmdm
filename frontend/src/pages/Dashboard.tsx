@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { useDashboardStats } from '../api/stats';
+import MqttStatusBanner from '../components/ui/MqttStatusBanner';
 import { useDevices } from '../api/devices';
 import { ActivityChart } from '../components/charts/ActivityChart';
 import { StatusChart } from '../components/charts/StatusChart';
@@ -69,9 +70,9 @@ export default function Dashboard() {
             <p className="text-gray-500 mt-1">Мониторинг и управление устройствами</p>
           </div>
           <div className="flex items-center space-x-4">
-            <div className="flex items-center text-sm text-gray-500 bg-white px-4 py-2 rounded-lg shadow-sm">
+            <div className="flex items-center text-sm text-gray-500 bg-surface px-4 py-2 rounded-lg shadow-sm">
               <span
-                className={`mr-2 ${metrics.online > 0 ? 'text-emerald-500' : 'text-gray-400'}`}
+                className={`mr-2 ${metrics.online > 0 ? 'text-emerald-500 dark:text-emerald-400' : 'text-gray-400'}`}
                 title={metrics.online > 0 ? 'Есть устройства онлайн' : 'Нет устройств онлайн'}
               >
                 {metrics.online > 0 ? <Wifi className="w-4 h-4" /> : <WifiOff className="w-4 h-4" />}
@@ -90,22 +91,26 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {/* ДЕГРАДАЦИЯ MQTT (F2): если канал недоступен, команды идут только опросом —
+          предупреждаем администратора до того, как он сочтёт панель нерабочей. */}
+      <MqttStatusBanner />
+
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
         {/* Total Devices */}
-        <div className="bg-white rounded-xl shadow-sm hover:shadow-md transition-all p-6 border border-gray-100">
+        <div className="bg-surface rounded-xl shadow-sm hover:shadow-md transition-all p-6 border border-gray-100">
           <div className="flex justify-between items-start">
             <div>
               <p className="text-sm font-medium text-gray-500 mb-1">Всего устройств</p>
               <p className="text-3xl font-bold text-gray-900">{stats?.totalDevices ?? 0}</p>
               <p className="text-xs text-gray-400 mt-1">за всё время</p>
             </div>
-            <div className="p-3 bg-blue-50 rounded-lg">
-              <Smartphone className="w-6 h-6 text-blue-600" />
+            <div className="p-3 bg-blue-50 dark:bg-blue-500/10 rounded-lg">
+              <Smartphone className="w-6 h-6 text-blue-600 dark:text-blue-300" />
             </div>
           </div>
           <div className="mt-4 flex items-center text-sm">
-            <span className={`font-medium ${metrics.enrolledLast24h > 0 ? 'text-green-600' : 'text-gray-400'}`}>
+            <span className={`font-medium ${metrics.enrolledLast24h > 0 ? 'text-green-600 dark:text-green-300' : 'text-gray-400'}`}>
               +{metrics.enrolledLast24h}
             </span>
             <span className="text-gray-400 ml-2">за последние 24 ч</span>
@@ -113,7 +118,7 @@ export default function Dashboard() {
         </div>
 
         {/* Active Devices */}
-        <div className="bg-white rounded-xl shadow-sm hover:shadow-md transition-all p-6 border border-gray-100">
+        <div className="bg-surface rounded-xl shadow-sm hover:shadow-md transition-all p-6 border border-gray-100">
           <div className="flex justify-between items-start">
             <div>
               <p className="text-sm font-medium text-gray-500 mb-1">Активные</p>
@@ -122,14 +127,14 @@ export default function Dashboard() {
                 {share(stats?.activeDevices ?? 0)}% от всех
               </p>
             </div>
-            <div className="p-3 bg-green-50 rounded-lg">
-              <Activity className="w-6 h-6 text-green-600" />
+            <div className="p-3 bg-green-50 dark:bg-green-500/10 rounded-lg">
+              <Activity className="w-6 h-6 text-green-600 dark:text-green-300" />
             </div>
           </div>
           <div className="mt-4 flex items-center text-sm">
             <div className="flex items-center">
               <div className="w-2 h-2 bg-green-500 rounded-full mr-2"></div>
-              <span className="text-green-600">{metrics.online} онлайн</span>
+              <span className="text-green-600 dark:text-green-300">{metrics.online} онлайн</span>
             </div>
             <span className="text-gray-300 mx-2">|</span>
             <span className="text-gray-500">{metrics.offline} офлайн</span>
@@ -137,15 +142,15 @@ export default function Dashboard() {
         </div>
 
         {/* Pending Devices */}
-        <div className="bg-white rounded-xl shadow-sm hover:shadow-md transition-all p-6 border border-gray-100">
+        <div className="bg-surface rounded-xl shadow-sm hover:shadow-md transition-all p-6 border border-gray-100">
           <div className="flex justify-between items-start">
             <div>
               <p className="text-sm font-medium text-gray-500 mb-1">В ожидании</p>
               <p className="text-3xl font-bold text-gray-900">{stats?.pendingDevices ?? 0}</p>
               <p className="text-xs text-gray-400 mt-1">требуют внимания</p>
             </div>
-            <div className="p-3 bg-yellow-50 rounded-lg">
-              <Clock className="w-6 h-6 text-yellow-600" />
+            <div className="p-3 bg-yellow-50 dark:bg-yellow-500/10 rounded-lg">
+              <Clock className="w-6 h-6 text-yellow-600 dark:text-yellow-300" />
             </div>
           </div>
           <div className="mt-4 flex items-center text-sm">
@@ -156,7 +161,7 @@ export default function Dashboard() {
         </div>
 
         {/* Problem Devices */}
-        <div className="bg-white rounded-xl shadow-sm hover:shadow-md transition-all p-6 border border-gray-100">
+        <div className="bg-surface rounded-xl shadow-sm hover:shadow-md transition-all p-6 border border-gray-100">
           <div className="flex justify-between items-start">
             <div>
               <p className="text-sm font-medium text-gray-500 mb-1">Проблемные</p>
@@ -165,13 +170,13 @@ export default function Dashboard() {
               </p>
               <p className="text-xs text-gray-400 mt-1">команд с ошибками / заблокировано</p>
             </div>
-            <div className="p-3 bg-red-50 rounded-lg">
-              <AlertCircle className="w-6 h-6 text-red-600" />
+            <div className="p-3 bg-red-50 dark:bg-red-500/10 rounded-lg">
+              <AlertCircle className="w-6 h-6 text-red-600 dark:text-red-300" />
             </div>
           </div>
           <div className="mt-4 flex items-center text-sm">
-            <AlertCircle className="w-4 h-4 text-red-500 mr-1" />
-            <span className="text-red-500 font-medium">{stats?.failedCommands ?? 0}</span>
+            <AlertCircle className="w-4 h-4 text-red-500 dark:text-red-400 mr-1" />
+            <span className="text-red-500 dark:text-red-400 font-medium">{stats?.failedCommands ?? 0}</span>
             <span className="text-gray-400 ml-2">ошибок за 24 ч</span>
           </div>
         </div>
@@ -262,7 +267,7 @@ export default function Dashboard() {
 
       {/* Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+        <div className="bg-surface rounded-xl shadow-sm border border-gray-100 p-6">
           <div className="flex justify-between items-center mb-4">
             <div>
               <h3 className="text-lg font-semibold text-gray-800">Свежесть связи устройств</h3>
@@ -274,7 +279,7 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+        <div className="bg-surface rounded-xl shadow-sm border border-gray-100 p-6">
           <div className="flex justify-between items-center mb-4">
             <h3 className="text-lg font-semibold text-gray-800">Распределение по статусам</h3>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -293,13 +298,13 @@ export default function Dashboard() {
       </div>
 
       {/* Recent Devices — реальные устройства по свежести связи */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+      <div className="bg-surface rounded-xl shadow-sm border border-gray-100 p-6">
         <div className="flex justify-between items-center mb-4">
           <div>
             <h3 className="text-lg font-semibold text-gray-800">Недавно на связи</h3>
             <p className="text-xs text-gray-400 mt-0.5">последние 6 устройств по времени связи</p>
           </div>
-          <Link to="/devices" className="text-sm text-blue-600 hover:text-blue-700">
+          <Link to="/devices" className="text-sm text-blue-600 dark:text-blue-300 hover:text-blue-700 dark:text-blue-300">
             Все устройства
           </Link>
         </div>

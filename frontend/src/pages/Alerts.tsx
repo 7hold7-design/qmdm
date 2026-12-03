@@ -136,7 +136,7 @@ export default function Alerts() {
         </Link>
       </div>
 
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100">
+      <div className="bg-surface rounded-2xl shadow-sm border border-gray-100">
         <div className="flex flex-wrap items-end gap-3 p-4 border-b border-gray-100">
           <FilterSelect
             label="Тип"
@@ -276,7 +276,7 @@ export default function Alerts() {
                             href={buildMapPointLink(mapConfig, row.lat, row.lon) ?? '#'}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center text-indigo-600 hover:underline"
+                            className="inline-flex items-center text-indigo-600 dark:text-indigo-300 hover:underline"
                           >
                             {row.lat.toFixed(5)}, {row.lon.toFixed(5)}
                             <ExternalLink className="h-3 w-3 ml-1" />
@@ -383,7 +383,7 @@ function AckCell({ alert, canWrite, pending, onAcknowledge }: AckCellProps) {
   if (alert.acknowledged) {
     const at = parseServerDate(alert.acknowledgedAt);
     return (
-      <span className="inline-flex items-center text-xs text-green-700">
+      <span className="inline-flex items-center text-xs text-green-700 dark:text-green-300">
         <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
         {alert.acknowledgedBy ? `подтвердил ${alert.acknowledgedBy}` : 'подтверждено'}
         {at ? <span className="ml-1 text-gray-400">{format(at, 'dd.MM HH:mm')}</span> : null}

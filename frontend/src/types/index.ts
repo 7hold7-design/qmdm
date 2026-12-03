@@ -162,6 +162,21 @@ export interface DashboardStats {
   failedCommands: number
 }
 
+/**
+ * Состояние MQTT-канала публикации (F2). Соответствует Java `MqttStatusDto`.
+ *
+ * `healthy === false` означает, что сервер не может доставить push: команды уходят только
+ * 15-минутным опросом, а удалённое управление не стартует (сессия не доживает до опроса).
+ */
+export interface MqttStatus {
+  healthy: boolean
+  lastSuccessAt?: string | null
+  lastFailureAt?: string | null
+  /** Причина последнего сбоя (тип исключения + сообщение); секретов не содержит. */
+  lastError?: string | null
+  consecutiveFailures: number
+}
+
 /** Диапазон аналитики таймсерий (G13). */
 export type TimeseriesRange = '24h' | '7d' | '30d' | '90d'
 
@@ -277,6 +292,12 @@ export interface Configuration {
   orientation?: number;
   kioskMode?: boolean;
   /**
+   * Запрет запуска приложений вне списка конфигурации (V40). Устройство возвращает
+   * пользователя на лаунчер, если открыто приложение, которого нет в `applications`.
+   * Работает вне режима киоска; по умолчанию выключено.
+   */
+  blockUnlistedApps?: boolean;
+  /**
    * Пакет приложения, которое устройство запускает в режиме киоска (main_app).
    * Если не задан — режим киоска на устройстве не запустится
    * (клиент пишет в лог «Kiosk mode disabled: please setup the main app!»).
@@ -353,6 +374,17 @@ export interface Configuration {
   certificates?: ManagedCertificate[];
   /** Привязка CA-сертификатов при сохранении (по id реестра). */
   certificateIds?: number[];
+
+  // ================= Настройка APN (миграция V39) =================
+
+  /**
+   * Применять APN из `apnSettings` как override APN на устройстве (Device Owner, API 28+).
+   * Опасная политика: неверная точка доступа может оборвать мобильную связь — в UI
+   * требуется явное подтверждение (аналог VPN-lockdown).
+   */
+  apnOverrideEnabled?: boolean;
+  /** Точки доступа конфигурации (полная замена при сохранении). */
+  apnSettings?: ConfigurationApn[];
 
   loggingRules?: LoggingRule[];
 }
@@ -442,10 +474,52 @@ export interface ConfigurationAction {
   mimeTypes: string;
 }
 
+/**
+ * Точка доступа (APN) конфигурации — миграция V39.
+ * Поля соответствуют Java DTO `ConfigurationApnRequest` / `ConfigurationApnResponse`
+ * слово в слово. На устройстве применяется как override APN (Device Owner, API 28+).
+ */
+export interface ConfigurationApn {
+  id?: number;
+  /** Отображаемое имя точки доступа. */
+  entryName?: string;
+  /** Точка доступа (APN). */
+  apn?: string;
+  /** Код страны оператора (2–3 цифры). */
+  mcc?: string;
+  /** Код сети оператора (2–3 цифры). */
+  mnc?: string;
+  /** Тип авторизации: 0 NONE, 1 PAP, 2 CHAP, 3 PAP_OR_CHAP. */
+  authType?: number;
+  /** Имя пользователя APN. */
+  user?: string;
+  /** Пароль APN — учётные данные: в логи не попадает. */
+  password?: string;
+  proxyHost?: string;
+  proxyPort?: number | null;
+  mmsc?: string;
+  mmsProxyHost?: string;
+  mmsProxyPort?: number | null;
+  /** Битовая маска TelephonyManager.TYPE_* (1 = default). */
+  apnTypes?: number;
+  /** 0 IP, 1 IPV6, 2 IPV4V6. */
+  protocol?: number;
+  /** Протокол в роуминге: 0 IP, 1 IPV6, 2 IPV4V6. */
+  roamingProtocol?: number;
+  /** Битовая маска NETWORK_TYPE_* (null — без ограничения). */
+  networkTypeBitmask?: number | null;
+  /** Признак «носитель включён». */
+  carrierEnabled?: boolean;
+  /** MTU для IPv4 (только API 33+ (Android 13)). */
+  mtuV4?: number | null;
+  /** MTU для IPv6 (только API 33+ (Android 13)). */
+  mtuV6?: number | null;
+  lastUpdate?: number;
+}
+
 export interface ConfigurationRequest extends Omit<Configuration, 'id' | 'applications'> {
   applications?: ConfigurationApplicationRequest[];
 }
-
 export interface ConfigurationApplicationSettingRequest {
   packageId: string;
   settingName: string;
@@ -1072,6 +1146,42 @@ export interface DeviceFileListing {
   createdAt?: string | null;
 }
 
+/** Запись инвентаря приложений устройства. Соответствует Java AppEntryDto. */
+export interface DeviceAppEntry {
+  pkg: string;
+  name?: string | null;
+  version?: string | null;
+  /** Системное ли приложение (FLAG_SYSTEM/FLAG_UPDATED_SYSTEM_APP). */
+  system?: boolean | null;
+  enabled?: boolean | null;
+}
+
+/** Снимок списка установленных приложений. Соответствует Java DeviceAppInventoryDto. */
+export interface DeviceAppInventory {
+  id: number;
+  deviceId: string;
+  entries: DeviceAppEntry[];
+  /** Список обрезан по лимиту — UI обязан это показать. */
+  truncated: boolean;
+  createdAt?: string | null;
+}
+
+/** Запрос импорта выбранных приложений в конфигурацию. Соответствует Java ImportAppsRequest. */
+export interface ImportAppsRequest {
+  configurationId: string;
+  packages: DeviceAppEntry[];
+}
+
+/** Результат импорта приложений. Соответствует Java ImportAppsResult. */
+export interface ImportAppsResult {
+  configurationId: string;
+  configurationName?: string | null;
+  created: number;
+  attached: number;
+  skipped: number;
+  errors: string[];
+}
+
 /** Настройки артефактов. Соответствует Java ArtifactSettingsDto. */
 export interface ArtifactSettings {
   /** Срок хранения, дни. `0` — не удалять автоматически. */
@@ -1172,4 +1282,42 @@ export interface RemoteStreamTicket {
   streamPath: string;
 }
 
+
+/**
+ * Статус лицензии QMDM (`GET /api/license`). Соответствует Java `LicenseStatusDto` слово в слово
+ * (`03-api-contracts.md` §5).
+ *
+ * Модель — офлайн: файл лицензии подписан ключом вендора и проверяется локально, без сети.
+ */
+export type LicenseState =
+  | 'VALID'
+  | 'EXPIRING'
+  | 'GRACE'
+  | 'EXPIRED'
+  | 'NOT_STARTED'
+  | 'NO_LICENSE'
+  | 'INVALID'
+  | 'FINGERPRINT_MISMATCH';
+
+export interface LicenseStatus {
+  /** Настроено ли лицензирование (задан публичный ключ и найден файл/строка лицензии). */
+  configured: boolean;
+  state: LicenseState;
+  /** Блокирует ли лицензия операции прямо сейчас (режим `hard` + блокирующее состояние). */
+  blocking: boolean;
+  customer?: string | null;
+  licenseId?: string | null;
+  validFrom?: string | null;
+  validUntil?: string | null;
+  daysLeft?: number | null;
+  /** Число абонентов (устройств `PENDING`+`ACTIVE`). */
+  used: number;
+  limit?: number | null;
+  overLimit: boolean;
+  /** Задел под тарифы: список включённых функций (в v1 не гейтится). */
+  features: string[];
+  /** Отпечаток установки — его передают вендору для выпуска лицензии. */
+  instanceFingerprint?: string | null;
+  message?: string | null;
+}
 

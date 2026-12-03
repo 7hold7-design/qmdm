@@ -20,9 +20,9 @@ export const SEVERITY_LABELS: Record<string, string> = {
 
 /** Важность → классы бейджа (как в журнале аудита). */
 export const SEVERITY_CLS: Record<string, string> = {
-  INFO: 'bg-blue-50 text-blue-700 ring-blue-600/20',
-  WARNING: 'bg-amber-50 text-amber-800 ring-amber-600/20',
-  CRITICAL: 'bg-red-50 text-red-700 ring-red-600/20',
+  INFO: 'bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-300 ring-blue-600/20',
+  WARNING: 'bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 ring-amber-600/20',
+  CRITICAL: 'bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 ring-red-600/20',
 };
 
 /** Фильтр «подтверждено»: значение селектора → булево или «без фильтра». */

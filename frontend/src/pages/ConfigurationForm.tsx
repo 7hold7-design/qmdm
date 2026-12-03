@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useId, useState } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useQueries } from '@tanstack/react-query';
 import { useConfiguration, useCreateConfiguration, useUpdateConfiguration } from '../api/configurations';
@@ -10,19 +10,31 @@ import { apiClient } from '../api/client';
 import toast from 'react-hot-toast';
 import type {
   ConfigurationApplicationSetting,
+  ConfigurationApn,
   ConfigurationFileResponse,
   LoggingRule,
   ApplicationVersion,
-  ManagedCertificate,
 } from '../types';
 import { KNOWN_APP_SETTINGS } from '../types';
+import { RestrictionSelector } from '../components/configuration/RestrictionSelector';
+import { CertificateSelector } from '../components/configuration/CertificateSelector';
+import {
+  FormCard,
+  Toggle,
+  InputField,
+  SelectField,
+  type SelectFieldOption,
+} from '../components/configuration/fields';
+import { useModalDialog } from '../hooks/useModalDialog';
+import { onEnterSubmit } from '../utils/keyboard';
 import {
   Settings,
-  Palette,
+  ShieldCheck,
+  Network,
+  Smartphone,
+  SlidersHorizontal,
   Package,
-  Shield,
-  Wrench,
-  FolderOpen,
+  Database,
   Trash2,
   type LucideIcon,
 } from 'lucide-react';
@@ -44,14 +56,69 @@ const numberToOrientation = (num?: number): string => {
   return 'UNSPECIFIED';
 };
 
-const tabs: { name: string; icon: LucideIcon }[] = [
-  { name: 'Общие настройки', icon: Settings },
-  { name: 'Настройки дизайна', icon: Palette },
-  { name: 'Приложения', icon: Package },
-  { name: 'Настройки MDM', icon: Shield },
-  { name: 'Настройки приложений', icon: Wrench },
-  { name: 'Файлы', icon: FolderOpen },
+/**
+ * Категории конфигурации.
+ *
+ * Вкладки адресуются **ключом**, а не индексом: раньше переход из валидации
+ * (`setActiveTab(3)`) был привязан к позиции вкладки и ломался при перестановке.
+ */
+type ConfigTabId = 'general' | 'security' | 'network' | 'kiosk' | 'device' | 'apps' | 'data';
+
+interface ConfigTab {
+  id: ConfigTabId;
+  name: string;
+  icon: LucideIcon;
+}
+
+const CONFIG_TABS: ConfigTab[] = [
+  { id: 'general', name: 'Общее', icon: Settings },
+  { id: 'security', name: 'Безопасность и доступ', icon: ShieldCheck },
+  { id: 'network', name: 'Сеть и связь', icon: Network },
+  { id: 'kiosk', name: 'Киоск и оформление', icon: Smartphone },
+  { id: 'device', name: 'Экран и обновления', icon: SlidersHorizontal },
+  { id: 'apps', name: 'Приложения и файлы', icon: Package },
+  { id: 'data', name: 'Данные и журналы', icon: Database },
 ];
+
+/** Якоря внутри категории «Безопасность и доступ» (раздел длинный — 8 карточек). */
+const SECURITY_SECTIONS: { id: string; label: string }[] = [
+  { id: 'sec-hardening', label: 'Защита устройства' },
+  { id: 'sec-password', label: 'Пароль и блокировка' },
+  { id: 'sec-restrictions', label: 'Ограничения Android' },
+  { id: 'sec-vpn', label: 'VPN' },
+  { id: 'sec-certificates', label: 'CA-сертификаты' },
+  { id: 'sec-wifi', label: 'Wi-Fi доступ' },
+  { id: 'sec-compliance', label: 'Соответствие' },
+  { id: 'sec-server', label: 'Смена сервера' },
+];
+
+/**
+ * Значения поля `title` (заголовок рабочего стола) — ровно те строки, которые
+ * понимает клиент: `ServerConfig.TITLE_*` в `qurity-mdm-android` (`MainActivity`
+ * подставляет значение по этому ключу). Прежний вариант «Шаблон» со значением
+ * `CUSTOM` не совпадал ни с одним ключом клиента и не работал.
+ */
+const TITLE_OPTIONS: SelectFieldOption[] = [
+  { value: 'none', label: 'Нет' },
+  { value: 'deviceId', label: 'ID устройства' },
+  { value: 'description', label: 'Описание' },
+  { value: 'custom1', label: 'Шаблон: custom1' },
+  { value: 'custom2', label: 'Шаблон: custom2' },
+  { value: 'custom3', label: 'Шаблон: custom3' },
+  { value: 'imei', label: 'IMEI' },
+  { value: 'serialNumber', label: 'Серийный номер' },
+  { value: 'externalIp', label: 'Внешний IP' },
+];
+
+/**
+ * Добавляет текущее значение в список, если в сохранённой конфигурации хранится
+ * значение вне каталога (например, legacy `CUSTOM`): иначе селект показывал бы
+ * неверный пункт, а сохранение молча подменило бы значение.
+ */
+const withCurrentOption = (options: SelectFieldOption[], value: string): SelectFieldOption[] =>
+  value && !options.some((o) => o.value === value)
+    ? [...options, { value, label: `${value} (вне списка)` }]
+    : options;
 
 const LOG_LEVELS = [
   { value: 5, label: 'VERBOSE' },
@@ -66,118 +133,44 @@ const PACKAGE_ID_RE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
 /** Пакет самого лаунчера MDM: валидный вариант «киоск на своём лаунчере». */
 const MDM_LAUNCHER_PKG = 'kz.qurity.mdm.launcher';
 
-const FormCard = ({ title, children }: { title?: string; children: React.ReactNode }) => (
-  <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 mb-6">
-    {title && <h3 className="text-lg font-semibold text-gray-800 mb-4 border-b pb-2">{title}</h3>}
-    <div>{children}</div>
-  </div>
-);
+// ================= APN (миграция V39) =================
+// Битовая маска типов — значения android.telephony.TelephonyManager.TYPE_*.
+const APN_TYPE_FLAGS: { bit: number; label: string }[] = [
+  { bit: 1, label: 'default (данные)' },
+  { bit: 2, label: 'mms' },
+  { bit: 4, label: 'supl' },
+  { bit: 8, label: 'dun' },
+  { bit: 16, label: 'hipri' },
+  { bit: 32, label: 'fota' },
+  { bit: 64, label: 'ims' },
+  { bit: 128, label: 'cbs' },
+  { bit: 256, label: 'ia' },
+  { bit: 512, label: 'emergency' },
+  { bit: 1024, label: 'xcap' },
+];
 
-/** Список CA-сертификатов с множественным выбором (G9). */
-interface CertificateSelectorProps {
-  certificates: ManagedCertificate[] | undefined;
-  selectedIds: number[];
-  onChange: (ids: number[]) => void;
-}
+const APN_AUTH_OPTIONS: SelectFieldOption[] = [
+  { value: '0', label: 'Нет (NONE)' },
+  { value: '1', label: 'PAP' },
+  { value: '2', label: 'CHAP' },
+  { value: '3', label: 'PAP или CHAP' },
+];
 
-const CertificateSelector = ({ certificates, selectedIds, onChange }: CertificateSelectorProps) => (
-  <div className="border-t pt-4 mt-4">
-    <p className="text-sm font-medium text-gray-900 mb-2">Доверенные CA-сертификаты</p>
-    {!certificates || certificates.length === 0 ? (
-      <p className="text-xs text-gray-500">
-        Сертификаты не загружены. Добавить их можно в разделе{' '}
-        <b>Администрирование → Сертификаты</b>.
-      </p>
-    ) : (
-      <div className="space-y-2">
-        {certificates.map((cert) => (
-          <label key={cert.id} className="flex items-start gap-2 text-sm cursor-pointer">
-            <input
-              type="checkbox"
-              className="mt-1"
-              checked={selectedIds.includes(cert.id)}
-              onChange={(e) => {
-                const next = e.target.checked
-                  ? [...selectedIds, cert.id]
-                  : selectedIds.filter((cid) => cid !== cert.id);
-                onChange(next);
-              }}
-            />
-            <span>
-              <span className="font-medium">{cert.name}</span>
-              {cert.expired && <span className="ml-2 text-red-600">(истёк срок действия)</span>}
-              {cert.subject && (
-                <span className="block text-xs text-gray-500">{cert.subject}</span>
-              )}
-            </span>
-          </label>
-        ))}
-      </div>
-    )}
-  </div>
-);
+const APN_PROTOCOL_OPTIONS: SelectFieldOption[] = [
+  { value: '0', label: 'IPv4' },
+  { value: '1', label: 'IPv6' },
+  { value: '2', label: 'IPv4/IPv6' },
+];
 
-const Toggle = ({ checked, onChange, label }: { checked: boolean; onChange: (val: boolean) => void; label: string }) => (
-  <label className="flex items-center justify-between py-2 cursor-pointer group">
-    <span className="text-sm font-medium text-gray-700 group-hover:text-gray-900 transition-colors">{label}</span>
-    <div className="relative">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="sr-only" />
-      <div className={`w-11 h-6 rounded-full transition-colors duration-200 ${checked ? 'bg-indigo-600' : 'bg-gray-300'}`}>
-        <div className={`absolute top-0.5 left-0.5 bg-white w-5 h-5 rounded-full shadow transition-transform ${checked ? 'transform translate-x-5' : ''}`} />
-      </div>
-    </div>
-  </label>
-);
+/** Максимум точек доступа в конфигурации (совпадает с валидацией бэкенда). */
+const MAX_APN_ENTRIES = 20;
 
-interface InputFieldProps {
-  label: string;
-  type?: string;
-  value: string | number;
-  onChange: (value: string) => void;
-  placeholder?: string;
-  required?: boolean;
-}
+// UI-примитивы формы (`FormCard`, `Toggle`, `InputField`, `SelectField`) и
+// `CertificateSelector` вынесены в `components/configuration/**`, чтобы страница
+// не смешивала контролы и разделы конфигурации (см. `fields.tsx`).
 
-const InputField = ({ label, type = 'text', value, onChange, placeholder, required }: InputFieldProps) => (
-  <div>
-    <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
-    <input
-      type={type}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      placeholder={placeholder}
-      required={required}
-      className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
-    />
-  </div>
-);
-
-interface SelectFieldOption {
-  value: string;
-  label: string;
-}
-
-interface SelectFieldProps {
-  label: string;
-  value: string | number;
-  onChange: (value: string) => void;
-  options: SelectFieldOption[];
-}
-
-const SelectField = ({ label, value, onChange, options }: SelectFieldProps) => (
-  <div>
-    <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
-    <select
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-white"
-    >
-      {options.map((opt) => (
-        <option key={opt.value} value={opt.value}>{opt.label}</option>
-      ))}
-    </select>
-  </div>
-);
+// Типы и компоненты полей (`InputFieldProps`, `SelectFieldProps`, `InputField`,
+// `SelectField`) живут в `components/configuration/fields.tsx`.
 
 // Тип приложения в форме (с поддержкой versionId)
 type FormApplication = {
@@ -233,8 +226,18 @@ function ConfigurationFormInner({ id }: { id?: string }) {
     .map(a => ({ id: a.id, name: nameOf(a), pkg: pkgOf(a) }))
     .filter(o => o.pkg);
 
-  const [activeTab, setActiveTab] = useState(0);
+  const [activeTab, setActiveTab] = useState<ConfigTabId>('general');
   const { data: certificates } = useCertificates();
+
+  // id для `<h1>` (форма ссылается на него через `aria-labelledby`) и для
+  // заголовка диалога правила логирования.
+  const titleId = useId();
+  const ruleDialogTitleId = useId();
+
+  // Диалог правила логирования — нативный `<dialog>` (`showModal()`): focus-trap,
+  // Esc, inert-фон и возврат фокуса даёт браузер (техдолг №28 закрыт). Хук
+  // вызывается безусловно (правила хуков), видимость — по `ruleModalOpen`.
+  const ruleDialogRef = useModalDialog(() => setRuleModalOpen(false), ruleModalOpen);
   const [formData, setFormData] = useState({
     name: '',
     description: '',
@@ -267,6 +270,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
     passwordMode: 'none',
     runDefaultLauncher: false,
     disableScreenshots: false,
+    blockUnlistedApps: false,
     autostartForeground: false,
     useDefaultDesign: true,
     backgroundColor: '#ffffff',
@@ -319,6 +323,10 @@ function ConfigurationFormInner({ id }: { id?: string }) {
     vpnAlwaysOn: false,
     vpnLockdown: false,
     certificateIds: [] as number[],
+    // Настройка APN (V39): тумблер выключен по умолчанию — неверный APN
+    // может оборвать мобильную связь с устройством.
+    apnOverrideEnabled: false,
+    apnSettings: [] as ConfigurationApn[],
     loggingRules: [] as LoggingRule[],
   });
 
@@ -379,6 +387,8 @@ function ConfigurationFormInner({ id }: { id?: string }) {
       vpnAlwaysOn: existingConfig.vpnAlwaysOn ?? false,
       vpnLockdown: existingConfig.vpnLockdown ?? false,
       certificateIds: (existingConfig.certificates ?? []).map(c => c.id),
+      apnOverrideEnabled: existingConfig.apnOverrideEnabled ?? false,
+      apnSettings: (existingConfig.apnSettings ?? []).map((apn) => ({ ...apn })),
       name: existingConfig.name || '',
       description: existingConfig.description || '',
       password: '',
@@ -411,6 +421,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
       showWifi: existingConfig.showWifi ?? false,
       runDefaultLauncher: existingConfig.runDefaultLauncher ?? false,
       disableScreenshots: existingConfig.disableScreenshots ?? false,
+      blockUnlistedApps: existingConfig.blockUnlistedApps ?? false,
       autostartForeground: existingConfig.autostartForeground ?? false,
       useDefaultDesign: existingConfig.useDefaultDesign ?? true,
       backgroundColor: existingConfig.backgroundColor || '#ffffff',
@@ -464,6 +475,36 @@ function ConfigurationFormInner({ id }: { id?: string }) {
 
   const handleChange = (field: string, value: unknown) =>
     setFormData(prev => ({ ...prev, [field]: value } as typeof prev));
+
+  // ---------- APN (V39) ----------
+
+  const addApn = () =>
+    setFormData(prev => ({
+      ...prev,
+      apnSettings: [
+        ...prev.apnSettings,
+        // «default» (1) — рабочий вариант по умолчанию; пустой список типов
+        // бэкенд всё равно приводит к 1.
+        { apnTypes: 1, authType: 0, protocol: 0, roamingProtocol: 0, carrierEnabled: true },
+      ],
+    }));
+
+  const updateApn = (index: number, patch: Partial<ConfigurationApn>) =>
+    setFormData(prev => ({
+      ...prev,
+      apnSettings: prev.apnSettings.map((apn, i) => (i === index ? { ...apn, ...patch } : apn)),
+    }));
+
+  const removeApn = (index: number) =>
+    setFormData(prev => ({
+      ...prev,
+      apnSettings: prev.apnSettings.filter((_, i) => i !== index),
+    }));
+
+  const toggleApnType = (index: number, bit: number, checked: boolean) => {
+    const current = formData.apnSettings[index]?.apnTypes || 0;
+    updateApn(index, { apnTypes: checked ? current | bit : current & ~bit });
+  };
 
   const removeApplication = (appId: string) =>
     setFormData(prev => ({ ...prev, applications: prev.applications.filter(app => app.id !== appId) }));
@@ -615,12 +656,12 @@ function ConfigurationFormInner({ id }: { id?: string }) {
     const mainApp = formData.mainApp.trim();
     if (formData.kioskMode && !mainApp) {
       toast.error('Для режима киоска выберите основное приложение');
-      setActiveTab(3);
+      setActiveTab('kiosk');
       return;
     }
     if (mainApp && !PACKAGE_ID_RE.test(mainApp)) {
       toast.error('Пакет основного приложения должен быть в формате com.hmdm.launcher');
-      setActiveTab(3);
+      setActiveTab('kiosk');
       return;
     }
 
@@ -647,6 +688,31 @@ function ConfigurationFormInner({ id }: { id?: string }) {
         versionId: app.versionId ?? null,
       })),
       files: formData.files.filter(file => file.externalUrl || file.devicePath),
+      // APN (V39): пустые строки приводим к undefined (сервер превратит в null),
+      // записи без имени и без точки доступа не отправляем (их отбросит и бэкенд).
+      apnSettings: formData.apnSettings
+        .map((apn) => ({
+          entryName: apn.entryName?.trim() || undefined,
+          apn: apn.apn?.trim() || undefined,
+          mcc: apn.mcc?.trim() || undefined,
+          mnc: apn.mnc?.trim() || undefined,
+          authType: apn.authType ?? 0,
+          user: apn.user?.trim() || undefined,
+          password: apn.password || undefined,
+          proxyHost: apn.proxyHost?.trim() || undefined,
+          proxyPort: apn.proxyPort ?? undefined,
+          mmsc: apn.mmsc?.trim() || undefined,
+          mmsProxyHost: apn.mmsProxyHost?.trim() || undefined,
+          mmsProxyPort: apn.mmsProxyPort ?? undefined,
+          apnTypes: apn.apnTypes && apn.apnTypes > 0 ? apn.apnTypes : 1,
+          protocol: apn.protocol ?? 0,
+          roamingProtocol: apn.roamingProtocol ?? 0,
+          networkTypeBitmask: apn.networkTypeBitmask ?? undefined,
+          carrierEnabled: apn.carrierEnabled ?? true,
+          mtuV4: apn.mtuV4 ?? undefined,
+          mtuV6: apn.mtuV6 ?? undefined,
+        }))
+        .filter((apn) => apn.entryName || apn.apn),
     };
     try {
       if (isEdit) {
@@ -665,7 +731,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
   if (configError) {
     return (
       <div className="max-w-6xl mx-auto px-4 py-8">
-        <div className="bg-red-50 border border-red-200 text-red-700 px-6 py-4 rounded-xl">
+        <div className="bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300 px-6 py-4 rounded-xl">
           Не удалось загрузить конфигурацию. Обновите страницу или проверьте доступность сервера.
         </div>
       </div>
@@ -673,90 +739,415 @@ function ConfigurationFormInner({ id }: { id?: string }) {
   }
 
   if (isLoadingConfig) return <div className="flex justify-center p-20">Загрузка...</div>;
-
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-24">
       <div className="mb-8">
-        <h1 className="text-3xl font-bold text-gray-900">
+        <h1 id={titleId} className="text-3xl font-bold text-gray-900">
           {isEdit ? 'Редактирование конфигурации' : 'Новая конфигурация'}
         </h1>
         <p className="mt-2 text-sm text-gray-600">Заполните параметры профиля устройства</p>
       </div>
 
-      <div className="mb-8 bg-gray-100 p-1.5 rounded-xl flex space-x-2 overflow-x-auto">
-        {tabs.map((tab, idx) => (
+      {/* Категории конфигурации. Вкладки по КЛЮЧУ, а не по индексу: перестановка
+          разделов больше не ломает переходы из валидации (см. handleSubmit). */}
+      <nav aria-label="Категории конфигурации" className="mb-8 bg-gray-100 p-1.5 rounded-xl flex space-x-2 overflow-x-auto">
+        {CONFIG_TABS.map((tab) => (
           <button
-            key={idx}
-            onClick={() => setActiveTab(idx)}
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            aria-current={activeTab === tab.id ? 'true' : undefined}
             className={`flex items-center whitespace-nowrap py-2.5 px-5 rounded-lg font-medium text-sm transition-all duration-200 ${
-              activeTab === idx
-                ? 'bg-white shadow-sm text-indigo-700'
-                : 'text-gray-600 hover:bg-white/60 hover:text-gray-900'
+              activeTab === tab.id
+                ? 'bg-surface shadow-sm text-indigo-700 dark:text-indigo-300'
+                : 'text-gray-600 hover:bg-surface/60 hover:text-gray-900'
             }`}
           >
             <tab.icon size={18} className="mr-2" />
             <span>{tab.name}</span>
           </button>
         ))}
-      </div>
+      </nav>
 
-      <div className="space-y-6">
-        {/* ==================== TAB 0: Общие настройки ==================== */}
-        {activeTab === 0 && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <FormCard title="Основная информация">
-              <div className="space-y-5">
-                <InputField label="Название" value={formData.name} onChange={(v: string) => handleChange('name', v)} required />
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Описание</label>
-                  <textarea value={formData.description} onChange={(e) => handleChange('description', e.target.value)} rows={3} className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5" />
-                </div>
-                <div>
-                  <div className="flex items-center justify-between">
-                    <label className="block text-sm font-medium text-gray-700">Пароль администратора</label>
-                    {hasPassword && (
-                      <label className="flex items-center text-sm">
-                        <input type="checkbox" checked={changePassword} onChange={(e) => { setChangePassword(e.target.checked); if (!e.target.checked) handleChange('password', ''); }} className="mr-1" />
-                        Изменить пароль
-                      </label>
-                    )}
-                  </div>
-                  <input
-                    type="password"
-                    value={formData.password}
-                    onChange={(e) => handleChange('password', e.target.value)}
-                    disabled={hasPassword && !changePassword}
-                    placeholder={hasPassword ? 'Пароль установлен' : 'Установите пароль'}
-                    className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 transition-all disabled:bg-gray-100"
-                  />
-                  {hasPassword && !changePassword && (
-                    <p className="text-xs text-gray-500 mt-1">Пароль уже установлен. Чтобы изменить, отметьте чекбокс.</p>
-                  )}
-                </div>
-              </div>
-            </FormCard>
-
-            <FormCard title="Безопасность и доступ">
-              <div className="space-y-2 divide-y divide-gray-100">
-                <Toggle checked={formData.lockStatusBar} onChange={(v: boolean) => handleChange('lockStatusBar', v)} label="Блокировка статус-бара" />
-                <Toggle checked={formData.usbStorage} onChange={(v: boolean) => handleChange('usbStorage', v)} label="Блокировка USB диска" />
-                <Toggle checked={formData.disableScreenshots} onChange={(v: boolean) => handleChange('disableScreenshots', v)} label="Запретить скриншоты" />
-                <SelectField
-                  label="Требования к паролю"
-                  value={formData.passwordMode}
-                  onChange={(v: string) => handleChange('passwordMode', v)}
-                  options={[
-                    { value: 'none', label: 'Нет' },
-                    { value: 'present', label: 'Пароль должен присутствовать' },
-                    { value: 'simple', label: 'Простой (6 символов+)' },
-                    { value: 'medium', label: 'Средний (8+, буквы и цифры)' },
-                    { value: 'strong', label: 'Сложный (8+, разный регистр, цифры, знаки)' },
-                  ]}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          handleSubmit();
+        }}
+        aria-labelledby={titleId}
+        className="space-y-6"
+      >
+        {/* ==================== 1. Общее ==================== */}
+        {activeTab === 'general' && (
+          <FormCard title="Профиль">
+            <div className="space-y-5 max-w-2xl">
+              <InputField
+                label="Название"
+                value={formData.name}
+                onChange={(v: string) => handleChange('name', v)}
+                hint="Имя конфигурации в панели (устройствам не передаётся)."
+              />
+              <div>
+                <label htmlFor="config-description" className="block text-sm font-medium text-gray-700 mb-1">
+                  Описание
+                </label>
+                <textarea
+                  id="config-description"
+                  value={formData.description}
+                  onChange={(e) => handleChange('description', e.target.value)}
+                  rows={3}
+                  className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
                 />
               </div>
-            </FormCard>
+              <div>
+                <div className="flex items-center justify-between">
+                  <label htmlFor="config-password" className="block text-sm font-medium text-gray-700">
+                    Пароль администратора
+                  </label>
+                  {hasPassword && (
+                    <label className="flex items-center text-sm">
+                      <input
+                        type="checkbox"
+                        checked={changePassword}
+                        onChange={(e) => {
+                          setChangePassword(e.target.checked);
+                          if (!e.target.checked) handleChange('password', '');
+                        }}
+                        className="mr-1"
+                      />
+                      Изменить пароль
+                    </label>
+                  )}
+                </div>
+                <input
+                  id="config-password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={formData.password}
+                  onChange={(e) => handleChange('password', e.target.value)}
+                  disabled={hasPassword && !changePassword}
+                  placeholder={hasPassword ? 'Пароль установлен' : 'Установите пароль'}
+                  className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 transition-all disabled:bg-gray-100"
+                />
+                {hasPassword && !changePassword && (
+                  <p className="text-xs text-gray-500 mt-1">
+                    Пароль уже установлен. Чтобы изменить, отметьте чекбокс.
+                  </p>
+                )}
+              </div>
+            </div>
+          </FormCard>
+        )}
+        {/* ==================== 2. Безопасность и доступ ==================== */}
+        {activeTab === 'security' && (
+          <>
+            {/* Якорные ссылки: раздел длинный (8 карточек), навигация — нативная
+                (fragment deep links и Find-in-page работают), без JS-скролла. */}
+            <nav aria-label="Разделы безопасности" className="flex flex-wrap gap-2">
+              {SECURITY_SECTIONS.map((s) => (
+                <a
+                  key={s.id}
+                  href={`#${s.id}`}
+                  className="px-3 py-1.5 text-xs font-medium rounded-full bg-surface border border-gray-200 text-gray-700 hover:border-indigo-300 hover:text-indigo-700 dark:text-indigo-300 transition-colors"
+                >
+                  {s.label}
+                </a>
+              ))}
+            </nav>
 
-            <FormCard title="Сеть и модули">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <FormCard id="sec-hardening" title="Защита устройства и доступ">
+                <div className="space-y-2 divide-y divide-gray-100">
+                  <Toggle
+                    checked={formData.lockStatusBar}
+                    onChange={(v: boolean) => handleChange('lockStatusBar', v)}
+                    label="Блокировка статус-бара"
+                  />
+                  <Toggle
+                    checked={formData.usbStorage}
+                    onChange={(v: boolean) => handleChange('usbStorage', v)}
+                    label="Блокировка USB диска"
+                  />
+                  <Toggle
+                    checked={formData.disableScreenshots}
+                    onChange={(v: boolean) => handleChange('disableScreenshots', v)}
+                    label="Запретить скриншоты"
+                  />
+                  <Toggle
+                    checked={formData.blockUnlistedApps}
+                    onChange={(v: boolean) => handleChange('blockUnlistedApps', v)}
+                    label="Запретить запуск приложений вне списка"
+                    hint="Устройство будет возвращать на лаунчер при открытии приложения, которого нет в «Приложениях» конфигурации. Работает вне режима киоска (в киоске список уже ограничен). Использует accessibility-сервис MDM — он включается автоматически."
+                  />
+                  <div className="pt-3">
+                    <SelectField
+                      label="Требования к паролю"
+                      value={formData.passwordMode}
+                      onChange={(v: string) => handleChange('passwordMode', v)}
+                      hint="Политика экранного пароля устройства (Device Owner)."
+                      options={[
+                        { value: 'none', label: 'Нет' },
+                        { value: 'present', label: 'Пароль должен присутствовать' },
+                        { value: 'simple', label: 'Простой (6 символов+)' },
+                        { value: 'medium', label: 'Средний (8+, буквы и цифры)' },
+                        { value: 'strong', label: 'Сложный (8+, разный регистр, цифры, знаки)' },
+                      ]}
+                    />
+                  </div>
+                </div>
+              </FormCard>
+
+              <FormCard id="sec-password" title="Пароль и блокировка экрана">
+                <div className="space-y-4">
+                  <Toggle
+                    checked={formData.requireEncryption}
+                    onChange={(v: boolean) => handleChange('requireEncryption', v)}
+                    label="Требовать шифрование хранилища"
+                    hint="На Android 7+ хранилище уже зашифровано — требование проверяется, а не включается (статус приходит в отчёте устройства)."
+                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <InputField
+                      label="Мин. длина пароля/PIN"
+                      type="number"
+                      value={formData.passwordMinLength ?? ''}
+                      onChange={(v: string) =>
+                        handleChange('passwordMinLength', v.trim() === '' ? null : Math.max(1, parseInt(v) || 1))
+                      }
+                      placeholder="например, 6"
+                    />
+                    <InputField
+                      label="Срок действия пароля (дни)"
+                      type="number"
+                      value={formData.passwordExpirationDays ?? ''}
+                      onChange={(v: string) =>
+                        handleChange('passwordExpirationDays', v.trim() === '' ? null : Math.max(1, parseInt(v) || 1))
+                      }
+                      placeholder="например, 90"
+                    />
+                    <InputField
+                      label="Тайм-аут блокировки экрана (сек)"
+                      type="number"
+                      value={formData.keyguardTimeoutSecs ?? ''}
+                      onChange={(v: string) =>
+                        handleChange('keyguardTimeoutSecs', v.trim() === '' ? null : Math.max(1, parseInt(v) || 1))
+                      }
+                      placeholder="например, 300"
+                    />
+                  </div>
+                  <p className="text-xs text-gray-500">Пустое поле = требование не проверяется.</p>
+                </div>
+              </FormCard>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <FormCard id="sec-restrictions" title="Ограничения устройства (Android)" className="lg:col-span-2">
+                <p className="text-xs text-gray-500 mb-4">
+                  Политики устройства (<code>UserManager.DISALLOW_*</code>). Применяются клиентом
+                  на устройствах этой конфигурации. Значения вне каталога можно задать в режиме
+                  «Дополнительно» (сервер принимает корректный формат ключа).
+                </p>
+                <RestrictionSelector
+                  value={formData.restrictions}
+                  onChange={(csv) => handleChange('restrictions', csv)}
+                />
+              </FormCard>
+
+              <FormCard id="sec-vpn" title="VPN (always-on)">
+                <div className="space-y-3">
+                  <Toggle
+                    checked={formData.vpnEnabled}
+                    onChange={(v: boolean) => handleChange('vpnEnabled', v)}
+                    label="Настроить VPN (always-on)"
+                    controls={formData.vpnEnabled ? 'sec-vpn-body' : undefined}
+                  />
+                  {formData.vpnEnabled && (
+                    <div id="sec-vpn-body" className="space-y-3">
+                      <InputField
+                        label="Пакет VPN-приложения"
+                        value={formData.vpnPackage}
+                        onChange={(v: string) => handleChange('vpnPackage', v)}
+                        placeholder="например, kz.gamma.certexvpn"
+                        identifier
+                        hint="Пакет должен быть установлен на устройстве (можно добавить его в приложения конфигурации). Профиль VPN настраивает само приложение — панель не хранит ключи и пароли."
+                      />
+                      <Toggle
+                        checked={formData.vpnAlwaysOn}
+                        onChange={(v: boolean) => handleChange('vpnAlwaysOn', v)}
+                        label="Всегда держать VPN включённым"
+                      />
+                      <Toggle
+                        checked={formData.vpnLockdown}
+                        onChange={(v: boolean) => handleChange('vpnLockdown', v)}
+                        label="VPN lockdown (блокировать трафик без VPN)"
+                      />
+                      {formData.vpnLockdown && (
+                        <div role="note" className="bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 px-4 py-3 rounded-lg text-sm">
+                          <b>Внимание.</b> При включённом lockdown устройство без работающего VPN
+                          теряет связь с сервером — вернуть управление можно только физическим
+                          доступом. Применяйте осознанно.
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </FormCard>
+
+              <FormCard id="sec-certificates" title="Доверенные CA-сертификаты">
+                <CertificateSelector
+                  certificates={certificates}
+                  selectedIds={formData.certificateIds}
+                  onChange={(next) => handleChange('certificateIds', next)}
+                />
+              </FormCard>
+
+              <FormCard id="sec-wifi" title="Доступ к Wi-Fi">
+                <div className="space-y-5">
+                  <InputField
+                    label="WiFi SSID"
+                    value={formData.wifiSsid}
+                    onChange={(v: string) => handleChange('wifiSsid', v)}
+                    identifier
+                  />
+                  <InputField
+                    label="WiFi пароль"
+                    type="password"
+                    value={formData.wifiPassword}
+                    onChange={(v: string) => handleChange('wifiPassword', v)}
+                    secret
+                  />
+                  <SelectField
+                    label="Тип защиты WiFi"
+                    value={formData.wifiSecurity}
+                    onChange={(v: string) => handleChange('wifiSecurity', v)}
+                    options={[
+                      { value: 'NONE', label: 'NONE' },
+                      { value: 'WPA', label: 'WPA' },
+                      { value: 'WEP', label: 'WEP' },
+                      { value: 'EAP', label: 'EAP' },
+                    ]}
+                  />
+                  <Toggle
+                    checked={formData.showWifi}
+                    onChange={(v: boolean) => handleChange('showWifi', v)}
+                    label="Настройки Wi-Fi при ошибке подключения"
+                  />
+                </div>
+              </FormCard>
+
+              <FormCard id="sec-compliance" title="Соответствие политике">
+                <div className="space-y-3">
+                  <Toggle
+                    checked={formData.complianceEnabled}
+                    onChange={(v: boolean) => handleChange('complianceEnabled', v)}
+                    label="Оценивать соответствие устройств политике"
+                    controls={formData.complianceEnabled ? 'sec-compliance-body' : undefined}
+                    hint="Статус считается на существующих данных парка (версия Android, снимки подробной информации, время последней связи) — без изменений на клиенте."
+                  />
+                  {formData.complianceEnabled && (
+                    <div id="sec-compliance-body" className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <InputField
+                          label="Минимальная версия Android (API level)"
+                          type="number"
+                          value={formData.complianceMinApiLevel ?? ''}
+                          onChange={(v: string) =>
+                            handleChange('complianceMinApiLevel', v.trim() === '' ? null : Math.max(1, parseInt(v) || 1))
+                          }
+                          placeholder="например, 26"
+                        />
+                        <InputField
+                          label="Макс. время без связи (часы)"
+                          type="number"
+                          value={formData.complianceMaxStaleHours ?? ''}
+                          onChange={(v: string) =>
+                            handleChange('complianceMaxStaleHours', v.trim() === '' ? null : Math.max(1, parseInt(v) || 1))
+                          }
+                          placeholder="например, 48"
+                        />
+                        <InputField
+                          label="Мин. заряд батареи (%)"
+                          type="number"
+                          value={formData.complianceMinBatteryLevel ?? ''}
+                          onChange={(v: string) =>
+                            handleChange('complianceMinBatteryLevel', v.trim() === '' ? null : Math.max(1, parseInt(v) || 1))
+                          }
+                          placeholder="например, 20"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Toggle
+                          checked={formData.complianceRequireGps}
+                          onChange={(v: boolean) => handleChange('complianceRequireGps', v)}
+                          label="Требовать включённый GPS"
+                        />
+                        <Toggle
+                          checked={formData.complianceRequireWifi}
+                          onChange={(v: boolean) => handleChange('complianceRequireWifi', v)}
+                          label="Требовать включённый Wi-Fi"
+                        />
+                        <Toggle
+                          checked={formData.complianceForbidBluetooth}
+                          onChange={(v: boolean) => handleChange('complianceForbidBluetooth', v)}
+                          label="Запрещать включённый Bluetooth"
+                        />
+                        <Toggle
+                          checked={formData.complianceForbidUsbStorage}
+                          onChange={(v: boolean) => handleChange('complianceForbidUsbStorage', v)}
+                          label="Запрещать USB-накопители"
+                        />
+                      </div>
+                      <p className="text-xs text-gray-500">
+                        Пустое числовое поле = требование не проверяется. Устройства получат статус
+                        Соответствует / Нарушение / Неизвестно; при изменении оценки пересчитываются сразу.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </FormCard>
+
+              <FormCard
+                id="sec-server"
+                title="Смена сервера и развёртывание"
+                className="lg:col-span-2"
+              >
+                <div className="space-y-5 max-w-2xl">
+                  <InputField
+                    label="URL нового сервера"
+                    value={formData.newServerUrl}
+                    onChange={(v: string) => handleChange('newServerUrl', v)}
+                    placeholder="https://"
+                    identifier
+                    hint="Оставьте пустым, чтобы устройство осталось на текущем сервере."
+                  />
+                  {formData.newServerUrl.trim() !== '' && (
+                    <div role="note" className="bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 px-4 py-3 rounded-lg text-sm">
+                      <b>Внимание.</b> Смена адреса сервера уводит устройство с текущего контура: если
+                      новый сервер недоступен или не знает это устройство, управление будет потеряно —
+                      вернуть его можно только физическим доступом. Убедитесь, что новый сервер
+                      подготовлен.
+                    </div>
+                  )}
+                  <Toggle
+                    checked={formData.configureViaMobile}
+                    onChange={(v: boolean) => handleChange('configureViaMobile', v)}
+                    label="Настраивать через мобильную сеть"
+                  />
+                  <InputField
+                    label="Другие записи QR-кода"
+                    value={formData.qrCodeKey}
+                    onChange={(v: string) => handleChange('qrCodeKey', v)}
+                    identifier
+                    hint="Дополнительные поля (key=value через запятую), добавляемые в QR-код развёртывания."
+                  />
+                </div>
+              </FormCard>
+            </div>
+          </>
+        )}
+        {/* ==================== 3. Сеть и связь ==================== */}
+        {activeTab === 'network' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <FormCard title="Модули связи">
               <div className="space-y-5">
                 <SelectField
                   label="Отслеживание местоположения"
@@ -769,152 +1160,419 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   ]}
                 />
                 <div className="grid grid-cols-3 gap-4">
-                  <SelectField label="Bluetooth" value={formData.bluetooth} onChange={(v: string) => handleChange('bluetooth', v)} options={[{ value: 'any', label: 'Любой' }, { value: 'off', label: 'Выкл' }, { value: 'on', label: 'Вкл' }]} />
-                  <SelectField label="Wi-Fi" value={formData.wifi} onChange={(v: string) => handleChange('wifi', v)} options={[{ value: 'any', label: 'Любой' }, { value: 'off', label: 'Выкл' }, { value: 'on', label: 'Вкл' }]} />
-                  <SelectField label="Моб. данные" value={formData.mobileData} onChange={(v: string) => handleChange('mobileData', v)} options={[{ value: 'any', label: 'Любой' }, { value: 'off', label: 'Выкл' }, { value: 'on', label: 'Вкл' }]} />
-                  <SelectField label="GPS" value={formData.gps} onChange={(v: string) => handleChange('gps', v)} options={[{ value: 'any', label: 'Любой' }, { value: 'off', label: 'Выкл' }, { value: 'on', label: 'Вкл' }]} />
+                  <SelectField
+                    label="Bluetooth"
+                    value={formData.bluetooth}
+                    onChange={(v: string) => handleChange('bluetooth', v)}
+                    options={[
+                      { value: 'any', label: 'Любой' },
+                      { value: 'off', label: 'Выкл' },
+                      { value: 'on', label: 'Вкл' },
+                    ]}
+                  />
+                  <SelectField
+                    label="Wi-Fi"
+                    value={formData.wifi}
+                    onChange={(v: string) => handleChange('wifi', v)}
+                    options={[
+                      { value: 'any', label: 'Любой' },
+                      { value: 'off', label: 'Выкл' },
+                      { value: 'on', label: 'Вкл' },
+                    ]}
+                  />
+                  <SelectField
+                    label="Моб. данные"
+                    value={formData.mobileData}
+                    onChange={(v: string) => handleChange('mobileData', v)}
+                    options={[
+                      { value: 'any', label: 'Любой' },
+                      { value: 'off', label: 'Выкл' },
+                      { value: 'on', label: 'Вкл' },
+                    ]}
+                  />
+                  <SelectField
+                    label="GPS"
+                    value={formData.gps}
+                    onChange={(v: string) => handleChange('gps', v)}
+                    options={[
+                      { value: 'any', label: 'Любой' },
+                      { value: 'off', label: 'Выкл' },
+                      { value: 'on', label: 'Вкл' },
+                    ]}
+                  />
                 </div>
-                <Toggle checked={formData.showWifi} onChange={(v: boolean) => handleChange('showWifi', v)} label="Настройки Wi-Fi при ошибке подключения" />
+                <p className="text-xs text-gray-500">
+                  «Любой» — политика не применяется; «Вкл»/«Выкл» — состояние принудительно
+                  включается или выключается на устройстве.
+                </p>
               </div>
             </FormCard>
 
-            <FormCard title="Экран и звук">
+            <FormCard title="Мобильная сеть (APN)" className="lg:col-span-2">
               <div className="space-y-5">
-                <SelectField label="Управление яркостью" value={formData.brightnessMode} onChange={(v: string) => handleChange('brightnessMode', v)} options={[{ value: 'none', label: 'Нет' }, { value: 'manual', label: 'Значение' }, { value: 'auto', label: 'Авто' }]} />
-                {formData.brightnessMode === 'manual' && (
-                  <div className="bg-gray-50 p-3 rounded-lg">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Яркость: {formData.brightness}%</label>
-                    <input type="range" min="0" max="100" value={formData.brightness} onChange={(e) => handleChange('brightness', parseInt(e.target.value))} className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-600" />
-                  </div>
-                )}
-                <Toggle checked={formData.manageTimeout} onChange={(v: boolean) => handleChange('manageTimeout', v)} label="Управление таймаутом экрана" />
-                {formData.manageTimeout && <InputField label="Таймаут (с)" type="number" value={formData.timeout} onChange={(v: string) => handleChange('timeout', parseInt(v))} />}
-                <Toggle checked={formData.lockVolume} onChange={(v: boolean) => handleChange('lockVolume', v)} label="Блокировка громкости" />
-                <Toggle checked={formData.manageVolume} onChange={(v: boolean) => handleChange('manageVolume', v)} label="Управление громкостью" />
-                {formData.manageVolume && (
-                  <div className="bg-gray-50 p-3 rounded-lg">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Громкость: {formData.volume}%</label>
-                    <input type="range" min="0" max="100" value={formData.volume} onChange={(e) => handleChange('volume', parseInt(e.target.value))} className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-600" />
-                  </div>
-                )}
-              </div>
-            </FormCard>
+                <p
+                  role="note"
+                  className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200"
+                >
+                  Включение управляемой точки доступа может <b>оборвать мобильную связь</b> с устройством:
+                  при неверных параметрах оператора оно потеряет связь, и вернуть управление можно будет
+                  только физическим доступом. Сверьте параметры у оператора перед включением.
+                </p>
 
-            <FormCard title="Обновления и время">
-              <div className="space-y-5">
-                <SelectField
-                  label="Управление временной зоной"
-                  value={formData.timeZoneMode}
-                  onChange={(v: string) => {
-                    handleChange('timeZoneMode', v);
-                    if (v === 'auto') handleChange('timeZone', 'auto');
-                    else if (v === 'none') handleChange('timeZone', '');
-                  }}
-                  options={[
-                    { value: 'none', label: 'Не управлять' },
-                    { value: 'auto', label: 'Автоматически' },
-                    { value: 'manual', label: 'Вручную' },
-                  ]}
+                <Toggle
+                  checked={formData.apnOverrideEnabled}
+                  onChange={(v: boolean) => handleChange('apnOverrideEnabled', v)}
+                  label="Применять APN из этой конфигурации (override APN)"
+                  hint="Действует только на устройствах с правами Device Owner (Android 9 / API 28+). Пароль APN передаётся по защищённому каналу и не попадает в журналы."
                 />
-                {formData.timeZoneMode === 'manual' && (
-                  <InputField label="Временная зона" value={formData.timeZone} onChange={(v: string) => handleChange('timeZone', v)} placeholder="Europe/Moscow" />
-                )}
-                <SelectField
-                  label="Обновление системы"
-                  value={formData.systemUpdateType}
-                  onChange={(v: string) => handleChange('systemUpdateType', parseInt(v))}
-                  options={[
-                    { value: '0', label: 'Любой' },
-                    { value: '1', label: 'Немедленно' },
-                    { value: '2', label: 'По расписанию' },
-                    { value: '3', label: 'По запросу' },
-                  ]}
-                />
-                {formData.systemUpdateType === 2 && (
-                  <div className="grid grid-cols-2 gap-4 bg-gray-50 p-3 rounded-lg">
-                    <InputField label="С" type="time" value={formData.systemUpdateFrom} onChange={(v: string) => handleChange('systemUpdateFrom', v)} />
-                    <InputField label="До" type="time" value={formData.systemUpdateTo} onChange={(v: string) => handleChange('systemUpdateTo', v)} />
-                  </div>
-                )}
-                <Toggle checked={formData.scheduleAppUpdate} onChange={(v: boolean) => handleChange('scheduleAppUpdate', v)} label="Обновление приложений по расписанию" />
-                {formData.scheduleAppUpdate && (
-                  <div className="grid grid-cols-2 gap-4 bg-gray-50 p-3 rounded-lg">
-                    <InputField label="С" type="time" value={formData.appUpdateFrom} onChange={(v: string) => handleChange('appUpdateFrom', v)} />
-                    <InputField label="До" type="time" value={formData.appUpdateTo} onChange={(v: string) => handleChange('appUpdateTo', v)} />
-                  </div>
-                )}
-              </div>
-            </FormCard>
 
-            <FormCard title="Приложения и Push">
-              <div className="space-y-5">
-                <SelectField
-                  label="Разрешения для других приложений"
-                  value={formData.appPermissions}
-                  onChange={(v: string) => handleChange('appPermissions', v)}
-                  options={[
-                    { value: 'auto_all', label: 'Авто: все разрешения' },
-                    { value: 'auto_ask_location', label: 'Авто: все, запрашивать локацию' },
-                    { value: 'auto_deny_location', label: 'Авто: все, отклонять локацию' },
-                    { value: 'ask_user', label: 'Спрашивать пользователя' },
-                  ]}
-                />
-                <SelectField
-                  label="Push-уведомления"
-                  value={formData.pushOptions}
-                  onChange={(v: string) => handleChange('pushOptions', v)}
-                  options={[
-                    { value: 'mqttAlarm', label: 'MQTT (доставка в спящем режиме)' },
-                    { value: 'polling', label: 'Опрос URL по HTTP' },
-                  ]}
-                />
-                <SelectField
-                  label="Время Keep-Alive"
-                  value={formData.keepaliveTime}
-                  onChange={(v: string) => handleChange('keepaliveTime', parseInt(v))}
-                  options={[
-                    { value: '60', label: '1 минута' },
-                    { value: '120', label: '2 минуты' },
-                    { value: '180', label: '3 минуты' },
-                    { value: '300', label: '5 минут' },
-                    { value: '600', label: '10 минут' },
-                    { value: '900', label: '15 минут' },
-                  ]}
-                />
-                <Toggle checked={formData.runDefaultLauncher} onChange={(v: boolean) => handleChange('runDefaultLauncher', v)} label="Запускать с другим лаунчером" />
-                <Toggle checked={formData.autostartForeground} onChange={(v: boolean) => handleChange('autostartForeground', v)} label="Показывать приложения после автозапуска" />
+                {formData.apnSettings.map((apn, index) => (
+                  <fieldset key={index} className="rounded-lg border border-gray-200 bg-gray-50 p-4">
+                    <legend className="px-2 text-sm font-semibold text-gray-800">
+                      Точка доступа {index + 1}
+                      {apn.entryName ? `: ${apn.entryName}` : ''}
+                    </legend>
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <InputField
+                          label="Имя точки доступа"
+                          value={apn.entryName ?? ''}
+                          onChange={(v: string) => updateApn(index, { entryName: v })}
+                          placeholder="MTS Internet"
+                          maxLength={255}
+                          identifier
+                        />
+                        <InputField
+                          label="APN"
+                          value={apn.apn ?? ''}
+                          onChange={(v: string) => updateApn(index, { apn: v })}
+                          placeholder="internet.mts.ru"
+                          maxLength={255}
+                          identifier
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+                        <InputField
+                          label="MCC"
+                          value={apn.mcc ?? ''}
+                          onChange={(v: string) => updateApn(index, { mcc: v })}
+                          placeholder="401"
+                          inputMode="numeric"
+                          maxLength={3}
+                          pattern="\d{2,3}"
+                        />
+                        <InputField
+                          label="MNC"
+                          value={apn.mnc ?? ''}
+                          onChange={(v: string) => updateApn(index, { mnc: v })}
+                          placeholder="01"
+                          inputMode="numeric"
+                          maxLength={3}
+                          pattern="\d{2,3}"
+                        />
+                        <SelectField
+                          label="Авторизация"
+                          value={apn.authType ?? 0}
+                          onChange={(v: string) => updateApn(index, { authType: parseInt(v, 10) })}
+                          options={APN_AUTH_OPTIONS}
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <InputField
+                          label="Имя пользователя"
+                          value={apn.user ?? ''}
+                          onChange={(v: string) => updateApn(index, { user: v })}
+                          maxLength={255}
+                          identifier
+                        />
+                        <InputField
+                          label="Пароль"
+                          type="password"
+                          value={apn.password ?? ''}
+                          onChange={(v: string) => updateApn(index, { password: v })}
+                          maxLength={255}
+                          secret
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+                        <InputField
+                          label="Прокси"
+                          value={apn.proxyHost ?? ''}
+                          onChange={(v: string) => updateApn(index, { proxyHost: v })}
+                          placeholder="proxy.example.com"
+                          maxLength={255}
+                          identifier
+                        />
+                        <InputField
+                          label="Порт прокси"
+                          type="number"
+                          value={apn.proxyPort ?? ''}
+                          onChange={(v: string) => updateApn(index, { proxyPort: v === '' ? null : parseInt(v, 10) })}
+                          inputMode="numeric"
+                          min={1}
+                          max={65535}
+                        />
+                        <InputField
+                          label="MMSC"
+                          value={apn.mmsc ?? ''}
+                          onChange={(v: string) => updateApn(index, { mmsc: v })}
+                          placeholder="http://mmsc.example.com"
+                          maxLength={512}
+                          identifier
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+                        <InputField
+                          label="MMS-прокси"
+                          value={apn.mmsProxyHost ?? ''}
+                          onChange={(v: string) => updateApn(index, { mmsProxyHost: v })}
+                          maxLength={255}
+                          identifier
+                        />
+                        <InputField
+                          label="Порт MMS-прокси"
+                          type="number"
+                          value={apn.mmsProxyPort ?? ''}
+                          onChange={(v: string) => updateApn(index, { mmsProxyPort: v === '' ? null : parseInt(v, 10) })}
+                          inputMode="numeric"
+                          min={1}
+                          max={65535}
+                        />
+                        <InputField
+                          label="MTU (IPv4)"
+                          type="number"
+                          value={apn.mtuV4 ?? ''}
+                          onChange={(v: string) => updateApn(index, { mtuV4: v === '' ? null : parseInt(v, 10) })}
+                          inputMode="numeric"
+                          min={1}
+                          max={65535}
+                          hint="Применяется на Android 13+ (API 33); на более старых версиях игнорируется."
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+                        <SelectField
+                          label="Протокол"
+                          value={apn.protocol ?? 0}
+                          onChange={(v: string) => updateApn(index, { protocol: parseInt(v, 10) })}
+                          options={APN_PROTOCOL_OPTIONS}
+                        />
+                        <SelectField
+                          label="Протокол в роуминге"
+                          value={apn.roamingProtocol ?? 0}
+                          onChange={(v: string) => updateApn(index, { roamingProtocol: parseInt(v, 10) })}
+                          options={APN_PROTOCOL_OPTIONS}
+                        />
+                        <InputField
+                          label="MTU (IPv6)"
+                          type="number"
+                          value={apn.mtuV6 ?? ''}
+                          onChange={(v: string) => updateApn(index, { mtuV6: v === '' ? null : parseInt(v, 10) })}
+                          inputMode="numeric"
+                          min={1}
+                          max={65535}
+                          hint="Применяется на Android 13+ (API 33)."
+                        />
+                      </div>
+                      <fieldset className="rounded-lg border border-gray-200 bg-surface p-3">
+                        <legend className="px-2 text-xs font-semibold text-gray-700">Типы APN</legend>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          {APN_TYPE_FLAGS.map((flag) => (
+                            <label
+                              key={flag.bit}
+                              className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer"
+                            >
+                              <input
+                                type="checkbox"
+                                className="rounded border-gray-300 text-indigo-600 dark:text-indigo-300 focus:ring-indigo-500"
+                                checked={((apn.apnTypes ?? 0) & flag.bit) !== 0}
+                                onChange={(e) => toggleApnType(index, flag.bit, e.target.checked)}
+                              />
+                              <span>{flag.label}</span>
+                            </label>
+                          ))}
+                        </div>
+                        <p className="mt-2 text-xs text-gray-500">
+                          Если не выбран ни один тип, будет использован <b>default (данные)</b>.
+                        </p>
+                      </fieldset>
+                      <Toggle
+                        checked={apn.carrierEnabled ?? true}
+                        onChange={(v: boolean) => updateApn(index, { carrierEnabled: v })}
+                        label="Носитель включён (carrierEnabled)"
+                      />
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => removeApn(index)}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-500/10 hover:bg-red-100 dark:bg-red-500/15 rounded-lg transition-colors"
+                        >
+                          <Trash2 size={16} />
+                          Удалить точку доступа
+                        </button>
+                      </div>
+                    </div>
+                  </fieldset>
+                ))}
+                {formData.apnSettings.length === 0 && (
+                  <p className="text-sm text-gray-500">Точки доступа не заданы.</p>
+                )}
+
+                <button
+                  type="button"
+                  onClick={addApn}
+                  disabled={formData.apnSettings.length >= MAX_APN_ENTRIES}
+                  className="px-4 py-2 text-sm font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-500/10 hover:bg-indigo-100 dark:bg-indigo-500/15 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Добавить точку доступа
+                </button>
               </div>
             </FormCard>
           </div>
         )}
-
-        {/* ==================== TAB 1: Настройки дизайна ==================== */}
-        {activeTab === 1 && (
+        {/* ==================== 4. Киоск и оформление ==================== */}
+        {activeTab === 'kiosk' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <FormCard title="Основные цвета">
-              <div className="space-y-5">
-                <Toggle checked={formData.useDefaultDesign} onChange={(v: boolean) => handleChange('useDefaultDesign', v)} label="Использовать дизайн по умолчанию" />
-                {!formData.useDefaultDesign && (
-                  <>
-                    <div className="flex items-center space-x-4">
-                      <input type="color" value={formData.backgroundColor} onChange={(e) => handleChange('backgroundColor', e.target.value)} className="w-12 h-12 border-0 cursor-pointer rounded-md shadow-sm" />
-                      <InputField label="Цвет фона" value={formData.backgroundColor} onChange={(v: string) => handleChange('backgroundColor', v)} />
+            <FormCard title="Режим киоска">
+              <div className="space-y-2 divide-y divide-gray-100">
+                <Toggle
+                  checked={formData.kioskMode}
+                  onChange={(v: boolean) => handleChange('kioskMode', v)}
+                  label="Режим киоска"
+                  controls={formData.kioskMode ? 'kiosk-body' : undefined}
+                />
+                {formData.kioskMode && (
+                  <div id="kiosk-body" className="space-y-2">
+                    <div className="pt-3">
+                      <label htmlFor="kiosk-main-app" className="block text-sm font-medium text-gray-700 mb-1">
+                        Основное приложение (запускается в киоске) *
+                      </label>
+                      <select
+                        id="kiosk-main-app"
+                        value={
+                          appOptions.some(o => o.pkg === formData.mainApp)
+                            ? formData.mainApp
+                            : (formData.mainApp ? '__custom__' : '')
+                        }
+                        onChange={(e) => handleChange('mainApp', e.target.value === '__custom__' ? '' : e.target.value)}
+                        disabled={applicationsLoading && appOptions.length === 0}
+                        className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
+                      >
+                        <option value="">
+                          {applicationsLoading && appOptions.length === 0
+                            ? 'Загрузка приложений…'
+                            : '— не выбрано —'}
+                        </option>
+                        <option value={MDM_LAUNCHER_PKG}>
+                          Сам лаунчер MDM ({MDM_LAUNCHER_PKG})
+                        </option>
+                        {appOptions.map(o => (
+                          <option key={o.id ?? o.pkg} value={o.pkg}>
+                            {o.name} ({o.pkg})
+                          </option>
+                        ))}
+                        {formData.mainApp && !appOptions.some(o => o.pkg === formData.mainApp) && (
+                          <option value="__custom__">{formData.mainApp} (нет в каталоге)</option>
+                        )}
+                      </select>
+                      <input
+                        type="text"
+                        aria-label="Пакет основного приложения"
+                        value={formData.mainApp}
+                        onChange={(e) => handleChange('mainApp', e.target.value)}
+                        placeholder={MDM_LAUNCHER_PKG}
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        className={`mt-2 block w-full rounded-lg shadow-sm sm:text-sm border px-4 py-2.5 ${
+                          formData.mainApp && !PACKAGE_ID_RE.test(formData.mainApp.trim())
+                            ? 'border-red-400 focus:border-red-500 focus:ring-red-500'
+                            : 'border-gray-300 focus:border-indigo-500 focus:ring-indigo-500'
+                        }`}
+                      />
+                      <p className="text-xs text-gray-500 mt-1">
+                        Пакет приложения, которое устройство запускает в режиме киоска (main_app).
+                        Без него киоск на устройстве не включится. Для киоска на самом лаунчере выберите «Сам лаунчер MDM».
+                      </p>
+                      {formData.kioskMode && !formData.mainApp.trim() && (
+                        <p className="text-xs text-red-600 dark:text-red-300 mt-1">
+                          Укажите основное приложение — иначе режим киоска не запустится на устройстве.
+                        </p>
+                      )}
                     </div>
-                    <div className="flex items-center space-x-4">
-                      <input type="color" value={formData.textColor} onChange={(e) => handleChange('textColor', e.target.value)} className="w-12 h-12 border-0 cursor-pointer rounded-md shadow-sm" />
-                      <InputField label="Цвет текста" value={formData.textColor} onChange={(v: string) => handleChange('textColor', v)} />
-                    </div>
-                  </>
+                    <Toggle checked={formData.kioskHome} onChange={(v: boolean) => handleChange('kioskHome', v)} label="Разрешить кнопку Home" />
+                    <Toggle checked={formData.kioskRecents} onChange={(v: boolean) => handleChange('kioskRecents', v)} label="Разрешить кнопку Recents" />
+                    <Toggle checked={formData.kioskNotifications} onChange={(v: boolean) => handleChange('kioskNotifications', v)} label="Разрешить уведомления" />
+                    <Toggle checked={formData.kioskSystemInfo} onChange={(v: boolean) => handleChange('kioskSystemInfo', v)} label="Разрешить инфо в статус-баре" />
+                    <Toggle checked={formData.kioskKeyguard} onChange={(v: boolean) => handleChange('kioskKeyguard', v)} label="Разрешить блокировку экрана" />
+                    <Toggle checked={formData.kioskLockButtons} onChange={(v: boolean) => handleChange('kioskLockButtons', v)} label="Блокировка кнопки питания" />
+                    <Toggle checked={formData.kioskExit} onChange={(v: boolean) => handleChange('kioskExit', v)} label="Кнопка выхода из киоска" />
+                  </div>
                 )}
               </div>
             </FormCard>
-
-            <FormCard title="Обои и интерфейс">
+            <FormCard title="Оформление">
               <div className="space-y-5">
+                <Toggle
+                  checked={formData.useDefaultDesign}
+                  onChange={(v: boolean) => handleChange('useDefaultDesign', v)}
+                  label="Использовать дизайн по умолчанию"
+                  controls={formData.useDefaultDesign ? undefined : 'design-body'}
+                />
+                {!formData.useDefaultDesign && (
+                  <div id="design-body" className="space-y-5">
+                    <div className="flex items-center space-x-4">
+                      <input
+                        type="color"
+                        aria-label="Цвет фона"
+                        value={formData.backgroundColor}
+                        onChange={(e) => handleChange('backgroundColor', e.target.value)}
+                        className="w-12 h-12 border-0 cursor-pointer rounded-md shadow-sm"
+                      />
+                      <InputField
+                        label="Цвет фона"
+                        value={formData.backgroundColor}
+                        onChange={(v: string) => handleChange('backgroundColor', v)}
+                        identifier
+                      />
+                    </div>
+                    <div className="flex items-center space-x-4">
+                      <input
+                        type="color"
+                        aria-label="Цвет текста"
+                        value={formData.textColor}
+                        onChange={(e) => handleChange('textColor', e.target.value)}
+                        className="w-12 h-12 border-0 cursor-pointer rounded-md shadow-sm"
+                      />
+                      <InputField
+                        label="Цвет текста"
+                        value={formData.textColor}
+                        onChange={(v: string) => handleChange('textColor', v)}
+                        identifier
+                      />
+                    </div>
+                  </div>
+                )}
+
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Фоновое изображение (рабочий стол)</label>
+                  <label htmlFor="bg-image-url" className="block text-sm font-medium text-gray-700 mb-1">
+                    Фоновое изображение (рабочий стол)
+                  </label>
                   <div className="flex items-center space-x-2">
-                    <input type="text" value={formData.backgroundImageUrl} onChange={(e) => handleChange('backgroundImageUrl', e.target.value)} placeholder="https://example.com/home.png" className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5" />
+                    <input
+                      id="bg-image-url"
+                      type="text"
+                      value={formData.backgroundImageUrl}
+                      onChange={(e) => handleChange('backgroundImageUrl', e.target.value)}
+                      placeholder="https://example.com/home.png"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
+                    />
                     <button
                       type="button"
                       onClick={() => {
@@ -936,11 +1594,23 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                     </button>
                   </div>
                 </div>
-
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Заставка (экран блокировки)</label>
+                  <label htmlFor="lock-image-url" className="block text-sm font-medium text-gray-700 mb-1">
+                    Заставка (экран блокировки)
+                  </label>
                   <div className="flex items-center space-x-2">
-                    <input type="text" value={formData.lockScreenImageUrl} onChange={(e) => handleChange('lockScreenImageUrl', e.target.value)} placeholder="https://example.com/lock.png" className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5" />
+                    <input
+                      id="lock-image-url"
+                      type="text"
+                      value={formData.lockScreenImageUrl}
+                      onChange={(e) => handleChange('lockScreenImageUrl', e.target.value)}
+                      placeholder="https://example.com/lock.png"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
+                    />
                     <button
                       type="button"
                       onClick={() => {
@@ -963,94 +1633,413 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   </div>
                 </div>
 
-                <SelectField label="Что менять на устройстве" value={formData.wallpaperChangeMode} onChange={(v: string) => handleChange('wallpaperChangeMode', v)} options={[
-                  { value: 'BOTH', label: 'Оба (рабочий стол и заставка)' },
-                  { value: 'HOME', label: 'Только рабочий стол' },
-                  { value: 'LOCK', label: 'Только заставка' },
-                  { value: 'NONE', label: 'Не менять' },
-                ]} />
-
-                <SelectField label="Размер иконок" value={formData.iconSize} onChange={(v: string) => handleChange('iconSize', v)} options={[
-                  { value: '100', label: 'Маленькие' },
-                  { value: '120', label: 'Средние (+20%)' },
-                  { value: '140', label: 'Большие (+40%)' },
-                ]} />
-                <SelectField label="Заголовок рабочего стола" value={formData.title} onChange={(v: string) => handleChange('title', v)} options={[
-                  { value: 'none', label: 'Нет' },
-                  { value: 'deviceId', label: 'ID устройства' },
-                  { value: 'description', label: 'Описание' },
-                  { value: 'CUSTOM', label: 'Шаблон' },
-                ]} />
-                <SelectField label="Ориентация" value={formData.orientation} onChange={(v: string) => handleChange('orientation', v)} options={[
-                  { value: 'UNSPECIFIED', label: 'Не фиксировать' },
-                  { value: 'PORTRAIT', label: 'Портретная' },
-                  { value: 'LANDSCAPE', label: 'Альбомная' },
-                ]} />
+                <SelectField
+                  label="Что менять на устройстве"
+                  value={formData.wallpaperChangeMode}
+                  onChange={(v: string) => handleChange('wallpaperChangeMode', v)}
+                  options={[
+                    { value: 'BOTH', label: 'Оба (рабочий стол и заставка)' },
+                    { value: 'HOME', label: 'Только рабочий стол' },
+                    { value: 'LOCK', label: 'Только заставка' },
+                    { value: 'NONE', label: 'Не менять' },
+                  ]}
+                />
+                <SelectField
+                  label="Размер иконок"
+                  value={formData.iconSize}
+                  onChange={(v: string) => handleChange('iconSize', v)}
+                  options={[
+                    { value: '100', label: 'Маленькие' },
+                    { value: '120', label: 'Средние (+20%)' },
+                    { value: '140', label: 'Большие (+40%)' },
+                  ]}
+                />
+                <SelectField
+                  label="Заголовок рабочего стола"
+                  value={formData.title}
+                  onChange={(v: string) => handleChange('title', v)}
+                  hint="Значение, которое клиент подставляет в заголовок (custom1–custom3 — поля профиля устройства)."
+                  options={withCurrentOption(TITLE_OPTIONS, formData.title)}
+                />
+                <SelectField
+                  label="Ориентация"
+                  value={formData.orientation}
+                  onChange={(v: string) => handleChange('orientation', v)}
+                  options={[
+                    { value: 'UNSPECIFIED', label: 'Не фиксировать' },
+                    { value: 'PORTRAIT', label: 'Портретная' },
+                    { value: 'LANDSCAPE', label: 'Альбомная' },
+                  ]}
+                />
               </div>
             </FormCard>
           </div>
         )}
+        {/* ==================== 5. Экран и обновления ==================== */}
+        {activeTab === 'device' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <FormCard title="Экран и звук">
+              <div className="space-y-5">
+                <SelectField
+                  label="Управление яркостью"
+                  value={formData.brightnessMode}
+                  onChange={(v: string) => handleChange('brightnessMode', v)}
+                  options={[
+                    { value: 'none', label: 'Нет' },
+                    { value: 'manual', label: 'Значение' },
+                    { value: 'auto', label: 'Авто' },
+                  ]}
+                />
+                {formData.brightnessMode === 'manual' && (
+                  <div className="bg-gray-50 p-3 rounded-lg">
+                    <label htmlFor="brightness-range" className="block text-sm font-medium text-gray-700 mb-2">
+                      Яркость: {formData.brightness}%
+                    </label>
+                    <input
+                      id="brightness-range"
+                      type="range"
+                      min="0"
+                      max="100"
+                      value={formData.brightness}
+                      onChange={(e) => handleChange('brightness', parseInt(e.target.value))}
+                      className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"
+                    />
+                  </div>
+                )}
+                <Toggle
+                  checked={formData.manageTimeout}
+                  onChange={(v: boolean) => handleChange('manageTimeout', v)}
+                  label="Управление таймаутом экрана"
+                  controls={formData.manageTimeout ? 'timeout-body' : undefined}
+                />
+                {formData.manageTimeout && (
+                  <div id="timeout-body">
+                    <InputField
+                      label="Таймаут (с)"
+                      type="number"
+                      value={formData.timeout}
+                      onChange={(v: string) => handleChange('timeout', parseInt(v))}
+                    />
+                  </div>
+                )}
+                <Toggle
+                  checked={formData.lockVolume}
+                  onChange={(v: boolean) => handleChange('lockVolume', v)}
+                  label="Блокировка громкости"
+                />
+                <Toggle
+                  checked={formData.manageVolume}
+                  onChange={(v: boolean) => handleChange('manageVolume', v)}
+                  label="Управление громкостью"
+                  controls={formData.manageVolume ? 'volume-body' : undefined}
+                />
+                {formData.manageVolume && (
+                  <div id="volume-body" className="bg-gray-50 p-3 rounded-lg">
+                    <label htmlFor="volume-range" className="block text-sm font-medium text-gray-700 mb-2">
+                      Громкость: {formData.volume}%
+                    </label>
+                    <input
+                      id="volume-range"
+                      type="range"
+                      min="0"
+                      max="100"
+                      value={formData.volume}
+                      onChange={(e) => handleChange('volume', parseInt(e.target.value))}
+                      className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"
+                    />
+                  </div>
+                )}
+              </div>
+            </FormCard>
+            <FormCard title="Обновления и время">
+              <div className="space-y-5">
+                <SelectField
+                  label="Управление временной зоной"
+                  value={formData.timeZoneMode}
+                  onChange={(v: string) => {
+                    handleChange('timeZoneMode', v);
+                    if (v === 'auto') handleChange('timeZone', 'auto');
+                    else if (v === 'none') handleChange('timeZone', '');
+                  }}
+                  options={[
+                    { value: 'none', label: 'Не управлять' },
+                    { value: 'auto', label: 'Автоматически' },
+                    { value: 'manual', label: 'Вручную' },
+                  ]}
+                />
+                {formData.timeZoneMode === 'manual' && (
+                  <InputField
+                    label="Временная зона"
+                    value={formData.timeZone}
+                    onChange={(v: string) => handleChange('timeZone', v)}
+                    placeholder="Europe/Moscow"
+                    identifier
+                  />
+                )}
+                <SelectField
+                  label="Обновление системы"
+                  value={formData.systemUpdateType}
+                  onChange={(v: string) => handleChange('systemUpdateType', parseInt(v))}
+                  options={[
+                    { value: '0', label: 'Любой' },
+                    { value: '1', label: 'Немедленно' },
+                    { value: '2', label: 'По расписанию' },
+                    { value: '3', label: 'По запросу' },
+                  ]}
+                />
+                {formData.systemUpdateType === 2 && (
+                  <div className="grid grid-cols-2 gap-4 bg-gray-50 p-3 rounded-lg">
+                    <InputField
+                      label="С"
+                      type="time"
+                      value={formData.systemUpdateFrom}
+                      onChange={(v: string) => handleChange('systemUpdateFrom', v)}
+                    />
+                    <InputField
+                      label="До"
+                      type="time"
+                      value={formData.systemUpdateTo}
+                      onChange={(v: string) => handleChange('systemUpdateTo', v)}
+                    />
+                  </div>
+                )}
+                <Toggle
+                  checked={formData.scheduleAppUpdate}
+                  onChange={(v: boolean) => handleChange('scheduleAppUpdate', v)}
+                  label="Обновление приложений по расписанию"
+                  controls={formData.scheduleAppUpdate ? 'app-update-body' : undefined}
+                />
+                {formData.scheduleAppUpdate && (
+                  <div id="app-update-body" className="grid grid-cols-2 gap-4 bg-gray-50 p-3 rounded-lg">
+                    <InputField
+                      label="С"
+                      type="time"
+                      value={formData.appUpdateFrom}
+                      onChange={(v: string) => handleChange('appUpdateFrom', v)}
+                    />
+                    <InputField
+                      label="До"
+                      type="time"
+                      value={formData.appUpdateTo}
+                      onChange={(v: string) => handleChange('appUpdateTo', v)}
+                    />
+                  </div>
+                )}
+                <Toggle
+                  checked={formData.runDefaultLauncher}
+                  onChange={(v: boolean) => handleChange('runDefaultLauncher', v)}
+                  label="Запускать с другим лаунчером"
+                />
+                <Toggle
+                  checked={formData.autostartForeground}
+                  onChange={(v: boolean) => handleChange('autostartForeground', v)}
+                  label="Показывать приложения после автозапуска"
+                />
+              </div>
+            </FormCard>
+          </div>
+        )}
+        {/* ==================== 6. Приложения и файлы ==================== */}
+        {activeTab === 'apps' && (
+          <div className="grid grid-cols-1 gap-6">
+            <FormCard title="Приложения конфигурации">
+              <div className="mb-6 flex gap-3">
+                <input
+                  type="search"
+                  placeholder="Поиск по названию или пакету..."
+                  aria-label="Поиск приложений"
+                  autoComplete="off"
+                  // Поиск пока не реализован (TODO), но Enter здесь НЕ должен
+                  // отправлять всю форму: гасим нативную отправку (гайд `forms` §7).
+                  onKeyDown={(e) => onEnterSubmit(e, () => undefined)}
+                  className="flex-1 rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    /* TODO: поиск */
+                  }}
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg px-6 py-2.5 font-medium transition-colors shadow-sm"
+                >
+                  Найти
+                </button>
+              </div>
 
-                 {/* ==================== TAB 2: Приложения ==================== */}
-        {activeTab === 2 && (
-          <FormCard title="Управление приложениями">
-            <div className="mb-6 flex gap-3">
-              <input type="text" placeholder="Поиск по названию или пакету..." className="flex-1 rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5" id="appSearch" />
-              <button onClick={() => { /* TODO: поиск */ }} className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg px-6 py-2.5 font-medium transition-colors shadow-sm">Найти</button>
-            </div>
+              {formData.applications.length === 0 ? (
+                <div className="px-6 py-10 text-center text-gray-500 border rounded-lg border-gray-200">
+                  Нет добавленных приложений
+                </div>
+              ) : (
+                <>
+                  {/* ================= ТАБЛИЦА ДЛЯ ПК (от md) ================= */}
+                  <div
+                    className="table-scroll hidden md:block rounded-lg border border-gray-200"
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Приложения конфигурации"
+                  >
+                    <table className="w-full table-fixed divide-y divide-gray-200">
+                      <thead className="bg-gray-50">
+                        <tr>
+                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[18%]">Приложение</th>
+                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[13%]">Действие</th>
+                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[10%]">Ярлык</th>
+                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[20%]">Версия</th>
+                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[9%]">Порядок</th>
+                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[9%]">Код кнопки</th>
+                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[7%]">Нижняя строка</th>
+                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[7%]">Долгое нажатие</th>
+                          <th className="px-2 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider w-[7%]"></th>
+                        </tr>
+                      </thead>
+                      <tbody className="bg-surface divide-y divide-gray-200">
+                        {formData.applications.map((app) => (
+                          <tr key={app.id} className="hover:bg-gray-50 transition-colors">
+                            <td className="px-2 py-4 text-sm font-medium text-gray-900 truncate" title={app.name}>
+                              {app.name}
+                            </td>
+                            <td className="px-2 py-4">
+                              <select
+                                aria-label={`Действие для ${app.name}`}
+                                value={app.remove ? 'remove' : 'install'}
+                                onChange={(e) => updateApplication(app.id, 'remove', e.target.value === 'remove')}
+                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface"
+                              >
+                                <option value="install">Установить</option>
+                                <option value="remove">Удалить</option>
+                              </select>
+                            </td>
+                            <td className="px-2 py-4">
+                              <select
+                                aria-label={`Ярлык для ${app.name}`}
+                                value={app.showIcon ? 'show' : 'hide'}
+                                onChange={(e) => updateApplication(app.id, 'showIcon', e.target.value === 'show')}
+                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface"
+                              >
+                                <option value="show">Да</option>
+                                <option value="hide">Нет</option>
+                              </select>
+                            </td>
+                            <td className="px-2 py-4">
+                              <select
+                                aria-label={`Версия для ${app.name}`}
+                                value={app.versionId ?? ''}
+                                onChange={(e) => updateApplication(app.id, 'versionId', e.target.value ? Number(e.target.value) : null)}
+                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface"
+                                title="Авто: последняя версия под архитектуру устройства"
+                              >
+                                <option value="">Авто</option>
+                                {(versionsMap[app.id] || []).map(v => (
+                                  <option key={v.id} value={v.id}>
+                                    {v.version || 'v?'} / {v.archType}{v.deprecated ? ' (устар.)' : ''}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="px-2 py-4">
+                              <input
+                                type="number"
+                                aria-label={`Порядок для ${app.name}`}
+                                value={app.sortOrder}
+                                onChange={(e) => updateApplication(app.id, 'sortOrder', parseInt(e.target.value) || 0)}
+                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 text-center"
+                              />
+                            </td>
+                            <td className="px-2 py-4">
+                              <input
+                                type="number"
+                                aria-label={`Код кнопки для ${app.name}`}
+                                value={app.keycode}
+                                onChange={(e) => updateApplication(app.id, 'keycode', parseInt(e.target.value) || 0)}
+                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 text-center"
+                              />
+                            </td>
+                            <td className="px-2 py-4">
+                              <select
+                                aria-label={`Нижняя строка для ${app.name}`}
+                                value={app.bottom ? 'true' : 'false'}
+                                onChange={(e) => updateApplication(app.id, 'bottom', e.target.value === 'true')}
+                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface text-center"
+                              >
+                                <option value="true">Да</option>
+                                <option value="false">Нет</option>
+                              </select>
+                            </td>
+                            <td className="px-2 py-4">
+                              <select
+                                aria-label={`Долгое нажатие для ${app.name}`}
+                                value={app.longtap ? 'true' : 'false'}
+                                onChange={(e) => updateApplication(app.id, 'longtap', e.target.value === 'true')}
+                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface text-center"
+                              >
+                                <option value="true">Да</option>
+                                <option value="false">Нет</option>
+                              </select>
+                            </td>
+                            <td className="px-2 py-4 text-center">
+                              <button
+                                type="button"
+                                onClick={() => removeApplication(app.id)}
+                                className="text-red-500 dark:text-red-400 hover:text-red-700 dark:text-red-300 transition-colors"
+                                title="Удалить"
+                                aria-label={`Удалить ${app.name} из конфигурации`}
+                              >
+                                <Trash2 className="w-4 h-4 mx-auto" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {/* ================= КАРТОЧКИ ДЛЯ МОБИЛЬНЫХ (до md) ================= */}
+                  <div className="block md:hidden space-y-4">
+                    {formData.applications.map((app) => (
+                      <div key={app.id} className="bg-surface border border-gray-200 rounded-lg p-4 space-y-3">
+                        <div className="flex justify-between items-start">
+                          <span className="font-medium text-gray-900 break-all">{app.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => removeApplication(app.id)}
+                            className="text-red-500 dark:text-red-400 hover:text-red-700 dark:text-red-300 flex-shrink-0 ml-2"
+                            aria-label={`Удалить ${app.name} из конфигурации`}
+                          >
+                            <Trash2 className="w-5 h-5" />
+                          </button>
+                        </div>
 
-            {formData.applications.length === 0 ? (
-              <div className="px-6 py-10 text-center text-gray-500 border rounded-lg border-gray-200">Нет добавленных приложений</div>
-            ) : (
-              <>
-                {/* ================= ТАБЛИЦА ДЛЯ ПК (от md) ================= */}
-                <div className="hidden md:block overflow-x-auto rounded-lg border border-gray-200">
-                  <table className="w-full table-fixed divide-y divide-gray-200">
-                    <thead className="bg-gray-50">
-                      <tr>
-                        <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[18%]">Приложение</th>
-                        <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[13%]">Действие</th>
-                        <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[10%]">Ярлык</th>
-                        <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[20%]">Версия</th>
-                        <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[9%]">Порядок</th>
-                        <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[9%]">Код кнопки</th>
-                        <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[7%]">Нижняя строка</th>
-                        <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[7%]">Долгое нажатие</th>
-                        <th className="px-2 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider w-[7%]"></th>
-                      </tr>
-                    </thead>
-                    <tbody className="bg-white divide-y divide-gray-200">
-                      {formData.applications.map((app) => (
-                        <tr key={app.id} className="hover:bg-gray-50 transition-colors">
-                          <td className="px-2 py-4 text-sm font-medium text-gray-900 truncate" title={app.name}>
-                            {app.name}
-                          </td>
-                          <td className="px-2 py-4">
+                        <div className="grid grid-cols-2 gap-3 text-sm">
+                          <div>
+                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-action-${app.id}`}>Действие</label>
                             <select
+                              id={`m-action-${app.id}`}
                               value={app.remove ? 'remove' : 'install'}
                               onChange={(e) => updateApplication(app.id, 'remove', e.target.value === 'remove')}
-                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-white"
+                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
                             >
                               <option value="install">Установить</option>
                               <option value="remove">Удалить</option>
                             </select>
-                          </td>
-                          <td className="px-2 py-4">
+                          </div>
+                          <div>
+                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-icon-${app.id}`}>Ярлык</label>
                             <select
+                              id={`m-icon-${app.id}`}
                               value={app.showIcon ? 'show' : 'hide'}
                               onChange={(e) => updateApplication(app.id, 'showIcon', e.target.value === 'show')}
-                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-white"
+                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
                             >
-                              <option value="show">Да</option>
-                              <option value="hide">Нет</option>
+                              <option value="show">Показывать</option>
+                              <option value="hide">Скрыть</option>
                             </select>
-                          </td>
-                          <td className="px-2 py-4">
+                          </div>
+                          <div className="col-span-2">
+                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-ver-${app.id}`}>Версия</label>
                             <select
+                              id={`m-ver-${app.id}`}
                               value={app.versionId ?? ''}
                               onChange={(e) => updateApplication(app.id, 'versionId', e.target.value ? Number(e.target.value) : null)}
-                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-white"
-                              title="Авто: последняя версия под архитектуру устройства"
+                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
                             >
                               <option value="">Авто</option>
                               {(versionsMap[app.id] || []).map(v => (
@@ -1059,213 +2048,349 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                 </option>
                               ))}
                             </select>
-                          </td>
-                          <td className="px-2 py-4">
-                            <input type="number" value={app.sortOrder} onChange={(e) => updateApplication(app.id, 'sortOrder', parseInt(e.target.value) || 0)} className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 text-center" />
-                          </td>
-                          <td className="px-2 py-4">
-                            <input type="number" value={app.keycode} onChange={(e) => updateApplication(app.id, 'keycode', parseInt(e.target.value) || 0)} className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 text-center" />
-                          </td>
-                          <td className="px-2 py-4">
-                            <select value={app.bottom ? 'true' : 'false'} onChange={(e) => updateApplication(app.id, 'bottom', e.target.value === 'true')} className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-white text-center">
+                          </div>
+                          <div>
+                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-order-${app.id}`}>Порядок</label>
+                            <input
+                              id={`m-order-${app.id}`}
+                              type="number"
+                              value={app.sortOrder}
+                              onChange={(e) => updateApplication(app.id, 'sortOrder', parseInt(e.target.value) || 0)}
+                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 text-center"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-key-${app.id}`}>Код кнопки</label>
+                            <input
+                              id={`m-key-${app.id}`}
+                              type="number"
+                              value={app.keycode}
+                              onChange={(e) => updateApplication(app.id, 'keycode', parseInt(e.target.value) || 0)}
+                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 text-center"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-bottom-${app.id}`}>Нижняя строка</label>
+                            <select
+                              id={`m-bottom-${app.id}`}
+                              value={app.bottom ? 'true' : 'false'}
+                              onChange={(e) => updateApplication(app.id, 'bottom', e.target.value === 'true')}
+                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
+                            >
                               <option value="true">Да</option>
                               <option value="false">Нет</option>
                             </select>
-                          </td>
-                          <td className="px-2 py-4">
-                            <select value={app.longtap ? 'true' : 'false'} onChange={(e) => updateApplication(app.id, 'longtap', e.target.value === 'true')} className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-white text-center">
+                          </div>
+                          <div>
+                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-long-${app.id}`}>Долгое нажатие</label>
+                            <select
+                              id={`m-long-${app.id}`}
+                              value={app.longtap ? 'true' : 'false'}
+                              onChange={(e) => updateApplication(app.id, 'longtap', e.target.value === 'true')}
+                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
+                            >
                               <option value="true">Да</option>
                               <option value="false">Нет</option>
                             </select>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </FormCard>
+
+            <FormCard title="Разрешения и Push">
+              <div className="space-y-5 max-w-2xl">
+                <SelectField
+                  label="Разрешения для других приложений"
+                  value={formData.appPermissions}
+                  onChange={(v: string) => handleChange('appPermissions', v)}
+                  options={[
+                    { value: 'auto_all', label: 'Авто: все разрешения' },
+                    { value: 'auto_ask_location', label: 'Авто: все, запрашивать локацию' },
+                    { value: 'auto_deny_location', label: 'Авто: все, отклонять локацию' },
+                    { value: 'ask_user', label: 'Спрашивать пользователя' },
+                  ]}
+                />
+                <SelectField
+                  label="Push-уведомления"
+                  value={formData.pushOptions}
+                  onChange={(v: string) => handleChange('pushOptions', v)}
+                  hint="MQTT доставляет команды в спящем режиме; HTTP-опрос работает без постоянного соединения."
+                  options={[
+                    { value: 'mqttAlarm', label: 'MQTT (доставка в спящем режиме)' },
+                    { value: 'polling', label: 'Опрос URL по HTTP' },
+                  ]}
+                />
+                <SelectField
+                  label="Время Keep-Alive"
+                  value={formData.keepaliveTime}
+                  onChange={(v: string) => handleChange('keepaliveTime', parseInt(v))}
+                  options={[
+                    { value: '60', label: '1 минута' },
+                    { value: '120', label: '2 минуты' },
+                    { value: '180', label: '3 минуты' },
+                    { value: '300', label: '5 минут' },
+                    { value: '600', label: '10 минут' },
+                    { value: '900', label: '15 минут' },
+                  ]}
+                />
+              </div>
+            </FormCard>
+            <FormCard title="Настройки приложений">
+              <p className="text-sm text-gray-500 mb-4">
+                Параметры, которые лаунчер и сторонние приложения читают на устройстве по ключу{' '}
+                <code className="mx-1 px-1.5 py-0.5 bg-gray-100 rounded text-xs">&lt;packageId&gt;.&lt;имя&gt;</code>.
+                Например, <code className="px-1.5 py-0.5 bg-gray-100 rounded text-xs">location_update_time</code>{' '}
+                включает сбор геолокации и задаёт интервал в секундах.
+              </p>
+
+              <div className="mb-6">
+                <button
+                  type="button"
+                  onClick={addAppSetting}
+                  className="bg-surface border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg px-6 py-2.5 font-medium transition-colors shadow-sm flex items-center space-x-2"
+                >
+                  <span>+</span><span>Добавить настройку</span>
+                </button>
+              </div>
+
+              <div
+                className="table-scroll rounded-lg border border-gray-200"
+                tabIndex={0}
+                role="region"
+                aria-label="Настройки приложений"
+              >
+                <table className="min-w-full divide-y divide-gray-200">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Настройка</th>
+                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Приложение (packageId)</th>
+                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Значение</th>
+                      <th className="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider w-32">Удалить</th>
+                    </tr>
+                  </thead>
+                  <tbody className="bg-surface divide-y divide-gray-200">
+                    {formData.applicationSettings.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="px-6 py-10 text-center text-gray-500">Нет добавленных настроек</td>
+                      </tr>
+                    ) : (
+                      formData.applicationSettings.map((setting, idx) => {
+                        const meta = appSettingMeta(setting.settingName);
+                        const isNumeric = setting.settingName === 'location_update_time'
+                          || setting.settingName === 'kiosk_restart_delay_ms';
+                        return (
+                          <tr key={idx} className="hover:bg-gray-50 transition-colors align-top">
+                            <td className="px-6 py-4 text-sm">
+                              <select
+                                aria-label="Настройка приложения"
+                                value={meta ? setting.settingName : '__custom__'}
+                                onChange={(e) => {
+                                  if (e.target.value === '__custom__') {
+                                    updateAppSetting(idx, 'settingName', '');
+                                    return;
+                                  }
+                                  const picked = KNOWN_APP_SETTINGS.find(k => k.name === e.target.value);
+                                  if (picked) {
+                                    updateAppSetting(idx, 'settingName', picked.name);
+                                    updateAppSetting(idx, 'settingValue', picked.defaultValue);
+                                  }
+                                }}
+                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
+                              >
+                                {KNOWN_APP_SETTINGS.map(k => (
+                                  <option key={k.name} value={k.name}>{k.label}</option>
+                                ))}
+                                <option value="__custom__">Другая (ввести имя)…</option>
+                              </select>
+                              {(!meta || setting.settingName === '') && (
+                                <input
+                                  type="text"
+                                  aria-label="Имя настройки"
+                                  value={setting.settingName}
+                                  onChange={(e) => updateAppSetting(idx, 'settingName', e.target.value.trim())}
+                                  placeholder="location_update_time"
+                                  autoComplete="off"
+                                  autoCorrect="off"
+                                  autoCapitalize="none"
+                                  spellCheck={false}
+                                  className="mt-2 w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-2 py-1.5 font-mono"
+                                />
+                              )}
+                              {meta && <p className="text-xs text-gray-400 mt-1">{meta.hint}</p>}
+                              {!meta && setting.settingName && (
+                                <p className="text-xs text-gray-400 mt-1 font-mono">{setting.settingName}</p>
+                              )}
+                            </td>
+                            <td className="px-6 py-4 text-sm">
+                              <input
+                                type="text"
+                                aria-label="Приложение (packageId) настройки"
+                                value={setting.packageId}
+                                onChange={(e) => updateAppSetting(idx, 'packageId', e.target.value.trim())}
+                                placeholder={MDM_LAUNCHER_PKG}
+                                autoComplete="off"
+                                autoCorrect="off"
+                                autoCapitalize="none"
+                                spellCheck={false}
+                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 font-mono"
+                              />
+                              {setting.packageId === MDM_LAUNCHER_PKG && (
+                                <p className="text-xs text-gray-400 mt-1">MDM-лаунчер (по умолчанию)</p>
+                              )}
+                            </td>
+                            <td className="px-6 py-4 text-sm">
+                              <input
+                                type={isNumeric ? 'number' : 'text'}
+                                min={isNumeric ? 0 : undefined}
+                                aria-label="Значение настройки"
+                                value={setting.settingValue}
+                                onChange={(e) => updateAppSetting(idx, 'settingValue', e.target.value)}
+                                placeholder="значение"
+                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5"
+                              />
+                              {isNumeric && (
+                                <p className="text-xs text-gray-400 mt-1">
+                                  {setting.settingName === 'location_update_time' ? 'секунды' : 'миллисекунды'}
+                                </p>
+                              )}
+                            </td>
+                            <td className="px-6 py-4 text-right">
+                              <button
+                                type="button"
+                                onClick={() => removeAppSetting(idx)}
+                                className="text-red-500 dark:text-red-400 hover:text-red-700 dark:text-red-300 font-medium text-sm"
+                              >
+                                Удалить
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </FormCard>
+            <FormCard title="Файлы на устройстве">
+              <div className="mb-6">
+                <button
+                  type="button"
+                  onClick={addFile}
+                  className="bg-surface border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg px-6 py-2.5 font-medium transition-colors shadow-sm flex items-center space-x-2"
+                >
+                  <span>+</span><span>Добавить файл</span>
+                </button>
+              </div>
+              <div
+                className="table-scroll rounded-lg border border-gray-200"
+                tabIndex={0}
+                role="region"
+                aria-label="Файлы на устройстве"
+              >
+                <table className="min-w-full divide-y divide-gray-200">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">URL / Файл</th>
+                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Путь на устройстве</th>
+                      <th className="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider">Удалить</th>
+                    </tr>
+                  </thead>
+                  <tbody className="bg-surface divide-y divide-gray-200">
+                    {formData.files.length === 0 ? (
+                      <tr>
+                        <td colSpan={3} className="px-6 py-10 text-center text-gray-500">Нет добавленных файлов</td>
+                      </tr>
+                    ) : (
+                      formData.files.map((file, idx) => (
+                        <tr key={idx} className="hover:bg-gray-50 transition-colors">
+                          <td className="px-6 py-4 align-top text-sm">
+                            <div className="flex flex-col gap-1">
+                              <input
+                                type="text"
+                                aria-label="URL файла"
+                                value={file.externalUrl}
+                                onChange={(e) => updateFile(idx, 'externalUrl', e.target.value)}
+                                placeholder="URL файла"
+                                autoComplete="off"
+                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-3 py-1.5"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const input = document.createElement('input');
+                                  input.type = 'file';
+                                  input.onchange = async (e) => {
+                                    const fileInput = (e.target as HTMLInputElement).files?.[0];
+                                    if (fileInput) await handleFileUpload(fileInput, idx);
+                                  };
+                                  input.click();
+                                }}
+                                className="text-indigo-600 dark:text-indigo-300 hover:text-indigo-800 dark:text-indigo-300 text-xs font-medium text-left"
+                              >
+                                Загрузить с компьютера
+                              </button>
+                            </div>
                           </td>
-                          <td className="px-2 py-4 text-center">
-                            <button onClick={() => removeApplication(app.id)} className="text-red-500 hover:text-red-700 transition-colors" title="Удалить">
-                              <Trash2 className="w-4 h-4 mx-auto" />
+                          <td className="px-6 py-4 align-top">
+                            <input
+                              type="text"
+                              aria-label="Путь на устройстве"
+                              value={file.devicePath}
+                              onChange={(e) => updateFile(idx, 'devicePath', e.target.value)}
+                              placeholder="/sdcard/..."
+                              autoComplete="off"
+                              autoCorrect="off"
+                              autoCapitalize="none"
+                              spellCheck={false}
+                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-3 py-1.5"
+                            />
+                          </td>
+                          <td className="px-6 py-4 align-top text-right">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!window.confirm('Вы уверены, что хотите удалить этот файл?')) return;
+                                if (file.externalUrl) {
+                                  try {
+                                    await apiClient.delete('/api/files/delete', { data: { url: file.externalUrl } });
+                                    toast.success('Файл удалён с сервера');
+                                  } catch {
+                                    toast.error('Ошибка удаления файла');
+                                  }
+                                }
+                                removeFile(idx);
+                              }}
+                              className="text-red-500 dark:text-red-400 hover:text-red-700 dark:text-red-300 font-medium transition-colors"
+                            >
+                              Убрать
                             </button>
                           </td>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* ================= КАРТОЧКИ ДЛЯ МОБИЛЬНЫХ (до md) ================= */}
-                <div className="block md:hidden space-y-4">
-                  {formData.applications.map((app) => (
-                    <div key={app.id} className="bg-white border border-gray-200 rounded-lg p-4 space-y-3">
-                      <div className="flex justify-between items-start">
-                        <span className="font-medium text-gray-900 break-all">{app.name}</span>
-                        <button onClick={() => removeApplication(app.id)} className="text-red-500 hover:text-red-700 flex-shrink-0 ml-2">
-                          <Trash2 className="w-5 h-5" />
-                        </button>
-                      </div>
-                      
-                      <div className="grid grid-cols-2 gap-3 text-sm">
-                        <div>
-                          <label className="text-xs text-gray-500 block mb-1">Действие</label>
-                          <select
-                            value={app.remove ? 'remove' : 'install'}
-                            onChange={(e) => updateApplication(app.id, 'remove', e.target.value === 'remove')}
-                            className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-white"
-                          >
-                            <option value="install">Установить</option>
-                            <option value="remove">Удалить</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="text-xs text-gray-500 block mb-1">Ярлык</label>
-                          <select
-                            value={app.showIcon ? 'show' : 'hide'}
-                            onChange={(e) => updateApplication(app.id, 'showIcon', e.target.value === 'show')}
-                            className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-white"
-                          >
-                            <option value="show">Показывать</option>
-                            <option value="hide">Скрыть</option>
-                          </select>
-                        </div>
-                        <div className="col-span-2">
-                          <label className="text-xs text-gray-500 block mb-1">Версия</label>
-                          <select
-                            value={app.versionId ?? ''}
-                            onChange={(e) => updateApplication(app.id, 'versionId', e.target.value ? Number(e.target.value) : null)}
-                            className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-white"
-                          >
-                            <option value="">Авто (последняя под arch)</option>
-                            {(versionsMap[app.id] || []).map(v => (
-                              <option key={v.id} value={v.id}>
-                                {v.version || 'v?'} / {v.archType}{v.deprecated ? ' (устар.)' : ''}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="text-xs text-gray-500 block mb-1">Порядок</label>
-                          <input type="number" value={app.sortOrder} onChange={(e) => updateApplication(app.id, 'sortOrder', parseInt(e.target.value) || 0)} className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5" />
-                        </div>
-                        <div>
-                          <label className="text-xs text-gray-500 block mb-1">Код кнопки</label>
-                          <input type="number" value={app.keycode} onChange={(e) => updateApplication(app.id, 'keycode', parseInt(e.target.value) || 0)} className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5" />
-                        </div>
-                        <div>
-                          <label className="text-xs text-gray-500 block mb-1">Нижняя строка</label>
-                          <select value={app.bottom ? 'true' : 'false'} onChange={(e) => updateApplication(app.id, 'bottom', e.target.value === 'true')} className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-white">
-                            <option value="true">Да</option>
-                            <option value="false">Нет</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="text-xs text-gray-500 block mb-1">Долгое нажатие</label>
-                          <select value={app.longtap ? 'true' : 'false'} onChange={(e) => updateApplication(app.id, 'longtap', e.target.value === 'true')} className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-white">
-                            <option value="true">Да</option>
-                            <option value="false">Нет</option>
-                          </select>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-          </FormCard>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </FormCard>
+          </div>
         )}
-
-        {/* ==================== TAB 3: Настройки MDM ==================== */}
-        {activeTab === 3 && (
-          <>
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <FormCard title="Режим киоска">
-                <div className="space-y-2 divide-y divide-gray-100">
-                  <Toggle checked={formData.kioskMode} onChange={(v: boolean) => handleChange('kioskMode', v)} label="Режим киоска" />
-                  {formData.kioskMode && (
-                    <>
-                      <div className="pt-3">
-                        <label className="block text-sm font-medium text-gray-700 mb-1">
-                          Основное приложение (запускается в киоске) *
-                        </label>
-                        <select
-                          value={appOptions.some(o => o.pkg === formData.mainApp)
-                            ? formData.mainApp
-                            : (formData.mainApp ? '__custom__' : '')}
-                          onChange={(e) => handleChange('mainApp', e.target.value === '__custom__' ? '' : e.target.value)}
-                          disabled={applicationsLoading && appOptions.length === 0}
-                          className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-white"
-                        >
-                          <option value="">
-                            {applicationsLoading && appOptions.length === 0
-                              ? 'Загрузка приложений…'
-                              : '— не выбрано —'}
-                          </option>
-                          <option value={MDM_LAUNCHER_PKG}>
-                            Сам лаунчер MDM ({MDM_LAUNCHER_PKG})
-                          </option>
-                          {appOptions.map(o => (
-                            <option key={o.id ?? o.pkg} value={o.pkg}>
-                              {o.name} ({o.pkg})
-                            </option>
-                          ))}
-                          {formData.mainApp && !appOptions.some(o => o.pkg === formData.mainApp) && (
-                            <option value="__custom__">{formData.mainApp} (нет в каталоге)</option>
-                          )}
-                        </select>
-                        <input
-                          type="text"
-                          value={formData.mainApp}
-                          onChange={(e) => handleChange('mainApp', e.target.value)}
-                          placeholder={MDM_LAUNCHER_PKG}
-                          className={`mt-2 block w-full rounded-lg shadow-sm sm:text-sm border px-4 py-2.5 ${
-                            formData.mainApp && !PACKAGE_ID_RE.test(formData.mainApp.trim())
-                              ? 'border-red-400 focus:border-red-500 focus:ring-red-500'
-                              : 'border-gray-300 focus:border-indigo-500 focus:ring-indigo-500'
-                          }`}
-                        />
-                        <p className="text-xs text-gray-500 mt-1">
-                          Пакет приложения, которое устройство запускает в режиме киоска (main_app).
-                          Без него киоск на устройстве не включится. Для киоска на самом лаунчере выберите «Сам лаунчер MDM».
-                        </p>
-                        {formData.kioskMode && !formData.mainApp.trim() && (
-                          <p className="text-xs text-red-600 mt-1">
-                            Укажите основное приложение — иначе режим киоска не запустится на устройстве.
-                          </p>
-                        )}
-                      </div>
-                      <Toggle checked={formData.kioskHome} onChange={(v: boolean) => handleChange('kioskHome', v)} label="Разрешить кнопку Home" />
-                      <Toggle checked={formData.kioskRecents} onChange={(v: boolean) => handleChange('kioskRecents', v)} label="Разрешить кнопку Recents" />
-                      <Toggle checked={formData.kioskNotifications} onChange={(v: boolean) => handleChange('kioskNotifications', v)} label="Разрешить уведомления" />
-                      <Toggle checked={formData.kioskSystemInfo} onChange={(v: boolean) => handleChange('kioskSystemInfo', v)} label="Разрешить инфо в статус-баре" />
-                      <Toggle checked={formData.kioskKeyguard} onChange={(v: boolean) => handleChange('kioskKeyguard', v)} label="Разрешить блокировку экрана" />
-                      <Toggle checked={formData.kioskLockButtons} onChange={(v: boolean) => handleChange('kioskLockButtons', v)} label="Блокировка кнопки питания" />
-                      <Toggle checked={formData.kioskExit} onChange={(v: boolean) => handleChange('kioskExit', v)} label="Кнопка выхода из киоска" />
-                    </>
-                  )}
-                </div>
-              </FormCard>
-
-              <FormCard title="Сеть и серверы">
-                <div className="space-y-5">
-                  <InputField label="WiFi SSID" value={formData.wifiSsid} onChange={(v: string) => handleChange('wifiSsid', v)} />
-                  <InputField label="WiFi пароль" type="password" value={formData.wifiPassword} onChange={(v: string) => handleChange('wifiPassword', v)} />
-                  <SelectField label="Тип защиты WiFi" value={formData.wifiSecurity} onChange={(v: string) => handleChange('wifiSecurity', v)} options={[
-                    { value: 'NONE', label: 'NONE' },
-                    { value: 'WPA', label: 'WPA' },
-                    { value: 'WEP', label: 'WEP' },
-                    { value: 'EAP', label: 'EAP' },
-                  ]} />
-                  <InputField label="Другие записи QR-кода" value={formData.qrCodeKey} onChange={(v: string) => handleChange('qrCodeKey', v)} />
-                  <Toggle checked={formData.configureViaMobile} onChange={(v: boolean) => handleChange('configureViaMobile', v)} label="Настраивать через мобильную сеть" />
-                  <InputField label="URL нового сервера" value={formData.newServerUrl} onChange={(v: string) => handleChange('newServerUrl', v)} placeholder="https://" />
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Ограничения</label>
-                    <textarea value={formData.restrictions} onChange={(e) => handleChange('restrictions', e.target.value)} rows={3} className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5" />
-                  </div>
-                </div>
-              </FormCard>
-            </div>
-
+        {/* ==================== 7. Данные и журналы ==================== */}
+        {activeTab === 'data' && (
+          <div className="grid grid-cols-1 gap-6">
             <FormCard title="Детальная информация">
-              <div className="space-y-5">
-                <Toggle checked={formData.detailedInfoEnabled} onChange={(v: boolean) => handleChange('detailedInfoEnabled', v)} label="Передавать детальную информацию" />
+              <div className="space-y-5 max-w-2xl">
+                <Toggle
+                  checked={formData.detailedInfoEnabled}
+                  onChange={(v: boolean) => handleChange('detailedInfoEnabled', v)}
+                  label="Передавать детальную информацию"
+                  controls={formData.detailedInfoEnabled ? 'detailed-info-body' : undefined}
+                />
                 {formData.detailedInfoEnabled && (
-                  <>
+                  <div id="detailed-info-body" className="space-y-5">
                     <SelectField
                       label="Интервал сбора данных"
                       value={String(formData.detailedInfoIntervalMins)}
@@ -1286,39 +2411,36 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                       value={formData.detailedInfoRetentionDays}
                       onChange={(v: string) => handleChange('detailedInfoRetentionDays', Math.max(1, parseInt(v) || 1))}
                       placeholder="7"
+                      hint="Данные старше указанного срока автоматически удаляются с сервера. Рекомендуется 7–30 дней."
                     />
-                    <p className="text-xs text-gray-500 -mt-2">
-                      Данные старше указанного срока автоматически удаляются с сервера.
-                      Рекомендуется 7–30 дней.
-                    </p>
                     <InputField
                       label="Хранение логов устройства (дни)"
                       type="number"
                       value={formData.logRetentionDays}
                       onChange={(v: string) => handleChange('logRetentionDays', Math.max(0, parseInt(v) || 0))}
                       placeholder="30"
+                      hint="Удалённые логи старше указанного срока удаляются с сервера автоматически (ночью). 0 — не удалять автоматически. По умолчанию 30 дней."
                     />
-                    <p className="text-xs text-gray-500 -mt-2">
-                      Удалённые логи старше указанного срока удаляются с сервера автоматически
-                      (ночью). <code className="font-mono">0</code> — не удалять автоматически.
-                      По умолчанию 30 дней.
-                    </p>
-                  </>
+                  </div>
                 )}
               </div>
             </FormCard>
-
             <FormCard title="Настройка логирования">
               <div className="mb-6">
                 <button
                   type="button"
                   onClick={openAddRule}
-                  className="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg px-6 py-2.5 font-medium transition-colors shadow-sm flex items-center space-x-2"
+                  className="bg-surface border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg px-6 py-2.5 font-medium transition-colors shadow-sm flex items-center space-x-2"
                 >
                   <span>+</span><span>Добавить правило</span>
                 </button>
               </div>
-              <div className="overflow-x-auto rounded-lg border border-gray-200">
+              <div
+                className="table-scroll rounded-lg border border-gray-200"
+                tabIndex={0}
+                role="region"
+                aria-label="Правила логирования"
+              >
                 <table className="min-w-full divide-y divide-gray-200">
                   <thead className="bg-gray-50">
                     <tr>
@@ -1330,7 +2452,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                       <th className="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider w-40">Действия</th>
                     </tr>
                   </thead>
-                  <tbody className="bg-white divide-y divide-gray-200">
+                  <tbody className="bg-surface divide-y divide-gray-200">
                     {formData.loggingRules.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="px-6 py-10 text-center text-gray-500">Нет добавленных правил</td>
@@ -1345,7 +2467,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                           <tr key={idx} className="hover:bg-gray-50 transition-colors">
                             <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{rule.name}</td>
                             <td className="px-6 py-4 whitespace-nowrap">
-                              <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${rule.active ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}>
+                              <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${rule.active ? 'bg-green-100 dark:bg-green-500/15 text-green-800 dark:text-green-300' : 'bg-gray-100 text-gray-600'}`}>
                                 {rule.active ? 'Да' : 'Нет'}
                               </span>
                             </td>
@@ -1355,8 +2477,20 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                               {appDisplay ? <code className="text-xs text-gray-700">{appDisplay}</code> : <span className="text-gray-400">Все приложения</span>}
                             </td>
                             <td className="px-6 py-4 whitespace-nowrap text-right text-sm space-x-3">
-                              <button type="button" onClick={() => openEditRule(idx)} className="text-indigo-600 hover:text-indigo-800 font-medium">Редактировать</button>
-                              <button type="button" onClick={() => removeRule(idx)} className="text-red-500 hover:text-red-700 font-medium">Удалить</button>
+                              <button
+                                type="button"
+                                onClick={() => openEditRule(idx)}
+                                className="text-indigo-600 dark:text-indigo-300 hover:text-indigo-800 dark:text-indigo-300 font-medium"
+                              >
+                                Редактировать
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeRule(idx)}
+                                className="text-red-500 dark:text-red-400 hover:text-red-700 dark:text-red-300 font-medium"
+                              >
+                                Удалить
+                              </button>
                             </td>
                           </tr>
                         );
@@ -1366,456 +2500,124 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                 </table>
               </div>
             </FormCard>
-
-            <FormCard title="Соответствие требованиям безопасности">
-              <div className="mb-4">
-                <Toggle
-                  checked={formData.complianceEnabled}
-                  onChange={(v: boolean) => handleChange('complianceEnabled', v)}
-                  label="Оценивать соответствие устройств политике"
-                />
-                <p className="text-xs text-gray-500 mt-1">
-                  Статус считается на существующих данных парка (версия Android, снимки
-                  подробной информации, время последней связи) — без изменений на клиенте.
-                  Устройства получат статус <b>Соответствует</b>, <b>Нарушение</b> или
-                  <b> Неизвестно</b> (данных ещё нет).
-                </p>
-              </div>
-
-              {formData.complianceEnabled && (
-                <>
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
-                    <InputField
-                      label="Минимальная версия Android (API level)"
-                      type="number"
-                      value={formData.complianceMinApiLevel ?? ''}
-                      onChange={(v: string) => handleChange('complianceMinApiLevel',
-                        v.trim() === '' ? null : Math.max(1, parseInt(v) || 1))}
-                      placeholder="например, 26"
-                    />
-                    <InputField
-                      label="Макс. время без связи (часы)"
-                      type="number"
-                      value={formData.complianceMaxStaleHours ?? ''}
-                      onChange={(v: string) => handleChange('complianceMaxStaleHours',
-                        v.trim() === '' ? null : Math.max(1, parseInt(v) || 1))}
-                      placeholder="например, 48"
-                    />
-                    <InputField
-                      label="Мин. заряд батареи (%)"
-                      type="number"
-                      value={formData.complianceMinBatteryLevel ?? ''}
-                      onChange={(v: string) => handleChange('complianceMinBatteryLevel',
-                        v.trim() === '' ? null : Math.max(1, parseInt(v) || 1))}
-                      placeholder="например, 20"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Toggle
-                      checked={formData.complianceRequireGps}
-                      onChange={(v: boolean) => handleChange('complianceRequireGps', v)}
-                      label="Требовать включённый GPS"
-                    />
-                    <Toggle
-                      checked={formData.complianceRequireWifi}
-                      onChange={(v: boolean) => handleChange('complianceRequireWifi', v)}
-                      label="Требовать включённый Wi-Fi"
-                    />
-                    <Toggle
-                      checked={formData.complianceForbidBluetooth}
-                      onChange={(v: boolean) => handleChange('complianceForbidBluetooth', v)}
-                      label="Запрещать включённый Bluetooth"
-                    />
-                    <Toggle
-                      checked={formData.complianceForbidUsbStorage}
-                      onChange={(v: boolean) => handleChange('complianceForbidUsbStorage', v)}
-                      label="Запрещать USB-накопители"
-                    />
-                  </div>
-                  <p className="text-xs text-gray-500 mt-4">
-                    Пустое числовое поле = требование не проверяется. Политика применяется
-                    к устройствам этой конфигурации; при изменении оценки пересчитываются сразу.
-                  </p>
-                </>
-              )}
-            </FormCard>
-
-            {/* ===== Безопасность (G9): шифрование, пароль, VPN ===== */}
-            <FormCard title="Безопасность устройства">
-              <div className="space-y-2 mb-4">
-                <Toggle
-                  checked={formData.requireEncryption}
-                  onChange={(v: boolean) => handleChange('requireEncryption', v)}
-                  label="Требовать шифрование хранилища"
-                />
-                <p className="text-xs text-gray-500">
-                  На современных устройствах (Android 7+) хранилище уже зашифровано — это
-                  требование <b>проверяется</b>, а не включается. Статус приходит в отчёте
-                  устройства и попадает в оценку соответствия.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
-                <InputField
-                  label="Мин. длина пароля/PIN"
-                  type="number"
-                  value={formData.passwordMinLength ?? ''}
-                  onChange={(v: string) => handleChange('passwordMinLength',
-                    v.trim() === '' ? null : Math.max(1, parseInt(v) || 1))}
-                  placeholder="например, 6"
-                />
-                <InputField
-                  label="Срок действия пароля (дни)"
-                  type="number"
-                  value={formData.passwordExpirationDays ?? ''}
-                  onChange={(v: string) => handleChange('passwordExpirationDays',
-                    v.trim() === '' ? null : Math.max(1, parseInt(v) || 1))}
-                  placeholder="например, 90"
-                />
-                <InputField
-                  label="Тайм-аут блокировки экрана (сек)"
-                  type="number"
-                  value={formData.keyguardTimeoutSecs ?? ''}
-                  onChange={(v: string) => handleChange('keyguardTimeoutSecs',
-                    v.trim() === '' ? null : Math.max(1, parseInt(v) || 1))}
-                  placeholder="например, 300"
-                />
-              </div>
-
-              <div className="border-t pt-4">
-                <Toggle
-                  checked={formData.vpnEnabled}
-                  onChange={(v: boolean) => handleChange('vpnEnabled', v)}
-                  label="Настроить VPN (always-on)"
-                />
-                {formData.vpnEnabled && (
-                  <div className="mt-3 space-y-3">
-                    <InputField
-                      label="Пакет VPN-приложения"
-                      value={formData.vpnPackage}
-                      onChange={(v: string) => handleChange('vpnPackage', v)}
-                      placeholder="например, kz.gamma.certexvpn"
-                    />
-                    <p className="text-xs text-gray-500 -mt-2">
-                      Пакет должен быть установлен на устройстве (можно добавить его в
-                      приложения конфигурации выше). Профиль VPN настраивает само приложение —
-                      панель не хранит ключи и пароли.
-                    </p>
-                    <Toggle
-                      checked={formData.vpnAlwaysOn}
-                      onChange={(v: boolean) => handleChange('vpnAlwaysOn', v)}
-                      label="Всегда держать VPN включённым"
-                    />
-                    <Toggle
-                      checked={formData.vpnLockdown}
-                      onChange={(v: boolean) => handleChange('vpnLockdown', v)}
-                      label="VPN lockdown (блокировать трафик без VPN)"
-                    />
-                    {formData.vpnLockdown && (
-                      <div className="bg-amber-50 border border-amber-200 text-amber-800 px-4 py-3 rounded-lg text-sm">
-                        <b>Внимание.</b> При включённом lockdown устройство без работающего VPN
-                        теряет связь с сервером — вернуть управление можно только физическим
-                        доступом. Применяйте осознанно (требуется подтверждение при сохранении).
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <CertificateSelector
-                certificates={certificates}
-                selectedIds={formData.certificateIds}
-                onChange={(next) => handleChange('certificateIds', next)}
-              />
-            </FormCard>
-          </>
+          </div>
         )}
-
-                {/* ==================== TAB 4: Настройки приложений ==================== */}
-        {activeTab === 4 && (
-          <FormCard title="Настройки приложений">
-            <p className="text-sm text-gray-500 mb-4">
-              Параметры, которые лаунчер и сторонние приложения читают на устройстве по ключу
-              <code className="mx-1 px-1.5 py-0.5 bg-gray-100 rounded text-xs">&lt;packageId&gt;.&lt;имя&gt;</code>.
-              Например, <code className="px-1.5 py-0.5 bg-gray-100 rounded text-xs">location_update_time</code>
-              {' '}включает сбор геолокации и задаёт интервал в секундах.
-            </p>
-
-            <div className="mb-6">
-              <button
-                type="button"
-                onClick={addAppSetting}
-                className="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg px-6 py-2.5 font-medium transition-colors shadow-sm flex items-center space-x-2"
-              >
-                <span>+</span><span>Добавить настройку</span>
-              </button>
-            </div>
-
-            <div className="overflow-x-auto rounded-lg border border-gray-200">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-gray-50">
-                  <tr>
-                    <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Настройка</th>
-                    <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Приложение (packageId)</th>
-                    <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Значение</th>
-                    <th className="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider w-32">Удалить</th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
-                  {formData.applicationSettings.length === 0 ? (
-                    <tr>
-                      <td colSpan={4} className="px-6 py-10 text-center text-gray-500">Нет добавленных настроек</td>
-                    </tr>
-                  ) : (
-                    formData.applicationSettings.map((setting, idx) => {
-                      const meta = appSettingMeta(setting.settingName);
-                      const isNumeric = setting.settingName === 'location_update_time'
-                        || setting.settingName === 'kiosk_restart_delay_ms';
-                      return (
-                        <tr key={idx} className="hover:bg-gray-50 transition-colors align-top">
-                          <td className="px-6 py-4 text-sm">
-                            <select
-                              value={meta ? setting.settingName : '__custom__'}
-                              onChange={(e) => {
-                                if (e.target.value === '__custom__') {
-                                  updateAppSetting(idx, 'settingName', '');
-                                  return;
-                                }
-                                const picked = KNOWN_APP_SETTINGS.find(k => k.name === e.target.value);
-                                if (picked) {
-                                  updateAppSetting(idx, 'settingName', picked.name);
-                                  updateAppSetting(idx, 'settingValue', picked.defaultValue);
-                                }
-                              }}
-                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-white"
-                            >
-                              {KNOWN_APP_SETTINGS.map(k => (
-                                <option key={k.name} value={k.name}>{k.label}</option>
-                              ))}
-                              <option value="__custom__">Другая (ввести имя)…</option>
-                            </select>
-                            {(!meta || setting.settingName === '') && (
-                              <input
-                                type="text"
-                                value={setting.settingName}
-                                onChange={(e) => updateAppSetting(idx, 'settingName', e.target.value.trim())}
-                                placeholder="location_update_time"
-                                className="mt-2 w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-2 py-1.5 font-mono"
-                              />
-                            )}
-                            {meta && <p className="text-xs text-gray-400 mt-1">{meta.hint}</p>}
-                            {!meta && setting.settingName && (
-                              <p className="text-xs text-gray-400 mt-1 font-mono">{setting.settingName}</p>
-                            )}
-                          </td>
-                          <td className="px-6 py-4 text-sm">
-                            <input
-                              type="text"
-                              value={setting.packageId}
-                              onChange={(e) => updateAppSetting(idx, 'packageId', e.target.value.trim())}
-                              placeholder={MDM_LAUNCHER_PKG}
-                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 font-mono"
-                            />
-                            {setting.packageId === MDM_LAUNCHER_PKG && (
-                              <p className="text-xs text-gray-400 mt-1">MDM-лаунчер (по умолчанию)</p>
-                            )}
-                          </td>
-                          <td className="px-6 py-4 text-sm">
-                            <input
-                              type={isNumeric ? 'number' : 'text'}
-                              min={isNumeric ? 0 : undefined}
-                              value={setting.settingValue}
-                              onChange={(e) => updateAppSetting(idx, 'settingValue', e.target.value)}
-                              placeholder="значение"
-                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5"
-                            />
-                            {isNumeric && (
-                              <p className="text-xs text-gray-400 mt-1">
-                                {setting.settingName === 'location_update_time' ? 'секунды' : 'миллисекунды'}
-                              </p>
-                            )}
-                          </td>
-                          <td className="px-6 py-4 text-right">
-                            <button
-                              type="button"
-                              onClick={() => removeAppSetting(idx)}
-                              className="text-red-500 hover:text-red-700 font-medium text-sm"
-                            >
-                              Удалить
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </FormCard>
-        )}
-
-{/* ==================== TAB 5: Файлы ==================== */}
-        {activeTab === 5 && (
-          <FormCard title="Файлы на устройстве">
-            <div className="mb-6">
-              <button onClick={addFile} className="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg px-6 py-2.5 font-medium transition-colors shadow-sm flex items-center space-x-2">
-                <span>+</span><span>Добавить файл</span>
-              </button>
-            </div>
-            <div className="overflow-x-auto rounded-lg border border-gray-200">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-gray-50">
-                  <tr>
-                    <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">URL / Файл</th>
-                    <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Путь на устройстве</th>
-                    <th className="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider">Удалить</th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
-                  {formData.files.length === 0 ? (
-                    <tr>
-                      <td colSpan={3} className="px-6 py-10 text-center text-gray-500">Нет добавленных файлов</td>
-                    </tr>
-                  ) : (
-                    formData.files.map((file, idx) => (
-                      <tr key={idx} className="hover:bg-gray-50 transition-colors">
-                        <td className="px-6 py-4 align-top text-sm">
-                          <div className="flex flex-col gap-1">
-                            <input
-                              type="text"
-                              value={file.externalUrl}
-                              onChange={(e) => updateFile(idx, 'externalUrl', e.target.value)}
-                              placeholder="URL файла"
-                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-3 py-1.5"
-                            />
-                            <button
-                              onClick={() => {
-                                const input = document.createElement('input');
-                                input.type = 'file';
-                                input.onchange = async (e) => {
-                                  const fileInput = (e.target as HTMLInputElement).files?.[0];
-                                  if (fileInput) await handleFileUpload(fileInput, idx);
-                                };
-                                input.click();
-                              }}
-                              className="text-indigo-600 hover:text-indigo-800 text-xs font-medium text-left"
-                            >
-                              Загрузить с компьютера
-                            </button>
-                          </div>
-                        </td>
-                        <td className="px-6 py-4 align-top">
-                          <input
-                            type="text"
-                            value={file.devicePath}
-                            onChange={(e) => updateFile(idx, 'devicePath', e.target.value)}
-                            placeholder="/sdcard/..."
-                            className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-3 py-1.5"
-                          />
-                        </td>
-                        <td className="px-6 py-4 align-top text-right">
-                          <button
-                            onClick={async () => {
-                              if (!window.confirm('Вы уверены, что хотите удалить этот файл?')) return;
-                              if (file.externalUrl) {
-                                try {
-                                  await apiClient.delete('/api/files/delete', { data: { url: file.externalUrl } });
-                                  toast.success('Файл удалён с сервера');
-                                } catch {
-                                  toast.error('Ошибка удаления файла');
-                                }
-                              }
-                              removeFile(idx);
-                            }}
-                            className="text-red-500 hover:text-red-700 font-medium transition-colors"
-                          >
-                            Убрать
-                          </button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </FormCard>
-        )}
-      </div>
-
-      <div className="fixed bottom-0 left-0 right-0 bg-white/80 backdrop-blur-xl border-t border-gray-200 py-4 z-50">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex justify-end space-x-4">
-          <button onClick={() => navigate('/configurations')} className="px-6 py-2.5 bg-white border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50 transition-colors shadow-sm">
-            Отмена
-          </button>
-          <button onClick={handleSubmit} className="px-8 py-2.5 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700 transition-colors shadow-sm">
-            {isEdit ? 'Сохранить изменения' : 'Создать конфигурацию'}
-          </button>
-        </div>
-      </div>
-
-      {/* Модалка правила логирования */}
-      {ruleModalOpen && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl shadow-xl p-6 w-full max-w-lg sm:max-w-xl">
-            <h3 className="text-lg font-semibold text-gray-800 mb-4">
-              {editingRuleIndex !== null ? 'Редактирование правила логирования' : 'Новое правило логирования'}
-            </h3>
-            <div className="space-y-4">
-              <InputField label="Наименование правила" value={ruleDraft.name}
-                onChange={(v: string) => setRuleDraft({ ...ruleDraft, name: v })} required />
-              <Toggle checked={ruleDraft.active}
-                onChange={(v: boolean) => setRuleDraft({ ...ruleDraft, active: v })} label="Активно" />
-              <SelectField label="Уровень" value={String(ruleDraft.logLevel)}
-                onChange={(v: string) => setRuleDraft({ ...ruleDraft, logLevel: parseInt(v) })}
-                options={LOG_LEVELS.map(l => ({ value: String(l.value), label: l.label }))} />
-              <InputField label="Фильтр (подстрока в сообщении)" value={ruleDraft.filter ?? ''}
-                onChange={(v: string) => setRuleDraft({ ...ruleDraft, filter: v })}
-                placeholder="Например: error, timeout" />
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Приложение (packageId)</label>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <select
-                    value={appOptions.some(o => o.pkg === ruleDraft.packageId) ? ruleDraft.packageId : ''}
-                    onChange={(e) => setRuleDraft({ ...ruleDraft, packageId: e.target.value || undefined })}
-                    className="w-full sm:flex-1 min-w-0 rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-white"
-                    disabled={applicationsLoading && appOptions.length === 0}
-                  >
-                    <option value="">
-                      {applicationsLoading && appOptions.length === 0
-                        ? 'Загрузка приложений…'
-                        : 'Все приложения'}
-                    </option>
-                    {appOptions.map(o => (
-                      <option key={o.id ?? o.pkg} value={o.pkg}>
-                        {o.name} ({o.pkg})
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    value={ruleDraft.packageId ?? ''}
-                    onChange={(e) => setRuleDraft({ ...ruleDraft, packageId: e.target.value || undefined })}
-                    placeholder="com.hmdm.launcher"
-                    className={`w-full sm:w-56 min-w-0 rounded-lg shadow-sm sm:text-sm border px-4 py-2.5 ${
-                      ruleDraft.packageId && !PACKAGE_ID_RE.test(ruleDraft.packageId)
-                        ? 'border-red-400 focus:border-red-500 focus:ring-red-500'
-                        : 'border-gray-300 focus:border-indigo-500 focus:ring-indigo-500'
-                    }`}
-                  />
-                </div>
-                {!applicationsLoading && appOptions.length === 0 && (
-                  <p className="text-xs text-amber-600 mt-1">Список приложений пуст. Введите packageId вручную.</p>
-                )}
-              </div>
-            </div>
-            <div className="flex justify-end space-x-3 mt-6">
-              <button type="button" onClick={() => setRuleModalOpen(false)}
-                className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50">Отмена</button>
-              <button type="button" onClick={saveRule}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700">Сохранить</button>
-            </div>
+        <div className="fixed bottom-0 left-0 right-0 bg-surface/80 backdrop-blur-xl border-t border-gray-200 py-4 z-50">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex justify-end space-x-4">
+            <button
+              type="button"
+              onClick={() => navigate('/configurations')}
+              className="px-6 py-2.5 bg-surface border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50 transition-colors shadow-sm"
+            >
+              Отмена
+            </button>
+            <button
+              type="submit"
+              className="px-8 py-2.5 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700 transition-colors shadow-sm"
+            >
+              {isEdit ? 'Сохранить изменения' : 'Создать конфигурацию'}
+            </button>
           </div>
         </div>
+      </form>
+
+      {/* Модалка правила логирования — нативный <dialog> (showModal):
+          focus-trap, Esc, inert-фон и возврат фокуса даёт браузер
+          (`.clinerules/06` §6a; техдолг №28 закрыт). */}
+      {ruleModalOpen && (
+        <dialog
+          ref={ruleDialogRef}
+          className="modal-dialog is-card p-6 w-full max-w-lg sm:max-w-xl"
+          aria-labelledby={ruleDialogTitleId}
+        >
+          <h3 id={ruleDialogTitleId} className="text-lg font-semibold text-gray-800 mb-4">
+            {editingRuleIndex !== null ? 'Редактирование правила логирования' : 'Новое правило логирования'}
+          </h3>
+          <div className="space-y-4">
+            <InputField
+              label="Наименование правила"
+              value={ruleDraft.name}
+              onChange={(v: string) => setRuleDraft({ ...ruleDraft, name: v })}
+            />
+            <Toggle
+              checked={ruleDraft.active}
+              onChange={(v: boolean) => setRuleDraft({ ...ruleDraft, active: v })}
+              label="Активно"
+            />
+            <SelectField
+              label="Уровень"
+              value={String(ruleDraft.logLevel)}
+              onChange={(v: string) => setRuleDraft({ ...ruleDraft, logLevel: parseInt(v) })}
+              options={LOG_LEVELS.map(l => ({ value: String(l.value), label: l.label }))}
+            />
+            <InputField
+              label="Фильтр (подстрока в сообщении)"
+              value={ruleDraft.filter ?? ''}
+              onChange={(v: string) => setRuleDraft({ ...ruleDraft, filter: v })}
+              placeholder="Например: error, timeout"
+            />
+            <div>
+              <label htmlFor="rule-package" className="block text-sm font-medium text-gray-700 mb-1">
+                Приложение (packageId)
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <select
+                  id="rule-package"
+                  value={appOptions.some(o => o.pkg === ruleDraft.packageId) ? ruleDraft.packageId : ''}
+                  onChange={(e) => setRuleDraft({ ...ruleDraft, packageId: e.target.value || undefined })}
+                  className="w-full sm:flex-1 min-w-0 rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
+                  disabled={applicationsLoading && appOptions.length === 0}
+                >
+                  <option value="">
+                    {applicationsLoading && appOptions.length === 0
+                      ? 'Загрузка приложений…'
+                      : 'Все приложения'}
+                  </option>
+                  {appOptions.map(o => (
+                    <option key={o.id ?? o.pkg} value={o.pkg}>
+                      {o.name} ({o.pkg})
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  aria-label="packageId вручную"
+                  value={ruleDraft.packageId ?? ''}
+                  onChange={(e) => setRuleDraft({ ...ruleDraft, packageId: e.target.value || undefined })}
+                  placeholder="com.hmdm.launcher"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  className={`w-full sm:w-56 min-w-0 rounded-lg shadow-sm sm:text-sm border px-4 py-2.5 ${
+                    ruleDraft.packageId && !PACKAGE_ID_RE.test(ruleDraft.packageId)
+                      ? 'border-red-400 focus:border-red-500 focus:ring-red-500'
+                      : 'border-gray-300 focus:border-indigo-500 focus:ring-indigo-500'
+                  }`}
+                />
+              </div>
+              {!applicationsLoading && appOptions.length === 0 && (
+                <p className="text-xs text-amber-600 dark:text-amber-300 mt-1">Список приложений пуст. Введите packageId вручную.</p>
+              )}
+            </div>
+          </div>
+          <div className="flex justify-end space-x-3 mt-6">
+            <button
+              type="button"
+              onClick={() => setRuleModalOpen(false)}
+              className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              onClick={saveRule}
+              className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+            >
+              Сохранить
+            </button>
+          </div>
+        </dialog>
       )}
     </div>
   );

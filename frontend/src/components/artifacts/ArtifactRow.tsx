@@ -55,7 +55,7 @@ export default function ArtifactRow({
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start min-w-0">
           {isScreenshot ? (
-            <Camera className="h-4 w-4 text-indigo-600 mt-0.5 mr-2 flex-shrink-0" />
+            <Camera className="h-4 w-4 text-indigo-600 dark:text-indigo-300 mt-0.5 mr-2 flex-shrink-0" />
           ) : (
             <FileIcon className="h-4 w-4 text-gray-500 mt-0.5 mr-2 flex-shrink-0" />
           )}
@@ -76,7 +76,7 @@ export default function ArtifactRow({
               SHA-256: {shortHash(artifact.sha256)}
             </p>
             {artifact.errorMessage ? (
-              <p className="text-xs text-red-600 mt-1">{artifact.errorMessage}</p>
+              <p className="text-xs text-red-600 dark:text-red-300 mt-1">{artifact.errorMessage}</p>
             ) : null}
           </div>
         </div>
@@ -113,7 +113,7 @@ export default function ArtifactRow({
           ? confirming
             ? (
               <span className="inline-flex items-center gap-2 text-xs">
-                <span className="text-red-700">Удалить?</span>
+                <span className="text-red-700 dark:text-red-300">Удалить?</span>
                 <button
                   type="button"
                   onClick={onConfirmDelete}
@@ -136,8 +136,8 @@ export default function ArtifactRow({
                 type="button"
                 onClick={onAskDelete}
                 title="Удалить артефакт (необратимо)"
-                className="inline-flex items-center px-2.5 py-1 text-xs border border-red-200 rounded-lg
-                           text-red-600 hover:bg-red-50"
+                className="inline-flex items-center px-2.5 py-1 text-xs border border-red-200 dark:border-red-500/30 rounded-lg
+                           text-red-600 dark:text-red-300 hover:bg-red-50 dark:bg-red-500/10"
               >
                 <Trash2 className="h-3.5 w-3.5 mr-1" />
                 Удалить

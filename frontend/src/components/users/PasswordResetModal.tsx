@@ -32,10 +32,10 @@ export default function PasswordResetModal({
 
   return (
     <dialog ref={dialogRef} className="modal-dialog is-card max-w-sm" aria-labelledby={titleId}>
-      <div className="bg-white rounded-2xl shadow-2xl">
+      <div className="bg-surface rounded-2xl shadow-2xl">
         <div className="flex items-center justify-between p-5 border-b border-gray-100">
           <h2 id={titleId} className="text-lg font-semibold text-gray-900 inline-flex items-center">
-            <KeyRound className="w-5 h-5 mr-2 text-amber-500" /> Сброс пароля
+            <KeyRound className="w-5 h-5 mr-2 text-amber-500 dark:text-amber-400" /> Сброс пароля
           </h2>
           <button onClick={() => dialogRef.current?.close()} className="p-1 hover:bg-gray-100 rounded">
             <X className="w-5 h-5 text-gray-500" />
@@ -78,10 +78,10 @@ export default function PasswordResetModal({
           </div>
 
           {tooShort && password.length > 0 && (
-            <p className="text-xs text-amber-600">Не менее {MIN_PASSWORD_LENGTH} символов.</p>
+            <p className="text-xs text-amber-600 dark:text-amber-300">Не менее {MIN_PASSWORD_LENGTH} символов.</p>
           )}
           {!tooShort && mismatch && repeat.length > 0 && (
-            <p className="text-xs text-red-600">Пароли не совпадают.</p>
+            <p className="text-xs text-red-600 dark:text-red-300">Пароли не совпадают.</p>
           )}
 
           <div className="flex justify-end space-x-2 pt-2">

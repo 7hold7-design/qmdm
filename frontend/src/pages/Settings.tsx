@@ -11,6 +11,7 @@ import MapSettingsForm from '../components/settings/MapSettingsForm';
 import AlertSettingsForm from '../components/settings/AlertSettingsForm';
 import ArtifactSettingsForm from '../components/settings/ArtifactSettingsForm';
 import RetentionSettingsForm from '../components/settings/RetentionSettingsForm';
+import LicenseStatusCard from '../components/settings/LicenseStatusCard';
 import TrackMatchingSettingsForm from '../components/settings/TrackMatchingSettingsForm';
 import type {
   AlertSettings,
@@ -103,7 +104,7 @@ export default function SettingsPage() {
         </p>
       </div>
 
-      <section className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+      <section className="bg-surface rounded-2xl shadow-sm border border-gray-100 p-6">
         <header className="mb-4">
           <h2 className="text-lg font-semibold text-gray-900">Карта геолокации</h2>
           <p className="mt-1 text-sm text-gray-600">
@@ -115,9 +116,9 @@ export default function SettingsPage() {
         {isLoading ? (
           <div className="py-8 text-center text-gray-500">Загрузка...</div>
         ) : isError || !data ? (
-          <div className="flex items-start space-x-2 bg-amber-50 border border-amber-200 rounded-lg p-3">
-            <ShieldAlert className="h-4 w-4 text-amber-600 mt-0.5 flex-shrink-0" />
-            <p className="text-xs text-amber-800">
+          <div className="flex items-start space-x-2 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg p-3">
+            <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-300 mt-0.5 flex-shrink-0" />
+            <p className="text-xs text-amber-800 dark:text-amber-300">
               Не удалось загрузить настройки. Используется внешний тайлсервер OpenStreetMap
               по умолчанию.
             </p>
@@ -139,7 +140,7 @@ export default function SettingsPage() {
         </p>
       </section>
 
-      <section className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 mt-6">
+      <section className="bg-surface rounded-2xl shadow-sm border border-gray-100 p-6 mt-6">
         <header className="mb-4">
           <h2 className="text-lg font-semibold text-gray-900">Привязка трека к дорогам</h2>
           <p className="mt-1 text-sm text-gray-600">
@@ -152,9 +153,9 @@ export default function SettingsPage() {
         {matchingLoading ? (
           <div className="py-8 text-center text-gray-500">Загрузка...</div>
         ) : matchingError || !matchingData ? (
-          <div className="flex items-start space-x-2 bg-amber-50 border border-amber-200 rounded-lg p-3">
-            <ShieldAlert className="h-4 w-4 text-amber-600 mt-0.5 flex-shrink-0" />
-            <p className="text-xs text-amber-800">
+          <div className="flex items-start space-x-2 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg p-3">
+            <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-300 mt-0.5 flex-shrink-0" />
+            <p className="text-xs text-amber-800 dark:text-amber-300">
               Не удалось загрузить настройки привязки. Действуют значения по умолчанию
               (привязка выключена).
             </p>
@@ -170,7 +171,7 @@ export default function SettingsPage() {
         )}
       </section>
 
-      <section className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 mt-6">
+      <section className="bg-surface rounded-2xl shadow-sm border border-gray-100 p-6 mt-6">
         <header className="mb-4">
           <h2 className="text-lg font-semibold text-gray-900">Оповещения и геозоны</h2>
           <p className="mt-1 text-sm text-gray-600">
@@ -182,9 +183,9 @@ export default function SettingsPage() {
         {alertLoading ? (
           <div className="py-8 text-center text-gray-500">Загрузка...</div>
         ) : alertError || !alertData ? (
-          <div className="flex items-start space-x-2 bg-amber-50 border border-amber-200 rounded-lg p-3">
-            <ShieldAlert className="h-4 w-4 text-amber-600 mt-0.5 flex-shrink-0" />
-            <p className="text-xs text-amber-800">
+          <div className="flex items-start space-x-2 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg p-3">
+            <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-300 mt-0.5 flex-shrink-0" />
+            <p className="text-xs text-amber-800 dark:text-amber-300">
               Не удалось загрузить настройки оповещений. Контроль геозон работает по значениям
               по умолчанию.
             </p>
@@ -200,7 +201,7 @@ export default function SettingsPage() {
         )}
       </section>
 
-      <section className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 mt-6">
+      <section className="bg-surface rounded-2xl shadow-sm border border-gray-100 p-6 mt-6">
         <header className="mb-4">
           <h2 className="text-lg font-semibold text-gray-900">Удалённая поддержка</h2>
           <p className="mt-1 text-sm text-gray-600">
@@ -212,9 +213,9 @@ export default function SettingsPage() {
         {artifactLoading ? (
           <div className="py-8 text-center text-gray-500">Загрузка...</div>
         ) : artifactError || !artifactData ? (
-          <div className="flex items-start space-x-2 bg-amber-50 border border-amber-200 rounded-lg p-3">
-            <ShieldAlert className="h-4 w-4 text-amber-600 mt-0.5 flex-shrink-0" />
-            <p className="text-xs text-amber-800">
+          <div className="flex items-start space-x-2 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg p-3">
+            <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-300 mt-0.5 flex-shrink-0" />
+            <p className="text-xs text-amber-800 dark:text-amber-300">
               Не удалось загрузить настройки. Действуют значения по умолчанию: хранение 7 дней,
               предел файла 25 МБ.
             </p>
@@ -235,7 +236,7 @@ export default function SettingsPage() {
         </p>
       </section>
 
-      <section className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 mt-6">
+      <section className="bg-surface rounded-2xl shadow-sm border border-gray-100 p-6 mt-6">
         <header className="mb-4">
           <h2 className="text-lg font-semibold text-gray-900">Хранение данных</h2>
           <p className="mt-1 text-sm text-gray-600">
@@ -248,9 +249,9 @@ export default function SettingsPage() {
         {retentionLoading ? (
           <div className="py-8 text-center text-gray-500">Загрузка...</div>
         ) : retentionError || !retentionData ? (
-          <div className="flex items-start space-x-2 bg-amber-50 border border-amber-200 rounded-lg p-3">
-            <ShieldAlert className="h-4 w-4 text-amber-600 mt-0.5 flex-shrink-0" />
-            <p className="text-xs text-amber-800">
+          <div className="flex items-start space-x-2 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg p-3">
+            <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-300 mt-0.5 flex-shrink-0" />
+            <p className="text-xs text-amber-800 dark:text-amber-300">
               Не удалось загрузить политики хранения. Действуют значения по умолчанию.
             </p>
           </div>
@@ -268,6 +269,19 @@ export default function SettingsPage() {
           Ротация выполняется ночными задачами (03:30–05:55). Удаление телеметрии и журналов
           фиксируется в аудите; факт очистки самого журнала аудита также записывается.
         </p>
+      </section>
+
+      <section className="bg-surface rounded-2xl shadow-sm border border-gray-100 p-6 mt-6">
+        <header className="mb-4">
+          <h2 className="text-lg font-semibold text-gray-900">Лицензия</h2>
+          <p className="mt-1 text-sm text-gray-600">
+            Лицензирование работает офлайн: файл лицензии подписан ключом вендора и проверяется
+            локально. Здесь виден статус; файл кладётся средствами развёртывания, после чего —
+            «Перечитать». При недействительной или истёкшей лицензии управление блокируется
+            (доступны просмотр и сброс устройств к заводским настройкам).
+          </p>
+        </header>
+        <LicenseStatusCard canManage={isAdmin} />
       </section>
     </div>
   );

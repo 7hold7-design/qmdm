@@ -112,7 +112,7 @@ export default function GeofenceActionsEditor({
       </ul>
 
       {hasDangerous && (
-        <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800 flex items-start gap-2">
+        <div className="rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-3 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
           <AlertTriangle className="h-4 w-4 mt-0.5 flex-shrink-0" aria-hidden="true" />
           <div>
             <p className="font-medium">В зоне есть опасные действия.</p>
@@ -176,7 +176,7 @@ function ActionRow({ action, configurations, onChange, onRemove }: ActionRowProp
         {dangerous && (
           <span
             className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold
-                       bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/20 whitespace-nowrap"
+                       bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 ring-1 ring-inset ring-red-600/20 whitespace-nowrap"
             title="Требует роли ADMIN и разрешения зоны"
           >
             опасное
@@ -185,7 +185,7 @@ function ActionRow({ action, configurations, onChange, onRemove }: ActionRowProp
         <button
           type="button"
           onClick={onRemove}
-          className="ml-auto p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded"
+          className="ml-auto p-1.5 text-gray-400 hover:text-red-600 dark:text-red-300 hover:bg-red-50 dark:bg-red-500/10 rounded"
           title="Удалить действие"
           aria-label="Удалить действие"
         >

@@ -72,7 +72,7 @@ export default function UserFormModal({
           ) : (
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
-                Логин <span className="text-red-500">*</span>
+                Логин <span className="text-red-500 dark:text-red-400">*</span>
               </label>
               <input
                 type="text"
@@ -87,7 +87,7 @@ export default function UserFormModal({
 
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
-              Email <span className="text-red-500">*</span>
+              Email <span className="text-red-500 dark:text-red-400">*</span>
             </label>
             <input
               type="email"
@@ -118,7 +118,7 @@ export default function UserFormModal({
           {!editing && (
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
-                Пароль <span className="text-red-500">*</span>
+                Пароль <span className="text-red-500 dark:text-red-400">*</span>
               </label>
               <input
                 type="password"
@@ -133,7 +133,7 @@ export default function UserFormModal({
 
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">
-              Роли <span className="text-red-500">*</span>
+              Роли <span className="text-red-500 dark:text-red-400">*</span>
             </label>
             <div className="space-y-2">
               {ROLE_OPTIONS.map((opt) => (

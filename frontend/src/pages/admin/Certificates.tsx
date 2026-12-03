@@ -111,14 +111,14 @@ const CertificatesTable = ({ certificates, isLoading, onDelete }: CertificatesTa
   }
   if (!certificates || certificates.length === 0) {
     return (
-      <div className="text-center py-12 text-gray-500 bg-white rounded-xl border border-gray-100">
+      <div className="text-center py-12 text-gray-500 bg-surface rounded-xl border border-gray-100">
         Сертификаты ещё не загружены.
       </div>
     );
   }
   return (
     <div
-      className="table-scroll bg-white rounded-xl shadow-sm border border-gray-100"
+      className="table-scroll bg-surface rounded-xl shadow-sm border border-gray-100"
       tabIndex={0}
       role="region"
       aria-label="Список сертификатов"
@@ -138,7 +138,7 @@ const CertificatesTable = ({ certificates, isLoading, onDelete }: CertificatesTa
             <tr key={c.id} className="hover:bg-gray-50">
               <td className="px-4 py-3 text-sm font-medium text-gray-900">
                 {c.name}
-                {c.expired && <span className="ml-2 text-xs text-red-600">(истёк)</span>}
+                {c.expired && <span className="ml-2 text-xs text-red-600 dark:text-red-300">(истёк)</span>}
               </td>
               <td className="px-4 py-3 text-sm text-gray-600 break-all max-w-xs">{c.subject}</td>
               <td className="px-4 py-3 text-sm text-gray-600">
@@ -148,7 +148,7 @@ const CertificatesTable = ({ certificates, isLoading, onDelete }: CertificatesTa
               <td className="px-4 py-3 text-right">
                 <button
                   onClick={() => onDelete(c)}
-                  className="text-red-600 hover:text-red-700 p-2 touch-target"
+                  className="text-red-600 dark:text-red-300 hover:text-red-700 dark:text-red-300 p-2 touch-target"
                   aria-label={`Удалить сертификат ${c.name}`}
                 >
                   <Trash2 className="w-4 h-4" />

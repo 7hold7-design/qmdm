@@ -80,7 +80,7 @@ export default function RemoteSessionDialog({
         <div
           className={`mb-3 flex items-start gap-2 rounded-lg px-3 py-2 text-xs ${
             canInject
-              ? 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-600/20'
+              ? 'bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 ring-1 ring-inset ring-amber-600/20'
               : 'bg-gray-50 text-gray-600 ring-1 ring-inset ring-gray-400/20'
           }`}
         >

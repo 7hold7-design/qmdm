@@ -61,7 +61,7 @@ export default function GroupFormDialog({
 
   return (
     <dialog ref={dialogRef} className="modal-dialog is-card max-w-lg" aria-labelledby={titleId}>
-      <div className="bg-white rounded-2xl shadow-2xl">
+      <div className="bg-surface rounded-2xl shadow-2xl">
         <div className="flex items-center justify-between p-5 border-b border-gray-100">
           <h2 id={titleId} className="text-lg font-semibold text-gray-900">
             {mode === 'create' ? (parent ? 'Новая подгруппа' : 'Новая компания') : 'Изменить узел'}
@@ -74,7 +74,7 @@ export default function GroupFormDialog({
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div>
             <label htmlFor={`${titleId}-name`} className="block text-sm font-medium text-gray-700 mb-1">
-              Название <span className="text-red-500">*</span>
+              Название <span className="text-red-500 dark:text-red-400">*</span>
             </label>
             <input
               id={`${titleId}-name`}

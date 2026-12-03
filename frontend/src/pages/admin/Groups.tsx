@@ -98,17 +98,17 @@ function GroupRow({
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           {isCompany ? (
-            <Building2 className="w-4 h-4 text-indigo-500 shrink-0" aria-hidden="true" />
+            <Building2 className="w-4 h-4 text-indigo-500 dark:text-indigo-400 shrink-0" aria-hidden="true" />
           ) : (
             <Layers className="w-4 h-4 text-gray-400 shrink-0" aria-hidden="true" />
           )}
           <span className="font-medium text-gray-900 truncate">{group.name}</span>
           {isCompany && (
-            <span className="text-[11px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600">компания</span>
+            <span className="text-[11px] px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-300">компания</span>
           )}
           {group.defaultConfigurationName && (
             <span
-              className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 inline-flex items-center gap-1"
+              className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1"
               title="Конфигурация по умолчанию для устройств, разворачиваемых в этот узел"
             >
               <Settings2 className="w-3 h-3" aria-hidden="true" />
@@ -168,7 +168,7 @@ function GroupRow({
             className={
               deleteBlocked
                 ? 'p-1.5 rounded text-gray-300 cursor-not-allowed'
-                : 'p-1.5 rounded hover:bg-red-50 text-red-500'
+                : 'p-1.5 rounded hover:bg-red-50 dark:bg-red-500/10 text-red-500 dark:text-red-400'
             }
             title={
               deleteBlocked
@@ -414,12 +414,12 @@ export default function Groups() {
       </div>
 
       {!isAdmin && (
-        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
+        <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20 rounded-lg px-3 py-2">
           Структуру дерева меняет только администратор: здесь доступны просмотр и фильтрация устройств по узлам.
         </p>
       )}
 
-      <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
+      <div className="bg-surface rounded-xl border border-gray-100 shadow-sm overflow-hidden">
         {isLoading ? (
           <div className="p-6 text-sm text-gray-500">Загрузка…</div>
         ) : visibleNodes.length === 0 ? (

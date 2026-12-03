@@ -28,6 +28,8 @@ import {
 import { useAuth } from '../contexts/auth';
 import { useServerEvents } from '../api/events';
 import { useUnacknowledgedAlertCount } from '../api/alerts';
+import LicenseBanner from '../components/license/LicenseBanner';
+import { ThemeToggle } from '../components/ThemeToggle';
 
 interface MainLayoutProps {
   children: React.ReactNode;
@@ -88,7 +90,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
 
       {/* Sidebar */}
       <aside className={`
-        fixed top-0 left-0 z-50 h-full w-64 bg-white shadow-xl transform transition-transform duration-300 ease-in-out
+        fixed top-0 left-0 z-50 h-full w-64 bg-surface shadow-xl transform transition-transform duration-300 ease-in-out
         flex flex-col
         ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'} 
         lg:translate-x-0
@@ -97,7 +99,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         <div className="h-16 flex items-center justify-center border-b border-gray-100">
           <div className="flex items-center space-x-2">
             <div className="w-8 h-8  flex items-center justify-center">
-            {/*  <Smartphone className="w-4 h-4 text-red-500" />*/}
+            {/*  <Smartphone className="w-4 h-4 text-red-500 dark:text-red-400" />*/}
 <img src={logo} alt="Logo" className="w-full h-auto" style={{ 
     // Этот фильтр превращает черный в красный:
     filter: 'invert(15%) sepia(95%) saturate(6932%) hue-rotate(358deg) brightness(95%) contrast(112%) blur(0px)' 
@@ -131,7 +133,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
                 {item.path === '/alerts' && unacknowledged ? (
                   <span
                     className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[11px]
-                               font-semibold bg-red-100 text-red-700"
+                               font-semibold bg-red-100 dark:bg-red-500/15 text-red-700 dark:text-red-300"
                     title="Неподтверждённых оповещений"
                   >
                     {unacknowledged}
@@ -247,7 +249,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
       {/* Main content */}
       <div className="lg:ml-64">
         {/* Header */}
-        <header className="bg-white/80 backdrop-blur-md border-b border-gray-200 sticky top-0 z-30">
+        <header className="bg-surface/80 backdrop-blur-md border-b border-gray-200 sticky top-0 z-30">
           <div className="flex items-center justify-between px-4 sm:px-6 lg:px-8 py-3">
             {/* Mobile menu button */}
             <button
@@ -270,11 +272,14 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
             </div>
 
             <div className="flex items-center space-x-3">
+              {/* Переключатель темы (система / светлая / тёмная) */}
+              <ThemeToggle />
+
               {/* Индикатор живого обновления (SSE): зелёный — поток подключён */}
               <div
                 className={`hidden sm:flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium ${
                   live.connected
-                    ? 'bg-emerald-50 text-emerald-700'
+                    ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
                     : 'bg-gray-100 text-gray-500'
                 }`}
                 title={
@@ -300,10 +305,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
                 </button>
 
                 {profileMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-48 bg-white rounded-xl shadow-lg border border-gray-100 py-1">
+                  <div className="absolute right-0 mt-2 w-48 bg-surface rounded-xl shadow-lg border border-gray-100 py-1">
                     <button
                       onClick={logout}
-                      className="flex items-center px-4 py-2 text-sm text-red-600 hover:bg-red-50 w-full"
+                      className="flex items-center px-4 py-2 text-sm text-red-600 dark:text-red-300 hover:bg-red-50 dark:bg-red-500/10 w-full"
                     >
                       <LogOut className="w-4 h-4 mr-2" />
                       Выйти
@@ -314,6 +319,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
             </div>
           </div>
         </header>
+
+        {/* Строка состояния лицензии: видна, когда лицензия истекает/истекла или превышен лимит абонентов. */}
+        <LicenseBanner />
 
         {/* Page content */}
         <main>

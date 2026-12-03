@@ -28,10 +28,10 @@ export default function DeleteGroupDialog({ group, saving, onClose, onConfirm }:
 
   return (
     <dialog ref={dialogRef} className="modal-dialog is-card max-w-md" aria-labelledby={titleId}>
-      <div className="bg-white rounded-2xl shadow-2xl">
+      <div className="bg-surface rounded-2xl shadow-2xl">
         <div className="flex items-center justify-between p-5 border-b border-gray-100">
           <h2 id={titleId} className="text-lg font-semibold text-gray-900 inline-flex items-center">
-            <Trash2 className="w-5 h-5 mr-2 text-red-500" /> Удалить узел?
+            <Trash2 className="w-5 h-5 mr-2 text-red-500 dark:text-red-400" /> Удалить узел?
           </h2>
           <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded" aria-label="Закрыть">
             <X className="w-5 h-5 text-gray-500" />
@@ -42,7 +42,7 @@ export default function DeleteGroupDialog({ group, saving, onClose, onConfirm }:
           {blocked ? (
             <>
               <p className="text-sm text-gray-700 inline-flex items-start gap-2">
-                <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+                <AlertTriangle className="w-5 h-5 text-amber-500 dark:text-amber-400 shrink-0 mt-0.5" />
                 <span>
                   Узел <strong>{group.name}</strong> не пустой:{' '}
                   {childrenCount > 0 && <>подгрупп — {childrenCount}; </>}
@@ -51,7 +51,7 @@ export default function DeleteGroupDialog({ group, saving, onClose, onConfirm }:
                 </span>
               </p>
               <div className="flex justify-end">
-                <button type="button" onClick={onClose} className="px-4 py-2 bg-gray-900 text-white rounded-lg hover:opacity-90">
+                <button type="button" onClick={onClose} className="px-4 py-2 bg-gray-900 dark:bg-slate-700 text-white rounded-lg hover:opacity-90">
                   Понятно
                 </button>
               </div>

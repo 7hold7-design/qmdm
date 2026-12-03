@@ -49,7 +49,7 @@ const COMPLIANCE_LABELS: Record<string, string> = {
   GPS_DISABLED: 'GPS выключен',
   WIFI_DISABLED: 'Wi-Fi выключен',
   BLUETOOTH_ENABLED: 'Bluetooth включён',
-  USB_STORAGE_ENABLED: 'USB-накопитель',
+  USB_STORAGE_ENABLED: 'USB-накопители не заблокированы',
   LOW_BATTERY: 'Низкий заряд',
   STALE: 'Нет связи',
 };
@@ -60,9 +60,9 @@ function ComplianceBadge({ status, violations }: { status?: ComplianceStatus | n
   }
 
   const presentation: { cls: string; label: string } = status === 'OK'
-    ? { cls: 'bg-green-100 text-green-700', label: 'Соответствует' }
+    ? { cls: 'bg-green-100 dark:bg-green-500/15 text-green-700 dark:text-green-300', label: 'Соответствует' }
     : status === 'VIOLATION'
-      ? { cls: 'bg-red-100 text-red-700', label: 'Нарушение' }
+      ? { cls: 'bg-red-100 dark:bg-red-500/15 text-red-700 dark:text-red-300', label: 'Нарушение' }
       : { cls: 'bg-gray-100 text-gray-600', label: 'Неизвестно' };
 
   const title = violations
@@ -216,7 +216,7 @@ export default function DevicesTable({
   if (error) {
     return (
       <div className="text-center py-12">
-        <p className="text-red-600">Ошибка загрузки устройств</p>
+        <p className="text-red-600 dark:text-red-300">Ошибка загрузки устройств</p>
       </div>
     )
   }
@@ -273,8 +273,8 @@ export default function DevicesTable({
   return (
     <>
       {selected.size > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-3 px-4 py-2.5 bg-indigo-50 border border-indigo-200 rounded-lg">
-          <div className="flex items-center gap-2 text-sm text-indigo-800">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3 px-4 py-2.5 bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/30 rounded-lg">
+          <div className="flex items-center gap-2 text-sm text-indigo-800 dark:text-indigo-300">
             <Layers className="w-4 h-4" />
             Выбрано: <strong>{selected.size}</strong>
           </div>
@@ -287,7 +287,7 @@ export default function DevicesTable({
                 handleBulkAssign(val === '__none__' ? null : val);
                 e.target.value = '';
               }}
-              className="px-3 py-1.5 border border-indigo-300 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+              className="px-3 py-1.5 border border-indigo-300 rounded-md text-sm bg-surface focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
               disabled={bulkAssign.isPending}
             >
               <option value="">Назначить группу…</option>
@@ -302,7 +302,7 @@ export default function DevicesTable({
             </select>
             <button
               onClick={clearSelection}
-              className="p-1.5 text-indigo-700 hover:bg-indigo-100 rounded"
+              className="p-1.5 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:bg-indigo-500/15 rounded"
               title="Сбросить выбор"
             >
               <X className="w-4 h-4" />
@@ -318,7 +318,7 @@ export default function DevicesTable({
         прокрутку доступной с клавиатуры и понятной скринридеру.
       */}
       <div
-        className="bg-white shadow-sm rounded-lg table-scroll"
+        className="bg-surface shadow-sm rounded-lg table-scroll"
         tabIndex={0}
         role="region"
         aria-label="Таблица устройств"
@@ -330,11 +330,11 @@ export default function DevicesTable({
                 <button
                   type="button"
                   onClick={toggleAll}
-                  className="text-gray-500 hover:text-indigo-600"
+                  className="text-gray-500 hover:text-indigo-600 dark:text-indigo-300"
                   title={allVisibleSelected ? 'Снять все' : 'Выбрать все'}
                 >
                   {allVisibleSelected
-                    ? <CheckSquare className="w-4 h-4 text-indigo-600" />
+                    ? <CheckSquare className="w-4 h-4 text-indigo-600 dark:text-indigo-300" />
                     : <Square className="w-4 h-4" />}
                 </button>
               </th>
@@ -346,7 +346,7 @@ export default function DevicesTable({
               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Действия</th>
             </tr>
           </thead>
-          <tbody className="bg-white divide-y divide-gray-200">
+          <tbody className="bg-surface divide-y divide-gray-200">
             {devices.map((device: Device) => {
               const st = getStatusPresentation(device);
               const StatusIcon = st.icon;
@@ -357,7 +357,7 @@ export default function DevicesTable({
                 <tr
                   key={device.id}
                   className={`cursor-pointer transition-colors ${
-                    isChecked ? 'bg-indigo-50/60 hover:bg-indigo-50' : 'hover:bg-gray-50'
+                    isChecked ? 'bg-indigo-50/60 dark:bg-indigo-500/10 hover:bg-indigo-50 dark:bg-indigo-500/10' : 'hover:bg-gray-50'
                   }`}
                   onClick={() => navigate(`/devices/${device.id}`)}
                 >
@@ -365,10 +365,10 @@ export default function DevicesTable({
                     <button
                       type="button"
                       onClick={(e) => { e.stopPropagation(); toggleOne(device.id); }}
-                      className="text-gray-500 hover:text-indigo-600"
+                      className="text-gray-500 hover:text-indigo-600 dark:text-indigo-300"
                     >
                       {isChecked
-                        ? <CheckSquare className="w-4 h-4 text-indigo-600" />
+                        ? <CheckSquare className="w-4 h-4 text-indigo-600 dark:text-indigo-300" />
                         : <Square className="w-4 h-4" />}
                     </button>
                   </td>
@@ -460,7 +460,7 @@ export default function DevicesTable({
           />
           <div
             style={{ top: menuAnchor.top, right: menuAnchor.right }}
-            className="fixed z-50 w-56 max-w-[calc(100vw-1rem)] bg-white rounded-lg shadow-xl border border-gray-200 py-1 ring-1 ring-black ring-opacity-5"
+            className="fixed z-50 w-56 max-w-[calc(100vw-1rem)] bg-surface rounded-lg shadow-xl border border-gray-200 py-1 ring-1 ring-black ring-opacity-5"
           >
             {onShowQr && (
               <button
@@ -473,9 +473,9 @@ export default function DevicesTable({
                     name: menuDevice.name || menuDevice.deviceId,
                   });
                 }}
-                className="w-full text-left px-4 py-3 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-700 flex items-center transition-colors"
+                className="w-full text-left px-4 py-3 text-sm text-gray-700 hover:bg-blue-50 dark:bg-blue-500/10 hover:text-blue-700 dark:text-blue-300 flex items-center transition-colors"
               >
-                <QrCode className="w-4 h-4 mr-3 text-blue-500" />
+                <QrCode className="w-4 h-4 mr-3 text-blue-500 dark:text-blue-400" />
                 QR-код для развертывания
               </button>
             )}
@@ -488,9 +488,9 @@ export default function DevicesTable({
                 setMenuAnchor(null);
                 handleInfoClick(e, menuDevice);
               }}
-              className="w-full text-left px-4 py-3 text-sm text-gray-700 hover:bg-indigo-50 hover:text-indigo-700 flex items-center transition-colors"
+              className="w-full text-left px-4 py-3 text-sm text-gray-700 hover:bg-indigo-50 dark:bg-indigo-500/10 hover:text-indigo-700 dark:text-indigo-300 flex items-center transition-colors"
             >
-              <Eye className="w-4 h-4 mr-3 text-indigo-500" />
+              <Eye className="w-4 h-4 mr-3 text-indigo-500 dark:text-indigo-400" />
               Детальная информация
             </button>
             <button
@@ -500,9 +500,9 @@ export default function DevicesTable({
                 setMenuAnchor(null);
                 setEditDevice(menuDevice);
               }}
-              className="w-full text-left px-4 py-3 text-sm text-gray-700 hover:bg-emerald-50 hover:text-emerald-700 flex items-center transition-colors"
+              className="w-full text-left px-4 py-3 text-sm text-gray-700 hover:bg-emerald-50 dark:bg-emerald-500/10 hover:text-emerald-700 dark:text-emerald-300 flex items-center transition-colors"
             >
-              <Pencil className="w-4 h-4 mr-3 text-emerald-600" />
+              <Pencil className="w-4 h-4 mr-3 text-emerald-600 dark:text-emerald-300" />
               Редактировать
             </button>
             <div className="border-t border-gray-100 my-1" />
@@ -513,9 +513,9 @@ export default function DevicesTable({
                 setMenuAnchor(null);
                 setDeleteTarget(menuDevice);
               }}
-              className="w-full text-left px-4 py-3 text-sm text-red-600 hover:bg-red-50 flex items-center transition-colors"
+              className="w-full text-left px-4 py-3 text-sm text-red-600 dark:text-red-300 hover:bg-red-50 dark:bg-red-500/10 flex items-center transition-colors"
             >
-              <Trash2 className="w-4 h-4 mr-3 text-red-500" />
+              <Trash2 className="w-4 h-4 mr-3 text-red-500 dark:text-red-400" />
               Удалить
             </button>
           </div>
@@ -542,10 +542,10 @@ export default function DevicesTable({
 
       {deleteTarget && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6">
+          <div className="bg-surface rounded-2xl shadow-2xl w-full max-w-sm p-6">
             <div className="flex items-start gap-3 mb-4">
-              <div className="p-2 bg-red-50 rounded-lg flex-shrink-0">
-                <AlertTriangle className="w-5 h-5 text-red-600" />
+              <div className="p-2 bg-red-50 dark:bg-red-500/10 rounded-lg flex-shrink-0">
+                <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-300" />
               </div>
               <div className="min-w-0">
                 <h3 className="text-lg font-semibold text-gray-900">Удалить устройство?</h3>

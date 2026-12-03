@@ -152,7 +152,7 @@ function KindOption({ checked, label, hint, onChange }: KindOptionProps) {
     <label
       className={
         'flex-1 min-w-[12rem] flex items-start gap-2 px-3 py-2 rounded-lg border text-xs ' +
-        (checked ? 'border-primary-500 bg-primary-50/50 cursor-pointer' : 'border-gray-200 bg-white cursor-pointer')
+        (checked ? 'border-primary-500 bg-primary-50/50 cursor-pointer' : 'border-gray-200 bg-surface cursor-pointer')
       }
     >
       <input
@@ -186,7 +186,7 @@ function PresetButtons({ canEdit, onApply, onReset }: PresetButtonsProps) {
           disabled={!canEdit}
           onClick={() => onApply(preset)}
           title={preset.hint}
-          className="px-2.5 py-1 text-xs rounded-lg border border-gray-200 bg-white text-gray-600
+          className="px-2.5 py-1 text-xs rounded-lg border border-gray-200 bg-surface text-gray-600
                      hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {preset.label}
@@ -197,7 +197,7 @@ function PresetButtons({ canEdit, onApply, onReset }: PresetButtonsProps) {
         disabled={!canEdit}
         onClick={onReset}
         className="inline-flex items-center px-2.5 py-1 text-xs rounded-lg border border-gray-200
-                   bg-white text-gray-600 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                   bg-surface text-gray-600 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
       >
         <RotateCcw className="h-3 w-3 mr-1" />
         Сбросить
@@ -216,7 +216,7 @@ function TileUrlField({ value, disabled, onChange }: FieldProps) {
   return (
     <div>
       <label className="block text-sm font-medium text-gray-700 mb-1">
-        Шаблон URL тайлов <span className="text-red-500">*</span>
+        Шаблон URL тайлов <span className="text-red-500 dark:text-red-400">*</span>
       </label>
       <input
         type="text"
@@ -240,7 +240,7 @@ function StyleUrlField({ value, disabled, onChange }: FieldProps) {
   return (
     <div>
       <label className="block text-sm font-medium text-gray-700 mb-1">
-        URL стиля (style.json) <span className="text-red-500">*</span>
+        URL стиля (style.json) <span className="text-red-500 dark:text-red-400">*</span>
       </label>
       <input
         type="text"

@@ -81,7 +81,7 @@ export default function ImportDevicesModal({ onClose }: Props) {
 
   return (
     <dialog ref={dialogRef} className="modal-dialog max-w-2xl" aria-labelledby={titleId}>
-      <div className="bg-white rounded-2xl shadow-2xl max-h-[calc(100dvh-2rem)] flex flex-col">
+      <div className="bg-surface rounded-2xl shadow-2xl max-h-[calc(100dvh-2rem)] flex flex-col">
         <div className="flex items-center justify-between gap-3 px-4 py-4 border-b border-gray-100 flex-shrink-0 sm:px-6">
           <div className="min-w-0">
             <h2 id={titleId} className="text-lg font-semibold text-gray-900">Импорт устройств</h2>
@@ -121,7 +121,7 @@ export default function ImportDevicesModal({ onClose }: Props) {
             <select
               value={format}
               onChange={(e) => setFormat(e.target.value as 'json' | 'csv')}
-              className="block w-full rounded-lg border border-gray-300 sm:text-sm px-4 py-2 bg-white"
+              className="block w-full rounded-lg border border-gray-300 sm:text-sm px-4 py-2 bg-surface"
             >
               <option value="json">JSON (массив объектов)</option>
               <option value="csv">CSV (первая строка — заголовки)</option>
@@ -155,7 +155,7 @@ export default function ImportDevicesModal({ onClose }: Props) {
   <code className="px-1 bg-gray-100 rounded">__none__</code>, чтобы снять.
 </p>
             {format === 'csv' && (
-              <p className="text-xs text-amber-600 mt-1">
+              <p className="text-xs text-amber-600 dark:text-amber-300 mt-1">
                 Простой CSV без кавычек и экранирования запятых.
               </p>
             )}
@@ -164,19 +164,19 @@ export default function ImportDevicesModal({ onClose }: Props) {
           {result && (
             <div className={`rounded-lg p-4 border ${
               result.errors?.length > 0
-                ? 'bg-amber-50 border-amber-200'
-                : 'bg-emerald-50 border-emerald-200'
+                ? 'bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30'
+                : 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30'
             }`}>
               <div className="flex items-start gap-2">
                 <AlertTriangle className={`w-4 h-4 flex-shrink-0 mt-0.5 ${
-                  result.errors?.length > 0 ? 'text-amber-600' : 'text-emerald-600'
+                  result.errors?.length > 0 ? 'text-amber-600 dark:text-amber-300' : 'text-emerald-600 dark:text-emerald-300'
                 }`} />
                 <div className="flex-1">
                   <p className="text-sm font-medium text-gray-900">
                     Создано: <b>{result.created}</b>, обновлено: <b>{result.updated}</b>, пропущено: <b>{result.skipped}</b>
                   </p>
                   {result.errors?.length > 0 && (
-                    <ul className="mt-2 text-xs text-amber-800 list-disc list-inside max-h-32 overflow-auto">
+                    <ul className="mt-2 text-xs text-amber-800 dark:text-amber-300 list-disc list-inside max-h-32 overflow-auto">
                       {result.errors.map((msg, i) => <li key={i}>{msg}</li>)}
                     </ul>
                   )}

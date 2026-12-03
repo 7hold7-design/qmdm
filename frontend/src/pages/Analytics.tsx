@@ -48,7 +48,7 @@ export default function Analytics() {
         </div>
         <div className="flex items-center gap-2">
           <div
-            className="inline-flex rounded-lg border border-gray-300 bg-white p-0.5 shadow-sm"
+            className="inline-flex rounded-lg border border-gray-300 bg-surface p-0.5 shadow-sm"
             role="group"
             aria-label="Период аналитики"
           >
@@ -69,7 +69,7 @@ export default function Analytics() {
           <button
             onClick={() => refetch()}
             disabled={isFetching}
-            className="inline-flex items-center px-4 py-2.5 bg-white border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50 disabled:opacity-50 shadow-sm"
+            className="inline-flex items-center px-4 py-2.5 bg-surface border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50 disabled:opacity-50 shadow-sm"
           >
             <RefreshCw className={`w-4 h-4 mr-2 ${isFetching ? 'animate-spin' : ''}`} />
             Обновить
@@ -78,17 +78,17 @@ export default function Analytics() {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
-        <TotalCard icon={<FileText className="w-5 h-5 text-blue-600" />} label="Записей журнала"
-          value={totals?.logs ?? 0} hint="принято сервером" bg="bg-blue-50" />
-        <TotalCard icon={<Activity className="w-5 h-5 text-violet-600" />} label="Команд"
-          value={totals?.commands ?? 0} hint="создано администратором" bg="bg-violet-50" />
-        <TotalCard icon={<AlertCircle className="w-5 h-5 text-red-600" />} label="Ошибок команд"
-          value={totals?.failedCommands ?? 0} hint="статус FAILED" bg="bg-red-50" />
-        <TotalCard icon={<Smartphone className="w-5 h-5 text-emerald-600" />} label="Развёрнуто"
-          value={totals?.enrollments ?? 0} hint="устройств поставлено на учёт" bg="bg-emerald-50" />
+        <TotalCard icon={<FileText className="w-5 h-5 text-blue-600 dark:text-blue-300" />} label="Записей журнала"
+          value={totals?.logs ?? 0} hint="принято сервером" bg="bg-blue-50 dark:bg-blue-500/10" />
+        <TotalCard icon={<Activity className="w-5 h-5 text-violet-600 dark:text-violet-300" />} label="Команд"
+          value={totals?.commands ?? 0} hint="создано администратором" bg="bg-violet-50 dark:bg-violet-500/10" />
+        <TotalCard icon={<AlertCircle className="w-5 h-5 text-red-600 dark:text-red-300" />} label="Ошибок команд"
+          value={totals?.failedCommands ?? 0} hint="статус FAILED" bg="bg-red-50 dark:bg-red-500/10" />
+        <TotalCard icon={<Smartphone className="w-5 h-5 text-emerald-600 dark:text-emerald-300" />} label="Развёрнуто"
+          value={totals?.enrollments ?? 0} hint="устройств поставлено на учёт" bg="bg-emerald-50 dark:bg-emerald-500/10" />
       </div>
 
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+      <div className="bg-surface rounded-xl shadow-sm border border-gray-100 p-6">
         <div className="flex flex-wrap justify-between items-center mb-4 gap-2">
           <div>
             <h3 className="text-lg font-semibold text-gray-800">Активность парка</h3>
@@ -124,7 +124,7 @@ interface TotalCardProps {
 
 function TotalCard({ icon, label, value, hint, bg }: TotalCardProps) {
   return (
-    <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+    <div className="bg-surface rounded-xl shadow-sm border border-gray-100 p-6">
       <div className="flex justify-between items-start">
         <div>
           <p className="text-sm font-medium text-gray-500 mb-1">{label}</p>

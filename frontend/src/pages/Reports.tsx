@@ -115,7 +115,7 @@ export default function Reports() {
       </div>
 
       {/* Фильтры */}
-      <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 mb-8">
+      <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100 mb-8">
         <h3 className="text-base font-semibold text-gray-800 mb-4">Параметры выгрузки</h3>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
@@ -159,11 +159,11 @@ export default function Reports() {
           return (
             <div
               key={report.kind}
-              className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex flex-col"
+              className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100 flex flex-col"
             >
               <div className="flex items-start space-x-3 mb-4">
-                <div className="p-2.5 bg-indigo-50 rounded-lg">
-                  <Icon className="h-5 w-5 text-indigo-600" />
+                <div className="p-2.5 bg-indigo-50 dark:bg-indigo-500/10 rounded-lg">
+                  <Icon className="h-5 w-5 text-indigo-600 dark:text-indigo-300" />
                 </div>
                 <div>
                   <h3 className="text-base font-semibold text-gray-900">{report.title}</h3>

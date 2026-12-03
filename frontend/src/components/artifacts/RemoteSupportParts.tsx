@@ -96,7 +96,7 @@ export function PathRequestForm({
       {pathLooksValid ? (
         <p className={HINT_CLS}>Разрешено: {ALLOWED_PATH_PREFIXES.join(', ')}</p>
       ) : (
-        <p className="mt-1 text-xs text-amber-700 flex items-start">
+        <p className="mt-1 text-xs text-amber-700 dark:text-amber-300 flex items-start">
           <AlertTriangle className="h-3.5 w-3.5 mr-1 mt-0.5 flex-shrink-0" />
           Путь должен быть абсолютным, без «..» и внутри разрешённых каталогов — иначе сервер
           отклонит запрос (400).
@@ -149,7 +149,7 @@ export function ListingSection({
           <select
             value={listing?.id ?? ''}
             onChange={(e) => onSelectListing(Number(e.target.value))}
-            className="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white text-gray-600"
+            className="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-surface text-gray-600"
             title="Снимки каталогов приходят по запросу — можно посмотреть предыдущие"
           >
             {listings.map((item) => (

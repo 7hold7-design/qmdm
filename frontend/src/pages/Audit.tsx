@@ -31,17 +31,17 @@ const ACTION_LABELS: Record<string, string> = {
 };
 
 const ACTION_CLS: Record<string, string> = {
-  CREATE: 'bg-green-50 text-green-700 ring-green-600/20',
-  UPDATE: 'bg-blue-50 text-blue-700 ring-blue-600/20',
-  DELETE: 'bg-red-50 text-red-700 ring-red-600/20',
-  SEND_COMMAND: 'bg-indigo-50 text-indigo-700 ring-indigo-600/20',
-  PUSH_SEND: 'bg-purple-50 text-purple-700 ring-purple-600/20',
-  DEVICE_CONFIRM: 'bg-amber-50 text-amber-800 ring-amber-600/20',
-  PASSWORD_RESET: 'bg-orange-50 text-orange-700 ring-orange-600/20',
-  UPLOAD: 'bg-teal-50 text-teal-700 ring-teal-600/20',
-  EXPORT: 'bg-sky-50 text-sky-700 ring-sky-600/20',
-  REMOTE_SESSION: 'bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-600/20',
-  REMOTE_SUPPORT: 'bg-rose-50 text-rose-700 ring-rose-600/20',
+  CREATE: 'bg-green-50 dark:bg-green-500/10 text-green-700 dark:text-green-300 ring-green-600/20',
+  UPDATE: 'bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-300 ring-blue-600/20',
+  DELETE: 'bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 ring-red-600/20',
+  SEND_COMMAND: 'bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 ring-indigo-600/20',
+  PUSH_SEND: 'bg-purple-50 dark:bg-purple-500/10 text-purple-700 dark:text-purple-300 ring-purple-600/20',
+  DEVICE_CONFIRM: 'bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 ring-amber-600/20',
+  PASSWORD_RESET: 'bg-orange-50 dark:bg-orange-500/10 text-orange-700 dark:text-orange-300 ring-orange-600/20',
+  UPLOAD: 'bg-teal-50 dark:bg-teal-500/10 text-teal-700 dark:text-teal-300 ring-teal-600/20',
+  EXPORT: 'bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 ring-sky-600/20',
+  REMOTE_SESSION: 'bg-fuchsia-50 dark:bg-fuchsia-500/10 text-fuchsia-700 dark:text-fuchsia-300 ring-fuchsia-600/20',
+  REMOTE_SUPPORT: 'bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 ring-rose-600/20',
 };
 
 const ENTITY_TYPES = [
@@ -120,7 +120,7 @@ export default function Audit() {
         </div>
         <button
           onClick={() => refetch()}
-          className="p-2.5 hover:bg-gray-100 rounded-lg transition-colors text-gray-500 hover:text-indigo-600 border border-gray-200"
+          className="p-2.5 hover:bg-gray-100 rounded-lg transition-colors text-gray-500 hover:text-indigo-600 dark:text-indigo-300 border border-gray-200"
           title="Обновить"
         >
           <RefreshCw className={`h-5 w-5 ${isFetching ? 'animate-spin' : ''}`} />
@@ -128,7 +128,7 @@ export default function Audit() {
       </div>
 
       {/* Фильтры */}
-      <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 mb-6">
+      <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100 mb-6">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Пользователь</label>
@@ -145,7 +145,7 @@ export default function Audit() {
             <select
               value={action}
               onChange={(e) => setAction(e.target.value)}
-              className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-white"
+              className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
             >
               <option value="">Все</option>
               {Object.entries(ACTION_LABELS).map(([k, v]) => (
@@ -158,7 +158,7 @@ export default function Audit() {
             <select
               value={entityType}
               onChange={(e) => setEntityType(e.target.value)}
-              className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-white"
+              className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
             >
               <option value="">Все</option>
               {ENTITY_TYPES.map((t) => (
@@ -184,7 +184,7 @@ export default function Audit() {
         </div>
       </div>
 
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+      <div className="bg-surface rounded-xl shadow-sm border border-gray-100 overflow-hidden">
         {isLoading ? (
           <div className="p-12 text-center text-gray-500">Загрузка...</div>
         ) : items.length === 0 ? (
@@ -223,7 +223,7 @@ export default function Audit() {
                         </span>
                         {isDangerousAction(row) && (
                           <span
-                            className="ml-1 inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ring-1 ring-inset bg-red-50 text-red-700 ring-red-600/20"
+                            className="ml-1 inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ring-1 ring-inset bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 ring-red-600/20"
                             title="Опасная операция (необратимая/блокирующая)"
                           >
                             опасная

@@ -33,11 +33,11 @@ export const MIN_API_LEVEL_FOR_SCREENSHOT = 30;
 export function artifactStatusInfo(status: string): { text: string; cls: string } {
   switch (status) {
     case 'READY':
-      return { text: 'Готов', cls: 'bg-green-50 text-green-700 ring-1 ring-inset ring-green-600/20' };
+      return { text: 'Готов', cls: 'bg-green-50 dark:bg-green-500/10 text-green-700 dark:text-green-300 ring-1 ring-inset ring-green-600/20' };
     case 'FAILED':
-      return { text: 'Ошибка', cls: 'bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/20' };
+      return { text: 'Ошибка', cls: 'bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 ring-1 ring-inset ring-red-600/20' };
     case 'PENDING':
-      return { text: 'Ожидает устройство', cls: 'bg-yellow-50 text-yellow-700 ring-1 ring-inset ring-yellow-600/20' };
+      return { text: 'Ожидает устройство', cls: 'bg-yellow-50 dark:bg-yellow-500/10 text-yellow-700 dark:text-yellow-300 ring-1 ring-inset ring-yellow-600/20' };
     default:
       return { text: status, cls: 'bg-gray-50 text-gray-700 ring-1 ring-inset ring-gray-600/20' };
   }

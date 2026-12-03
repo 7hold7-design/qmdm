@@ -133,7 +133,7 @@ export default function Devices() {
         <div className="flex items-center gap-2">
           <button
             onClick={() => setImportOpen(true)}
-            className="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg px-4 py-2.5 font-medium transition-colors flex items-center justify-center whitespace-nowrap"
+            className="bg-surface border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg px-4 py-2.5 font-medium transition-colors flex items-center justify-center whitespace-nowrap"
           >
             <Upload className="w-5 h-5 mr-2" />
             Импорт
@@ -158,7 +158,7 @@ export default function Devices() {
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Поиск по названию, ID, модели…"
-            className="w-full pl-10 pr-9 py-2 border border-gray-200 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+            className="w-full pl-10 pr-9 py-2 border border-gray-200 rounded-lg bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
           />
           {searchInput && (
             <button
@@ -177,7 +177,7 @@ export default function Devices() {
           <select
             value={currentGroupId}
             onChange={(e) => setParam('groupId', e.target.value)}
-            className="px-3 py-2 border border-gray-200 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+            className="px-3 py-2 border border-gray-200 rounded-lg bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
           >
             <option value="">Все группы</option>
             <option value="__none__">— Без группы —</option>
@@ -208,7 +208,7 @@ export default function Devices() {
           <select
             value={currentConfigurationId}
             onChange={(e) => setParam('configurationId', e.target.value)}
-            className="px-3 py-2 border border-gray-200 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+            className="px-3 py-2 border border-gray-200 rounded-lg bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
           >
             <option value="">Все конфигурации</option>
             <option value="__none__">— Без конфигурации —</option>
@@ -224,7 +224,7 @@ export default function Devices() {
           <select
             value={currentCompliance}
             onChange={(e) => setComplianceParam(e.target.value)}
-            className="px-3 py-2 border border-gray-200 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+            className="px-3 py-2 border border-gray-200 rounded-lg bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
           >
             <option value="">Любое соответствие</option>
             <option value="VIOLATION">Нарушения</option>
@@ -236,7 +236,7 @@ export default function Devices() {
         {hasActiveFilters && (
           <button
             onClick={resetAllFilters}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs text-red-600 hover:text-red-800 border border-red-200 hover:border-red-400 rounded-lg font-medium transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs text-red-600 dark:text-red-300 hover:text-red-800 dark:text-red-300 border border-red-200 dark:border-red-500/30 hover:border-red-400 rounded-lg font-medium transition-colors"
             title="Сбросить все фильтры"
           >
             <X className="w-3.5 h-3.5" />
@@ -249,22 +249,22 @@ export default function Devices() {
       {(currentGroupName || currentConfigName || currentSearch || currentComplianceName) && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
           {currentGroupName && (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-indigo-50 text-indigo-700 rounded-full text-xs font-medium">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 rounded-full text-xs font-medium">
               <span>Группа: {currentGroupName}</span>
               <button
                 onClick={() => setParam('groupId', '')}
-                className="hover:bg-indigo-100 rounded-full p-0.5"
+                className="hover:bg-indigo-100 dark:bg-indigo-500/15 rounded-full p-0.5"
               >
                 <X className="w-3 h-3" />
               </button>
             </div>
           )}
           {currentConfigName && (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-700 rounded-full text-xs font-medium">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 rounded-full text-xs font-medium">
               <span>Конфигурация: {currentConfigName}</span>
               <button
                 onClick={() => setParam('configurationId', '')}
-                className="hover:bg-emerald-100 rounded-full p-0.5"
+                className="hover:bg-emerald-100 dark:bg-emerald-500/15 rounded-full p-0.5"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -282,11 +282,11 @@ export default function Devices() {
             </div>
           )}
           {currentComplianceName && (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-50 text-amber-700 rounded-full text-xs font-medium">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 rounded-full text-xs font-medium">
               <span>Соответствие: {currentComplianceName}</span>
               <button
                 onClick={() => setComplianceParam('')}
-                className="hover:bg-amber-100 rounded-full p-0.5"
+                className="hover:bg-amber-100 dark:bg-amber-500/15 rounded-full p-0.5"
                 title="Снять фильтр"
               >
                 <X className="w-3 h-3" />
@@ -299,7 +299,7 @@ export default function Devices() {
       {/* Карточка-обёртка без собственного `overflow`: прокрутку таблицы делает
           DevicesTable внутри (`.table-scroll`) — иначе горизонтальный скролл ломал бы
           и саму карточку, и её тень. */}
-      <div className="bg-white p-4 sm:p-6 rounded-xl shadow-sm border border-gray-100">
+      <div className="bg-surface p-4 sm:p-6 rounded-xl shadow-sm border border-gray-100">
         <DevicesTable
           groupId={currentGroupId}
           configurationId={currentConfigurationId}

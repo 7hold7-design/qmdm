@@ -30,10 +30,10 @@ export default function MoveGroupDialog({ group, groups, saving, onClose, onSubm
 
   return (
     <dialog ref={dialogRef} className="modal-dialog is-card max-w-md" aria-labelledby={titleId}>
-      <div className="bg-white rounded-2xl shadow-2xl">
+      <div className="bg-surface rounded-2xl shadow-2xl">
         <div className="flex items-center justify-between p-5 border-b border-gray-100">
           <h2 id={titleId} className="text-lg font-semibold text-gray-900 inline-flex items-center">
-            <FolderInput className="w-5 h-5 mr-2 text-indigo-500" /> Переместить узел
+            <FolderInput className="w-5 h-5 mr-2 text-indigo-500 dark:text-indigo-400" /> Переместить узел
           </h2>
           <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded" aria-label="Закрыть">
             <X className="w-5 h-5 text-gray-500" />

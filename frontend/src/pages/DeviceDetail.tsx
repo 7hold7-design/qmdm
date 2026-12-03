@@ -33,16 +33,18 @@ import { useMapConfig } from '../api/settings';
 import { buildMapPointLink } from '../config/map';
 import DeviceTrackPanel from '../components/map/DeviceTrackPanel';
 import RemoteSupportPanel from '../components/artifacts/RemoteSupportPanel';
+import InstalledAppsPanel from '../components/apps/InstalledAppsPanel';
+import MqttStatusBanner from '../components/ui/MqttStatusBanner';
 import RemoteControlPanel from '../components/remote/RemoteControlPanel';
 import { useAuth } from '../contexts/auth';
 
 const getStatusInfo = (status: string) => {
   switch (status) {
-    case 'COMPLETED': return { text: 'Выполнена',  cls: 'bg-green-50 text-green-700 ring-1 ring-inset ring-green-600/20' };
-    case 'FAILED':    return { text: 'Ошибка',     cls: 'bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/20' };
-    case 'SENT':      return { text: 'Отправлена', cls: 'bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-600/20' };
-    case 'DELIVERED': return { text: 'Доставлена', cls: 'bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-600/20' };
-    case 'PENDING':   return { text: 'Ожидает',    cls: 'bg-yellow-50 text-yellow-700 ring-1 ring-inset ring-yellow-600/20' };
+    case 'COMPLETED': return { text: 'Выполнена',  cls: 'bg-green-50 dark:bg-green-500/10 text-green-700 dark:text-green-300 ring-1 ring-inset ring-green-600/20' };
+    case 'FAILED':    return { text: 'Ошибка',     cls: 'bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 ring-1 ring-inset ring-red-600/20' };
+    case 'SENT':      return { text: 'Отправлена', cls: 'bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-300 ring-1 ring-inset ring-blue-600/20' };
+    case 'DELIVERED': return { text: 'Доставлена', cls: 'bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 ring-1 ring-inset ring-indigo-600/20' };
+    case 'PENDING':   return { text: 'Ожидает',    cls: 'bg-yellow-50 dark:bg-yellow-500/10 text-yellow-700 dark:text-yellow-300 ring-1 ring-inset ring-yellow-600/20' };
     case 'EXPIRED':   return { text: 'Истекла',    cls: 'bg-gray-50 text-gray-600 ring-1 ring-inset ring-gray-400/20' };
     default:          return { text: status,       cls: 'bg-gray-50 text-gray-700 ring-1 ring-inset ring-gray-600/20' };
   }
@@ -271,7 +273,7 @@ export default function DeviceDetail() {
   if (!device) {
     return (
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="bg-white p-12 rounded-xl shadow-sm border border-gray-100 text-center">
+        <div className="bg-surface p-12 rounded-xl shadow-sm border border-gray-100 text-center">
           <h2 className="text-xl font-semibold text-gray-900">Устройство не найдено</h2>
           <p className="text-gray-500 mt-2">Устройство с указанным ID не существует или удалено</p>
         </div>
@@ -317,7 +319,7 @@ export default function DeviceDetail() {
           </div>
           <button
             onClick={() => refetch()}
-            className="touch-target p-2.5 hover:bg-gray-100 rounded-lg transition-colors text-gray-500 hover:text-indigo-600 border border-gray-200"
+            className="touch-target p-2.5 hover:bg-gray-100 rounded-lg transition-colors text-gray-500 hover:text-indigo-600 dark:text-indigo-300 border border-gray-200"
             title="Обновить данные"
             aria-label="Обновить данные"
           >
@@ -325,7 +327,7 @@ export default function DeviceDetail() {
           </button>
           <button
             onClick={() => navigate(`/logs?deviceNumber=${device.deviceId}`)}
-            className="inline-flex items-center px-4 py-2.5 bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 text-sm font-medium"
+            className="inline-flex items-center px-4 py-2.5 bg-surface border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 text-sm font-medium"
             title="Открыть журнал этого устройства"
           >
             <FileText className="w-4 h-4 mr-2" />
@@ -336,10 +338,10 @@ export default function DeviceDetail() {
 
       {/* Информационные карточки */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-        <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-100">
+        <div className="bg-surface p-5 rounded-xl shadow-sm border border-gray-100">
           <div className="flex items-center space-x-3">
-            <div className="p-2.5 bg-indigo-50 rounded-lg">
-              <Smartphone className="h-5 w-5 text-indigo-600" />
+            <div className="p-2.5 bg-indigo-50 dark:bg-indigo-500/10 rounded-lg">
+              <Smartphone className="h-5 w-5 text-indigo-600 dark:text-indigo-300" />
             </div>
             <div className="truncate">
               <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Модель</p>
@@ -349,10 +351,10 @@ export default function DeviceDetail() {
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-100">
+        <div className="bg-surface p-5 rounded-xl shadow-sm border border-gray-100">
           <div className="flex items-center space-x-3">
-            <div className="p-2.5 bg-green-50 rounded-lg">
-              <Cpu className="h-5 w-5 text-green-600" />
+            <div className="p-2.5 bg-green-50 dark:bg-green-500/10 rounded-lg">
+              <Cpu className="h-5 w-5 text-green-600 dark:text-green-300" />
             </div>
             <div>
               <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Система</p>
@@ -362,10 +364,10 @@ export default function DeviceDetail() {
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-100">
+        <div className="bg-surface p-5 rounded-xl shadow-sm border border-gray-100">
           <div className="flex items-center space-x-3">
-            <div className="p-2.5 bg-purple-50 rounded-lg">
-              <Clock className="h-5 w-5 text-purple-600" />
+            <div className="p-2.5 bg-purple-50 dark:bg-purple-500/10 rounded-lg">
+              <Clock className="h-5 w-5 text-purple-600 dark:text-purple-300" />
             </div>
             <div>
               <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Активность</p>
@@ -376,7 +378,7 @@ export default function DeviceDetail() {
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-100">
+        <div className="bg-surface p-5 rounded-xl shadow-sm border border-gray-100">
           <div className="flex items-center space-x-3">
             <div className="p-2.5 bg-gray-50 rounded-lg">
               <div className={`h-3 w-3 rounded-full ${
@@ -396,9 +398,9 @@ export default function DeviceDetail() {
 
       {/* ГЕОЛОКАЦИЯ: карта трека за выбранный период (на всю ширину) */}
       {device.deviceId && (
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 mb-6">
+        <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100 mb-6">
           <h3 className="text-base font-semibold text-gray-800 mb-4 flex items-center">
-            <MapPin className="h-4 w-4 mr-2 text-indigo-600" />
+            <MapPin className="h-4 w-4 mr-2 text-indigo-600 dark:text-indigo-300" />
             Трек геолокации
           </h3>
           <DeviceTrackPanel
@@ -408,6 +410,10 @@ export default function DeviceDetail() {
           />
         </div>
       )}
+
+      {/* ДЕГРАДАЦИЯ MQTT (F2): без канала удалённое управление не стартует вовсе
+          (сессия не доживает до 15-мин опроса) — предупреждаем до нажатия «Запустить». */}
+      <MqttStatusBanner />
 
       {/* УДАЛЁННОЕ УПРАВЛЕНИЕ (G10): живой экран устройства и (для ADMIN) управление. */}
       {device.deviceId && (
@@ -431,11 +437,20 @@ export default function DeviceDetail() {
         </div>
       )}
 
+      {/* ИНВЕНТАРЬ ПРИЛОЖЕНИЙ (V41): скан установленных приложений и импорт выбранных в конфигурацию. */}
+      {device.deviceId && (
+        <InstalledAppsPanel
+          deviceId={device.deviceId}
+          configurationId={device.configurationId ?? null}
+          canWrite={canWrite}
+        />
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Левая колонка: Действия и Назначения */}
         <div className="lg:col-span-1 space-y-6">
           {/* Быстрые действия */}
-          <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+          <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100">
             <h3 className="text-base font-semibold text-gray-800 mb-4">Быстрые действия</h3>
             <div className="space-y-3">
               <button
@@ -500,7 +515,7 @@ export default function DeviceDetail() {
                   'СБРОС'
                 )}
                 disabled={sendCommand.isPending}
-                className="w-full flex items-center justify-center px-4 py-2.5 bg-red-50 text-red-700 rounded-lg hover:bg-red-100 border border-red-200 text-sm font-medium disabled:opacity-50"
+                className="w-full flex items-center justify-center px-4 py-2.5 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 rounded-lg hover:bg-red-100 dark:bg-red-500/15 border border-red-200 dark:border-red-500/30 text-sm font-medium disabled:opacity-50"
               >
                 <Eraser className="h-4 w-4 mr-2" /> Сброс до заводских
               </button>
@@ -508,7 +523,7 @@ export default function DeviceDetail() {
           </div>
 
           {/* НАЗНАЧЕНИЯ: конфигурация + группа */}
-          <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+          <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100">
             <h3 className="text-base font-semibold text-gray-800 mb-4">Назначения</h3>
 
             {/* --- Конфигурация --- */}
@@ -519,7 +534,7 @@ export default function DeviceDetail() {
               <select
                 value={selectedConfigId}
                 onChange={(e) => setSelectedConfigId(e.target.value)}
-                className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-white transition-all"
+                className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface transition-all"
               >
                 <option value="">-- Без конфигурации --</option>
                 {configurations?.map((cfg) => (
@@ -562,7 +577,7 @@ export default function DeviceDetail() {
                   handleAssignGroup(gid);
                 }}
                 disabled={assignGroup.isPending}
-                className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 sm:text-sm border px-4 py-2.5 bg-white transition-all disabled:opacity-50"
+                className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 sm:text-sm border px-4 py-2.5 bg-surface transition-all disabled:opacity-50"
               >
                 <option value="">— Без группы —</option>
                 {groups?.map((g) => (
@@ -585,7 +600,7 @@ export default function DeviceDetail() {
               )}
 
               {assignGroup.isPending && (
-                <p className="text-xs text-emerald-600 flex items-center">
+                <p className="text-xs text-emerald-600 dark:text-emerald-300 flex items-center">
                   <RefreshCw className="w-3 h-3 mr-1 animate-spin" />
                   Сохранение…
                 </p>
@@ -596,7 +611,7 @@ export default function DeviceDetail() {
                   Групп пока нет.{' '}
                   <a
                     href="/admin/groups"
-                    className="text-indigo-600 hover:underline"
+                    className="text-indigo-600 dark:text-indigo-300 hover:underline"
                   >
                     Создать группу →
                   </a>
@@ -606,9 +621,9 @@ export default function DeviceDetail() {
           </div>
 
           {/* ГЕОЛОКАЦИЯ: последняя точка + история */}
-          <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+          <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100">
             <h3 className="text-base font-semibold text-gray-800 mb-4 flex items-center">
-              <MapPin className="h-4 w-4 mr-2 text-indigo-600" />
+              <MapPin className="h-4 w-4 mr-2 text-indigo-600 dark:text-indigo-300" />
               Геолокация
             </h3>
 
@@ -632,7 +647,7 @@ export default function DeviceDetail() {
                     href={buildMapPointLink(mapConfig, latestLocation.lat, latestLocation.lon) ?? '#'}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="mt-2 inline-flex items-center text-xs text-indigo-600 hover:underline"
+                    className="mt-2 inline-flex items-center text-xs text-indigo-600 dark:text-indigo-300 hover:underline"
                   >
                     Открыть на карте <ExternalLink className="h-3 w-3 ml-1" />
                   </a>
@@ -677,7 +692,7 @@ export default function DeviceDetail() {
 
         {/* Правая колонка: История команд (без изменений) */}
         <div className="lg:col-span-2 lg:relative">
-          <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100
+          <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100
                           flex flex-col overflow-hidden
                           max-h-[60vh] lg:max-h-none lg:absolute lg:inset-0">
             <h3 className="text-base font-semibold text-gray-800 mb-4 flex-shrink-0">
@@ -702,8 +717,8 @@ export default function DeviceDetail() {
                             <div className="flex items-center space-x-2">
                               <span className={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider ${
                                 item.kind === 'COMMAND'
-                                  ? 'bg-indigo-50 text-indigo-700'
-                                  : 'bg-violet-50 text-violet-700'
+                                  ? 'bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
+                                  : 'bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300'
                               }`}>
                                 {item.kind === 'COMMAND' ? 'CMD' : 'PUSH'}
                               </span>
@@ -758,10 +773,10 @@ export default function DeviceDetail() {
 
       {confirmAction && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl shadow-xl p-6 w-full max-w-md">
+          <div className="bg-surface rounded-xl shadow-xl p-6 w-full max-w-md">
             <div className="flex items-start space-x-3 mb-4">
-              <div className="p-2 bg-amber-50 rounded-lg flex-shrink-0">
-                <AlertTriangle className="h-5 w-5 text-amber-600" />
+              <div className="p-2 bg-amber-50 dark:bg-amber-500/10 rounded-lg flex-shrink-0">
+                <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-300" />
               </div>
               <div>
                 <h3 className="text-lg font-semibold text-gray-900">{confirmAction.title}</h3>
@@ -791,7 +806,7 @@ export default function DeviceDetail() {
             {confirmAction.confirmWord && (
               <div className="mb-2">
                 <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Введите <span className="font-bold text-red-600">{confirmAction.confirmWord}</span> для подтверждения
+                  Введите <span className="font-bold text-red-600 dark:text-red-300">{confirmAction.confirmWord}</span> для подтверждения
                 </label>
                 <input
                   type="text"

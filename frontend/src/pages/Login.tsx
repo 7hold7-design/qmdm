@@ -39,8 +39,8 @@ export default function Login() {
       <div className="hidden lg:flex lg:w-1/2 gradient-primary p-12 flex-col justify-between relative overflow-hidden">
         {/* Animated background */}
         <div className="absolute inset-0 opacity-10">
-          <div className="absolute top-0 -left-4 w-72 h-72 bg-white rounded-full mix-blend-multiply filter blur-xl animate-pulse-slow"></div>
-          <div className="absolute bottom-0 -right-4 w-96 h-96 bg-white rounded-full mix-blend-multiply filter blur-xl animate-pulse-slow"></div>
+          <div className="absolute top-0 -left-4 w-72 h-72 bg-surface rounded-full mix-blend-multiply filter blur-xl animate-pulse-slow"></div>
+          <div className="absolute bottom-0 -right-4 w-96 h-96 bg-surface rounded-full mix-blend-multiply filter blur-xl animate-pulse-slow"></div>
         </div>
 
         <div className="relative z-10">
@@ -48,7 +48,7 @@ export default function Login() {
             <div className="w-44 h-44  backdrop-blur-lg rounded-xl flex items-center justify-center">
               <img src={logo} alt="Logo" className="login-logo w-full h-auto" />
             </div>
-            <span className="text-[128px] font-bold text-red-600 [text-shadow:_5px_5px_10px_rgb(0_0_0_/_50%)] leading-none">MDM</span>
+            <span className="text-[128px] font-bold text-red-600 dark:text-red-300 [text-shadow:_5px_5px_10px_rgb(0_0_0_/_50%)] leading-none">MDM</span>
           </div>
         </div>
 
@@ -86,7 +86,7 @@ export default function Login() {
 
       {/* Right side - Login form */}
       <div className="w-full lg:w-1/2 flex items-center justify-center p-8 bg-gray-50/30">
-        <div className="w-full max-w-md p-8 bg-white border border-gray-200 rounded-2xl shadow-xl shadow-gray-200/50">
+        <div className="w-full max-w-md p-8 bg-surface border border-gray-200 rounded-2xl shadow-xl shadow-gray-200/50">
           {/* Mobile logo */}
           <div className="lg:hidden flex justify-center mb-8">
             <div className="flex items-center space-x-2">

@@ -58,7 +58,7 @@ export default function FileListingView({
               onClick={() => onNavigate(parentPath)}
               disabled={busy}
               title={`Перейти в ${parentPath}`}
-              className="p-1 mr-1 text-gray-500 hover:text-indigo-600 disabled:opacity-40"
+              className="p-1 mr-1 text-gray-500 hover:text-indigo-600 dark:text-indigo-300 disabled:opacity-40"
             >
               <ChevronUp className="h-4 w-4" />
             </button>
@@ -71,7 +71,7 @@ export default function FileListingView({
       </div>
 
       {truncated ? (
-        <p className="px-3 py-1.5 text-[11px] text-amber-700 bg-amber-50 border-b border-amber-100 flex items-center">
+        <p className="px-3 py-1.5 text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 border-b border-amber-100 dark:border-amber-500/20 flex items-center">
           <Info className="h-3 w-3 mr-1 flex-shrink-0" />
           Список обрезан лимитом сервера — в каталоге есть файлы, не показанные здесь.
         </p>
@@ -84,7 +84,7 @@ export default function FileListingView({
       ) : (
         <div className="max-h-72 overflow-auto">
           <table className="min-w-full text-xs">
-            <thead className="text-gray-400 sticky top-0 bg-white">
+            <thead className="text-gray-400 sticky top-0 bg-surface">
               <tr>
                 <th className="text-left px-3 py-1.5 font-medium">Имя</th>
                 <th className="text-right px-3 py-1.5 font-medium whitespace-nowrap">Размер</th>
@@ -103,7 +103,7 @@ export default function FileListingView({
                       title={entry.path ?? undefined}
                     >
                       {entry.directory ? (
-                        <Folder className="h-3.5 w-3.5 mr-1.5 text-amber-500 flex-shrink-0" />
+                        <Folder className="h-3.5 w-3.5 mr-1.5 text-amber-500 dark:text-amber-400 flex-shrink-0" />
                       ) : (
                         <FileIcon className="h-3.5 w-3.5 mr-1.5 text-gray-400 flex-shrink-0" />
                       )}
@@ -125,7 +125,7 @@ export default function FileListingView({
                         onClick={() => onPull(entry)}
                         disabled={busy}
                         title="Запросить выгрузку файла на сервер"
-                        className="inline-flex items-center text-indigo-600 hover:underline disabled:opacity-40"
+                        className="inline-flex items-center text-indigo-600 dark:text-indigo-300 hover:underline disabled:opacity-40"
                       >
                         <RefreshCw className="h-3 w-3 mr-1" />
                         Выгрузить

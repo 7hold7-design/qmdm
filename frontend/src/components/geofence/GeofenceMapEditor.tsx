@@ -322,11 +322,11 @@ export default function GeofenceMapEditor({
   if (failed) {
     return (
       <div
-        className="h-80 w-full rounded-lg border border-amber-200 bg-amber-50 flex items-center justify-center p-4"
+        className="h-80 w-full rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 flex items-center justify-center p-4"
         role="application"
         aria-label="Карта геозоны"
       >
-        <p className="text-xs text-amber-800 text-center max-w-sm">
+        <p className="text-xs text-amber-800 dark:text-amber-300 text-center max-w-sm">
           Карта недоступна: браузер не смог создать графический контекст (WebGL). Координаты
           зоны можно задать полями ниже.
         </p>

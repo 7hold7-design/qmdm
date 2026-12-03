@@ -91,13 +91,13 @@ export default function RetentionSettingsForm({ value, saving, canEdit, onSubmit
         ))}
       </div>
 
-      <p className="inline-flex items-start text-xs text-amber-700">
+      <p className="inline-flex items-start text-xs text-amber-700 dark:text-amber-300">
         <Info className="h-3.5 w-3.5 mr-1 mt-0.5 flex-shrink-0" />
         Значение 0 — автоочистка выключена для соответствующего журнала (хранилище будет расти).
       </p>
 
       {!valid ? (
-        <p className="text-xs text-red-600">
+        <p className="text-xs text-red-600 dark:text-red-300">
           Проверьте значения: срок — целое число дней, 0 (не удалять) или больше.
         </p>
       ) : null}

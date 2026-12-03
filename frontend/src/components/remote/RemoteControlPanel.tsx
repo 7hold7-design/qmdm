@@ -77,9 +77,9 @@ export default function RemoteControlPanel({
       : null;
 
   return (
-    <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 mb-6">
+    <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100 mb-6">
       <h3 className="text-base font-semibold text-gray-800 mb-1 flex items-center">
-        <MonitorSmartphone className="h-4 w-4 mr-2 text-indigo-600" />
+        <MonitorSmartphone className="h-4 w-4 mr-2 text-indigo-600 dark:text-indigo-300" />
         Удалённое управление
       </h3>
       <p className="text-xs text-gray-500 mb-4">
@@ -96,7 +96,7 @@ export default function RemoteControlPanel({
         <div className="flex flex-wrap items-center gap-2">
           {live ? (
             <>
-              <span className="text-xs px-2 py-1 rounded-full bg-green-50 text-green-700 ring-1 ring-inset ring-green-600/20">
+              <span className="text-xs px-2 py-1 rounded-full bg-green-50 dark:bg-green-500/10 text-green-700 dark:text-green-300 ring-1 ring-inset ring-green-600/20">
                 {live.status === 'ACTIVE' ? 'Сессия активна' : 'Устройство подключается…'}
               </span>
               <button
@@ -110,8 +110,8 @@ export default function RemoteControlPanel({
                 type="button"
                 onClick={() => void handleStop(live)}
                 disabled={stopSession.isPending}
-                className="px-4 py-2 rounded-lg border border-red-200 text-red-700 text-sm font-medium
-                           hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-4 py-2 rounded-lg border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300 text-sm font-medium
+                           hover:bg-red-50 dark:bg-red-500/10 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Остановить
               </button>

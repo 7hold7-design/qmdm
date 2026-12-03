@@ -73,7 +73,7 @@ export default function AlertSettingsForm({ value, saving, canEdit, onSubmit }: 
 
       <div className="border border-gray-100 rounded-lg p-4">
         <ChannelRow
-          icon={<Webhook className="h-4 w-4 text-indigo-600 mt-0.5" />}
+          icon={<Webhook className="h-4 w-4 text-indigo-600 dark:text-indigo-300 mt-0.5" />}
           title="Webhook"
           description="POST с телом оповещения на внешний адрес (чат, интеграция)."
           enabled={webhookEnabled}
@@ -85,7 +85,7 @@ export default function AlertSettingsForm({ value, saving, canEdit, onSubmit }: 
 
       <div className="border border-gray-100 rounded-lg p-4 space-y-3">
         <ChannelRow
-          icon={<Mail className="h-4 w-4 text-teal-600 mt-0.5" />}
+          icon={<Mail className="h-4 w-4 text-teal-600 dark:text-teal-300 mt-0.5" />}
           title="E-mail"
           description="Отправка оповещений на список получателей."
           enabled={emailEnabled}
@@ -175,7 +175,7 @@ function ChannelRow({
           <p className="text-sm font-medium text-gray-800">{title}</p>
           <p className={HINT_CLS}>{description}</p>
           {configured === false ? (
-            <p className="mt-1 inline-flex items-center text-xs text-amber-700">
+            <p className="mt-1 inline-flex items-center text-xs text-amber-700 dark:text-amber-300">
               <ShieldAlert className="h-3.5 w-3.5 mr-1" />
               Канал не настроен в окружении сервера — отправка выполняться не будет.
             </p>
@@ -254,7 +254,7 @@ function RecipientsEditor({
                 type="button"
                 onClick={() => onRemove(email)}
                 disabled={disabled}
-                className="ml-1.5 text-gray-400 hover:text-red-600 disabled:opacity-50"
+                className="ml-1.5 text-gray-400 hover:text-red-600 dark:text-red-300 disabled:opacity-50"
                 title="Убрать получателя"
               >
                 <Trash2 className="h-3.5 w-3.5" />

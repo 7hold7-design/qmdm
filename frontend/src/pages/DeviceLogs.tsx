@@ -11,10 +11,10 @@ import { toServerLocalIso } from '../utils/date';
 
 const levelConfig: Record<number, { name: string; cls: string }> = {
   5: { name: 'VERBOSE', cls: 'bg-gray-100 text-gray-500 ring-gray-500/10' },
-  4: { name: 'DEBUG',   cls: 'bg-cyan-100 text-cyan-700 ring-cyan-500/20' },
-  3: { name: 'INFO',    cls: 'bg-green-100 text-green-700 ring-green-500/20' },
-  2: { name: 'WARN',    cls: 'bg-amber-100 text-amber-800 ring-amber-500/20' },
-  1: { name: 'ERROR',   cls: 'bg-red-100 text-red-700 ring-red-500/20' },
+  4: { name: 'DEBUG',   cls: 'bg-cyan-100 dark:bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 ring-cyan-500/20' },
+  3: { name: 'INFO',    cls: 'bg-green-100 dark:bg-green-500/15 text-green-700 dark:text-green-300 ring-green-500/20' },
+  2: { name: 'WARN',    cls: 'bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 ring-amber-500/20' },
+  1: { name: 'ERROR',   cls: 'bg-red-100 dark:bg-red-500/15 text-red-700 dark:text-red-300 ring-red-500/20' },
 };
 
 
@@ -137,14 +137,14 @@ export default function DeviceLogs() {
           <button
             onClick={() => refetch()}
             disabled={isFetching}
-            className="inline-flex items-center px-4 py-2.5 bg-white border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50 disabled:opacity-50 shadow-sm"
+            className="inline-flex items-center px-4 py-2.5 bg-surface border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50 disabled:opacity-50 shadow-sm"
           >
             <RefreshCw className={`w-4 h-4 mr-2 ${isFetching ? 'animate-spin' : ''}`} />
             Обновить
           </button>
           <button
             onClick={handlePurge}
-            className="inline-flex items-center px-4 py-2.5 bg-white border border-red-200 text-red-600 rounded-lg font-medium hover:bg-red-50 shadow-sm"
+            className="inline-flex items-center px-4 py-2.5 bg-surface border border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-300 rounded-lg font-medium hover:bg-red-50 dark:bg-red-500/10 shadow-sm"
           >
             <Trash2 className="w-4 h-4 mr-2" />
             Очистить старые
@@ -153,9 +153,9 @@ export default function DeviceLogs() {
       </div>
 
       {/* Фильтры */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 mb-6">
+      <div className="bg-surface rounded-xl shadow-sm border border-gray-100 p-6 mb-6">
         <div className="flex items-center text-sm font-semibold text-gray-700 mb-4">
-          <Filter className="w-4 h-4 mr-2 text-indigo-600" /> Фильтры
+          <Filter className="w-4 h-4 mr-2 text-indigo-600 dark:text-indigo-300" /> Фильтры
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
@@ -163,7 +163,7 @@ export default function DeviceLogs() {
             <select
               value={form.deviceNumber}
               onChange={(e) => setForm({ ...form, deviceNumber: e.target.value })}
-              className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5 bg-white"
+              className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5 bg-surface"
             >
               <option value="">Все устройства</option>
               {devices?.map(d => (
@@ -179,7 +179,7 @@ export default function DeviceLogs() {
   <select
     value={form.level}
     onChange={(e) => setForm({ ...form, level: e.target.value })}
-    className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5 bg-white"
+    className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5 bg-surface"
   >
     <option value="">Все уровни</option>
     <option value="5">VERBOSE</option>
@@ -239,7 +239,7 @@ export default function DeviceLogs() {
         <div className="flex justify-end gap-2 mt-4">
           <button
             onClick={clearFilters}
-            className="px-4 py-2 bg-white border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50 text-sm"
+            className="px-4 py-2 bg-surface border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50 text-sm"
           >
             Сбросить
           </button>
@@ -253,7 +253,7 @@ export default function DeviceLogs() {
       </div>
 
       {/* Таблица */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+      <div className="bg-surface rounded-xl shadow-sm border border-gray-100 overflow-hidden">
         {isLoading ? (
           <div className="flex justify-center items-center py-20">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
@@ -275,7 +275,7 @@ export default function DeviceLogs() {
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Сообщение</th>
                 </tr>
               </thead>
-              <tbody className="bg-white divide-y divide-gray-100">
+              <tbody className="bg-surface divide-y divide-gray-100">
                 {data.content.map((row) => (
                   <tr
                     key={row.id}
@@ -313,7 +313,7 @@ export default function DeviceLogs() {
               <select
                 value={size}
                 onChange={(e) => changeSize(parseInt(e.target.value, 10))}
-                className="rounded-lg border border-gray-300 text-sm px-2 py-1.5 bg-white"
+                className="rounded-lg border border-gray-300 text-sm px-2 py-1.5 bg-surface"
               >
                 {[25, 50, 100, 200].map(n => <option key={n} value={n}>{n} / стр.</option>)}
               </select>
@@ -349,7 +349,7 @@ export default function DeviceLogs() {
           onClick={() => setSelectedLog(null)}
         >
           <div
-            className="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[85vh] overflow-hidden flex flex-col"
+            className="bg-surface rounded-xl shadow-xl w-full max-w-3xl max-h-[85vh] overflow-hidden flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex justify-between items-center px-6 py-4 border-b border-gray-100">
@@ -378,7 +378,7 @@ export default function DeviceLogs() {
               </div>
               <div>
                 <div className="text-xs uppercase text-gray-400 font-semibold mb-1">Сообщение</div>
-                <pre className="bg-gray-900 text-gray-100 rounded-lg p-4 text-xs overflow-auto max-h-[55vh] whitespace-pre-wrap break-words">
+                <pre className="bg-gray-900 dark:bg-slate-950 text-gray-100 dark:text-slate-100 rounded-lg p-4 text-xs overflow-auto max-h-[55vh] whitespace-pre-wrap break-words">
                   {selectedLog.message}
                 </pre>
               </div>

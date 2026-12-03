@@ -35,9 +35,9 @@ const TYPE_HINTS: Record<PushMessageType, { placeholder: string; template?: stri
 
 const getStatusInfo = (status: string) => {
   switch (status) {
-    case 'SENT':    return { text: 'Отправлено', cls: 'bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-600/20' };
-    case 'FAILED':  return { text: 'Ошибка',     cls: 'bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/20' };
-    case 'PENDING': return { text: 'Ожидает',    cls: 'bg-yellow-50 text-yellow-700 ring-1 ring-inset ring-yellow-600/20' };
+    case 'SENT':    return { text: 'Отправлено', cls: 'bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-300 ring-1 ring-inset ring-blue-600/20' };
+    case 'FAILED':  return { text: 'Ошибка',     cls: 'bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300 ring-1 ring-inset ring-red-600/20' };
+    case 'PENDING': return { text: 'Ожидает',    cls: 'bg-yellow-50 dark:bg-yellow-500/10 text-yellow-700 dark:text-yellow-300 ring-1 ring-inset ring-yellow-600/20' };
     default:        return { text: status,       cls: 'bg-gray-50 text-gray-700 ring-1 ring-inset ring-gray-600/20' };
   }
 };
@@ -120,7 +120,7 @@ export default function PushMessages() {
                 setDebouncedFilters(emptyFilters);
                 setPage(0);
               }}
-              className="inline-flex items-center px-3 py-2 text-sm text-red-600 hover:text-red-800 border border-red-200 hover:border-red-400 rounded-lg font-medium transition-colors"
+              className="inline-flex items-center px-3 py-2 text-sm text-red-600 dark:text-red-300 hover:text-red-800 dark:text-red-300 border border-red-200 dark:border-red-500/30 hover:border-red-400 rounded-lg font-medium transition-colors"
               title="Сбросить все фильтры"
             >
               <FilterX className="w-4 h-4 mr-1.5" />
@@ -129,7 +129,7 @@ export default function PushMessages() {
           )}
           <button
             onClick={() => refetch()}
-            className="p-2.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-indigo-600 border border-gray-200"
+            className="p-2.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-indigo-600 dark:text-indigo-300 border border-gray-200"
             title="Обновить"
           >
             <RefreshCw className={`h-5 w-5 ${isFetching ? 'animate-spin' : ''}`} />
@@ -144,7 +144,7 @@ export default function PushMessages() {
         </div>
       </div>
 
-      <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+      <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100 overflow-hidden">
         {items.length === 0 ? (
           <div className="py-16 text-center">
             <div className="mx-auto w-12 h-12 bg-gray-100 rounded-xl flex items-center justify-center mb-4">
@@ -163,14 +163,14 @@ export default function PushMessages() {
             {hasActiveFilters ? (
               <button
                 onClick={() => { setFilters(emptyFilters); setDebouncedFilters(emptyFilters); setPage(0); }}
-                className="text-indigo-600 hover:text-indigo-800 font-medium text-sm"
+                className="text-indigo-600 dark:text-indigo-300 hover:text-indigo-800 dark:text-indigo-300 font-medium text-sm"
               >
                 Сбросить фильтры →
               </button>
             ) : (
               <button
                 onClick={() => setModalOpen(true)}
-                className="text-indigo-600 hover:text-indigo-800 font-medium text-sm transition-colors"
+                className="text-indigo-600 dark:text-indigo-300 hover:text-indigo-800 dark:text-indigo-300 font-medium text-sm transition-colors"
               >
                 Отправить первое сообщение →
               </button>
@@ -181,7 +181,7 @@ export default function PushMessages() {
             {/* Горизонтальная прокрутка внутри контейнера (WCAG 1.4.10, гайд
                 `responsive-table`) — иначе таблица вылезала за экран телефона. */}
             <div
-              className="bg-white shadow-sm rounded-lg table-scroll"
+              className="bg-surface shadow-sm rounded-lg table-scroll"
               tabIndex={0}
               role="region"
               aria-label="История push-сообщений"
@@ -195,7 +195,7 @@ export default function PushMessages() {
                     <th className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Payload</th>
                     <th className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Статус</th>
                   </tr>
-                  <tr className="bg-white border-b border-gray-100">
+                  <tr className="bg-surface border-b border-gray-100">
                     <th className="px-3 py-2 font-normal">
                       <div className="flex items-center gap-1">
                         <input
@@ -229,7 +229,7 @@ export default function PushMessages() {
                       <select
                         value={filters.pushType}
                         onChange={(e) => setFilters((f) => ({ ...f, pushType: e.target.value }))}
-                        className="w-full rounded-md border border-gray-300 text-xs px-2 py-1 bg-white focus:border-indigo-500 focus:ring-indigo-500"
+                        className="w-full rounded-md border border-gray-300 text-xs px-2 py-1 bg-surface focus:border-indigo-500 focus:ring-indigo-500"
                       >
                         <option value="">Все типы</option>
                         {PUSH_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
@@ -248,7 +248,7 @@ export default function PushMessages() {
                       <select
                         value={filters.status}
                         onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}
-                        className="w-full rounded-md border border-gray-300 text-xs px-2 py-1 bg-white focus:border-indigo-500 focus:ring-indigo-500"
+                        className="w-full rounded-md border border-gray-300 text-xs px-2 py-1 bg-surface focus:border-indigo-500 focus:ring-indigo-500"
                       >
                         <option value="">Все</option>
                         <option value="PENDING">Ожидает</option>
@@ -258,7 +258,7 @@ export default function PushMessages() {
                     </th>
                   </tr>
                 </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
+                <tbody className="bg-surface divide-y divide-gray-200">
                   {items.map((item) => {
                     const statusInfo = getStatusInfo(item.status);
                     return (
@@ -427,7 +427,7 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col">
+      <div className="bg-surface rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
           <h3 className="text-lg font-semibold text-gray-900">Новое push-сообщение</h3>
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-500">
@@ -441,7 +441,7 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
             <select
               value={target}
               onChange={(e) => setTarget(e.target.value as 'DEVICE' | 'CONFIGURATION' | 'GROUP' | 'ALL')}
-              className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-white"
+              className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
             >
               <option value="DEVICE">Устройство</option>
               <option value="CONFIGURATION">Конфигурация</option>
@@ -467,7 +467,7 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
                 className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
               />
               {showDeviceDropdown && filteredDevices.length > 0 && !selectedDevice && (
-                <div className="absolute z-10 mt-1 w-full bg-white border border-gray-200 rounded-lg shadow-lg max-h-56 overflow-auto">
+                <div className="absolute z-10 mt-1 w-full bg-surface border border-gray-200 rounded-lg shadow-lg max-h-56 overflow-auto">
                   {filteredDevices.map((d) => (
                     <button
                       key={d.id}
@@ -490,7 +490,7 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
               <select
                 value={configurationId}
                 onChange={(e) => setConfigurationId(e.target.value)}
-                className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-white"
+                className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
               >
                 <option value="">— выберите конфигурацию —</option>
                 {configurations.map((c) => (
@@ -512,12 +512,12 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
                 value={groupId || null}
                 onChange={(value) => setGroupId(value ?? '')}
                 emptyLabel="— выберите группу —"
-                className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-white"
+                className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
               />
               {selectedGroup && (
-                <div className="mt-2 rounded-lg bg-indigo-50 border border-indigo-200 p-3 flex items-start space-x-2">
-                  <AlertTriangle className="h-4 w-4 text-indigo-600 flex-shrink-0 mt-0.5" />
-                  <p className="text-xs text-indigo-800">
+                <div className="mt-2 rounded-lg bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/30 p-3 flex items-start space-x-2">
+                  <AlertTriangle className="h-4 w-4 text-indigo-600 dark:text-indigo-300 flex-shrink-0 mt-0.5" />
+                  <p className="text-xs text-indigo-800 dark:text-indigo-300">
                     Сообщение будет отправлено на <b>{selectedGroup.deviceCount ?? 0}</b>{' '}
                     устройств(о) в группе «{selectedGroup.name}».
                   </p>
@@ -526,7 +526,7 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
               {groups.length === 0 && (
                 <p className="mt-2 text-xs text-gray-500">
                   Групп пока нет. Создайте группу в разделе{' '}
-                  <a href="/admin/groups" className="text-indigo-600 hover:underline">
+                  <a href="/admin/groups" className="text-indigo-600 dark:text-indigo-300 hover:underline">
                     Администрирование → Группы
                   </a>.
                 </p>
@@ -535,9 +535,9 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
           )}
 
           {target === 'ALL' && (
-            <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 flex items-start space-x-2">
-              <AlertTriangle className="h-4 w-4 text-amber-600 flex-shrink-0 mt-0.5" />
-              <p className="text-xs text-amber-800">
+            <div className="rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-3 flex items-start space-x-2">
+              <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-300 flex-shrink-0 mt-0.5" />
+              <p className="text-xs text-amber-800 dark:text-amber-300">
                 Сообщение будет отправлено на <b>все устройства</b> в системе ({devices.length}).
               </p>
             </div>
@@ -548,7 +548,7 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
             <select
               value={messageType}
               onChange={(e) => setMessageType(e.target.value as PushMessageType)}
-              className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-white"
+              className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
             >
               {PUSH_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
@@ -561,7 +561,7 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
                 <button
                   type="button"
                   onClick={() => setPayload(hint.template ?? '')}
-                  className="text-xs text-indigo-600 hover:text-indigo-800 font-medium"
+                  className="text-xs text-indigo-600 dark:text-indigo-300 hover:text-indigo-800 dark:text-indigo-300 font-medium"
                 >
                   Вставить шаблон
                 </button>
@@ -582,7 +582,7 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
           </div>
 
           {error && (
-            <div className="rounded-lg bg-red-50 border border-red-200 p-3 text-sm text-red-700">
+            <div className="rounded-lg bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 p-3 text-sm text-red-700 dark:text-red-300">
               {error}
             </div>
           )}
