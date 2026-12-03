@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
 import { PackageSearch, RefreshCw, ShieldCheck } from 'lucide-react';
+import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import { useDeviceApps, useImportDeviceApps, useScanDeviceApps } from '../../api/deviceApps';
 import { useApplications } from '../../api/applications';
 import { useConfigurations } from '../../api/configurations';
 import { getApiErrorMessage } from '../../utils/apiError';
+import { parseServerDate } from '../../utils/date';
+import Collapsible from '../ui/Collapsible';
 import type { DeviceAppEntry } from '../../types';
 
 /**
@@ -68,6 +71,14 @@ export default function InstalledAppsPanel({
     });
   }, [entries, onlySystem, search]);
 
+  /** Метка свёрнутой строки: сколько приложений и когда снято — видно без раскрытия панели. */
+  const snapshotLabel = useMemo(() => {
+    if (!snapshot) return 'снимков нет — нажмите «Просканировать»';
+    const counts = `${filtered.length} из ${entries.length}`;
+    const when = parseServerDate(snapshot.createdAt);
+    return when ? `${counts} · снимок ${format(when, 'dd.MM HH:mm')}` : counts;
+  }, [snapshot, filtered.length, entries.length]);
+
   const toggle = (pkg: string) => {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -125,13 +136,14 @@ export default function InstalledAppsPanel({
   };
 
   return (
-    <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100 mb-6">
-      <div className="flex items-start justify-between gap-4 mb-4">
-        <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100 flex items-center">
-          <PackageSearch className="h-4 w-4 mr-2 text-indigo-600 dark:text-indigo-300" />
-          Установленные приложения
-        </h3>
-        {canWrite && (
+    <Collapsible
+      title="Установленные приложения"
+      icon={PackageSearch}
+      summary={snapshotLabel}
+      persistKey="device-installed-apps"
+      className="mt-6"
+      actions={
+        canWrite ? (
           <button
             type="button"
             onClick={handleScan}
@@ -141,8 +153,9 @@ export default function InstalledAppsPanel({
             <RefreshCw className={`h-4 w-4 ${scanApps.isPending ? 'animate-spin' : ''}`} />
             Просканировать
           </button>
-        )}
-      </div>
+        ) : undefined
+      }
+    >
 
       {isLoading && <p className="text-sm text-gray-500">Загрузка…</p>}
 
@@ -156,7 +169,7 @@ export default function InstalledAppsPanel({
       {snapshot && (
         <>
           <div className="flex flex-wrap items-center gap-3 mb-3">
-            <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+            <label className="flex items-center gap-2 text-sm text-gray-700">
               <input
                 type="checkbox"
                 checked={onlySystem}
@@ -177,7 +190,7 @@ export default function InstalledAppsPanel({
           </div>
 
           {snapshot.truncated && (
-            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">
+            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/30 rounded-lg px-3 py-2 mb-3">
               Список обрезан по лимиту: показаны не все приложения устройства.
             </p>
           )}
@@ -192,7 +205,7 @@ export default function InstalledAppsPanel({
               className="overflow-x-auto border border-gray-100 rounded-lg"
             >
               <table className="min-w-full text-sm">
-                <thead className="bg-gray-50 dark:bg-gray-800">
+                <thead className="bg-gray-50">
                   <tr>
                     <th scope="col" className="px-3 py-2 text-left w-10">
                       <input type="checkbox" checked={allFilteredSelected} onChange={toggleAll} />
@@ -204,7 +217,7 @@ export default function InstalledAppsPanel({
                 </thead>
                 <tbody>
                   {filtered.map((app) => (
-                    <tr key={app.pkg} className="border-t border-gray-100 dark:border-gray-700">
+                    <tr key={app.pkg} className="border-t border-gray-100">
                       <td className="px-3 py-2">
                         <input
                           type="checkbox"
@@ -216,7 +229,7 @@ export default function InstalledAppsPanel({
                         <span className="flex items-center gap-2">
                           {app.name || app.pkg}
                           {app.system && (
-                            <span className="inline-flex items-center gap-1 text-xs text-indigo-700 bg-indigo-50 rounded px-1.5 py-0.5">
+                            <span className="inline-flex items-center gap-1 text-xs text-indigo-700 bg-indigo-50 dark:bg-indigo-500/10 dark:text-indigo-300 rounded px-1.5 py-0.5">
                               <ShieldCheck className="h-3 w-3" /> системное
                             </span>
                           )}
@@ -225,10 +238,10 @@ export default function InstalledAppsPanel({
                           )}
                         </span>
                       </td>
-                      <td className="px-3 py-2 font-mono text-xs text-gray-600 dark:text-gray-300">
+                      <td className="px-3 py-2 font-mono text-xs text-gray-600">
                         {app.pkg}
                       </td>
-                      <td className="px-3 py-2 text-xs text-gray-600 dark:text-gray-300">
+                      <td className="px-3 py-2 text-xs text-gray-600">
                         {app.version || '—'}
                       </td>
                     </tr>
@@ -240,7 +253,7 @@ export default function InstalledAppsPanel({
 
           {canWrite ? (
             <div className="flex flex-wrap items-end gap-3 mt-4">
-              <label className="text-sm text-gray-700 dark:text-gray-200">
+              <label className="text-sm text-gray-700">
                 <span className="block mb-1">Конфигурация для импорта</span>
                 <select
                   value={targetConfigId}
@@ -271,6 +284,6 @@ export default function InstalledAppsPanel({
           )}
         </>
       )}
-    </div>
+    </Collapsible>
   );
 }

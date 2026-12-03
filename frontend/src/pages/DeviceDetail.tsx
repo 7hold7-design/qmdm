@@ -35,6 +35,7 @@ import DeviceTrackPanel from '../components/map/DeviceTrackPanel';
 import RemoteSupportPanel from '../components/artifacts/RemoteSupportPanel';
 import InstalledAppsPanel from '../components/apps/InstalledAppsPanel';
 import MqttStatusBanner from '../components/ui/MqttStatusBanner';
+import Collapsible from '../components/ui/Collapsible';
 import RemoteControlPanel from '../components/remote/RemoteControlPanel';
 import { useAuth } from '../contexts/auth';
 
@@ -396,38 +397,44 @@ export default function DeviceDetail() {
         </div>
       </div>
 
-      {/* ГЕОЛОКАЦИЯ: карта трека за выбранный период (на всю ширину) */}
+      {/* ГЕОЛОКАЦИЯ: карта трека за выбранный период (на всю ширину).
+          Карта занимает много места — панель свёрнута по умолчанию, метрика показывает
+          последнюю точку (см. Collapsible: гайд `accordion`). */}
       {device.deviceId && (
-        <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100 mb-6">
-          <h3 className="text-base font-semibold text-gray-800 mb-4 flex items-center">
-            <MapPin className="h-4 w-4 mr-2 text-indigo-600 dark:text-indigo-300" />
-            Трек геолокации
-          </h3>
+        <Collapsible
+          title="Трек геолокации"
+          icon={MapPin}
+          persistKey="device-track"
+          className="mb-6"
+          summary={(() => {
+            if (!latestLocation) return 'точек нет';
+            const when = parseServerDate(latestLocation.receivedAt);
+            return when ? `последняя точка ${format(when, 'dd.MM HH:mm')}` : 'есть точки';
+          })()}
+        >
           <DeviceTrackPanel
             deviceId={device.deviceId}
             latestTs={latestLocation?.ts ?? null}
             scope={{ groupId: device.groupId ?? null, configurationId: device.configurationId ?? null }}
           />
-        </div>
+        </Collapsible>
       )}
 
       {/* ДЕГРАДАЦИЯ MQTT (F2): без канала удалённое управление не стартует вовсе
           (сессия не доживает до 15-мин опроса) — предупреждаем до нажатия «Запустить». */}
       <MqttStatusBanner />
 
-      {/* УДАЛЁННОЕ УПРАВЛЕНИЕ (G10): живой экран устройства и (для ADMIN) управление. */}
+      {/* УДАЛЁННОЕ УПРАВЛЕНИЕ (G10) + УДАЛЁННАЯ ПОДДЕРЖКА (B3.4): одна строка, равная высота.
+          `items-stretch` растягивает элементы ряда, `h-full` внутри карточек доводит их до
+          высоты ряда — иначе короткая карточка «обрывалась» по собственному содержимому. */}
       {device.deviceId && (
-        <RemoteControlPanel
-          deviceId={device.deviceId}
-          apiLevel={device.apiLevel ?? null}
-          isAdmin={isAdmin}
-          canWatch={canWrite}
-        />
-      )}
-
-      {/* УДАЛЁННАЯ ПОДДЕРЖКА (B3.4): запросы снимка экрана и файлов, результаты-артефакты. */}
-      {device.deviceId && (
-        <div className="mb-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6 items-stretch">
+          <RemoteControlPanel
+            deviceId={device.deviceId}
+            apiLevel={device.apiLevel ?? null}
+            isAdmin={isAdmin}
+            canWatch={canWrite}
+          />
           <RemoteSupportPanel
             deviceId={device.deviceId}
             apiLevel={device.apiLevel ?? null}
@@ -435,15 +442,6 @@ export default function DeviceDetail() {
             canDelete={canWrite}
           />
         </div>
-      )}
-
-      {/* ИНВЕНТАРЬ ПРИЛОЖЕНИЙ (V41): скан установленных приложений и импорт выбранных в конфигурацию. */}
-      {device.deviceId && (
-        <InstalledAppsPanel
-          deviceId={device.deviceId}
-          configurationId={device.configurationId ?? null}
-          canWrite={canWrite}
-        />
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -654,6 +652,13 @@ export default function DeviceDetail() {
                 </div>
 
                 {locations.length > 1 && (
+                  <Collapsible
+                    embedded
+                    title="История точек"
+                    persistKey="device-location-history"
+                    className="mt-2"
+                    summary={`${locations.length}`}
+                  >
                   <div className="max-h-48 overflow-auto -mx-2">
                     <table className="min-w-full text-xs">
                       <thead className="text-gray-400">
@@ -679,6 +684,7 @@ export default function DeviceDetail() {
                       </tbody>
                     </table>
                   </div>
+                  </Collapsible>
                 )}
               </div>
             ) : (
@@ -770,6 +776,16 @@ export default function DeviceDetail() {
           </div>
         </div>
       </div>
+
+      {/* ИНВЕНТАРЬ ПРИЛОЖЕНИЙ (V41): в конце страницы — это длинная таблица, и она не должна
+          отодвигать «Быстрые действия» и «Историю команд». Свёрнута по умолчанию. */}
+      {device.deviceId && (
+        <InstalledAppsPanel
+          deviceId={device.deviceId}
+          configurationId={device.configurationId ?? null}
+          canWrite={canWrite}
+        />
+      )}
 
       {confirmAction && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">

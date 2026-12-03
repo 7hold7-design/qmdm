@@ -3,6 +3,7 @@ import { FIELD_CLS, LABEL_CLS, HINT_CLS } from '../geofence/formStyles';
 import { ALLOWED_PATH_PREFIXES } from './artifactLabels';
 import ArtifactRow from './ArtifactRow';
 import FileListingView from './FileListingView';
+import Collapsible from '../ui/Collapsible';
 import type { DeviceArtifact, DeviceFileEntry, DeviceFileListing } from '../../types';
 
 /**
@@ -142,10 +143,18 @@ export function ListingSection({
   onPull,
 }: ListingSectionProps) {
   return (
-    <div className="mt-6">
-      <div className="flex items-center justify-between mb-2">
-        <h4 className="text-sm font-semibold text-gray-700">Содержимое каталога</h4>
-        {listings.length > 1 ? (
+    <Collapsible
+      embedded
+      title="Содержимое каталога"
+      persistKey="device-support-catalog"
+      className="mt-6"
+      summary={
+        listing
+          ? `${listing.entries?.length ?? 0} записей${listing.truncated ? ' · список обрезан' : ''}`
+          : 'не запрашивался'
+      }
+      actions={
+        listings.length > 1 ? (
           <select
             value={listing?.id ?? ''}
             onChange={(e) => onSelectListing(Number(e.target.value))}
@@ -158,8 +167,9 @@ export function ListingSection({
               </option>
             ))}
           </select>
-        ) : null}
-      </div>
+        ) : undefined
+      }
+    >
 
       {loading ? (
         <p className="text-sm text-gray-400">Загрузка…</p>
@@ -179,7 +189,7 @@ export function ListingSection({
           onNavigate={onNavigate}
         />
       )}
-    </div>
+    </Collapsible>
   );
 }
 
@@ -210,8 +220,17 @@ export function ArtifactsSection({
   onConfirmDelete,
 }: ArtifactsSectionProps) {
   return (
-    <div className="mt-6">
-      <h4 className="text-sm font-semibold text-gray-700 mb-2">Полученные артефакты</h4>
+    <Collapsible
+      embedded
+      title="Полученные артефакты"
+      persistKey="device-support-artifacts"
+      className="mt-6"
+      summary={
+        artifacts.length > 0
+          ? `${artifacts.length}${artifacts.length === 1 ? ' запись' : ' записей'}`
+          : 'пока нет'
+      }
+    >
 
       {loading ? (
         <p className="text-sm text-gray-400">Загрузка…</p>
@@ -235,6 +254,6 @@ export function ArtifactsSection({
           ))}
         </div>
       )}
-    </div>
+    </Collapsible>
   );
 }
