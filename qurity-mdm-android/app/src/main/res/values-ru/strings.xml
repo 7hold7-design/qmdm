@@ -27,11 +27,6 @@
     <string name="dialog_enter_device_id_exit">Выход</string>
     <string name="dialog_enter_device_id_title">Введите ID устройства на сервере %s</string>
     <string name="main_start_preparations">Подготовка к запуску</string>
-    <string name="main_downloading_configuration">Обновляем файл конфигурации</string>
-    <string name="main_downloading_content">Обновляем данные</string>
-    <string name="main_update_applications">Устанавливаем и обновляем приложения</string>
-    <string name="dialog_root_message">Для использования приложения необходимы ROOT права на устройстве</string>
-    <string name="main_application_start">Запускаем приложение</string>
     <string name="main_app_installing">Устанавливаем приложение</string>
     <string name="main_app_downloading">Скачиваем приложение</string>
     <string name="main_app_downloading_error">Не удалось скачать приложение</string>
@@ -69,7 +64,6 @@
     <string name="device_id">ID устройства</string>
     <string name="imei">IMEI</string>
     <string name="serial_number">Серийный номер</string>
-    <string name="phone_number">Номер телефона</string>
     <string name="launcher_version">Версия лаунчера</string>
     <string name="close">Закрыть</string>
     <string name="admin_change_device_id">Изменить ID устройства</string>
@@ -119,7 +113,6 @@
     <string name="initializing_mdm">Инициализация приложения, управляющего мобильным устройством...</string>
     <string name="dialog_server_error_title">MDM сервер %s вернул неверный ответ. Пожалуйста, свяжитесь с администратором.</string>
     <string name="mdm_choice_message">Это устройство будет полностью управляться вашей организацией. Ваши данные не будут конфиденциальными и могут быть удалены или просмотрены вашим ИТ-администратором в любое время.</string>
-    <string name="work_profile_message">Это устройство получит управляемый рабочий профиль, принадлежащий вашей организации. Рабочий профиль отделен от вашего личного профиля, и вы можете переключаться между профилями в любое время.</string>
     <string name="overlays_not_supported">К сожалению, наложение окон не поддерживается вашим устройством.</string>
     <string name="admin_not_supported">На вашем устройстве нет возможности администратора устройства. Нажмите Пропустить, чтобы продолжить.</string>
     <string name="lock_message">Это устройство заблокированно.</string>
@@ -134,4 +127,10 @@
     <string name="remote_control_notification_title">Идёт удалённое управление</string>
     <string name="remote_control_notification_text">Ваш экран просматривается администратором. Нажмите «Остановить», чтобы прекратить.</string>
     <string name="remote_control_notification_stop">Остановить</string>
+
+    <!-- Ранее без перевода (Lint MissingTranslation); строки видны пользователю:
+         activity_lock.xml (текст экрана блокировки) и тосты установки обоев. -->
+    <string name="not_available">Недоступно</string>
+    <string name="wallpaper_set_ok">Обои применены</string>
+    <string name="wallpaper_set_failed">Не удалось установить обои</string>
 </resources>

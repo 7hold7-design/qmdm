@@ -22,10 +22,8 @@ package kz.qurity.mdm.launcher.helper;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Context;
-import android.os.Build;
 import android.util.Log;
 
-import androidx.annotation.RequiresApi;
 
 import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.R;
@@ -63,7 +61,6 @@ public class CertInstaller {
         return result;
     }
 
-    @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
     public static boolean installCertificate(Context context, String cert) {
         try {
             DevicePolicyManager dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
@@ -77,9 +74,6 @@ public class CertInstaller {
     }
 
     public static void installCertificatesFromAssets(Context context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-            return;
-        }
         List<String> certs = getCertificates(context);
         if (certs == null || certs.size() == 0) {
             return;

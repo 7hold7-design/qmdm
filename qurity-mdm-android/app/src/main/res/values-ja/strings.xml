@@ -27,11 +27,6 @@
     <string name="dialog_enter_device_id_exit">終了</string>
     <string name="dialog_enter_device_id_title">%s にデバイスIDを入力してください</string>
     <string name="main_start_preparations">起動中</string>
-    <string name="main_downloading_configuration">設定ファイルを更新中</string>
-    <string name="main_downloading_content">データ更新中</string>
-    <string name="main_update_applications">アプリケーションのインストールと更新</string>
-    <string name="dialog_root_message">ROOT権限が必要です</string>
-    <string name="main_application_start">アプリケーションを開始</string>
     <string name="main_app_installing">アプリケーションをインストール</string>
     <string name="main_app_downloading">アプリケーションをダウンロードしています</string>
     <string name="main_app_downloading_error">パッケージのダウンロードに失敗しました</string>
@@ -69,7 +64,6 @@
     <string name="device_id">デバイスID</string>
     <string name="imei">IMEI</string>
     <string name="serial_number">シリアル番号</string>
-    <string name="phone_number">電話番号</string>
     <string name="launcher_version">ランチャーのバージョン</string>
     <string name="close">閉じる</string>
     <string name="admin_change_device_id">デバイスIDを変更</string>
@@ -119,7 +113,6 @@
     <string name="initializing_mdm">モバイルデバイス管理アプリケーションを初期化しています...</string>
     <string name="dialog_server_error_title">MDMサーバー %s が無効な応答を返しました。管理者に連絡してください。</string>
     <string name="mdm_choice_message">このデバイスは組織によって完全に管理されます。データは秘匿されず、管理者がいつでも消去または確認することができます。</string>
-    <string name="work_profile_message">このデバイスは、組織に属する管理対象の仕事用プロファイルを取得します。 仕事用プロファイルはプライベート プロファイルから分離されており、いつでもプロファイルを切り替えることができます。</string>
     <string name="overlays_not_supported">お使いのデバイスではオーバーレイがサポートされていません.</string>
     <string name="admin_not_supported">お使いのデバイスにはデバイス管理者オプションがありません。続けるには [スキップ] をクリックして下さい。</string>
 

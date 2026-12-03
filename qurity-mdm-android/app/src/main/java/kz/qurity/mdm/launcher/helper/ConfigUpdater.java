@@ -27,7 +27,6 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageInstaller;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
@@ -46,6 +45,7 @@ import kz.qurity.mdm.launcher.json.DeviceSecurityReport;
 import kz.qurity.mdm.launcher.json.PushMessage;
 import kz.qurity.mdm.launcher.json.RemoteFile;
 import kz.qurity.mdm.launcher.json.ServerConfig;
+import kz.qurity.mdm.launcher.pro.service.CheckForegroundAppAccessibilityService;
 import kz.qurity.mdm.launcher.pro.worker.DetailedInfoWorker;
 import kz.qurity.mdm.launcher.server.ServerServiceKeeper;
 import kz.qurity.mdm.launcher.task.ConfirmDeviceResetTask;
@@ -59,6 +59,7 @@ import kz.qurity.mdm.launcher.util.DeviceInfoProvider;
 import kz.qurity.mdm.launcher.util.InstallUtils;
 import kz.qurity.mdm.launcher.util.PushNotificationMqttWrapper;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
+import kz.qurity.mdm.launcher.util.RestrictionPolicy;
 import kz.qurity.mdm.launcher.util.SystemUtils;
 import kz.qurity.mdm.launcher.util.StorageHelper;
 import kz.qurity.mdm.launcher.util.Utils;
@@ -112,6 +113,13 @@ public class ConfigUpdater {
     private boolean loadOnly = false;
     private boolean userInteraction;
 
+    /** Ограничения, блокирующие установку/удаление приложений: снимаются на время установки. */
+    private static final String INSTALL_RESTRICTIONS = "no_install_apps,no_uninstall_apps";
+
+    /** Память о применённых ограничениях (несекретно) — основа для diff-применения. */
+    private static final String PREFS_RESTRICTIONS = "mdm_restrictions";
+    private static final String KEY_APPLIED_RESTRICTIONS = "applied_restrictions";
+
     public List<Application> getApplicationsForRun() {
         return applicationsForRun;
     }
@@ -162,11 +170,10 @@ public class ConfigUpdater {
         // Work around a strange bug with stale SettingsHelper instance: re-read its value
         settingsHelper = SettingsHelper.getInstance(context.getApplicationContext());
 
-        if (settingsHelper.getConfig() != null && settingsHelper.getConfig().getRestrictions() != null) {
-            Utils.releaseUserRestrictions(context, settingsHelper.getConfig().getRestrictions());
-            // Explicitly release restrictions of installing/uninstalling apps
-            Utils.releaseUserRestrictions(context, "no_install_apps,no_uninstall_apps");
-        }
+        // Снимаем только ограничения установки/удаления приложений — они блокируют работу
+        // PackageInstaller. Остальные ограничения НЕ снимаем: иначе между снятием и повторным
+        // применением (после установки приложений) образуется «окно», когда защита отключена.
+        Utils.releaseUserRestrictions(context, INSTALL_RESTRICTIONS);
 
         if (uiNotifier != null) {
             uiNotifier.onConfigUpdateStart();
@@ -320,18 +327,19 @@ public class ConfigUpdater {
                 || pushOptions.equals(ServerConfig.PUSH_OPTIONS_MQTT_ALARM))) {
             try {
                 URL url = new URL(settingsHelper.getBaseUrl());
-                Runnable nextRunnable = () -> {
-                    checkFactoryReset();
-                };
+                // «Выстрелил-и-забыл»: результат подключения для продолжения обновления конфигурации
+                // НЕ нужен. Раньше checkFactoryReset() передавался как onSuccess/onFailure, и при
+                // незавершающемся MQTT-подключении (onSuccess не приходит) вся цепочка обновления
+                // вставала: на экране бесконечно крутилось окно «Requesting configuration file from
+                // server» (дефект найден на RF8N90KMN9J, 2026-11-30).
                 PushNotificationMqttWrapper.getInstance().connect(context, url.getHost(), BuildConfig.MQTT_PORT,
-                        pushOptions, keepaliveTime, settingsHelper.getDeviceId(), nextRunnable, nextRunnable);
+                        pushOptions, keepaliveTime, settingsHelper.getDeviceId(), null, null);
             } catch (Exception e) {
                 e.printStackTrace();
-                checkFactoryReset();
             }
-        } else {
-            checkFactoryReset();
         }
+        // Продолжаем обновление конфигурации независимо от состояния push-канала.
+        checkFactoryReset();
     }
 
     private void checkFactoryReset() {
@@ -458,7 +466,7 @@ public class ConfigUpdater {
 
         // Set up a proxy server
         SettingsHelper settingsHelper = SettingsHelper.getInstance(context);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && Utils.isDeviceOwner(context)) {
+        if (Utils.isDeviceOwner(context)) {
             String proxyUrl = settingsHelper.getAppPreference(context.getPackageName(), "proxy");
             if (proxyUrl != null) {
                 proxyUrl = proxyUrl.trim();
@@ -477,7 +485,54 @@ public class ConfigUpdater {
         Log.d(Const.LOG_TAG, "updatePolicies(): proceed to updating files");
         // G9: применяем CA/VPN и отправляем отчёт о состоянии безопасности.
         applySecurityPolicies();
+        // V39: применяем точки доступа (APN) из конфигурации как override APN.
+        applyApnSettings();
+        // V40: политика «запрет запуска приложений вне списка» (accessibility foreground-монитор).
+        applyAppBlockingPolicy();
         checkAndUpdateFiles();
+    }
+
+    /**
+     * Применяет политику «запрет запуска приложений вне списка» (V40).
+     *
+     * <p>Сама блокировка живёт в accessibility-сервисе
+     * ({@link CheckForegroundAppAccessibilityService}): он реагирует на смену foreground-приложения
+     * и возвращает на лаунчер. Здесь мы лишь гарантируем, что сервис включён (он же нужен для
+     * «снимка экрана» B3), и <b>перевооружаем</b> блокировку: админский выход «permissive»
+     * действует до следующей синхронизации конфигурации.
+     */
+    private void applyAppBlockingPolicy() {
+        ServerConfig config = SettingsHelper.getInstance(context).getConfig();
+        if (config == null) {
+            return;
+        }
+        boolean block = config.isBlockUnlistedApps();
+        if (block) {
+            AccessibilityServiceHelper.ensureEnabled(context);
+        }
+        CheckForegroundAppAccessibilityService service = CheckForegroundAppAccessibilityService.getInstance();
+        if (service != null) {
+            service.setPermissive(false);
+        }
+        Log.d(Const.LOG_TAG, "applyAppBlockingPolicy(): blockUnlistedApps=" + block);
+    }
+
+    /**
+     * Применяет точки доступа (APN) конфигурации (миграция V39).
+     *
+     * <p>Работа идёт в фоновом потоке: {@link ApnPolicyManager} разрешает имена прокси-хостов
+     * (сетевой вызов) и обращается к системной службе телефонии, а {@code updatePolicies()}
+     * может вызываться из {@code onPostExecute}, то есть в главном потоке.
+     */
+    private void applyApnSettings() {
+        final ServerConfig config = settingsHelper.getConfig();
+        new BackgroundRunner<Void, Void, Void>() {
+            @Override
+            protected Void doInBackground(Void... voids) {
+                ApnPolicyManager.apply(context.getApplicationContext(), config);
+                return null;
+            }
+        }.execute();
     }
 
     /**
@@ -873,10 +928,35 @@ public class ConfigUpdater {
     }
 
     private void lockRestrictions() {
-        if (settingsHelper.getConfig() != null && settingsHelper.getConfig().getRestrictions() != null) {
-            Utils.lockUserRestrictions(context, settingsHelper.getConfig().getRestrictions());
+        String desired = settingsHelper.getConfig() != null
+                ? settingsHelper.getConfig().getRestrictions() : null;
+
+        // Установочные ограничения были сняты выше — исключаем их из «применённых»,
+        // чтобы diff вернул их обратно после завершения установки.
+        List<String> applied = RestrictionPolicy.without(
+                RestrictionPolicy.parse(getAppliedRestrictions()), INSTALL_RESTRICTIONS);
+
+        RestrictionPolicy.Plan plan = RestrictionPolicy.plan(RestrictionPolicy.toCsv(applied), desired);
+        if (!plan.toRemove.isEmpty()) {
+            Utils.releaseUserRestrictions(context, RestrictionPolicy.toCsv(plan.toRemove));
         }
+        if (!plan.toAdd.isEmpty()) {
+            Utils.lockUserRestrictions(context, RestrictionPolicy.toCsv(plan.toAdd));
+        }
+        setAppliedRestrictions(RestrictionPolicy.toCsv(RestrictionPolicy.parse(desired)));
+
         notifyThreads();
+    }
+
+    /** Применённые ограничения (наш учёт; пустое значение трактуется как «ничего не применено»). */
+    private String getAppliedRestrictions() {
+        return context.getSharedPreferences(PREFS_RESTRICTIONS, Context.MODE_PRIVATE)
+                .getString(KEY_APPLIED_RESTRICTIONS, "");
+    }
+
+    private void setAppliedRestrictions(String csv) {
+        context.getSharedPreferences(PREFS_RESTRICTIONS, Context.MODE_PRIVATE)
+                .edit().putString(KEY_APPLIED_RESTRICTIONS, csv == null ? "" : csv).apply();
     }
 
     private void notifyThreads() {

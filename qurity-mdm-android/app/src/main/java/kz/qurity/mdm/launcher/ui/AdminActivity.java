@@ -26,7 +26,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.PixelFormat;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.UserManager;
 import android.service.autofill.SaveInfo;
@@ -93,10 +92,6 @@ public class AdminActivity extends BaseActivity {
         // the system launcher is turned off, so it's not possible to exit and we must hide the exit button
         // Currently the QR code contains this parameter, so the button is always visible
         //binding.systemLauncherButton.setVisibility(Utils.isDeviceOwner(this) ? View.GONE : View.VISIBLE);
-
-        if ( Build.VERSION.SDK_INT <= Build.VERSION_CODES.M ) {
-            binding.rebootButton.setVisibility(View.GONE);
-        }
 
         settingsHelper = SettingsHelper.getInstance( this );
         binding.deviceId.setText(settingsHelper.getDeviceId());
@@ -239,20 +234,17 @@ public class AdminActivity extends BaseActivity {
     }
 
     public void reboot(View view) {
-        if ( Build.VERSION.SDK_INT > Build.VERSION_CODES.M ) {
-            ComponentName deviceAdmin = LegacyUtils.getAdminComponentName(this);
-            DevicePolicyManager devicePolicyManager = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
-            try {
-                devicePolicyManager.reboot(deviceAdmin);
+        ComponentName deviceAdmin = LegacyUtils.getAdminComponentName(this);
+        DevicePolicyManager devicePolicyManager = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
+        try {
+            devicePolicyManager.reboot(deviceAdmin);
 
-            } catch (Exception e) {
-                Toast.makeText(this, R.string.reboot_failed, Toast.LENGTH_LONG).show();
-            }
+        } catch (Exception e) {
+            Toast.makeText(this, R.string.reboot_failed, Toast.LENGTH_LONG).show();
         }
     }
 
     public void test(View view){
-ProUtils.AddAPN(this,false);
 
 
 

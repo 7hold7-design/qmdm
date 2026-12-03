@@ -100,6 +100,8 @@ public class ServerConfig {
 
     private boolean lockSafeSettings;
     private boolean permissive;
+    /** Запрет запуска приложений вне списка конфигурации (V40). По умолчанию false. */
+    private boolean blockUnlistedApps;
     private boolean kioskExit;
     private boolean disableScreenshots;
     private boolean autostartForeground;
@@ -122,6 +124,9 @@ public class ServerConfig {
     private Boolean vpnAlwaysOn;
     private Boolean vpnLockdown;
 
+    /** Включён ли override APN этой конфигурации (Device Owner, API 28+). */
+    private Boolean apnOverrideEnabled;
+
     private List<Application> applications = new LinkedList();
 
     private List<ApplicationSetting> applicationSettings = new LinkedList();
@@ -132,6 +137,9 @@ public class ServerConfig {
 
     /** Публичные CA-сертификаты, привязанные к конфигурации (устройство их устанавливает). */
     private List<CaCertificate> caCertificates = new LinkedList();
+
+    /** Точки доступа (override APN). Пароль APN — учётные данные, в логи не пишется. */
+    private List<ApnSettings> apnSettings = new LinkedList();
 
     public static final String TITLE_NONE = "none";
     public static final String TITLE_DEVICE_ID = "deviceId";
@@ -280,6 +288,22 @@ public class ServerConfig {
 
     public void setVpnLockdown(Boolean vpnLockdown) {
         this.vpnLockdown = vpnLockdown;
+    }
+
+    public Boolean getApnOverrideEnabled() {
+        return apnOverrideEnabled;
+    }
+
+    public void setApnOverrideEnabled(Boolean apnOverrideEnabled) {
+        this.apnOverrideEnabled = apnOverrideEnabled;
+    }
+
+    public List< ApnSettings > getApnSettings() {
+        return apnSettings;
+    }
+
+    public void setApnSettings( List< ApnSettings > apnSettings ) {
+        this.apnSettings = apnSettings;
     }
 
     public List< CaCertificate > getCaCertificates() {
@@ -690,6 +714,14 @@ public class ServerConfig {
 
     public void setPermissive(boolean permissive) {
         this.permissive = permissive;
+    }
+
+    public boolean isBlockUnlistedApps() {
+        return blockUnlistedApps;
+    }
+
+    public void setBlockUnlistedApps(boolean blockUnlistedApps) {
+        this.blockUnlistedApps = blockUnlistedApps;
     }
 
     public boolean isKioskExit() {

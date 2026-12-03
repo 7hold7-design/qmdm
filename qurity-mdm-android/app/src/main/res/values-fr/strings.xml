@@ -27,11 +27,6 @@
     <string name="dialog_enter_device_id_exit">Sortir</string>
     <string name="dialog_enter_device_id_title">Entrer ID de l\'appareil à %s</string>
     <string name="main_start_preparations">Préparation du démarrage</string>
-    <string name="main_downloading_configuration">Mise à jour du fichier de configuration</string>
-    <string name="main_downloading_content">Mise à jour des données</string>
-    <string name="main_update_applications">Installation et mise à jour des applications</string>
-    <string name="dialog_root_message">Vous avez besoin d\'un accès ROOT</string>
-    <string name="main_application_start">Démarrage de l\'application</string>
     <string name="main_app_installing">Installation de l\'application</string>
     <string name="main_app_downloading">Téléchargement de l\'application</string>
     <string name="main_app_downloading_error">Echec du téléchargement du package</string>
@@ -69,7 +64,6 @@
     <string name="device_id">ID de l\'appareil</string>
     <string name="imei">IMEI</string>
     <string name="serial_number">Numéro de série</string>
-    <string name="phone_number">Numéro de téléphone</string>
     <string name="launcher_version">Version du lanceur</string>
     <string name="close">Fermer</string>
     <string name="admin_change_device_id">Changer l\'ID de l\'appareil</string>
@@ -119,7 +113,6 @@
     <string name="initializing_mdm">Initialisation de l\'application de gestion des appareils mobiles...</string>
     <string name="dialog_server_error_title">Le serveur MDM %s a renvoyé une réponse non valide. Veuillez contacter votre administrateur.</string>
     <string name="mdm_choice_message">Cet appareil sera entièrement géré par votre organisation. Vos données ne seront pas privées et pourront être effacées ou révisées par votre administrateur informatique à tout moment.</string>
-    <string name="work_profile_message">Cet appareil recevra un profil professionnel géré appartenant à votre organisation. Le profil professionnel est séparé de votre profil privé et vous pouvez basculer entre les profils à tout moment.</string>
     <string name="overlays_not_supported">Malheureusement, les superpositions ne sont pas prises en charge par votre appareil.</string>
     <string name="admin_not_supported">Votre appareil n\'a pas d\'option d\'administrateur d\'appareil. Cliquez sur Ignorer pour continuer.</string>
 

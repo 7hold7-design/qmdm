@@ -44,14 +44,20 @@ repositories {
 }
 
 android {
-    compileSdkVersion 34
+    compileSdkVersion 36
     defaultConfig {
         applicationId "kz.qurity.mdm.launcher"
-        minSdkVersion 16
-        // To change to 30, file access should be updated: https://developer.android.com/training/data-storage/manage-all-files
-        // To avoid extra step during initial setup, let's keep the target SDK version as 29 as long as possible
-        //noinspection ExpiredTargetSdkVersion
-        targetSdkVersion 30
+        // minSdk поднят 16 → 24 (Android 7.0) по результатам AppSec-аудита: Android 4.1-4.1.2
+        // не получает исправлений безопасности (MobSF: high), а современные API MDM там
+        // недоступны. Решение владельца 2026-11-29; парк — одно тестовое устройство (Android 12).
+        // Разбор — memory-bank/adr-009-appsec-hardening.md §3. Правило обновлено: .clinerules/01 §2.1.
+        minSdkVersion 24
+        // targetSdk 30 → 36 (2026-11-29; требования Google: Play требует 36 с 31.08.2026).
+        // Обязательные спутники (иначе краши/отказ установки): явный android:exported у всех
+        // компонентов с intent-filter, FLAG_IMMUTABLE в каждом PendingIntent (Android 12+),
+        // foregroundServiceType + типизированные FGS-разрешения (Android 14+),
+        // POST_NOTIFICATIONS. Разбор — memory-bank/adr-009-appsec-hardening.md §6.
+        targetSdkVersion 36
         versionCode 14250
         versionName "5.25"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
@@ -124,14 +130,27 @@ android {
         // Значение — из local.properties (ключ QMDM_LIBRARY_API_KEY), не в репозитории.
         buildConfigField("String", "LIBRARY_API_KEY", "\"${secretOrDefault('QMDM_LIBRARY_API_KEY', 'dev-only-change-me')}\"")
     }
-	// Компилирование с сертификатом SAMSUNG
+    // Release-подпись. Ключ — ВЫДЕЛЕННЫЙ release-keystore (RSA-4096, SHA256withRSA), а не
+    // vendor/platform testkey: у testkey сертификат подписан MD5 и он публично известен
+    // (то есть любой мог подписать «обновление» приложения). Разбор — adr-009-appsec-hardening.md §1.3.
     signingConfigs {
-        sginconfig {
-            def keystorePath = localProps.getProperty('QMDM_KEYSTORE_PATH') ?: 'C:\\keystore\\samsung.platform'
+        release {
+            def keystorePath = localProps.getProperty('QMDM_KEYSTORE_PATH') ?: 'C:\\keystore\\qmdm-release.jks'
             storeFile file(keystorePath)
-            storePassword localProps.getProperty('QMDM_KEYSTORE_PASSWORD') ?: 'android'
-            keyAlias localProps.getProperty('QMDM_KEY_ALIAS') ?: 'platform'
-            keyPassword localProps.getProperty('QMDM_KEY_PASSWORD') ?: 'android'
+            // Пароли — ТОЛЬКО из local.properties (файл в .gitignore). Фейковых дефолтов нет:
+            // если ключ есть, а пароля нет — сборка должна упасть явно, а не подписать
+            // «чем получится» (04-security-mdm.md §4).
+            storePassword localProps.getProperty('QMDM_KEYSTORE_PASSWORD') ?: ''
+            keyAlias localProps.getProperty('QMDM_KEY_ALIAS') ?: 'qmdm-release'
+            keyPassword localProps.getProperty('QMDM_KEY_PASSWORD') ?: ''
+
+            // Схемы подписи. v2 — для Android 7.0+, v3 — для 9.0+ (ротация ключа).
+            // v1 (JAR) нужна только Android 5.0-6.0, и AGP её ПРОПУСКАЕТ при minSdk >= 24 —
+            // поэтому фактическая подпись v2+v3 (проверено: apksigner verify -v).
+            // Именно отсутствие v2 делало APK уязвимым к Janus (CVE-2017-13156) на Android 5.0-8.0.
+            enableV1Signing true
+            enableV2Signing true
+            enableV3Signing true
         }
     }
 
@@ -162,8 +181,8 @@ android {
             debuggable false
             // Подпись — только если keystore доступен (локальная сборка).
             // В CI ключа нет => APK соберётся неподписанным (проверяем компиляцию/lint).
-            signingConfig file(localProps.getProperty('QMDM_KEYSTORE_PATH') ?: 'C:\\keystore\\samsung.platform').exists()
-                    ? signingConfigs.sginconfig : null
+            signingConfig file(localProps.getProperty('QMDM_KEYSTORE_PATH') ?: 'C:\\keystore\\qmdm-release.jks').exists()
+                    ? signingConfigs.release : null
         }
         debug {
             minifyEnabled false
@@ -206,9 +225,18 @@ android {
     //
     // Стратегия: «гибрид». Всё, что было безопасно исправить, исправлено в коде
     // (92 → 31 errors; см. memory-bank/activeContext.md §0.0.36). Остаток зафиксирован
-    // в lint-baseline.xml — это долг, который нельзя чинить вслепую:
-    //   * `MissingTranslation` — 24 строки без переводов в 11 локалях (i18n-задача);
-    //   * `Range` — 7 срабатываний в vendor-коде Eclipse Paho (править библиотеку нельзя).
+    // в lint-baseline.xml.
+    //
+    // ВАЖНО (проверено 2026-12-03): baseline «распух» — 406 записей, из них 112 уже
+    // не находятся в проекте («perhaps they have been fixed»), и он гасит не только
+    // vendor-долг, но и настоящий мусор:
+    //   * `UnusedResources` — 34 (неиспользуемые ресурсы/строки, будут удалены);
+    //   * `UsingOnClickInXml` 42, `RtlHardcoded` 35, `ApplySharedPref` 29, `ButtonStyle` 28,
+    //     `MissingTranslation` 24, `TypographyEllipsis` 24, `SpUsage` 20, `IconLocation` 12 и др.
+    // Расчистка ведётся по плану (Э1–Э5): ресурсы/строки → i18n → устаревшие API-ветки
+    // (`ObsoleteSdkInt`) → код/зависимости → перегенерация baseline
+    // (`.\gradlew.bat :app:updateLintBaselineMasterRelease`). После расчистки в baseline
+    // должны остаться только объективно неустранимые случаи (vendor-код Eclipse Paho).
     //
     // `baseline` подавляет ТОЛЬКО перечисленные в файле случаи: любые НОВЫЕ проблемы
     // (в т.ч. в изменённых файлах) снова валидают сборку → регрессии не накопятся.
@@ -216,9 +244,10 @@ android {
         baseline file('lint-baseline.xml')
         abortOnError true
         checkReleaseBuilds true
-        // Отчёт всегда полезен при разборе падения в CI.
+        // Отчёты: html — для разбора в CI; xml — чтобы baseline можно было сверять
+        // машинно (видно, «сколько находок и каких», а не только текст в логе).
         htmlReport true
-        xmlReport false
+        xmlReport true
     }
 
 }
@@ -231,7 +260,6 @@ dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'
     testImplementation 'junit:junit:4.13.2'
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
-    implementation 'com.google.android.material:material:1.11.0'
     implementation 'androidx.localbroadcastmanager:localbroadcastmanager:1.1.0'
 
     // MQTT messaging
@@ -262,9 +290,6 @@ dependencies {
     implementation 'com.google.zxing:core:3.5.3'
     implementation group: 'commons-io', name: 'commons-io', version: '2.15.1'
 
-    // JAX-B dependencies for JDK 9+
-    implementation 'jakarta.xml.bind:jakarta.xml.bind-api:4.0.2'
-    implementation 'org.glassfish.jaxb:jaxb-runtime:4.0.5'
     // Логирование HTTP (отладка загрузки изображений)
     implementation 'com.squareup.okhttp3:logging-interceptor:4.12.0'
 }

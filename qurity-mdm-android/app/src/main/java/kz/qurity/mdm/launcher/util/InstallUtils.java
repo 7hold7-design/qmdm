@@ -20,7 +20,6 @@
 
 package kz.qurity.mdm.launcher.util;
 
-import android.annotation.TargetApi;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
@@ -256,8 +255,9 @@ public class InstallUtils {
                     } else {
                         // Entry not found in the database, let's check the checksum
                         try {
-                            String checksum = CryptoUtils.calculateChecksum(new FileInputStream(file));
-                            if (checksum.equalsIgnoreCase(remoteFile.getChecksum())) {
+                            // Проверка с учётом алгоритма: значения из старых конфигураций — MD5
+                            // (32 hex), новые (после 2026-11-29) — SHA-256 (64 hex).
+                            if (CryptoUtils.matchesChecksum(new FileInputStream(file), remoteFile.getChecksum())) {
                                 // File is correct, just save the entry in the database
                                 RemoteFileTable.insert(DatabaseHelper.instance(context).getWritableDatabase(), remoteFile);
                             } else {
@@ -373,10 +373,6 @@ public class InstallUtils {
     }
 
     public static void silentInstallApplication(Context context, File file, String packageName, InstallErrorHandler errorHandler) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-            return;
-        }
-
         if (file.getName().endsWith(".xapk")) {
             List<File> files = XapkUtils.extract(context, file);
             XapkUtils.install(context, files, packageName, errorHandler);
@@ -418,15 +414,18 @@ public class InstallUtils {
         if (packageName != null) {
             intent.putExtra(Const.PACKAGE_NAME, packageName);
         }
+        // FLAG_IMMUTABLE обязателен при targetSdk >= 31: без него PendingIntent.getBroadcast(...)
+        // бросает IllegalArgumentException на Android 12+ — установка APK падала бы целиком.
+        // Константа существует с API 23, а minSdk = 24, поэтому guard не нужен.
+        int flags = PendingIntent.FLAG_IMMUTABLE;
         PendingIntent pendingIntent = PendingIntent.getBroadcast(
                 context,
                 sessionId,
                 intent,
-                0);
+                flags);
         return pendingIntent.getIntentSender();
     }
 
-    @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     public static void silentUninstallApplication(Context context, String packageName) {
         PackageInstaller packageInstaller = context.getPackageManager().getPackageInstaller();
         try {
@@ -441,28 +440,20 @@ public class InstallUtils {
             XapkUtils.install(context, XapkUtils.extract(context, file), null, errorHandler);
             return;
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            Intent intent = new Intent(Intent.ACTION_VIEW);
-            Uri uri = FileProvider.getUriForFile( context,
-                    context.getApplicationContext().getPackageName() + ".provider",
-                    file );
-            intent.setDataAndType( uri, "application/vnd.android.package-archive" );
-            // Let's set Intent.FLAG_ACTIVITY_NEW_TASK here
-            // Some devices report:
-            // android.util.AndroidRuntimeException
-            // Calling startActivity() from outside of an Activity context requires the FLAG_ACTIVITY_NEW_TASK flag. Is this really what you want?
-            intent.setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-            try {
-                context.startActivity(intent);
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
-        } else {
-            Uri apkUri = Uri.fromFile( file );
-            Intent intent = new Intent(Intent.ACTION_VIEW);
-            intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
-            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Intent intent = new Intent(Intent.ACTION_VIEW);
+        Uri uri = FileProvider.getUriForFile( context,
+                context.getApplicationContext().getPackageName() + ".provider",
+                file );
+        intent.setDataAndType( uri, "application/vnd.android.package-archive" );
+        // Let's set Intent.FLAG_ACTIVITY_NEW_TASK here
+        // Some devices report:
+        // android.util.AndroidRuntimeException
+        // Calling startActivity() from outside of an Activity context requires the FLAG_ACTIVITY_NEW_TASK flag. Is this really what you want?
+        intent.setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
             context.startActivity(intent);
+        } catch (Exception e) {
+            e.printStackTrace();
         }
     }
 

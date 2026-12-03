@@ -144,13 +144,6 @@ public final class SecurityPolicyManager {
         if (certs == null || certs.isEmpty()) {
             return installed;
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-            // installCaCert доступен с API 21; ниже — установка невозможна.
-            if (certs != null && !certs.isEmpty()) {
-                RemoteLogger.log(context, Const.LOG_WARN, "CA certificates require Android 5.0+, skipped");
-            }
-            return installed;
-        }
         if (!Utils.isDeviceOwner(context)) {
             if (certs != null && !certs.isEmpty()) {
                 RemoteLogger.log(context, Const.LOG_WARN, "Cannot install CA certificates: not a device owner");
@@ -251,12 +244,6 @@ public final class SecurityPolicyManager {
      */
     private static boolean isCaCertTrusted(DevicePolicyManager dpm, ComponentName admin,
                                            byte[] bytes, String name, Context context) {
-        // hasCaCertInstalled доступен с API 21. Проверка дублирует общий guard вызывающего
-        // метода: lint анализирует каждый метод отдельно, и вызов без проверки рядом
-        // помечался бы как NewApi-нарушение.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-            return false;
-        }
         try {
             if (dpm.hasCaCertInstalled(admin, bytes)) {
                 RemoteLogger.log(context, Const.LOG_DEBUG,
@@ -314,9 +301,6 @@ public final class SecurityPolicyManager {
      * осталось бы без сети.
      */
     private static void applyVpnPolicy(Context context, kz.qurity.mdm.launcher.json.ServerConfig config) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
-            return; // setAlwaysOnVpnPackage доступен с API 24
-        }
         if (!Utils.isDeviceOwner(context)) {
             return;
         }
@@ -368,19 +352,16 @@ public final class SecurityPolicyManager {
             if (dpm == null) {
                 return "UNKNOWN";
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                int status = dpm.getStorageEncryptionStatus();
-                if (status == DevicePolicyManager.ENCRYPTION_STATUS_ACTIVE
-                        || status == DevicePolicyManager.ENCRYPTION_STATUS_ACTIVE_DEFAULT_KEY
-                        || status == DevicePolicyManager.ENCRYPTION_STATUS_ACTIVE_PER_USER) {
-                    return "ENCRYPTED";
-                }
-                if (status == DevicePolicyManager.ENCRYPTION_STATUS_INACTIVE) {
-                    return "UNENCRYPTED";
-                }
-                return "UNKNOWN";
+            int status = dpm.getStorageEncryptionStatus();
+            if (status == DevicePolicyManager.ENCRYPTION_STATUS_ACTIVE
+                    || status == DevicePolicyManager.ENCRYPTION_STATUS_ACTIVE_DEFAULT_KEY
+                    || status == DevicePolicyManager.ENCRYPTION_STATUS_ACTIVE_PER_USER) {
+                return "ENCRYPTED";
             }
-            return dpm.getStorageEncryption(null) ? "ENCRYPTED" : "UNENCRYPTED";
+            if (status == DevicePolicyManager.ENCRYPTION_STATUS_INACTIVE) {
+                return "UNENCRYPTED";
+            }
+            return "UNKNOWN";
         } catch (Exception e) {
             return "UNKNOWN";
         }
@@ -394,9 +375,6 @@ public final class SecurityPolicyManager {
     /** Пакет активного always-on VPN (или {@code null}). */
     private static String readVpnPackage(Context context) {
         try {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
-                return null;
-            }
             DevicePolicyManager dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
             if (dpm == null) {
                 return null;

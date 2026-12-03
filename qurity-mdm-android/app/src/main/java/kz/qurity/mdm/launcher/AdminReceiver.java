@@ -31,10 +31,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.os.Build;
+import android.os.Bundle;
 import android.os.PersistableBundle;
 
-import androidx.annotation.RequiresApi;
 
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.DeviceCreateOptions;
@@ -69,11 +68,6 @@ public class AdminReceiver extends DeviceAdminReceiver {
                     .getSharedPreferences( Const.PREFERENCES, MODE_PRIVATE );
             PreferenceLogger.log(preferences, "Profile provisioning complete");
 
-            if ( Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP ) {
-                // This function is never called on Android versions less than 5 (in fact, less than 7)
-                return;
-            }
-
             // intent может быть null (недоверенный вызов) — читаем безопасно.
             PersistableBundle bundle = intent != null
                     ? intent.getParcelableExtra(EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE)
@@ -83,7 +77,6 @@ public class AdminReceiver extends DeviceAdminReceiver {
             android.util.Log.w(Const.LOG_TAG, "AdminReceiver.onProfileProvisioningComplete failed", e);
         }
     }
-    @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
     public static void updateSettings(Context context, PersistableBundle bundle) {
         SharedPreferences preferences = StorageHelper.storageContext(context.getApplicationContext())
                 .getSharedPreferences( Const.PREFERENCES, MODE_PRIVATE );

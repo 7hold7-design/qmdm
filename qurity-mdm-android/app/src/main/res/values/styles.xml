@@ -17,7 +17,7 @@
   ~ limitations under the License.
   -->
 
-<resources xmlns:tools="http://schemas.android.com/tools">
+<resources>
 
     <!-- Base application theme. -->
     <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
@@ -30,16 +30,13 @@
        <!--   <item name="android:windowIsTranslucent">true</item>-->
        <!--   <item name="android:windowDisablePreview">true</item>-->
 
-        <!-- Прозрачные системные панели.
-             tools:targetApi — атрибуты появились в API 21/19; на более старых версиях
-             система их просто игнорирует (это документированное поведение attr),
-             поэтому значение безопасно держать в базовом values/. -->
-        <item name="android:statusBarColor" tools:targetApi="21">@android:color/transparent</item>
-        <item name="android:navigationBarColor" tools:targetApi="21">@android:color/transparent</item>
+        <!-- Прозрачные системные панели (API 21+; при minSdk 24 доступно всегда). -->
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
 
         <!-- Для Android 10+ (API 29) -->
-        <item name="android:windowTranslucentStatus" tools:targetApi="19">false</item>
-        <item name="android:windowTranslucentNavigation" tools:targetApi="19">false</item>
+        <item name="android:windowTranslucentStatus">false</item>
+        <item name="android:windowTranslucentNavigation">false</item>
 
         <!-- Убираем preview-экран при запуске -->
         <item name="android:windowDisablePreview">true</item>
@@ -49,11 +46,6 @@
           <item name="colorPrimary">@color/wizardPrimary</item>
           <item name="colorPrimaryDark">@color/wizardPrimaryDark</item>
           <item name="colorAccent">@color/wizardAccent</item>
-      </style>
-      <style name="LineSeparator">
-          <item name="android:background">@drawable/separator_line</item>
-          <item name="android:layout_width">match_parent</item>
-          <item name="android:layout_height">1dp</item>
       </style>
 
       <style name="regularText">

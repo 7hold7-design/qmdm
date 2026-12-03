@@ -30,11 +30,6 @@
     <string name="dialog_enter_device_id_exit">Exit</string>
     <string name="dialog_enter_device_id_title">Enter the device ID at %s</string>
     <string name="main_start_preparations">Preparing to start</string>
-    <string name="main_downloading_configuration">Updating configuration file</string>
-    <string name="main_downloading_content">Updating data</string>
-    <string name="main_update_applications">Installing and updating applications</string>
-    <string name="dialog_root_message">You need ROOT access</string>
-    <string name="main_application_start">Starting application</string>
     <string name="main_app_installing">Installing application</string>
     <string name="main_app_downloading">Downloading application</string>
     <string name="main_app_downloading_error">Failed to download the package</string>
@@ -72,7 +67,6 @@
     <string name="device_id">Device ID</string>
     <string name="imei">IMEI</string>
     <string name="serial_number">Serial number</string>
-    <string name="phone_number">Phone number</string>
     <string name="launcher_version">Launcher version</string>
     <string name="close">Close</string>
     <string name="admin_change_device_id">Change device ID</string>
@@ -123,7 +117,6 @@
     <string name="initializing_mdm">Initializing the mobile device management application...</string>
     <string name="dialog_server_error_title">MDM server %s returned an invalid response. Please contact your administrator.</string>
     <string name="mdm_choice_message">This device will be fully managed by your organization. Your data won\'t be private and can be erased or reviewed by your IT admin at any time.</string>
-    <string name="work_profile_message">This device will get a managed work profile belonging to your organization. The work profile is separated from your private profile and you may switch between profiles at any time.</string>
     <string name="overlays_not_supported">Unfortunately overlays are not supported by your device.</string>
     <string name="admin_not_supported">Your device has no device administrator option. Click Skip to continue.</string>
 <!-- Lock Activity-->
@@ -139,23 +132,6 @@
         <item>custom_ca.cer</item>
         -->
     </string-array>
-    <string name="recent_apps">Recent Apps</string>
-    <string name="no_recent_apps">No recent apps</string>
-    <string name="clear_all">Clear All</string>
-    <string name="app_icon">App Icon</string>
-    <string name="close_app">Close App</string>
-    <string name="enable_service">Enable Service</string>
-    <string name="enable_recents_service_message">Please enable "Qurity MDM Recents" service in Accessibility settings to use custom Recents screen.</string>
-    <string name="ok">OK</string>
-    <string name="recents_service_description">Intercepts Recents button to show custom recent apps screen</string>
-    <string name="force_stop_app">Force Stop App</string>
-    <string name="force_stop_message">Unable to close \"%s\" automatically. Force stop in settings?</string>
-    <string name="force_stop">Force Stop</string>
-    <string name="cancel">Cancel</string>
-    <string name="all_apps_closed">All apps closed</string>
-    <string name="enable_overlay">Enable Overlay</string>
-    <string name="enable_overlay_message">Please allow "Display over other apps" permission for Qurity MDM to show custom Recents screen.</string>
-    <string name="app_closed">Closed:</string>
     <string name="wallpaper_set_ok">Wallpaper applied</string>
 
     <!-- Удалённое управление (G10): уведомление-индикатор сессии.

@@ -83,8 +83,11 @@ class AlarmPingSender implements MqttPingSender {
 		Log.d(TAG, "Register alarmreceiver to MqttService"+ action);
 		service.registerReceiver(alarmReceiver, new IntentFilter(action));
 
+		// FLAG_IMMUTABLE обязателен при targetSdk >= 31: без него PendingIntent.getBroadcast(...)
+		// бросает IllegalArgumentException на Android 12+ — MQTT-пинг не запускался бы вовсе
+		// (keepalive и push-канал). Patch Qurity MDM, см. FORK-NOTES.md.
 		pendingIntent = PendingIntent.getBroadcast(service, 0, new Intent(
-				action), PendingIntent.FLAG_UPDATE_CURRENT);
+				action), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
 		schedule(comms.getKeepAlive());
 		hasStarted = true;
@@ -122,16 +125,51 @@ class AlarmPingSender implements MqttPingSender {
 			// In SDK 23 and above, dosing will prevent setExact, setExactAndAllowWhileIdle will force
 			// the device to run this task whilst dosing.
 			Log.d(TAG, "Alarm schedule using setExactAndAllowWhileIdle, next: " + delayInMilliseconds);
-			alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextAlarmInMilliseconds,
-					pendingIntent);
+			try {
+				alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextAlarmInMilliseconds,
+						pendingIntent);
+			} catch (SecurityException e) {
+				// Patch Qurity MDM (см. FORK-NOTES.md): при targetSdk >= 31 без разрешения
+				// SCHEDULE_EXACT_ALARM (или если оно отозвано на Android 13+) точный будильник
+				// запрещён. Падать НЕЛЬЗЯ: метод вызывается из start(), а тот — внутри потока
+				// подключения Paho (ClientComms.connect). Unchecked-исключение убивает поток,
+				// токен не завершается, onSuccess/onFailure не приходят — MQTT «зависает»
+				// навсегда, push-канал мёртв (дефект найден A/B-прогоном на RF8N90KMN9J, 2026-12-01).
+				// Деградируем до неточного будильника: пинг реже, но соединение поднимается.
+				Log.w(TAG, "Exact alarm denied (" + e.getMessage()
+						+ "), falling back to setAndAllowWhileIdle");
+				RemoteLogger.log(service, Const.LOG_WARN,
+						"MQTT exact alarm denied, using inexact alarm (ping may be delayed)");
+				try {
+					alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextAlarmInMilliseconds,
+							pendingIntent);
+				} catch (Exception fallback) {
+					Log.w(TAG, "setAndAllowWhileIdle failed: " + fallback.getMessage());
+					alarmManager.set(AlarmManager.RTC_WAKEUP, nextAlarmInMilliseconds, pendingIntent);
+				}
+			}
 		} else if (Build.VERSION.SDK_INT >= 19) {
 			Log.d(TAG, "Alarm scheule using setExact, delay: " + delayInMilliseconds);
-			alarmManager.setExact(AlarmManager.RTC_WAKEUP, nextAlarmInMilliseconds,
-					pendingIntent);
+			// API 19-30: разрешение SCHEDULE_EXACT_ALARM здесь не требуется - оно появилось
+			// только в Android 12 (targetSdk >= 31), а эта ветка исполняется лишь до API 30.
+			// Lint проверяет вызов по targetSdk и версионную ветку не учитывает, поэтому
+			// подавляем проверку точечно, на отдельном методе ниже (см. FORK-NOTES.md).
+			setExactLegacyAlarm(alarmManager, nextAlarmInMilliseconds);
 		} else {
 			alarmManager.set(AlarmManager.RTC_WAKEUP, nextAlarmInMilliseconds,
 					pendingIntent);
 		}
+	}
+
+	/**
+	 * Планирует точный будильник для API 19-30, где разрешение
+	 * SCHEDULE_EXACT_ALARM не требуется (оно появилось только в Android 12 / targetSdk 31).
+	 * Вынесено отдельным методом, чтобы {@link SuppressLint} действовал ровно на этот вызов
+	 * и не заглушал проверку для остальных вызовов {@link AlarmManager} в классе.
+	 */
+	@SuppressLint("ScheduleExactAlarm")
+	private void setExactLegacyAlarm(AlarmManager alarmManager, long triggerAtMillis) {
+		alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent);
 	}
 
 	/*

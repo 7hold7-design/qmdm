@@ -319,13 +319,6 @@ public class DeviceInfoProvider {
     @SuppressLint( { "MissingPermission" } )
     public static String getPhoneNumber(Context context, int slot) {
         try {
-
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP_MR1) {
-                if (slot == 0) {
-                    return getPhoneNumber(context);
-                }
-                return null;
-            }
             SubscriptionManager subscriptionManager = SubscriptionManager.from(context);
             List<SubscriptionInfo> subscriptionList = subscriptionManager.getActiveSubscriptionInfoList();
             if (subscriptionList == null || slot >= subscriptionList.size()) {
@@ -342,12 +335,6 @@ public class DeviceInfoProvider {
     @SuppressLint( { "MissingPermission" } )
     public static String getIccid(Context context, int slot) {
         try {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP_MR1) {
-                if (slot == 0) {
-                    return getPhoneNumber(context);
-                }
-                return null;
-            }
             SubscriptionManager subscriptionManager = SubscriptionManager.from(context);
             List<SubscriptionInfo> subscriptionList = subscriptionManager.getActiveSubscriptionInfoList();
             if (subscriptionList == null || slot >= subscriptionList.size()) {
@@ -376,12 +363,6 @@ public class DeviceInfoProvider {
 
     @SuppressLint( { "MissingPermission" } )
     public static String getImei(Context context, int slot) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-            if (slot == 0) {
-                return getImei(context);
-            }
-            return null;
-        }
         try {
             TelephonyManager tMgr = (TelephonyManager) context.getSystemService(Context.TELEPHONY_SERVICE);
             if (tMgr == null) {

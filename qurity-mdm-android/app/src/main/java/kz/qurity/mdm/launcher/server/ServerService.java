@@ -22,6 +22,7 @@ package kz.qurity.mdm.launcher.server;
 
 
 import kz.qurity.mdm.launcher.db.LocationTable;
+import kz.qurity.mdm.launcher.json.AppInventoryRequest;
 import kz.qurity.mdm.launcher.json.ArtifactDeclareRequest;
 import kz.qurity.mdm.launcher.json.ArtifactDeclareResponse;
 import kz.qurity.mdm.launcher.json.ArtifactStatusRequest;
@@ -152,6 +153,13 @@ public interface ServerService {
     Call<ResponseBody> sendFileListing(@Path("project") String project,
                                        @Path("number") String number,
                                        @Body FileListingRequest listing);
+
+    /** Снимок списка установленных приложений (ответ на команду {@code scanApps}, V41). */
+    @PUT("{project}/rest/plugins/deviceapps/list/{number}")
+    @Headers("Content-Type: application/json")
+    Call<ResponseBody> sendAppInventory(@Path("project") String project,
+                                        @Path("number") String number,
+                                        @Body AppInventoryRequest inventory);
 
     /** Отчёт о судьбе артефакта ({@code READY}/{@code FAILED}). */
     @POST("{project}/rest/plugins/devicefiles/artifact/{number}/status")

@@ -73,8 +73,40 @@ public class PushNotificationMqttWrapper {
     private Context context;
     private boolean needProcessConnectExtended;
 
+    // Анти-флуд логов (см. MqttFailureLogPolicy): при недоступном брокере клиент
+    // переподключается каждые 15 минут, и без дедупликации каждая неудача писала WARN
+    // «MQTT connection failure» в журнал устройства (~96 строк/сутки, бесконечно).
+    private boolean mqttWasConnected = false;
+    private long lastMqttFailureWarnAt = 0L;
+    private int suppressedMqttFailures = 0;
+
     private static final String WORKER_TAG_MQTT_RECONNECT = "kz.qurity.mdm.launcher.WORK_TAG_MQTT_RECONNECT";
     private static final int MQTT_RECONNECT_INTERVAL_SEC = 900;
+
+    // Быстрый повтор при локальном «залипшем» состоянии MqttService (32110 =
+    // REASON_CODE_CONNECT_IN_PROGRESS): это НЕ сбой сети, ждать 15 минут незачем.
+    private static final int MQTT_CONNECT_IN_PROGRESS_RETRY_SEC = 15;
+
+    // Сторож «зависшего» подключения. Раньше было 30 с — оказалось мало: на мобильной сети
+    // первый SYN к нестандартному порту часто теряется, и TCP-handshake завершается лишь после
+    // ретраев. Доказано на RF8N90KMN9J (2026-11-30): брокер принимал соединение через 1–5 минут
+    // после «Do Real connect!», а сторож рубил попытку на 30-й секунде ⇒ CONNACK/subscribe не
+    // происходили и push-команды не доходили. Ядро само ограничивает connect (~127 с), сторож —
+    // лишь страховка от «вечного» зависания callback'ов.
+    private static final int MQTT_CONNECT_TIMEOUT_MS = 180000;
+
+    // Попытка, которая вообще не получила ни onSuccess, ни onFailure, считается «протухшей» —
+    // иначе флаг connectInProgress блокировал бы новые подключения вплоть до сторожа.
+    // Так бывает при старте в Direct Boot (locked): resolve DNS не завершается, а после
+    // разблокировки устройству нужно подключиться немедленно (наблюдалось на RF8N90KMN9J).
+    private static final long MQTT_CONNECT_STALE_MS = 90000;
+
+    // Идёт ли прямо сейчас попытка подключения. Защита от одновременных connect()
+    // из разных точек (ConfigUpdater, PushNotificationWorker, worker реконнекта):
+    // MqttService держит MqttConnection по стабильному clientHandle (deviceId+URI),
+    // и второй connect получил бы ТОТ ЖЕ клиент в состоянии «подключается».
+    private volatile boolean connectInProgress = false;
+    private volatile long connectStartedAtMs = 0L;
 
     // If more than 20 connections per minute, we are stopping:
     // this is a sign that two devices with the same ID are registered
@@ -93,8 +125,24 @@ public class PushNotificationMqttWrapper {
     }
 
 
-    public void connect(final Context context, String host, int port, String pushType, int keepaliveTime,
+    public synchronized void connect(final Context context, String host, int port, String pushType, int keepaliveTime,
                         final String deviceId, final Runnable onSuccess, final Runnable onFailure) {
+        if (connectInProgress) {
+            long age = System.currentTimeMillis() - connectStartedAtMs;
+            if (age < MQTT_CONNECT_STALE_MS) {
+                // Параллельный connect() привёл бы к REASON_CODE_CONNECT_IN_PROGRESS (32110)
+                // и «залипанию» соединения в MqttService — повтор игнорируем.
+                RemoteLogger.log(context, Const.LOG_DEBUG,
+                        "MQTT connect already in progress (" + age + " ms), ignoring duplicate request");
+                return;
+            }
+            // Прошлая попытка не завершилась вообще (например, старт в Direct Boot: resolve DNS
+            // не вернулся). Не блокируем новое подключение — сбрасываем и продолжаем.
+            RemoteLogger.log(context, Const.LOG_INFO,
+                    "MQTT previous connect attempt stale (" + age + " ms), resetting");
+            releaseClient();
+            connectInProgress = false;
+        }
         this.context = context;
         cancelReconnectionAfterFailure(context);
 
@@ -154,9 +202,13 @@ public class PushNotificationMqttWrapper {
 
         if (client != null) {
             // Here we go after reconnection.
-            // Previous client is disconnected and in "Failure" state, but it listens for broadcasts
-            // We need to clean it up before registering a new client
-            client.unregisterResources();
+            // Полный сброс предыдущего клиента. Важно: unregisterResources() лишь отвязывает
+            // сервис, но НЕ удаляет MqttConnection из MqttService. Из-за стабильного
+            // clientHandle (deviceId + URI) следующее подключение получило бы ТОТ ЖЕ
+            // «залипший» MqttAsyncClient и падало бы с 32110 (CONNECT_IN_PROGRESS) —
+            // подписка не выполнялась и push-канал оставался мёртвым (дефект найден на
+            // RF8N90KMN9J 2026-11-30). releaseClient() выполняет полный disconnect().
+            releaseClient();
         }
 
         client = new MqttAndroidClient(context, serverUri, deviceId);
@@ -218,26 +270,28 @@ public class PushNotificationMqttWrapper {
 
         try {
             needProcessConnectExtended = false;
+            connectInProgress = true;
+            connectStartedAtMs = System.currentTimeMillis();
 
             // If connection hangs up, consider it as failure and continue the flow
             connectHangupMonitorHandler.postDelayed(() -> {
-                RemoteLogger.log(context, Const.LOG_WARN, "MQTT connection timeout, disconnecting");
-                try {
-                    client.disconnect();
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
+                connectInProgress = false;
+                logMqttFailure(context, "connection timeout after " + (MQTT_CONNECT_TIMEOUT_MS / 1000) + " s");
+                // Полный сброс (а не только disconnect()): снимает «залипшее» соединение из
+                // MqttService, чтобы следующая попытка стартовала с чистого клиента.
+                releaseClient();
                 scheduleReconnectionAfterFailure(context, host, port, pushType, keepaliveTime, deviceId);
                 if (onFailure != null) {
                     handler.post(onFailure);
                 }
-            }, 30000);
+            }, MQTT_CONNECT_TIMEOUT_MS);
 
             client.connect(connectOptions, null, new IMqttActionListener() {
                 @Override
                 public void onSuccess(IMqttToken asyncActionToken) {
                     // We believe that if connect is successful, subscribe() won't hang up
                     connectHangupMonitorHandler.removeCallbacksAndMessages(null);
+                    connectInProgress = false;
                     subscribe(context, deviceId, onSuccess, onFailure);
                 }
 
@@ -245,13 +299,27 @@ public class PushNotificationMqttWrapper {
                 public void onFailure(IMqttToken asyncActionToken, Throwable e) {
                     e.printStackTrace();
                     connectHangupMonitorHandler.removeCallbacksAndMessages(null);
-                    RemoteLogger.log(context, Const.LOG_WARN, "MQTT connection failure");
-                    scheduleReconnectionAfterFailure(context, host, port, pushType, keepaliveTime, deviceId);
+                    connectInProgress = false;
                     // We fail here but Mqtt client tries to reconnect and we need to subscribe
                     // after connection succeeds. This is done in the extended callback client.
                     // The flag needProcessConnectExtended prevents duplicate subscribe after
                     // successful connection
                     needProcessConnectExtended = true;
+                    if (isConnectInProgress(e)) {
+                        // 32110 (REASON_CODE_CONNECT_IN_PROGRESS): в MqttService «залипло»
+                        // подключение. Это ЛОКАЛЬНОЕ состояние, а не сбой сети — сбрасываем
+                        // клиент (disconnect() удаляет MqttConnection из сервиса) и повторяем
+                        // быстро, а не через 15 минут и не «сбоем».
+                        RemoteLogger.log(context, Const.LOG_INFO,
+                                "MQTT connect already in progress (32110): resetting connection, retry in "
+                                        + MQTT_CONNECT_IN_PROGRESS_RETRY_SEC + " sec");
+                        releaseClient();
+                        scheduleReconnectionAfterFailure(context, host, port, pushType, keepaliveTime, deviceId,
+                                MQTT_CONNECT_IN_PROGRESS_RETRY_SEC);
+                    } else {
+                        logMqttFailure(context, describeFailure(e));
+                        scheduleReconnectionAfterFailure(context, host, port, pushType, keepaliveTime, deviceId);
+                    }
                     if (onFailure != null) {
                         handler.post(onFailure);
                     }
@@ -261,6 +329,7 @@ public class PushNotificationMqttWrapper {
 
         } catch (MqttException e) {
             e.printStackTrace();
+            connectInProgress = false;
             if (onFailure != null) {
                 handler.post(onFailure);
             }
@@ -278,6 +347,58 @@ public class PushNotificationMqttWrapper {
         }
         connectionLoopProtectionArray.add(now);
         return connectionLoopProtectionArray.size() <= CONNECTION_LOOP_CRITICAL_COUNT;
+    }
+
+    /**
+     * Логирование сбоя подключения к MQTT с дедупликацией (см. {@link MqttFailureLogPolicy}).
+     *
+     * <p>WARN пишется только когда сбой значим (обрыв после успешного соединения, первая
+     * неудача либо прошёл интервал напоминания). Повторы в пределах окна уходят только
+     * в logcat: иначе самоподдерживающийся цикл переподключения раз в 15 минут заливал
+     * журнал устройства одинаковыми строками (панель показывала тысячи предупреждений).
+     */
+    private void logMqttFailure(Context context, String reason) {
+        long now = System.currentTimeMillis();
+        if (MqttFailureLogPolicy.shouldWarn(mqttWasConnected, lastMqttFailureWarnAt, now)) {
+            String suffix = suppressedMqttFailures > 0
+                    ? " (suppressed repeats: " + suppressedMqttFailures + ")" : "";
+            RemoteLogger.log(context, Const.LOG_WARN, "MQTT connection failure: " + reason + suffix);
+            lastMqttFailureWarnAt = now;
+            suppressedMqttFailures = 0;
+        } else {
+            suppressedMqttFailures++;
+            // Повтор в окне: только logcat, без записи в серверный журнал (см. MqttFailureLogPolicy).
+            Log.d(Const.LOG_TAG, "MQTT connection failure (repeated): " + reason);
+        }
+        mqttWasConnected = false;
+    }
+
+    /**
+     * Короткое описание причины сбоя для журнала.
+     *
+     * <p>Только тип и текст исключения (например, «MqttException: Unable to connect to server»)
+     * длиной до 200 символов. Пароль брокера в сообщениях Paho не фигурирует, но ограничение
+     * длины защищает от попадания в лог длинного стекового текста.
+     */
+    private String describeFailure(Throwable e) {
+        if (e == null) {
+            return "unknown";
+        }
+        String name = e.getClass().getSimpleName();
+        String message = e.getMessage();
+        String text = (message == null || message.isEmpty()) ? name : name + ": " + message;
+        // Корневая причина часто и есть самое важное (например, UnknownHostException при старте
+        // в Direct Boot) — иначе в журнале видно только «MqttException».
+        Throwable root = e;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        if (root != e) {
+            String rootMessage = root.getMessage();
+            text = text + " <- " + root.getClass().getSimpleName()
+                    + (rootMessage == null || rootMessage.isEmpty() ? "" : ": " + rootMessage);
+        }
+        return text.length() > 200 ? text.substring(0, 200) : text;
     }
 
     private IMqttMessageListener mqttMessageListener = new IMqttMessageListener() {
@@ -307,6 +428,9 @@ public class PushNotificationMqttWrapper {
             // Устанавливаем точку отсчёта для детектора "смерти ping": сразу после подключения
             // счётчик ещё пуст, и без этого checkPingDeath() давал ложное срабатывание.
             PingDeathDetector.getInstance().registerPing();
+            // Подключение состоялось — следующий сбой снова значим (сообщаем на WARN).
+            mqttWasConnected = true;
+            suppressedMqttFailures = 0;
             if (onSuccess != null) {
                 RemoteLogger.log(context, Const.LOG_DEBUG, "MQTT connection established");
                 handler.post(onSuccess);
@@ -339,18 +463,55 @@ public class PushNotificationMqttWrapper {
         }
     }
 
-    public void disconnect(Context context) {
-        try {
-            cancelReconnectionAfterFailure(context);
-            RemoteLogger.log(context, Const.LOG_DEBUG, "MQTT client disconnected by user request");
-            client.disconnect();
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-        client = null;
+    public synchronized void disconnect(Context context) {
+        cancelReconnectionAfterFailure(context);
+        RemoteLogger.log(context, Const.LOG_DEBUG, "MQTT client disconnected by user request");
+        connectInProgress = false;
         currentKeepaliveTime = -1;
-        LocalBroadcastManager.getInstance(context).unregisterReceiver(debugReceiver);
+        mqttWasConnected = false;
+        releaseClient();
+        try {
+            LocalBroadcastManager.getInstance(context).unregisterReceiver(debugReceiver);
+        } catch (Exception e) {
+            // Ресивер мог быть не зарегистрирован (повторный disconnect) — это норма.
+            Log.d(Const.LOG_TAG, "MQTT disconnect: debug receiver was not registered");
+        }
         debugReceiver = null;
+    }
+
+    /**
+     * Полный сброс MQTT-клиента.
+     *
+     * <p>Ключевой момент — {@code MqttAndroidClient.disconnect()}: он вызывает
+     * {@code MqttService.disconnect()}, который <b>удаляет</b> {@code MqttConnection} из карты
+     * сервиса. Без этого из-за стабильного clientHandle (deviceId + URI) следующее подключение
+     * получило бы тот же «залипший» {@code MqttAsyncClient} и падало бы с
+     * {@code REASON_CODE_CONNECT_IN_PROGRESS} (32110): подписка не выполнялась, push-команды
+     * не доходили (дефект найден на RF8N90KMN9J 2026-11-30). {@code unregisterResources()}
+     * этого не делает — он лишь отвязывает сервис.
+     */
+    private void releaseClient() {
+        MqttAndroidClient toRelease = client;
+        client = null;
+        if (toRelease == null) {
+            return;
+        }
+        try {
+            toRelease.disconnect();
+        } catch (Exception e) {
+            Log.d(Const.LOG_TAG, "MQTT release: disconnect failed: " + e.getMessage());
+        }
+        try {
+            toRelease.unregisterResources();
+        } catch (Exception e) {
+            Log.d(Const.LOG_TAG, "MQTT release: unregisterResources failed: " + e.getMessage());
+        }
+    }
+
+    /** Причина сбоя — «подключение уже выполняется» (Paho reason code 32110). */
+    private static boolean isConnectInProgress(Throwable e) {
+        return e instanceof MqttException
+                && ((MqttException) e).getReasonCode() == MqttException.REASON_CODE_CONNECT_IN_PROGRESS;
     }
 
     private void cancelReconnectionAfterFailure(Context context) {
@@ -363,6 +524,13 @@ public class PushNotificationMqttWrapper {
 
     private void scheduleReconnectionAfterFailure(Context context, String host, int port,
                                                   String pushType, int keepaliveTime, final String deviceId) {
+        scheduleReconnectionAfterFailure(context, host, port, pushType, keepaliveTime, deviceId,
+                MQTT_RECONNECT_INTERVAL_SEC);
+    }
+
+    private void scheduleReconnectionAfterFailure(Context context, String host, int port,
+                                                  String pushType, int keepaliveTime, final String deviceId,
+                                                  int delaySec) {
         // Direct Boot: не планируем переподключение через WorkManager до разблокировки.
         // MQTT-клиент с automaticReconnect=true сам восстановит соединение, а штатная
         // переподписка произойдёт после USER_UNLOCKED (см. UserUnlockedReceiver).
@@ -371,7 +539,7 @@ public class PushNotificationMqttWrapper {
                     "Postponing MQTT reconnection scheduling until user unlock");
             return;
         }
-        RemoteLogger.log(context, Const.LOG_INFO, "Scheduling MQTT reconnection in " + MQTT_RECONNECT_INTERVAL_SEC + " sec");
+        RemoteLogger.log(context, Const.LOG_INFO, "Scheduling MQTT reconnection in " + delaySec + " sec");
         Data data = new Data.Builder()
                 .putString("host", host)
                 .putInt("port", port)
@@ -382,7 +550,7 @@ public class PushNotificationMqttWrapper {
         OneTimeWorkRequest queryRequest =
                 new OneTimeWorkRequest.Builder(PushNotificationMqttWrapper.ReconnectAfterFailureWorker.class)
                         .addTag(Const.WORK_TAG_COMMON)
-                        .setInitialDelay(MQTT_RECONNECT_INTERVAL_SEC, TimeUnit.SECONDS)
+                        .setInitialDelay(delaySec, TimeUnit.SECONDS)
                         .setInputData(data)
                         .build();
         WorkManager.getInstance(context.getApplicationContext()).enqueueUniqueWork(WORKER_TAG_MQTT_RECONNECT,

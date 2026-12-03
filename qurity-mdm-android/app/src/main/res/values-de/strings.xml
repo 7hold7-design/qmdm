@@ -27,11 +27,6 @@
     <string name="dialog_enter_device_id_exit">Beendene</string>
     <string name="dialog_enter_device_id_title">Geben Sie die Geräte-ID unter %s ein</string>
     <string name="main_start_preparations">Vorbereiten des Starts</string>
-    <string name="main_downloading_configuration">Aktualisieren der Konfigurationsdatei</string>
-    <string name="main_downloading_content">Aktualisieren von Daten</string>
-    <string name="main_update_applications">Installieren und Aktualisieren von Anwendungen</string>
-    <string name="dialog_root_message">Sie benötigen einen ROOT-Zugriff</string>
-    <string name="main_application_start">Anwendung starten</string>
     <string name="main_app_installing">Installieren der Anwendung</string>
     <string name="main_app_downloading">Anwendung herunterladen</string>
     <string name="main_app_downloading_error">Fehler beim Herunterladen des Pakets</string>
@@ -69,7 +64,6 @@
     <string name="device_id">Geräte-ID</string>
     <string name="imei">IMEI</string>
     <string name="serial_number">Seriennummer</string>
-    <string name="phone_number">Telefonnummer</string>
     <string name="launcher_version">Launcher-Version</string>
     <string name="close">Schließen</string>
     <string name="admin_change_device_id">Geräte-ID ändern</string>
@@ -119,7 +113,6 @@
     <string name="initializing_mdm">Initialisieren der Anwendung zur Verwaltung mobiler Geräte...</string>
     <string name="dialog_server_error_title">MDM-Server %s hat eine ungültige Antwort zurückgegeben. Bitte wenden Sie sich an Ihren Administrator.</string>
     <string name="mdm_choice_message">Dieses Gerät wird vollständig von Ihrer Organisation verwaltet. Ihre Daten sind nicht privat und können jederzeit von Ihrem IT-Administrator gelöscht oder überprüft werden.</string>
-    <string name="work_profile_message">Dieses Gerät erhält ein verwaltetes Arbeitsprofil, das Ihrer Organisation gehört. Das Arbeitsprofil ist von Ihrem privaten Profil getrennt und Sie können jederzeit zwischen den Profilen wechseln.</string>
     <string name="overlays_not_supported">Leider werden Overlays von Ihrem Gerät nicht unterstützt.</string>
     <string name="admin_not_supported">Ihr Gerät verfügt über keine Geräteadministratoroption. Klicken Sie auf Überspringen, um fortzufahren.</string>
 

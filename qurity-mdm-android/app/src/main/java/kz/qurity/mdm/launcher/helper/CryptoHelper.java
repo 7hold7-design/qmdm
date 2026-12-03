@@ -33,13 +33,44 @@ import javax.crypto.spec.SecretKeySpec;
 public class CryptoHelper {
 
     private final static String MD5 = "MD5";
+    private final static String SHA256 = "SHA-256";
     private final static String UTF8 = "UTF-8";
 
     private final static char[] hexArray = "0123456789abcdef".toCharArray();
 
+    /**
+     * MD5-хеш строки — <b>только для совместимости</b> с уже сохранёнными значениями
+     * (пароли конфигураций, записанные до 2026-11-29). Новые значения считаются SHA-256
+     * ({@link #getSha256String}); MD5 известен коллизиями (находка MobSF).
+     */
     public static String getMD5String( String value ) {
+        return hash( MD5, value );
+    }
+
+    /** SHA-256-хеш строки (верхний регистр) — текущий алгоритм для паролей конфигурации. */
+    public static String getSha256String( String value ) {
+        return hash( SHA256, value );
+    }
+
+    /**
+     * Проверка пароля по сохранённому хешу с выбором алгоритма по длине:
+     * 64 символа — SHA-256 (новый формат), 32 — MD5 (значение из старой конфигурации).
+     *
+     * <p>Так переход на SHA-256 не требует одновременного обновления сервера и всех устройств.
+     */
+    public static boolean matchesPasswordHash( String password, String storedHash ) {
+        if ( storedHash == null ) {
+            return false;
+        }
+        String expected = storedHash.trim();
+        return expected.length() == 64
+                ? getSha256String( password ).equalsIgnoreCase( expected )
+                : getMD5String( password ).equalsIgnoreCase( expected );
+    }
+
+    private static String hash( String algorithm, String value ) {
         try {
-            MessageDigest md = MessageDigest.getInstance( MD5 );
+            MessageDigest md = MessageDigest.getInstance( algorithm );
             md.update( value.getBytes( UTF8 ) );
             byte[] digest = md.digest();
 

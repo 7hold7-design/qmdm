@@ -267,10 +267,7 @@ public class RemoteControlService extends Service {
     private Notification buildIndicatorNotification() {
         Intent stopIntent = new Intent(this, RemoteControlService.class);
         stopIntent.setAction(RemoteControlStarter.ACTION_STOP);
-        int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            pendingFlags |= PendingIntent.FLAG_IMMUTABLE;
-        }
+        int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
         PendingIntent stopPendingIntent = PendingIntent.getService(this, 0, stopIntent, pendingFlags);
 
         return new NotificationCompat.Builder(this, CHANNEL_ID)
@@ -298,11 +295,7 @@ public class RemoteControlService extends Service {
         Log.i(Const.LOG_TAG, "RemoteControlService: session stopped (" + detail + ")");
         // REMOVE: уведомление-индикатор обязано исчезнуть вместе с сессией — иначе
         // пользователь видел бы «наблюдение идёт» уже после его окончания.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            stopForeground(STOP_FOREGROUND_REMOVE);
-        } else {
-            stopForeground(true);
-        }
+        stopForeground(STOP_FOREGROUND_REMOVE);
         RUNNING.set(false);
         stopSelf();
     }
@@ -359,29 +352,20 @@ public class RemoteControlService extends Service {
     }
 
     /**
-     * Устаревший путь для API 17+.
+     * Устаревший путь для систем ниже API 30.
      *
-     * <p>Вызывается только когда сессия в принципе возможна, но система ниже 30. Для API 16
-     * используется {@link #legacyScreenSizeBelow17} — там {@code getRealMetrics} недоступен,
-     * однако сессия удалённого управления на API 16 не запускается вовсе
-     * ({@code RemoteControlPolicy.MIN_API_LEVEL = 30}), поэтому путь нужен лишь для того,
-     * чтобы код оставался корректным на всём диапазоне {@code minSdk}.
+     * <p>Сессия удалённого управления запускается только на API 30+
+     * ({@code RemoteControlPolicy.MIN_API_LEVEL = 30}); этот путь оставлен для полноты
+     * диапазона {@code minSdk} и использует {@code getRealMetrics} (API 17+).
      */
     @SuppressWarnings("deprecation")
     private int[] legacyScreenSize(android.view.WindowManager wm) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
-            android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
-            wm.getDefaultDisplay().getRealMetrics(metrics);
-            return new int[]{metrics.widthPixels, metrics.heightPixels};
-        }
-        return legacyScreenSizeBelow17(wm);
-    }
-
-    /** API 16: {@code getRealMetrics} ещё не существует — берём размеры по {@code getMetrics}. */
-    @SuppressWarnings("deprecation")
-    private int[] legacyScreenSizeBelow17(android.view.WindowManager wm) {
         android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
-        wm.getDefaultDisplay().getMetrics(metrics);
+        wm.getDefaultDisplay().getRealMetrics(metrics);
         return new int[]{metrics.widthPixels, metrics.heightPixels};
     }
+
+    /**
+     * API ниже 17 (недостижимо при {@code minSdk = 24}) — метод удалён вместе с guard'ом.
+     */
 }

@@ -22,12 +22,9 @@ package kz.qurity.mdm.launcher.remote;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.graphics.Path;
-import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.accessibility.AccessibilityNodeInfo;
-
-import androidx.annotation.RequiresApi;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -53,7 +50,6 @@ import kz.qurity.mdm.launcher.pro.service.CheckForegroundAppAccessibilityService
  * но не печатает. Текст ставится через {@code ACTION_SET_TEXT} по узлу в фокусе. Содержимое
  * поля <b>никогда не логируется</b> ({@code 04-security-mdm.md} §1.2).
  */
-@RequiresApi(api = Build.VERSION_CODES.N)
 public final class AccessibilityInputSink implements InputSink {
 
     /** Ожидание callback жеста: если он не пришёл — жест НЕ выполнен. */

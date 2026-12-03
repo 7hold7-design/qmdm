@@ -48,9 +48,28 @@ public class SimChangedReceiver extends BroadcastReceiver {
     /** Префикс ICCID «тестовых»/разрешённых SIM-карт: при иной карте блокируем экран. */
     private static final String ALLOWED_ICCID_PREFIX = "89401030000000";
 
+    /**
+     * Действие системного события смены состояния SIM.
+     *
+     * <p>Публичной константы в SDK <b>нет</b> (в {@code TelephonyManager} её не существует,
+     * есть только {@code EXTRA_STATE}), поэтому строка задана явно — она обязана совпадать
+     * с {@code intent-filter} в {@code AndroidManifest.xml}.
+     */
+    private static final String ACTION_SIM_STATE_CHANGED = "android.intent.action.SIM_STATE_CHANGED";
+
     @Override
     public void onReceive(final Context context, final Intent intent) {
         try {
+            // Ресивер объявлен exported=true (иначе система не доставит широковещательное
+            // событие смены SIM: отправитель — другой UID). Экспорт означает, что событие
+            // технически может прислать и стороннее приложение, поэтому реагируем только на
+            // ожидаемое действие, а не на любой интент с подходящими extras (MobSF:
+            // «Broadcast Receiver is not Protected»).
+            if (intent != null && !ACTION_SIM_STATE_CHANGED.equals(intent.getAction())) {
+                RemoteLogger.log(context, Const.LOG_DEBUG,
+                        "SimChangedReceiver: ignored unexpected action " + intent.getAction());
+                return;
+            }
             handleSimStateChanged(context, intent);
         } catch (Throwable e) {
             // Ресивер не должен ронять процесс: исключение здесь = перезапуск лаунчера.

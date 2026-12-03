@@ -19,7 +19,7 @@
 
 package kz.qurity.mdm.launcher.util;
 
-import android.annotation.TargetApi;
+import android.content.Intent;
 import android.app.AppOpsManager;
 import android.content.ComponentName;
 import android.content.Context;
@@ -212,7 +212,6 @@ public class SystemUtils {
         }
     }
 
-    @TargetApi(Build.VERSION_CODES.KITKAT)
     public static void autoSetOverlayPermission(Context context, String packageName) {
         PackageManager packageManager = context.getPackageManager();
         int uid = 0;

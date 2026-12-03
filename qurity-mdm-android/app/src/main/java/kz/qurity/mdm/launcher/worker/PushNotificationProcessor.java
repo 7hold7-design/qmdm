@@ -31,6 +31,7 @@ import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.helper.ConfigUpdater;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
+import kz.qurity.mdm.launcher.json.AppInventoryRequest;
 import kz.qurity.mdm.launcher.json.ArtifactDeclareRequest;
 import kz.qurity.mdm.launcher.json.DeviceInfo;
 import kz.qurity.mdm.launcher.json.FileListingRequest;
@@ -43,6 +44,7 @@ import kz.qurity.mdm.launcher.task.ConfirmPasswordResetTask;
 import kz.qurity.mdm.launcher.util.BackgroundRunner;
 import kz.qurity.mdm.launcher.util.FileAccessPolicy;
 import kz.qurity.mdm.launcher.util.InstallUtils;
+import kz.qurity.mdm.launcher.util.InstalledAppsScanner;
 import kz.qurity.mdm.launcher.util.LegacyUtils;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
 import kz.qurity.mdm.launcher.util.ResponseUtils;
@@ -134,6 +136,10 @@ public class PushNotificationProcessor {
             // Перечисление каталога (B3): ответ — снимок каталога, артефакт не создаётся.
             BackgroundRunner.run(() -> listFiles(context, message.getPayloadJSON()));
             return;
+        } else if (message.getMessageType().equals(PushMessage.TYPE_SCAN_APPS)) {
+            // Инвентарь приложений (V41): ответ — снимок списка приложений, артефакт не создаётся.
+            BackgroundRunner.run(() -> scanApps(context));
+            return;
         } else if (message.getMessageType().equals(PushMessage.TYPE_START_REMOTE_CONTROL)) {
             // Сессия удалённого управления (G10): поднимаем foreground-сервис с уведомлением.
             // Сервис сам подтвердит готовность на сервере (claim) и получит токен — в push
@@ -183,8 +189,7 @@ public class PushNotificationProcessor {
     private static void setKioskMode(Context context, boolean enabled) {
         try {
             SettingsHelper.getInstance(context).setKioskOverride(enabled);
-            if (!enabled && Utils.isDeviceOwner(context)
-                    && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            if (!enabled && Utils.isDeviceOwner(context)) {
                 DevicePolicyManager dpm =
                         (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
                 if (dpm != null) {
@@ -718,6 +723,47 @@ public class PushNotificationProcessor {
                     "Directory listing sent: " + rawPath + " (" + entries.size() + " entries)");
         } catch (Exception e) {
             RemoteLogger.log(context, Const.LOG_WARN, "List files failed: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Отправляет серверу снимок установленных приложений (ответ на команду {@code scanApps}, V41).
+     *
+     * <p><b>Почему не артефакт.</b> Это метаданные (пакеты/имена/версии), а не файл: они уходят
+     * в отдельную запись ({@code device_apps}). Артефакт для них не создаётся — иначе в списке
+     * артефактов висела бы запись, которую никто не закроет.
+     *
+     * <p>Отправка идёт в оба контура (primary → secondary), как и остальные вызовы клиента.
+     */
+    private static void scanApps(Context context) {
+        try {
+            AppInventoryRequest inventory = InstalledAppsScanner.scan(context);
+
+            SettingsHelper settingsHelper = SettingsHelper.getInstance(context);
+            String project = settingsHelper.getServerProject();
+            String deviceId = settingsHelper.getDeviceId();
+
+            Response<ResponseBody> response = null;
+            try {
+                response = ServerServiceKeeper.getServerServiceInstance(context)
+                        .sendAppInventory(project, deviceId, inventory).execute();
+            } catch (Exception e) {
+                RemoteLogger.log(context, Const.LOG_WARN,
+                        "App scan failed (primary): " + e.getMessage());
+            }
+            if (!ResponseUtils.isSuccessful(response)) {
+                try {
+                    ServerServiceKeeper.getSecondaryServerServiceInstance(context)
+                            .sendAppInventory(project, deviceId, inventory).execute();
+                } catch (Exception e) {
+                    RemoteLogger.log(context, Const.LOG_WARN,
+                            "App scan failed (secondary): " + e.getMessage());
+                }
+            }
+            RemoteLogger.log(context, Const.LOG_INFO, "App inventory sent: "
+                    + (inventory.getEntries() != null ? inventory.getEntries().size() : 0) + " entries");
+        } catch (Exception e) {
+            RemoteLogger.log(context, Const.LOG_WARN, "App scan failed: " + e.getMessage());
         }
     }
 

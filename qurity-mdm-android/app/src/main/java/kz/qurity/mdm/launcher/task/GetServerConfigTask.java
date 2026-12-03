@@ -138,7 +138,6 @@ public class GetServerConfigTask extends BackgroundRunner< Void, Integer, Intege
                 // Prevent from occasional launch in the kiosk mode without any possibility to exit!
                 if (ProUtils.kioskModeRequired(context) &&
                         !settingsHelper.getConfig().getMainApp().equals(context.getPackageName()) &&
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
                         !Settings.canDrawOverlays(context) && !BuildConfig.ENABLE_KIOSK_WITHOUT_OVERLAYS) {
                         RemoteLogger.log(context, Const.LOG_WARN, "Kiosk mode disabled: no permission to draw over other windows.");
                         settingsHelper.getConfig().setKioskMode(false);

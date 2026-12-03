@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Qurity MDM: Open Source Android MDM Software
+  ~ https://qurity.kz
+  ~
+  ~ Copyright (C) 2019 Headwind Solutions LLC (http://h-sms.com)
+  ~ Modified by Qurity MDM: rebranded and modified for Qurity MDM (see NOTICE).
+  ~
+  ~ Licensed under the Apache License, Version 2.0 (the "License");
+  ~ you may not use this file except in compliance with the License.
+  ~ You may obtain a copy of the License at
+  ~
+  ~      http://www.apache.org/licenses/LICENSE-2.0
+  ~
+  ~ Unless required by applicable law or agreed to in writing, software
+  ~ distributed under the License is distributed on an "AS IS" BASIS,
+  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  ~ See the License for the specific language governing permissions and
+  ~ limitations under the License.
+  -->
+
+<!--
+  Политика сетевой безопасности (release).
+
+  Зачем: приложение работало с android:usesCleartextTraffic="true", то есть допускало
+  открытый HTTP/FTP-трафик для любых хостов. Панель и файлы отдаются по HTTPS, MQTT идёт
+  отдельным TCP-каналом (Paho) и этим флагом не регулируется, а APK-обновления идут через
+  OkHttp/Retrofit (DownloadManager в клиенте не используется) — значит необходимости в
+  открытом HTTP на боевом контуре нет, а риск перехвата/подмены трафика есть (MobSF:
+  «Clear text traffic is Enabled For App», high).
+
+  Теперь по умолчанию разрешён только TLS. Открытый HTTP для локальной отладки сохраняется
+  отдельным файлом варианта `debug` (src/debug/res/xml/network_security_config.xml).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!--
+      Только для отладочных сборок (android:debuggable="true"): доверяем пользовательским CA,
+      чтобы работать с самоподписанным сертификатом локальной панели. В release не действует.
+    -->
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>

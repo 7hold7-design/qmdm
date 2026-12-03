@@ -254,7 +254,7 @@ public class LockActivity extends AppCompatActivity {
             DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
             ComponentName admin = LegacyUtils.getAdminComponentName(this);
 
-            if (Utils.isDeviceOwner(this) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            if (Utils.isDeviceOwner(this)) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dpm != null && admin != null) {
                     try {
                         savedLockTaskFeatures = dpm.getLockTaskFeatures(admin);
@@ -333,12 +333,8 @@ public class LockActivity extends AppCompatActivity {
                 window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
                 int flags = View.SYSTEM_UI_FLAG_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-                    // IMMERSIVE_STICKY добавлен в API 19; на 16–18 достаточно FLAG_FULLSCREEN
-                    // (иначе lint сообщает InlinedApi, а значение всё равно игнорируется).
-                    flags |= View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
-                }
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
                 window.getDecorView().setSystemUiVisibility(flags);
             }
         } catch (Throwable e) {
@@ -399,9 +395,8 @@ public class LockActivity extends AppCompatActivity {
      * администратора ({@code configurations.restrictions}), мы им не управляем вообще —
      * иначе разблокировка молча отменила бы политику.
      */
-    @TargetApi(Build.VERSION_CODES.M)
     private void applyWindowCreationRestriction(boolean disabled) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || !Utils.isDeviceOwner(this)) {
+        if (!Utils.isDeviceOwner(this)) {
             return;
         }
         if (isWindowRestrictionRequiredByConfig()) {
@@ -427,7 +422,6 @@ public class LockActivity extends AppCompatActivity {
     }
 
     /** Требует ли конфигурация ограничение «запрет чужих окон» (тогда мы им не управляем). */
-    @TargetApi(Build.VERSION_CODES.M)
     private boolean isWindowRestrictionRequiredByConfig() {
         ServerConfig cfg = SettingsHelper.getInstance(this).getConfig();
         if (cfg == null) {
@@ -445,9 +439,7 @@ public class LockActivity extends AppCompatActivity {
         if (view == null) {
             return false;
         }
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT
-                ? view.isAttachedToWindow()
-                : view.getParent() != null;
+        return view.isAttachedToWindow();
     }
 
     @Override
@@ -526,9 +518,6 @@ public class LockActivity extends AppCompatActivity {
      * (или приложению, которое само вошло в lock task).
      */
     private void stopLockTaskIfRunning() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-            return;
-        }
         // Если киоск требуется (в т.ч. включён командой enableKiosk), lock task принадлежит киоску:
         // снимать его здесь нельзя. Иначе закрытие экрана блокировки по UNLOCK_DEVICE гасило бы
         // только что включённый киоск (гонка двух push-команд: enableKiosk + unlock/configUpdated).
@@ -540,11 +529,7 @@ public class LockActivity extends AppCompatActivity {
             ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
             boolean inLockTask = false;
             if (am != null) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    inLockTask = am.getLockTaskModeState() != ActivityManager.LOCK_TASK_MODE_NONE;
-                } else {
-                    inLockTask = am.isInLockTaskMode();
-                }
+                inLockTask = am.getLockTaskModeState() != ActivityManager.LOCK_TASK_MODE_NONE;
             }
             if (inLockTask) {
                 Log.i("LockActivity", "stopLockTask() before finishing lock screen");

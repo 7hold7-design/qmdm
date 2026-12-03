@@ -22,7 +22,6 @@ package kz.qurity.mdm.launcher.util;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
-import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.admin.DevicePolicyManager;
@@ -48,7 +47,6 @@ import android.util.Log;
 import android.view.WindowManager;
 
 import androidx.annotation.Nullable;
-import androidx.annotation.RequiresApi;
 
 import kz.qurity.mdm.launcher.BuildConfig;
 import kz.qurity.mdm.launcher.Const;
@@ -78,7 +76,8 @@ public class Utils {
 
     public static boolean isDeviceOwner(Context context) {
         DevicePolicyManager dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
-        return dpm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && dpm.isDeviceOwnerApp(context.getPackageName());
+        // minSdk = 24 (Android 7): DevicePolicyManager.isDeviceOwnerApp доступен всегда.
+        return dpm != null && dpm.isDeviceOwnerApp(context.getPackageName());
     }
 
     // In the open source variant, there are no flavors, so by default it's "opensource"
@@ -89,7 +88,6 @@ public class Utils {
 
     // Automatically get dangerous permissions
     // Notice: default (null) app permission strategy is "Grant all"
-    @TargetApi(Build.VERSION_CODES.M)
     public static boolean autoGrantRequestedPermissions(Context context, String packageName,
                                                         @Nullable String appPermissionStrategy,
                                                         boolean forceSdCardPermissions) {
@@ -192,7 +190,7 @@ public class Utils {
             // but if Qurity MDM is granting WRITE_EXTERNAL_STORAGE, then the app can't request
             // MANAGE_EXTERNAL_STORAGE, it's locked!
             // So the workaround is do not request WRITE_EXTERNAL_STORAGE in this case
-            if (manageStorage && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            if (manageStorage) {
                 permissions.removeIf(s -> (s.equals(Manifest.permission.WRITE_EXTERNAL_STORAGE) ||
                         s.equals(Manifest.permission.READ_EXTERNAL_STORAGE)));
             }
@@ -231,7 +229,6 @@ public class Utils {
         return red >= THRESHOLD && green >= THRESHOLD && blue >= THRESHOLD;
     }
 
-    @TargetApi(Build.VERSION_CODES.M)
     public static void setSystemUpdatePolicy(Context context, int systemUpdateType, String scheduledFrom, String scheduledTo) {
         DevicePolicyManager devicePolicyManager = (DevicePolicyManager)context.getSystemService(
                 Context.DEVICE_POLICY_SERVICE);
@@ -317,8 +314,7 @@ public class Utils {
     }
 
     public static boolean canDrawOverlays(Context context) {
-        return Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
-                Settings.canDrawOverlays(context);
+        return Settings.canDrawOverlays(context);
     }
 
     public static boolean checkAdminMode(Context context) {
@@ -345,9 +341,6 @@ public class Utils {
     }
 
     public static boolean reboot(Context context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
-            return false;
-        }
         try {
             DevicePolicyManager dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
             ComponentName adminComponentName = LegacyUtils.getAdminComponentName(context);
@@ -495,7 +488,7 @@ public class Utils {
     }
 
     public static boolean lockSafeBoot(Context context) {
-        if (!isDeviceOwner(context) || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+        if (!isDeviceOwner(context)) {
             return false;
         }
 
@@ -513,14 +506,10 @@ public class Utils {
     }
 
     public static boolean lockUsbStorage(boolean lock, Context context) {
-        if (!isDeviceOwner(context) || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+        if (!isDeviceOwner(context)) {
+            // Не Device Owner: DevicePolicyManager недоступен, пробуем устаревший системный ключ.
             try {
-                // Deprecated way to lock USB
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.JELLY_BEAN_MR1) {
-                    Settings.Secure.putInt(context.getContentResolver(), Settings.Secure.USB_MASS_STORAGE_ENABLED, 0);
-                } else {
-                    Settings.Global.putInt(context.getContentResolver(), Settings.Global.USB_MASS_STORAGE_ENABLED, 0);
-                }
+                Settings.Global.putInt(context.getContentResolver(), Settings.Global.USB_MASS_STORAGE_ENABLED, 0);
             } catch (Exception e) {
                 return false;
             }
@@ -547,7 +536,7 @@ public class Utils {
     }
 
     public static boolean setBrightnessPolicy(Boolean auto, Integer brightness, Context context) {
-        if (!isDeviceOwner(context) || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+        if (!isDeviceOwner(context)) {
             return false;
         }
 
@@ -582,7 +571,7 @@ public class Utils {
     }
 
     public static boolean setScreenTimeoutPolicy(Boolean lock, Integer timeout, Context context) {
-        if (!isDeviceOwner(context) || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+        if (!isDeviceOwner(context)) {
             return false;
         }
 
@@ -610,7 +599,7 @@ public class Utils {
     }
 
     public static boolean lockVolume(Boolean lock, Context context) {
-        if (!isDeviceOwner(context) || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+        if (!isDeviceOwner(context)) {
             return false;
         }
 
@@ -663,7 +652,7 @@ public class Utils {
     }
 
     public static boolean disableScreenshots(Boolean disabled, Context context) {
-        if (!isDeviceOwner(context) || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+        if (!isDeviceOwner(context)) {
             return false;
         }
 
@@ -965,12 +954,7 @@ public class Utils {
             return false;
         }
     }
-    @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     public static void setDefaultLauncher(Context context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-            return;
-        }
-
         // 1) Включаем alias — без этого addPersistentPreferredActivity ниже не найдёт HOME-компонент
         ComponentName aliasComponent = new ComponentName(context, LAUNCHER_ALIAS_CLASS);
         PackageManager pm = context.getPackageManager();
@@ -1006,12 +990,7 @@ public class Utils {
 
   //      setPreferredActivity(context, filter, null, "Reset default launcher");
   //  }
-  @TargetApi(Build.VERSION_CODES.LOLLIPOP)
   public static void clearDefaultLauncher(Context context) {
-      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-          return;
-      }
-
       // 1) Снимаем preferred HOME.
       IntentFilter filter = new IntentFilter(Intent.ACTION_MAIN);
       filter.addCategory(Intent.CATEGORY_HOME);
@@ -1030,11 +1009,7 @@ public class Utils {
           RemoteLogger.log(context, Const.LOG_INFO, "Disabled launcher alias");
       }
   }
-    @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     public static void setAction(Context context, Action action) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-            return;
-        }
         try {
             IntentFilter filter = new IntentFilter("android.intent.action." + action.getAction());
 
@@ -1088,12 +1063,7 @@ public class Utils {
         }
     }
 
-    @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     private static void setPreferredActivity(Context context, IntentFilter filter, ComponentName activity, String logMessage) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-            return;
-        }
-
         // Set the activity as the preferred option for the device.
         ComponentName adminComponentName = LegacyUtils.getAdminComponentName(context);
         DevicePolicyManager dpm =
@@ -1111,12 +1081,7 @@ public class Utils {
         }
     }
 
-    @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     public static void releaseUserRestrictions(Context context, String restrictions) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-            return;
-        }
-
         ComponentName adminComponentName = LegacyUtils.getAdminComponentName(context);
         DevicePolicyManager dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
         if (dpm == null || !dpm.isDeviceOwnerApp(context.getPackageName())) {
@@ -1132,12 +1097,7 @@ public class Utils {
         }
     }
 
-    @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     public static void lockUserRestrictions(Context context, String restrictions) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-            return;
-        }
-
         ComponentName adminComponentName = LegacyUtils.getAdminComponentName(context);
         DevicePolicyManager dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
         if (dpm == null || !dpm.isDeviceOwnerApp(context.getPackageName())) {
@@ -1153,12 +1113,7 @@ public class Utils {
         }
     }
 
-    @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     public static void unlockUserRestrictions(Context context, String restrictions) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-            return;
-        }
-
         ComponentName adminComponentName = LegacyUtils.getAdminComponentName(context);
         DevicePolicyManager dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
         if (dpm == null || !dpm.isDeviceOwnerApp(context.getPackageName())) {
@@ -1175,7 +1130,6 @@ public class Utils {
     }
 
     // Setting proxyUrl=null clears the proxy previously set up
-    @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
     public static boolean setProxy(Context context, String proxyUrl) {
         ComponentName adminComponentName = LegacyUtils.getAdminComponentName(context);
         DevicePolicyManager dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
@@ -1271,6 +1225,16 @@ public class Utils {
     }
 
     // Used by InitialSetupActivity
+    /**
+     * Применяет «ранние» политики (bluetooth и т.п.).
+     *
+     * <p>{@code @SuppressLint("MissingPermission")}: приложение — Device Owner, разрешения
+     * объявлены в манифесте и выдаются при provisioning; вызовы уже обёрнуты в try/catch,
+     * а явные проверки здесь нежелательны — иначе политика молча не применялась бы.
+     * Runtime-разрешения (модель API 23+, включена вместе с minSdk 24) выдаются молча
+     * администратором устройства — bootstrap описан в adr-009-appsec-hardening.md §6.
+     */
+    @SuppressLint("MissingPermission")
     public static void applyEarlyNonInteractivePolicies(Context context, ServerConfig config) {
         if (config.getSystemUpdateType() != null &&
                 config.getSystemUpdateType() != ServerConfig.SYSTEM_UPDATE_DEFAULT &&

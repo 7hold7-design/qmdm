@@ -241,9 +241,7 @@ public class BaseActivity extends AppCompatActivity {
     }
 
     public void exitDeviceId(View view) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
-            finishAffinity();
-        }
+        finishAffinity();
         System.exit(0);
     }
 

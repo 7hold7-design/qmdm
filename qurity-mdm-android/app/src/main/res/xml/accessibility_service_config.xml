@@ -33,6 +33,12 @@
   не является доказательством доставки. Признак корректной конфигурации — бит
   CAPABILITY_CAN_PERFORM_GESTURES: в `dumpsys accessibility` capabilities было 129
   (128=снимок + 1=дерево), стало 161 (+32 = жесты).
+
+  android:packageNames — НЕ задаём. Ранее фильтр ограничивал доставку событий двумя пакетами
+  (лаунчер/SystemUI), из-за чего переход в другое приложение не давал события и «запрет запуска
+  приложений вне списка» (blockUnlistedApps, V40) не срабатывал. Монитор foreground-приложения
+  обязан получать typeWindowStateChanged для ВСЕХ пакетов (проверка узла идёт через
+  getRootInActiveWindow()).
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged"
@@ -42,5 +48,4 @@
     android:canTakeScreenshot="true"
     android:canPerformGestures="true"
     android:notificationTimeout="100"
-    android:packageNames="com.sec.android.app.launcher,com.android.systemui"
     android:description="@string/accessibility_service_description" />

@@ -47,6 +47,9 @@ credential-encrypted (CE) хранилищу, недоступному до пе
 | Детектор «смерти ping» | **`PingDeathDetector.java`** (нет в upstream Paho) | пропущенный ping → принудительный переконнект |
 | Foreground-сервис | `MqttAndroidClient.java` (L445) | `BuildConfig.MQTT_SERVICE_FOREGROUND` — на API 26+ сервис иначе убивается системой |
 | Логирование | `AlarmPingSender.java`, `WorkerPingSender.java` | `RemoteLogger` вместо `android.util.Log` — события MQTT видны в логах панели |
+| `FLAG_IMMUTABLE` у ping-alarm | `AlarmPingSender.java` (L86) | при `targetSdk >= 31` `PendingIntent.getBroadcast(...)` **без** `FLAG_IMMUTABLE` бросает `IllegalArgumentException` на Android 12+ — MQTT-пинг (keepalive/push) не запускался бы вовсе. Добавлен флаг (2026-11-29) |
+| Точный будильник на API 19-30 | `AlarmPingSender.java` | lint-проверка `ScheduleExactAlarm` подавлена **точечно**: вызов `setExact` вынесен в отдельный метод `setExactLegacyAlarm` с `@SuppressLint`. На API 19-30 разрешение `SCHEDULE_EXACT_ALARM` не требуется (появилось в Android 12 / targetSdk 31), а lint проверяет вызов по targetSdk. До этого `lintMasterRelease` падал с 1 error (2026-12-01) |
+| FGS-тип в манифесте | `app/src/main/AndroidManifest.xml` | `MqttService` объявлен с `android:foregroundServiceType="dataSync"` — обязательно при `targetSdk >= 34`, иначе `startForeground()` падает (2026-11-29) |
 
 ---
 
@@ -67,7 +70,7 @@ credential-encrypted (CE) хранилищу, недоступному до пе
 
 | Файл | Что изменено |
 |---|---|
-| `AlarmPingSender.java` | логирование через `RemoteLogger` (`Const.LOG_*`) |
+| `AlarmPingSender.java` | логирование через `RemoteLogger` (`Const.LOG_*`); `FLAG_IMMUTABLE` у ping-alarm (targetSdk >= 31); try/catch `SecurityException` со деградацией на неточный будильник; точечное подавление lint `ScheduleExactAlarm` (ветка API 19-30) |
 | `DatabaseMessageStore.java` | Direct Boot: открытие БД через `StorageHelper.storageContext()` |
 | `MqttAndroidClient.java` | foreground-сервис (`BuildConfig.MQTT_SERVICE_FOREGROUND`) |
 | `MqttConnection.java` | Direct Boot: каталог персистентности через `StorageHelper.persistenceDir()` |

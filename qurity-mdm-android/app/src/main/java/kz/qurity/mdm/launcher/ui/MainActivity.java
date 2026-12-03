@@ -73,7 +73,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
-import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.app.ActivityCompat;
 import androidx.databinding.DataBindingUtil;
@@ -513,9 +512,7 @@ public class MainActivity
                         startActivity(intent);
                     }
                 }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
-                    finishAffinity();
-                }
+                finishAffinity();
                 System.exit(0);
             }
         });
@@ -534,14 +531,8 @@ public class MainActivity
 
         Utils.lockSafeBoot(this);
         Utils.initPasswordReset(this);
-        //ProUtils.AddAPN(this,true);
-        if (Utils.isDeviceOwner(this)) {
-            try {
-                ProUtils.AddAPN(this,true);
-            } catch (SecurityException e) {
-                Log.w(Const.LOG_TAG, "Failed to add APN: not authorized", e);
-            }
-        }
+        // APN применяется из конфигурации сервера в ConfigUpdater.updatePolicies()
+        // (ApnPolicyManager): прежний прототип с жёстко заданной точкой доступа удалён.
         RemoteLogger.log(this, Const.LOG_INFO, "QMDM Launcher " + BuildConfig.VERSION_NAME + "-" + Utils.getLauncherVariant() + " started");
 
         InstallUtils.clearTempFiles(this);
@@ -1360,8 +1351,7 @@ public class MainActivity
     private void createButtons() {
         ServerConfig config = settingsHelper.getConfig();
         if (ProUtils.kioskModeRequired(this) && !getPackageName().equals(settingsHelper.getConfig().getMainApp())) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-                    !Settings.canDrawOverlays( this ) &&
+            if (!Settings.canDrawOverlays( this ) &&
                     !BuildConfig.ENABLE_KIOSK_WITHOUT_OVERLAYS) {
                 RemoteLogger.log(this, Const.LOG_WARN, "Kiosk mode disabled: no permission to draw over other windows.");
                 Toast.makeText(this, getString(R.string.kiosk_mode_requires_overlays,
@@ -2019,11 +2009,7 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
         try {
             Display display = getWindowManager().getDefaultDisplay();
             // getRealSize включает системные панели (в отличие от getSize); API 17+.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
-                display.getRealSize(size);
-            } else {
-                display.getSize(size);
-            }
+            display.getRealSize(size);
         } catch (Exception e) {
             // Fallback на обычный размер
             getWindowManager().getDefaultDisplay().getSize(size);
@@ -2183,21 +2169,16 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
             android.app.WallpaperManager wm =
                     android.app.WallpaperManager.getInstance(this);
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                // FLAG_SYSTEM — обои рабочего стола (One UI)
-                // FLAG_LOCK — заставка (экран блокировки)
-                int flags = 0;
-                if (applyHome) flags |= android.app.WallpaperManager.FLAG_SYSTEM;
-                if (applyLock) flags |= android.app.WallpaperManager.FLAG_LOCK;
-                if (flags == 0) {
-                    Log.d("WallpaperSetter", "No flags to apply, skipping");
-                    return;
-                }
-                wm.setBitmap(bitmap, null, true, flags);
-            } else {
-                // На старых API раздельные обои недоступны — ставим на оба
-                wm.setBitmap(bitmap);
+            // FLAG_SYSTEM — обои рабочего стола (One UI)
+            // FLAG_LOCK — заставка (экран блокировки)
+            int flags = 0;
+            if (applyHome) flags |= android.app.WallpaperManager.FLAG_SYSTEM;
+            if (applyLock) flags |= android.app.WallpaperManager.FLAG_LOCK;
+            if (flags == 0) {
+                Log.d("WallpaperSetter", "No flags to apply, skipping");
+                return;
             }
+            wm.setBitmap(bitmap, null, true, flags);
 
             Log.d("WallpaperSetter", "Wallpaper set: home=" + applyHome + " lock=" + applyLock +
                     " size=" + bitmap.getWidth() + "x" + bitmap.getHeight());
@@ -2509,11 +2490,8 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
                     IntentFilter filter = new IntentFilter(Intent.ACTION_MAIN);
                     filter.addCategory(Intent.CATEGORY_HOME);
                     filter.addCategory(Intent.CATEGORY_DEFAULT);
-                    // addPersistentPreferredActivity — API 21+. Ниже вызов бросит
-                    // NoSuchMethodError → поймается catch'ем (запись в лог).
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                        dpm.addPersistentPreferredActivity(adminComponent, filter, aliasComponent);
-                    }
+                    // addPersistentPreferredActivity — API 21+ (при minSdk 24 доступно всегда).
+                    dpm.addPersistentPreferredActivity(adminComponent, filter, aliasComponent);
                 } catch (Exception e) {
                     android.util.Log.e("DEBUG_LAUNCHER", "Ошибка addPersistentPreferredActivity", e);
                 }
@@ -2833,9 +2811,6 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
      * Позволяет менять причину блокировки без пересоздания окна лаунчера.
      */
     private void syncDeviceOwnerLockScreenInfo(String message) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
-            return;
-        }
         if (!Utils.isDeviceOwner(this)) {
             return;
         }
@@ -2853,9 +2828,6 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
 
     /** Очищает системный текст экрана блокировки, установленный {@link #syncDeviceOwnerLockScreenInfo}. */
     private void clearDeviceOwnerLockScreenInfo() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
-            return;
-        }
         if (!Utils.isDeviceOwner(this)) {
             return;
         }
@@ -3027,11 +2999,8 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
         WindowManager manager = ((WindowManager)getApplicationContext().getSystemService(Context.WINDOW_SERVICE));
         if ( applicationNotAllowed != null ) {
             try {
-                // isAttachedToWindow — API 19+. getParent() работает на всех версиях и
-                // даёт тот же ответ «прикреплён ли view к окну».
-                if ( Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT
-                        ? applicationNotAllowed.isAttachedToWindow()
-                        : applicationNotAllowed.getParent() != null ) {
+                // isAttachedToWindow — API 19+ (при minSdk 24 доступно всегда).
+                if ( applicationNotAllowed.isAttachedToWindow() ) {
                     manager.removeView( applicationNotAllowed );
                 }
             } catch ( Exception e ) { /* Игнорируем */ }
@@ -3039,9 +3008,7 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
 
         if ( statusBarView != null ) {
             try {
-                if ( Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT
-                        ? statusBarView.isAttachedToWindow()
-                        : statusBarView.getParent() != null ) {
+                if ( statusBarView.isAttachedToWindow() ) {
                     manager.removeView( statusBarView );
                 }
             } catch ( Exception e ) { /* Игнорируем */ }
@@ -3049,9 +3016,7 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
 
         if ( rightToolbarView != null ) {
             try {
-                if ( Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT
-                        ? rightToolbarView.isAttachedToWindow()
-                        : rightToolbarView.getParent() != null ) {
+                if ( rightToolbarView.isAttachedToWindow() ) {
                     manager.removeView( rightToolbarView );
                 }
             } catch ( Exception e ) { /* Игнорируем */ }
@@ -3059,9 +3024,7 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
 
         if ( exitView != null ) {
             try {
-                if ( Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT
-                        ? exitView.isAttachedToWindow()
-                        : exitView.getParent() != null ) {
+                if ( exitView.isAttachedToWindow() ) {
                     manager.removeView( exitView );
                 }
             } catch ( Exception e ) { /* Игнорируем */ }
@@ -3069,9 +3032,7 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
 
         if ( infoView != null ) {
             try {
-                if ( Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT
-                        ? infoView.isAttachedToWindow()
-                        : infoView.getParent() != null ) {
+                if ( infoView.isAttachedToWindow() ) {
                     manager.removeView( infoView );
                 }
             } catch ( Exception e ) { /* Игнорируем */ }
@@ -3079,9 +3040,7 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
 
         if ( updateView != null ) {
             try {
-                if ( Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT
-                        ? updateView.isAttachedToWindow()
-                        : updateView.getParent() != null ) {
+                if ( updateView.isAttachedToWindow() ) {
                     manager.removeView( updateView );
                 }
             } catch ( Exception e ) { /* Игнорируем */ }
@@ -3363,10 +3322,6 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
     }
 
     private boolean checkPermissions( boolean startSettings ) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-            return true;
-        }
-
         // If the user didn't grant permissions, let him know and do not request until he confirms he want to retry
         if (permissionsDialog != null && permissionsDialog.isShowing()) {
             return false;
@@ -3407,7 +3362,6 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
 
     // Location permissions request on Android 10 and above is rather tricky (shame on Google for their stupid logic!!!)
     // So it's implemented in a separate method
-    @RequiresApi(api = Build.VERSION_CODES.M)
     private boolean checkLocationPermissions(boolean startSettings) {
         if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED ||
                 checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED ||
@@ -3511,13 +3465,16 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
             protected void onPostExecute( Integer result ) {
                 dialogEnterPasswordBinding.setLoading( false );
 
-                String masterPassword = CryptoHelper.getMD5String( "12345678" );
+                // ВНИМАНИЕ: пароль по умолчанию «12345678» слабый и одинаков для всех устройств
+                // (находка аудита) — оставлен как есть до решения владельца; заданный пароль
+                // конфигурации имеет приоритет. Хеш переведён на SHA-256.
+                String masterPassword = CryptoHelper.getSha256String( "12345678" );
                 if ( settingsHelper.getConfig() != null && settingsHelper.getConfig().getPassword() != null ) {
                     masterPassword = settingsHelper.getConfig().getPassword();
                 }
 
-                if ( CryptoHelper.getMD5String( dialogEnterPasswordBinding.password.getText().toString() ).
-                        equals( masterPassword ) ) {
+                if ( CryptoHelper.matchesPasswordHash(
+                        dialogEnterPasswordBinding.password.getText().toString(), masterPassword ) ) {
                     dismissDialog(enterPasswordDialog);
                     dialogEnterPasswordBinding.setError( false );
                     /// /////////////////////

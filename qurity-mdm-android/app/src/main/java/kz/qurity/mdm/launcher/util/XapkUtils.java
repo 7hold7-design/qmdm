@@ -22,7 +22,6 @@ package kz.qurity.mdm.launcher.util;
 
 import android.content.Context;
 import android.content.pm.PackageInstaller;
-import android.os.Build;
 import android.util.Log;
 
 import kz.qurity.mdm.launcher.Const;
@@ -82,9 +81,6 @@ public class XapkUtils {
     }
 
     public static void install(Context context, List<File> files, String packageName, InstallUtils.InstallErrorHandler errorHandler) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-            return;
-        }
         if (files == null) {
             RemoteLogger.log(context, Const.LOG_WARN, "Failed to unpack XAPK for " + packageName + " - ignoring installation");
             if (errorHandler != null) {
@@ -125,10 +121,6 @@ public class XapkUtils {
     }
 
     private static void addFileToSession(int sessionId, File file, PackageInstaller packageInstaller) throws IOException {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-            return;
-        }
-
         FileInputStream in = new FileInputStream(file);
         // set params
         PackageInstaller.Session session = packageInstaller.openSession(sessionId);

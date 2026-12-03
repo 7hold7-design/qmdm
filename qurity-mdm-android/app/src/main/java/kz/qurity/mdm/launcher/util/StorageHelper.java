@@ -63,7 +63,8 @@ public final class StorageHelper {
 
     /** Поддерживает ли текущее устройство Direct Boot. */
     public static boolean isSupported() {
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.N;
+        // minSdk = 24 (Android 7): Direct Boot поддержан всегда.
+        return true;
     }
 
     /**
@@ -159,7 +160,6 @@ public final class StorageHelper {
         return store.getSharedPreferences(context.getPackageName() + DE_STATE_PREFS, Context.MODE_PRIVATE);
     }
 
-    @RequiresApi(Build.VERSION_CODES.N)
     private static Context deviceProtectedContext(@NonNull Context app) {
         if (app.isDeviceProtectedStorage()) {
             return app;
@@ -167,13 +167,11 @@ public final class StorageHelper {
         return app.createDeviceProtectedStorageContext();
     }
 
-    @RequiresApi(Build.VERSION_CODES.N)
     private static boolean isUserUnlockedApi24(Context app) {
         UserManager um = (UserManager) app.getSystemService(Context.USER_SERVICE);
         return um != null && um.isUserUnlocked();
     }
 
-    @RequiresApi(Build.VERSION_CODES.N)
     private static void migrateApi24(Context app, String[] prefsNames, String[] dbNames) {
         Context de = deviceProtectedContext(app);
         SharedPreferences flag = de.getSharedPreferences(

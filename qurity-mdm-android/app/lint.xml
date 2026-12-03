@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Точечные подавления Lint.
+
+  ВАЖНО: здесь только VENDOR-код (vendored-форк Eclipse Paho, лицензия EPL-1.0/EDL-1.0),
+  который мы не правим — см. .clinerules/01-android-client.md §1.4.5 «б» и §1.6.
+
+  Почему не lint-baseline.xml: baseline — это «снимок» ВСЕХ текущих находок (в т.ч. наших,
+  которые планируется исправить), и его перегенерируют целиком. Здесь же — осознанное
+  «так и должно быть»: правки в сторонней библиотеке запрещены лицензией и не окупаются.
+
+  Проверка на месте: `.\\gradlew.bat :app:lintMasterRelease` (0 errors).
+-->
+<lint>
+    <!-- Paho: устаревшие проверки API внутри library-кода (править библиотеку нельзя). -->
+    <issue id="ObsoleteSdkInt">
+        <ignore path="src/main/java/org/eclipse/paho/**" />
+    </issue>
+    <!-- Paho: предупреждения Range внутри vendored-кода. -->
+    <issue id="Range">
+        <ignore path="src/main/java/org/eclipse/paho/**" />
+    </issue>
+</lint>

@@ -36,7 +36,6 @@ public class Const {
     public static final String ACTION_HIDE_SCREEN = "HIDE_SCREEN";
     public static final String ACTION_UPDATE_CONFIGURATION = "UPDATE_CONFIGURATION";
     public static final String ACTION_POLICY_VIOLATION = "ACTION_POLICY_VIOLATION";
-    public static final String ACTION_ADMIN = "ADMIN";
     public static final String ACTION_INSTALL_COMPLETE = "INSTALL_COMPLETE";
     public static final String ACTION_DISABLE_BLOCK_WINDOW = "DISABLE_BLOCK_WINDOW";
 
@@ -54,7 +53,6 @@ public class Const {
 
     public static long CONNECTION_TIMEOUT = 10000;
     public static final String STATUS_OK = "OK";
-    public static final String ORIENTATION = "ORIENTATION";
     public static final String PACKAGE_NAME = "PACKAGE_NAME";
     public static final String POLICY_VIOLATION_CAUSE = "POLICY_VIOLATION_CAUSE";
     public static final String RESTORED_ACTIVITY = "RESTORED_ACTIVITY";
@@ -88,12 +86,9 @@ public class Const {
 
     public static final String LOG_TAG = "QurityMDM";
 
-    public static final int SETTINGS_UNBLOCK_TIME = 180000;
-    public static final int PERMISSIVE_MODE_TIME = 180000;
 
     public static final String LAUNCHER_RESTARTER_PACKAGE_ID = "kz.qurity.mdm.emuilauncherrestarter";
     public static final String LAUNCHER_RESTARTER_OLD_VERSION = "oldVersion";
-    public static final String LAUNCHER_RESTARTER_STOP = "stop";
 
     public static final String SETTINGS_PACKAGE_NAME = "com.android.settings";
     public static final String GSF_PACKAGE_NAME = "com.google.android.gsf";
@@ -130,7 +125,6 @@ public class Const {
     public static final String QR_CONFIG_ATTR = "kz.qurity.mdm.CONFIG";
     public static final String QR_GROUP_ATTR = "kz.qurity.mdm.GROUP";
     public static final String QR_OPEN_WIFI_ATTR = "kz.qurity.mdm.OPEN_WIFI";
-    public static final String QR_WORK_PROFILE_ATTR = "kz.qurity.mdm.WORK_PROFILE";
 
     public static final int KIOSK_UNLOCK_CLICK_COUNT = 4;
 
@@ -143,21 +137,11 @@ public class Const {
     public static final String DEVICE_CHARGING_AC = "ac";
 
     public static final String WIFI_STATE_FAILED = "failed";
-    public static final String WIFI_STATE_INACTIVE = "inactive";
     public static final String WIFI_STATE_SCANNING = "scanning";
-    public static final String WIFI_STATE_DISCONNECTED = "disconnected";
     public static final String WIFI_STATE_CONNECTING = "connecting";
-    public static final String WIFI_STATE_CONNECTED = "connected";
 
-    public static final String GPS_STATE_INACTIVE = "inactive";
-    public static final String GPS_STATE_LOST = "lost";
-    public static final String GPS_STATE_ACTIVE = "active";
 
-    public static final String MOBILE_STATE_INACTIVE = "inactive";
-    public static final String MOBILE_STATE_DISCONNECTED = "disconnected";
-    public static final String MOBILE_STATE_CONNECTED = "connected";
 
-    public static final String MOBILE_SIMSTATE_UNKNOWN = "unknown";
     public static final String MOBILE_SIMSTATE_ABSENT = "absent";
     public static final String MOBILE_SIMSTATE_PIN_REQUIRED = "pinRequired";
     public static final String MOBILE_SIMSTATE_PUK_REQUIRED = "pukRequired";
@@ -165,7 +149,6 @@ public class Const {
     public static final String MOBILE_SIMSTATE_READY = "ready";
     public static final String MOBILE_SIMSTATE_NOT_READY = "notReady";
     public static final String MOBILE_SIMSTATE_DISABLED = "disabled";
-    public static final String MOBILE_SIMSTATE_ERROR = "error";
     public static final String MOBILE_SIMSTATE_RESTRICTED = "restricted";
 
     public static final int LOG_ERROR = 1;

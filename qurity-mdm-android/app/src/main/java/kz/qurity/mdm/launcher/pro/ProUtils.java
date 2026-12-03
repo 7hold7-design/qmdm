@@ -20,6 +20,8 @@
 
 package kz.qurity.mdm.launcher.pro;
 
+import android.annotation.SuppressLint;
+
 
 
 
@@ -29,13 +31,10 @@ import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
-import android.content.ContentResolver;
-import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.database.Cursor;
 import android.location.GpsSatellite;
 import android.location.GpsStatus;
 import android.location.Location;
@@ -43,7 +42,6 @@ import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.UserManager;
-import android.telephony.data.ApnSetting;
 import android.util.Log;
 import android.view.View;
 import android.view.WindowManager;
@@ -138,20 +136,17 @@ public class ProUtils {
        // версии вызова нет вообще, и статус-бар закрывается только оверлеем
        // (preventStatusBarExpansion). Ранее здесь стоял порог S (API 31), поэтому на
        // Android 6–11 отключение статус-бара молча не выполнялось.
-       if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+       DevicePolicyManager devicePolicyManager = (DevicePolicyManager) context.getSystemService(
+               Context.DEVICE_POLICY_SERVICE);
+       ComponentName adminComponentName = LegacyUtils.getAdminComponentName(context);
+       try {
+           devicePolicyManager.setStatusBarDisabled(adminComponentName, disabled);
 
-           DevicePolicyManager devicePolicyManager = (DevicePolicyManager) context.getSystemService(
-                   Context.DEVICE_POLICY_SERVICE);
-           ComponentName adminComponentName = LegacyUtils.getAdminComponentName(context);
-           try {
-               devicePolicyManager.setStatusBarDisabled(adminComponentName, disabled);
-
-           } catch (Exception e) {
-               e.printStackTrace();
-               return false;
-           }
-
+       } catch (Exception e) {
+           e.printStackTrace();
+           return false;
        }
+
        return true;
     }
     public static View preventStatusBarExpansion(Activity activity) {
@@ -245,13 +240,7 @@ public class ProUtils {
         if (!Utils.isDeviceOwner(context)) {
             return false;
         }
-        if (Build.VERSION.SDK_INT >= 23) {
-            return activityManager.getLockTaskModeState() == 1;
-        }
-        if (Build.VERSION.SDK_INT >= 21) {
-            return activityManager.isInLockTaskMode();
-        }
-        return false;
+        return activityManager.getLockTaskModeState() == 1;
     }
 
     public static Intent getKioskAppIntent(String kioskApp, Activity activity) {
@@ -325,7 +314,7 @@ public class ProUtils {
                     e.printStackTrace();
                 }
             }
-            if (Build.VERSION.SDK_INT >= 21 && !isKioskModeRunning(activity)) {
+            if (!isKioskModeRunning(activity)) {
                 devicePolicyManager.setLockTaskPackages(adminComponentName, allowedApps);
                 try {
                     activity.startLockTask();
@@ -359,19 +348,13 @@ public class ProUtils {
         String[] allowedApps = getAllowedApps(kioskApp, activity, enableSettings);
         ComponentName adminComponentName = LegacyUtils.getAdminComponentName(activity);
         DevicePolicyManager devicePolicyManager = (DevicePolicyManager) activity.getSystemService(Context.DEVICE_POLICY_SERVICE);
-        if (Build.VERSION.SDK_INT >= 21) {
-            devicePolicyManager.setLockTaskPackages(adminComponentName, allowedApps);
-        }
+        devicePolicyManager.setLockTaskPackages(adminComponentName, allowedApps);
     }
     public static void unlockKiosk(Activity activity) {
         // Stub
             try {
-                if (Build.VERSION.SDK_INT >= 21) {
-                    activity.stopLockTask();
-                    if (Build.VERSION.SDK_INT >= 23) {
-                        ((DevicePolicyManager) activity.getSystemService(Context.DEVICE_POLICY_SERVICE)).setLockTaskPackages(LegacyUtils.getAdminComponentName(activity), new String[0]);
-                    }
-                }
+                activity.stopLockTask();
+                ((DevicePolicyManager) activity.getSystemService(Context.DEVICE_POLICY_SERVICE)).setLockTaskPackages(LegacyUtils.getAdminComponentName(activity), new String[0]);
             } catch (Exception e) {
                 e.printStackTrace();
             }
@@ -419,9 +402,6 @@ public class ProUtils {
      * @return {@code true}, если список удалось обновить.
      */
     public static boolean ensureOwnPackageInLockTask(Activity activity) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-            return false;
-        }
         DevicePolicyManager dpm = (DevicePolicyManager) activity.getSystemService(Context.DEVICE_POLICY_SERVICE);
         ComponentName admin = LegacyUtils.getAdminComponentName(activity);
         if (dpm == null || admin == null) {
@@ -470,9 +450,7 @@ public class ProUtils {
         try {
             WindowManager windowManager =
                     (WindowManager) activity.getApplicationContext().getSystemService(Context.WINDOW_SERVICE);
-            boolean attached = Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT
-                    ? view.isAttachedToWindow()
-                    : view.getParent() != null;
+            boolean attached = view.isAttachedToWindow();
             if (windowManager != null && attached) {
                 windowManager.removeView(view);
             }
@@ -491,9 +469,8 @@ public class ProUtils {
      * снимается — кроме случая, когда оно задано политикой администратора
      * ({@code configurations.restrictions}).
      */
-    @TargetApi(Build.VERSION_CODES.M)
     public static void clearTransientWindowRestriction(Context context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || !Utils.isDeviceOwner(context)) {
+        if (!Utils.isDeviceOwner(context)) {
             return;
         }
         SettingsHelper helper = SettingsHelper.getInstance(context);
@@ -581,94 +558,14 @@ public class ProUtils {
         intent2.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         context.startActivity(intent2);
     }
-    public static void AddAPN_old(Context context){
-        //first we have to create a new row in APN table
-        int id = -1;
-        ContentResolver resolver = context.getContentResolver();
-        ContentValues values = new ContentValues();
-        final Uri PREFERRED_APN_URI = Uri.parse("content://telephony/carriers/preferapn");
-        final Uri APN_TABLE_URI = Uri.parse("content://telephony/carriers");
-//create value, you can define any other APN properties in the same way
-        values.put("name", "Qrity");
-        values.put("apn", "qmt");
-        values.put("type", "default");
-        // values.put("sim_slot", "1");
-        values.put("mcc", "401");
-        values.put("mnc", "77");
-        values.put("numeric", "40177");
-        Cursor c = null;
-        try
-        {
-            //insert new row to APN table
-            Uri newRow = resolver.insert(APN_TABLE_URI, values);
-            if(newRow != null)
-            {
-                c = resolver.query(newRow, null, null, null, null);
-                //obtain the APN id
-                int index = c.getColumnIndex("_id");
-                c.moveToFirst();
-                id = c.getShort(index);
-            }
-        }
-        catch(Exception e)
-        {
-        }
-
-//now after we created a new APN in APN table
-//and APN's ID stored in id variable (or -1 if any troubles was happaned)
-//we can define a new APN as default
-        if (id > -1) {
-            //See /etc/apns-conf.xml. The TelephonyProvider uses this file to provide
-            //content://telephony/carriers/preferapn URI mapping
-            values.put("apn_id", id);
-            resolver.update(PREFERRED_APN_URI, values, null, null);
-            c = resolver.query(PREFERRED_APN_URI, new String[] { "name", "apn" }, "_id=" + id, null,
-                    null);
-            if (c != null)
-                c.close();
-        }
-        //////////////////*****************
-        c = resolver.query(APN_TABLE_URI, new String[] { "_id" },
-                "name= ? and apn = ? and mcc = ? and mnc = ?", new String[] { "Qrity", "qmt", "401", "77" }, null);
-        int index = c.getColumnIndex("_id");
-        c.moveToFirst();
-        id = c.getShort(index);
-        String mess = String.valueOf(id);
-        if (c != null){
-            c = resolver.query(PREFERRED_APN_URI, new String[] { "_id" },
-                    "name= ? and apn = ? and mcc = ? and mnc = ?", new String[] { "Qrity", "qmt", "401", "77" }, null);
-            if (c != null){
-                values.put("apn_id", id);
-                resolver.update(PREFERRED_APN_URI, values, null, null);
-            }
-        }
-    }
-    public static void AddAPN(Context context, boolean enabled) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            ApnSetting apn = null;
-            try {
-
-                apn = new ApnSetting.Builder()
-                        .setApnTypeBitmask(ApnSetting.TYPE_DEFAULT)
-                        //.setApnTypeBitmask(ApnSetting.TYPE_ENTERPRISE)
-                        .setApnName("qmt2")
-                        .setEntryName("Qrity1")
-                        .setOperatorNumeric("40103")
-                        .setCarrierEnabled(true)
-                        .build();
-
-            } catch (NoClassDefFoundError error) {
-                error.printStackTrace();
-            }
-            DevicePolicyManager devicePolicyManager = (DevicePolicyManager) context.getSystemService(
-                    Context.DEVICE_POLICY_SERVICE);
-            ComponentName adminComponentName = LegacyUtils.getAdminComponentName(context);
-            devicePolicyManager.addOverrideApn(adminComponentName, apn);
-          //  devicePolicyManager.removeOverrideApn(adminComponentName,5625);
-            devicePolicyManager.setOverrideApnsEnabled(adminComponentName, enabled);
-            // Toast.makeText(context, "APN Create", Toast.LENGTH_LONG).show();
-            }
-    }
+/**
+ * Диагностический сбор GPS-статуса. <b>Нигде не вызывается</b> (в {@code AdminActivity}
+ * вызов закомментирован) — оставлен как справочный код; при следующем касании файла удалить.
+ *
+ * <p>{@code @SuppressLint("MissingPermission")}: приложение — Device Owner, разрешения
+ * выдаются при provisioning (см. adr-009-appsec-hardening.md §6).
+ */
+@SuppressLint("MissingPermission")
 public static void GPS1(Context context){
     LocationManager lm = (LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
     try {

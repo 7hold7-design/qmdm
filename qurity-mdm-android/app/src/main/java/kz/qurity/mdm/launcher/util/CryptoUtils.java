@@ -23,49 +23,80 @@ package kz.qurity.mdm.launcher.util;
 import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.math.BigInteger;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
 public class CryptoUtils {
+
+    private static final String SHA_256 = "SHA-256";
+    private static final String MD5 = "MD5";
+
+    /**
+     * Контрольная сумма файла — <b>SHA-256</b> (hex, нижний регистр).
+     *
+     * <p>Ранее использовался MD5 (находка MobSF «MD5 is a weak hash»). MD5 остался только для
+     * <b>проверки уже сохранённых значений</b>: см. {@link #matchesChecksum(InputStream, String)}.
+     */
     public static String calculateChecksum(InputStream fileContent) {
-        // Calculate checksum
-        MessageDigest md = null;
+        byte[] digest = digestOne(SHA_256, fileContent);
+        return digest == null ? null : toHex(digest);
+    }
+
+    /** MD5 содержимого — только для совместимости с конфигурациями, сохранёнными до 2026-11-29. */
+    public static String calculateMd5(InputStream fileContent) {
+        byte[] digest = digestOne(MD5, fileContent);
+        return digest == null ? null : toHex(digest);
+    }
+
+    /**
+     * Совпадает ли содержимое файла с ожидаемой контрольной суммой.
+     *
+     * <p>Алгоритм выбирается по длине строки: 64 символа — SHA-256 (новый формат сервера),
+     * 32 — MD5 (значение из конфигурации, сохранённой ранее). Так переход на SHA-256 не
+     * заставляет парк заново скачивать все файлы. Содержимое читается <b>один раз</b>.
+     *
+     * <p>Пустое ожидание → {@code false} (файл считается не подтверждённым) — это сохранённое
+     * поведение прежнего кода: без эталона файл переустанавливается, а не принимается «на веру».
+     */
+    public static boolean matchesChecksum(InputStream fileContent, String expectedChecksum) {
+        if (expectedChecksum == null || expectedChecksum.trim().isEmpty()) {
+            return false;
+        }
+        String expected = expectedChecksum.trim();
+        byte[] digest = digestOne(expected.length() == 32 ? MD5 : SHA_256, fileContent);
+        return digest != null && toHex(digest).equalsIgnoreCase(expected);
+    }
+
+    /** Считает один дайджест стримом (8 КБ буфер), не читая файл в память целиком. */
+    private static byte[] digestOne(String algorithm, InputStream fileContent) {
+        MessageDigest md;
         try {
-            md = MessageDigest.getInstance("MD5");
+            md = MessageDigest.getInstance(algorithm);
         } catch (NoSuchAlgorithmException e) {
             e.printStackTrace();
             return null;
         }
         try (InputStream is = new BufferedInputStream(fileContent);
              DigestInputStream dis = new DigestInputStream(is, md)) {
-            /* Read decorated stream (dis) to EOF as normal... */
-            int b;
-            while ((b = dis.read()) != -1) {
-                // digest will consume the content when read() called
+            byte[] buffer = new byte[8192];
+            while (dis.read(buffer) != -1) {
+                // digest накапливается самим DigestInputStream при чтении
             }
         } catch (IOException e) {
             e.printStackTrace();
             return null;
         }
-
-        // to calculate message digest of the input string
-        // returned as array of byte
-        byte[] digest = md.digest();
-
-        // Convert byte array into signum representation
-        BigInteger no = new BigInteger(1, digest);
-
-        // Convert message digest into hex value
-        String hashtext = no.toString(16);
-
-        // Add preceding 0s to make it 32 bit
-        while (hashtext.length() < 32) {
-            hashtext = "0" + hashtext;
-        }
-
-        return hashtext;
+        return md.digest();
     }
 
+    /** Байты → hex (нижний регистр, без зависимости от BigInteger). */
+    private static String toHex(byte[] digest) {
+        StringBuilder sb = new StringBuilder(digest.length * 2);
+        for (byte b : digest) {
+            sb.append(Character.forDigit((b >> 4) & 0xF, 16));
+            sb.append(Character.forDigit(b & 0xF, 16));
+        }
+        return sb.toString();
+    }
 }

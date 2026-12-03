@@ -293,6 +293,14 @@ public class DetailedInfoWorker extends Worker {
         return detailedInfo;
 
     }
+    /**
+     * GPS-часть снимка detailed info.
+     *
+     * <p>{@code @SuppressLint("MissingPermission")}: Device Owner, разрешения выдаются при
+     * provisioning; вызовы уже в try/catch (при отсутствии разрешения метрика просто не
+     * заполняется — падения нет). См. adr-009-appsec-hardening.md §6.
+     */
+    @SuppressLint("MissingPermission")
     private void updateGpsInfo(DetailedInfo detailedInfo){
         LocationManager lm = (LocationManager) this.context.getSystemService(Context.LOCATION_SERVICE);
 
@@ -376,14 +384,12 @@ public class DetailedInfoWorker extends Worker {
                             break;
                     }
                     wifi.setIp(Formatter.formatIpAddress(connectionInfo.getIpAddress()));
-                    if (Build.VERSION.SDK_INT >= 23) {
-                        try {
-                            long currentTimeMillis = System.currentTimeMillis();
-                            NetworkStats.Bucket querySummaryForDevice = ((NetworkStatsManager) getApplicationContext().getSystemService(Context.NETWORK_STATS_SERVICE)).querySummaryForDevice(1, "", currentTimeMillis - ((long) (Config.instance().getConfig().getIntervalMins().intValue() * 60000)), currentTimeMillis);
-                            wifi.setRx(Long.valueOf(querySummaryForDevice.getRxBytes()));
-                            wifi.setTx(Long.valueOf(querySummaryForDevice.getTxBytes()));
-                        } catch (Exception unused) {
-                        }
+                    try {
+                        long currentTimeMillis = System.currentTimeMillis();
+                        NetworkStats.Bucket querySummaryForDevice = ((NetworkStatsManager) getApplicationContext().getSystemService(Context.NETWORK_STATS_SERVICE)).querySummaryForDevice(1, "", currentTimeMillis - ((long) (Config.instance().getConfig().getIntervalMins().intValue() * 60000)), currentTimeMillis);
+                        wifi.setRx(Long.valueOf(querySummaryForDevice.getRxBytes()));
+                        wifi.setTx(Long.valueOf(querySummaryForDevice.getTxBytes()));
+                    } catch (Exception unused) {
                     }
                     detailedInfo.setWifi(wifi);
                 }
@@ -437,16 +443,12 @@ public class DetailedInfoWorker extends Worker {
 
 
     private void updateMobileInfo(DetailedInfo detailedInfo) {
-        if (Build.VERSION.SDK_INT >= 22) {
-            updateMobileInfoThroughSubscriptionManager(detailedInfo);
-        } else {
-            updateMobileInfoLegacy(detailedInfo);
-        }
+        updateMobileInfoThroughSubscriptionManager(detailedInfo);
     }
 
-    // Вызывается только под `Build.VERSION.SDK_INT >= 22` (см. updateMobileInfo) — lint
-    // не отслеживает межпроцедурный guard, поэтому подавляем NewApi локально.
-    @SuppressLint("NewApi")
+    // minSdk = 24: гвардов ниже Android 7 больше нет; @SuppressLint оставлен для вызовов выше minSdk.
+    // MissingPermission: Device Owner, разрешения выдаются при provisioning (см. adr-009 §6).
+    @SuppressLint({"NewApi", "MissingPermission"})
     private void updateMobileInfoThroughSubscriptionManager(DetailedInfo detailedInfo) {
         List<CellInfo> list;
         String str;
@@ -460,7 +462,7 @@ public class DetailedInfoWorker extends Worker {
             list = null;
         }
         SubscriptionManager from = SubscriptionManager.from(this.context);
-        int defaultDataSubscriptionId = Build.VERSION.SDK_INT >= 24 ? SubscriptionManager.getDefaultDataSubscriptionId() : -1;
+        int defaultDataSubscriptionId = SubscriptionManager.getDefaultDataSubscriptionId();
         List<SubscriptionInfo> activeSubscriptionInfoList = from.getActiveSubscriptionInfoList();
         if (activeSubscriptionInfoList != null) {
             ArrayList arrayList = new ArrayList();
@@ -489,14 +491,12 @@ public class DetailedInfoWorker extends Worker {
                     i = arrayList.size() == 0 ? telephonyManager.getSimState() : -1;
                 }
                 mobile.setSimState(getSimStateString(i));
-                if (Build.VERSION.SDK_INT >= 23) {
-                    try {
-                        long currentTimeMillis = System.currentTimeMillis();
-                        NetworkStats.Bucket querySummaryForDevice = ((NetworkStatsManager) getApplicationContext().getSystemService(Context.NETWORK_STATS_SERVICE)).querySummaryForDevice(0, str, currentTimeMillis - ((long) (Config.instance().getConfig().getIntervalMins().intValue() * 60000)), currentTimeMillis);
-                        mobile.setRx(Long.valueOf(querySummaryForDevice.getRxBytes()));
-                        mobile.setTx(Long.valueOf(querySummaryForDevice.getTxBytes()));
-                    } catch (Exception unused) {
-                    }
+                try {
+                    long currentTimeMillis = System.currentTimeMillis();
+                    NetworkStats.Bucket querySummaryForDevice = ((NetworkStatsManager) getApplicationContext().getSystemService(Context.NETWORK_STATS_SERVICE)).querySummaryForDevice(0, str, currentTimeMillis - ((long) (Config.instance().getConfig().getIntervalMins().intValue() * 60000)), currentTimeMillis);
+                    mobile.setRx(Long.valueOf(querySummaryForDevice.getRxBytes()));
+                    mobile.setTx(Long.valueOf(querySummaryForDevice.getTxBytes()));
+                } catch (Exception unused) {
                 }
                 arrayList.add(mobile);
             }
@@ -510,9 +510,6 @@ public class DetailedInfoWorker extends Worker {
     }
 
 
-    private void updateMobileInfoLegacy(kz.qurity.mdm.launcher.json.DetailedInfo r8) {
-
-         }
 
     private String getSimStateString(int i) {
         String[] strArr = {"unknown", Const.MOBILE_SIMSTATE_ABSENT, Const.MOBILE_SIMSTATE_PIN_REQUIRED, Const.MOBILE_SIMSTATE_PUK_REQUIRED, Const.MOBILE_SIMSTATE_LOCKED, Const.MOBILE_SIMSTATE_READY, Const.MOBILE_SIMSTATE_NOT_READY, Const.MOBILE_SIMSTATE_DISABLED, "error", Const.MOBILE_SIMSTATE_RESTRICTED};
@@ -581,7 +578,6 @@ public class DetailedInfoWorker extends Worker {
 
     }
 
-    // Вызывается только из updateMobileInfoThroughSubscriptionManager (guard SDK_INT >= 22).
     // CellInfo#isRegistered / getCellSignalStrength — API 17+.
     @SuppressLint("NewApi")
     private void updateRssiByCellInfo(DetailedInfo.Mobile mobile, List<CellInfo> list, int i, int i2) {
@@ -597,7 +593,7 @@ public class DetailedInfoWorker extends Worker {
                     if (mobile.getRssi() == null || mobile.getRssi().intValue() < level2) {
                         mobile.setRssi(Integer.valueOf(level2));
                     }
-                } else if (Build.VERSION.SDK_INT >= 18 && (next instanceof CellInfoWcdma)) {
+                } else if (next instanceof CellInfoWcdma) {
                     int level3 = ((CellInfoWcdma) next).getCellSignalStrength().getLevel();
                     if (mobile.getRssi() == null || mobile.getRssi().intValue() < level3) {
                         mobile.setRssi(Integer.valueOf(level3));

@@ -27,11 +27,6 @@
     <string name="dialog_enter_device_id_exit">Ukončit</string>
     <string name="dialog_enter_device_id_title">Vložte ID zařízení na %s</string>
     <string name="main_start_preparations">Příprava spuštění</string>
-    <string name="main_downloading_configuration">Aktualizace konfiguračního souboru</string>
-    <string name="main_downloading_content">Aktualizace dat</string>
-    <string name="main_update_applications">Instalace a aktualizace aplikací</string>
-    <string name="dialog_root_message">Potřebujete ROOT přístup</string>
-    <string name="main_application_start">Aplikace se zapíná</string>
     <string name="main_app_installing">Aplikace se instaluje</string>
     <string name="main_app_downloading">Aplikace se stahuje</string>
     <string name="main_app_downloading_error">Aplikace se nepodařila stáhnout</string>
@@ -69,7 +64,6 @@
     <string name="device_id">ID zařízení</string>
     <string name="imei">IMEI</string>
     <string name="serial_number">Sériové číslo</string>
-    <string name="phone_number">Telefonní číslo</string>
     <string name="launcher_version">Verze launcheru</string>
     <string name="close">Zavřít</string>
     <string name="admin_change_device_id">Změnit ID zařízení</string>
@@ -119,7 +113,6 @@
     <string name="initializing_mdm">Připravuji aplikaci pro správu zařízení...</string>
     <string name="dialog_server_error_title">MDM server %s vrátil neplatnou odpověď. Prosím kontaktujte administrátora.</string>
     <string name="mdm_choice_message">Toto zažízení bude plně řízeno vaší organizací. Vaše data nejsou soukromá a mohou být kdykoliv smazána, nebo zobrazena vaším administrátotem.</string>
-    <string name="work_profile_message">Na tomto zařízení se vytvoří pracovní profil, který patří vaší organizaci. Pracovní profil je oddělen od vašeho soukromého a lze mezi nimi kdykoliv přepínat.</string>
     <string name="overlays_not_supported">Překreslování obrazovku bohužel není podporováno na vašem zařízení.</string>
     <string name="admin_not_supported">Vaše zařízení nemá možnost vytvoření administrátora zařízení. Vyberte přeskočit pro pokračování.</string>
 

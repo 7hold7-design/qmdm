@@ -100,15 +100,23 @@ public class PushNotificationWorker extends Worker {
             // In particular, MQTT client is reconnected after turning Wi-Fi off and back on.
             // Re-connection of MQTT client at Qurity MDM startup is implemented in MainActivity
             // So by now, just request configuration update some times per day to avoid "device lost" issues
-            return doMqttWork();
+            boolean mqttOk = doMqttWork();
+            // СТРАХОВКА — штатный short-polling контура устройств. Если MQTT-канал недоступен
+            // (сеть теряет SYN к нестандартному порту брокера, порт/брокер закрыт), команды и
+            // «configUpdated» иначе НЕ доедут до устройства вообще — панель выглядела бы так,
+            // будто конфигурация обновляется «только вручную» (дефект на RF8N90KMN9J, 2026-11-30).
+            // Сервер отдаёт только команды в статусе PENDING и помечает их SENT при выдаче,
+            // поэтому дублирования с MQTT-каналом на уровне контура не возникает.
+            boolean pollOk = doPollingWork();
+            return (mqttOk || pollOk) ? Result.success() : Result.failure();
         } else {
             // PUSH_OPTIONS_POLLING by default
-            return doPollingWork();
+            return doPollingWork() ? Result.success() : Result.failure();
         }
     }
 
     // Query server for incoming messages each 15 minutes
-    private Result doPollingWork() {
+    private boolean doPollingWork() {
         ServerService serverService = ServerServiceKeeper.getServerServiceInstance(context);
         ServerService secondaryServerService = ServerServiceKeeper.getSecondaryServerServiceInstance(context);
         Response<PushResponse> response = null;
@@ -154,20 +162,20 @@ public class PushNotificationWorker extends Worker {
                     for (PushMessage message : messages) {
                         PushNotificationProcessor.process(message, context);
                     }
-                    return Result.success();
+                    return true;
                 } else {
-                    return Result.failure();
+                    return false;
                 }
             }
         } catch ( Exception e ) {
             e.printStackTrace();
         }
 
-        return Result.failure();
+        return false;
     }
 
     // Periodic configuration update requests
-    private Result doMqttWork() {
+    private boolean doMqttWork() {
         int configKeepalive = PushNotificationMqttWrapper.computeConfigKeepalive(context);
         int currentKeepalive = PushNotificationMqttWrapper.getInstance().getCurrentKeepalive();
 
@@ -175,7 +183,7 @@ public class PushNotificationWorker extends Worker {
             RemoteLogger.log(context, Const.LOG_INFO,
                     "MQTT keepalive mismatch " + currentKeepalive + " != " + configKeepalive + ", reconnecting");
             mqttReconnect();
-            return Result.success();
+            return true;
         }
 
         if (PushNotificationMqttWrapper.getInstance().checkPingDeath()) {
@@ -187,15 +195,15 @@ public class PushNotificationWorker extends Worker {
         long now = System.currentTimeMillis();
         if (lastConfigUpdateTimestamp == 0) {
             settingsHelper.setConfigUpdateTimestamp(now);
-            return Result.success();
+            return true;
         }
         if (lastConfigUpdateTimestamp + CONFIG_UPDATE_INTERVAL > now) {
-            return Result.success();
+            return true;
         }
         RemoteLogger.log(context, Const.LOG_DEBUG, "Forcing configuration update");
         settingsHelper.setConfigUpdateTimestamp(now);
         ConfigUpdater.forceConfigUpdate(context);
-        return Result.success();
+        return true;
     }
 
     // We assume we're running in the background!
