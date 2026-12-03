@@ -3,7 +3,175 @@
 > Живой документ. **Обновляется при каждой смене задачи.**
 > Отвечает на вопросы: что делаем прямо сейчас, какие решения приняты, что дальше.
 
-**Последнее обновление:** 2026-11-29 (**Дерево групп: компании и проекты — Этап 1 (бэкенд) реализован и
+**Последнее обновление:** 2026-12-03 (**Прод-инцидент MQTT (команды не доходят, удалённое управление/поддержка не работают): диагностика + F1/F2.**
+Корень найден по SSH+adb: брокер отвечает `not authorised` клиентам бэкенда (`qmdm-server-in/out` — 186 отказов
+за 2 ч, ноль успешных подключений за весь лог), healthcheck брокера `unhealthy` ⇒ **пароль в `.env`-контуре не
+совпадает с `mosquitto/config/passwd`** (устройство входит успешно — его пароль верный). Следствия: push не
+публикуется, команды идут только 15-мин опросом, **удалённое управление не может стартовать** (TTL 600 с < опрос
+900 с). Реализованы: **F1** — `RemoteSessionService` отказывает `503` с причиной, если MQTT недоступен (сессия не
+создаётся, «мёртвая» PENDING не блокирует повтор); **F2** — `MqttHealthService` (проба канала + корень причины),
+`GET /api/stats/mqtt` → `MqttStatusDto`, лог без обёртки Spring Integration, баннер `MqttStatusBanner` на главной и
+в карточке устройства. Проверки: backend `test` ✅ (+`MqttHealthServiceTest` 5/0/0, `RemoteSessionServiceTest` 20/0/0,
+снапшот обновлён), frontend `tsc`/`eslint`/`build` ✅. **Владельцу:** задать `MQTT_PASSWORD` в `/home/hmdm/qmdm/.env`
+как в `passwd` и `docker compose up -d --no-deps mosquitto backend`. Разбор — §0.0.112.)
+
+**Последнее обновление (ранее):** 2026-12-03 (**Расчистка мусора в Android-клиенте Э0–Э5 — ЗАВЕРШЕНА.**
+34 неиспользуемых ресурса и 108 строковых записей удалены (Э1); 3 отсутствовавших RU-перевода добавлены (Э2);
+`ObsoleteSdkInt` **108 → 0** в нашем коде, Paho подавлен через `app/lint.xml` (Э3); удалены `ExampleUnitTest`,
+`assets/OpenSans-Semibold.ttf`, зависимости `material`/`jakarta.xml.bind-api`/`jaxb-runtime` и **17 мёртвых
+констант `Const`** (Э4); baseline перегенерирован: **200 770 → 138 628 байт, 406 → 270 записей** (Э5).
+`lint` **0 errors / 0 warnings**, unit **176/0/0**, `assembleMasterRelease` ✅, APK **4.27 → 2.90 MiB** (−1.4 MiB).
+Инциденты (исправлены, разобраны в §0.0.111): дублированный «хвост» в `Utils.java`; замена импортов вместо
+удаления; **`ViewBindingUtils` — НЕ мусор** (DataBinding `@BindingAdapter`, используется из layout по
+`bind:boolToVisible`) — восстановлен. Прогон на `RF8N90KMN9J` — на владельце.)
+
+**Последнее обновление (ранее):** 2026-12-03 (**Инвентарь приложений устройства: «просканировать телефон» → импорт выбранных системных приложений в конфигурацию (V41).**
+Новая команда `SCAN_APPS` → push `scanApps` → клиент сканирует `PackageManager` (`QUERY_ALL_PACKAGES` уже объявлен)
+и присылает снимок на `PUT /rest/plugins/deviceapps/list/{number}` → таблица **`device_apps`** (JSONB) →
+панель `GET /api/devices/{id}/apps` + `POST …/apps/scan` + `POST …/apps/import` (создание записи каталога
+`systemApp=true`, `apkUrl=null` + привязка к конфигурации, идемпотентно). Проверки: backend `test` ✅ (524 теста,
+Contract Guard / снимок перегенерирован), android `:app:testMasterReleaseUnitTest` ✅ (`InstalledAppsScannerTest` 4/4,
+`AppLaunchPolicyTest` 9/9), `:app:assembleMasterRelease` + `lintMasterRelease` ✅ (APK 4.49 МБ), frontend `tsc` 0 /
+`eslint` 0 / `vite build` ✅. Прогон на `RF8N90KMN9J` — на владельце. Разбор — §0.0.110.)
+
+**Последнее обновление (ранее):** 2026-12-02 (**Запрет запуска приложений вне списка конфигурации (`blockUnlistedApps`, V40).**
+Новое поле конфигурации (default `false`) включает на клиенте «монитор foreground-приложения»: приложение,
+которого нет в `applications`, возвращает пользователя на лаунчер. Backend: миграция **V40** + entity/DTO/mapper/
+`ServerConfig`. Клиент: чистая `util/AppLaunchPolicy` (**+9 тестов**) вместо «мёртвого» гейта `stopBlockingMode`;
+**снят фильтр `android:packageNames`** (иначе события не доходили); always-allow (свой/SystemUI/GSF/установщик/
+контроллер разрешений/клавиатура/HOME); админский выход «permissive» сбрасывается при синхронизации.
+Панель: тумблер в «Безопасность и доступ». Проверки: backend `test` ✅, android `:app:testMasterReleaseUnitTest` ✅
+(`AppLaunchPolicyTest` 9/9), frontend `tsc` 0 / lint 0 / build ✅. `api-surface.txt` не меняется. Прогон на
+`RF8N90KMN9J` — на владельце. Разбор — §0.0.109.)
+
+**Последнее обновление (ранее):** 2026-12-02 (**Тёмная тема панели (полный охват) + ограничение режима «самолёт» (`no_airplane_mode`).**
+**(1) Режим «самолёт»:** в каталоге ограничений устройства этого значения не было — добавлено на сервере
+(`RestrictionCatalog`, группа «Сеть и связь», API 28, значение `no_airplane_mode`) и в панели (`RestrictionSelector`).
+Android-код **не менялся**: ограничения применяются обобщённо (`ConfigUpdater` → `RestrictionPolicy` →
+`Utils.lockUserRestrictions`). Тест `RestrictionCatalogTest.airplaneModePresent`; `.clinerules/03` §4.3 обновлён (~27).
+**(2) Светлая/тёмная тема — по всей панели:** инфраструктура (`<meta name="color-scheme">` + инлайн FOUC-скрипт
+в `index.html`, `@custom-variant dark`, `ThemeProvider`/`useTheme`, переключатель **System/Light/Dark** в шапке).
+Ключевое решение: тёмная палитра задана **переопределением токенов Tailwind v4** (`--color-gray-*`, `--color-surface`)
+в `:root.dark` (правила вне `@layer` → выигрывают у слоя `theme`), поэтому текст/границы/фоны на серой шкале
+перекрашиваются **без правки компонентов**; `bg-white` → `bg-surface` (158 замен), акцентные тинты получили `dark:`-варианты
+(скрипт), а `text-white`/`bg-black` не тронуты. Исключения откорректированы точечно: QR-код, прогресс-бары `Dashboard`,
+декор `Login`, 3 «намеренно тёмные» поверхности (`slate`/`black`).
+Проверки: `typecheck:all` — 0, `eslint` — 0, `vite build` — ✅, `legacy-scan` — 2 находки (те же осознанные),
+backend-тесты restriction — ✅. Разбор — §0.0.108.)
+
+**Последнее обновление (ранее):** 2026-12-02 (**Лицензирование (офлайн): лимит абонентов + срок, защита от подделки.**
+Реализованы ядро и применение: подписанный **Ed25519**-файл лицензии (`QMDM_LICENSE_FILE`/`QMDM_LICENSE`),
+проверка **встроенным публичным ключом** (локально, без сети), привязка к **отпечатку установки**
+(`license.instance.id` в `app_settings` + файл-зеркало), анти-откат часов (`license.last.seen.at`).
+Режим **`hard`**: при недействительной/истёкшей лицензии панель **только на чтение** (выгрузка
+отчётов и `/api/license` доступны), единственная команда устройству — **factory reset**
+(`WIPE_DEVICE`); превышение лимита блокирует только **новых** абонентов. Точки применения:
+`DeviceService.getHmdmConfigForDevice`, `sendCommand`/`prepareCommandToDevice`, `DeviceController`
+(create/import), фильтр `LicenseGuard`. Новые эндпоинты: `GET /api/license`, `POST /api/license/reload`
+(ADMIN, аудит `LICENSE`). Панель: баннер состояния (`LicenseBanner`) + раздел «Лицензия» в «Настройках».
+Вендорский офлайн-инструмент выпуска — `tools/license-issuer/`. **Тесты лицензирования: 22 (зелёные)**;
+снимок API обновлён. Разбор решений и threat model — `memory-bank/adr-011-licensing.md`.
+**Осталось:** добавить в контракт устройства (`ServerConfig`) осведомлённость о лицензии для клиента,
+выкатка на прод-контур, прогон на `RF8N90KMN9J`.
+
+**Последнее обновление (ранее):** 2026-12-01 (**«Редактирование конфигурации»: значения распределены по 7 категориям.**
+Было 6 вкладок и «размазанная» безопасность (5 разных карточек в 2 вкладках). Стало **7 категорий**
+(Общее / Безопасность и доступ / Сеть и связь / Киоск и оформление / Экран и обновления /
+Приложения и файлы / Данные и журналы) и **21 карточка**; всё про безопасность собрано в одну
+категорию из 8 карточек с якорными чипами. Вкладки адресуются **ключом**, а не индексом (переход из
+валидации киоска больше не зависит от порядка разделов). Вынесены примитивы формы
+(`components/configuration/fields.tsx`, `CertificateSelector.tsx`). Попутно: модалка правила
+логирования → нативный `<dialog>` (техдолг №28), исправлен нерабочий вариант «Шаблон» заголовка
+(`CUSTOM` → реальные ключи клиента `custom1..3`/`imei`/`serialNumber`/`externalIp`), добавлено
+предупреждение для «URL нового сервера», подсказки MTU помечены «Android 13+». Разбор — §0.0.107.)
+
+**Последнее обновление (ранее):** 2026-12-01 (**Гигиена сборки: `frontend/.dockerignore` + закрыта оставшаяся lint-ошибка Android.**
+`frontend/.dockerignore` (был только у `backend/`) убирает из build-контекста `node_modules/` (~246 МБ),
+`dist/` и логи — сборка образа панели не тащит зависимости хоста (они ставятся `npm ci` в build-stage),
+и закрыт риск подмены musl-зависимостей образа glibc-файлами хоста при `COPY . .`.
+Lint-ошибка `ScheduleExactAlarm` в vendored Paho `AlarmPingSender.java` закрыта **не** записью в
+baseline, а **точечным** `@SuppressLint` (ветка API 19–30, где разрешение не требуется; вынесена в
+метод `setExactLegacyAlarm`). Разбор — §0.0.106.)
+
+**Последнее обновление (ранее):** 2026-12-01 (**Ограничения устройства (Android User Restrictions): каталог + diff-применение.**
+Панель — группированный выбор из курированного каталога (`RestrictionSelector`), сервер
+канонизирует и валидирует CSV (`service/restriction/RestrictionCatalog`), клиент применяет
+только разницу (`util/RestrictionPolicy`) — устранено «окно» без защиты во время установки
+приложений. **Без миграции** (поле `restrictions` осталось CSV). Разбор — §0.0.105.)
+
+**Последнее обновление (ранее):** 2026-11-30 (**MQTT: push-команды не доходили — найдены и устранены две реальные
+ошибки клиента + добавлена страховка доставки.** Диагностика по трём источникам (logcat `RF8N90KMN9J`,
+лог mosquitto на проде, `tcpdump` на проде): push-канал был **мёртв ~21 час** (подписки нет, у брокера
+**250+ неотданных** сообщений для `test3`). **ДЕФЕКТ №1:** `PushNotificationMqttWrapper.connect()` вызывал
+лишь `unregisterResources()` (отвязка сервиса) вместо `disconnect()`, поэтому `MqttService` (ключ —
+стабильный `clientHandle` = deviceId+URI) **переиспользовал «залипший» `MqttAsyncClient`** и каждая попытка
+падала с `MqttException 32110 (CONNECT_IN_PROGRESS)` — отсюда и флуд `MQTT connection failure`.
+**ДЕФЕКТ №2:** параллельные `connect()` (ConfigUpdater / worker / reconnect-воркер) → шторм и `session taken over`.
+**Исправлено:** `releaseClient()` (полный сброс снимает залипание), `synchronized connect()` + `connectInProgress`,
+ветка `32110` (локальный сброс + быстрый повтор +15 с), дедупликация WARN (`util/MqttFailureLogPolicy`,
+новый чистый класс + 7 тестов), сторож подключения **30 → 180 с**, и **страховка доставки** — при
+`pushOptions=mqtt*` воркер теперь дополнительно делает штатный short-polling, поэтому команды и
+`configUpdated` доезжают даже при мёртвом MQTT. **Первопричина MQTT найдена A/B-прогоном
+(`targetSdk 30` работает, `36` — висел):** при `targetSdk ≥ 31` `AlarmPingSender` вызывал
+`setExactAndAllowWhileIdle` без разрешения **`SCHEDULE_EXACT_ALARM`** → `SecurityException` в потоке
+подключения Paho (unchecked, ловится только `catch (MqttException)`) → токен не завершался, подписки не
+было. Исправлено: разрешение добавлено в манифест + форк `AlarmPingSender` деградирует до неточного
+будильника. Проверено на `RF8N90KMN9J` при `targetSdk 36`: **`connect success!` + `subscribe({[test3]})`**.
+Проверки: Android-тесты **156/156**, `assembleMasterRelease` — **BUILD SUCCESSFUL**,
+установка на `RF8N90KMN9J` — `32110` больше нет, повторы `connect()` игнорируются, **REST-фолбэк
+доставки подтверждён на backend** (`GET /rest/notifications/device/test3` + `short polling`).
+Дополнительно исправлено **«крутящееся окно» обновления конфигурации**: `ConfigUpdater.setupPushService()`
+держал продолжение обновления на MQTT-колбэке (`checkFactoryReset` как onSuccess/onFailure) — при
+незавершающемся подключении экран висел. Теперь конфиг-флоу не зависит от push-канала (проверено:
+`checkFactoryReset → updatePolicies → Showing content from setActions → Update flow completed` ≈ за 1 с).
+Разбор — §0.0.104.)
+
+**Последнее обновление (ранее):** 2026-11-30 (**Настройка APN (`configuration_apns`, миграция V39) — реализована по всем слоям.**
+Добавлена настройка точек доступа (APN) в конфигурацию: панель (раздел «Мобильная сеть (APN)» во
+вкладке «Общие настройки» — все поля точки доступа), backend (**V39**: дочерняя таблица
+`configuration_apns` + `configurations.apn_override_enabled`, DTO/мапперы, нормализация и дедупликация
+в `ConfigurationService`) и Android-клиент (**`ApnPolicyManager`**: `DevicePolicyManager.addOverrideApn` /
+`updateOverrideApn` / `removeOverrideApn` + `setOverrideApnsEnabled`; Device Owner, **API 28+**,
+MTU — API 33+ (Android 13)). Логика применения вынесена в чистую `util/ApnPolicy` (план add/update/remove по
+**подписи записи** — неизменившиеся точки доступа не перезаписываются при каждой синхронизации)
+и покрыта **21** тестом (`ApnPolicyTest`). **Пароль APN — учётные данные:** в логи не попадает ни
+на сервере, ни на устройстве (в подписи участвует только его SHA-256). Тумблер `apnOverrideEnabled`
+по умолчанию **выключен**: неверная точка доступа может оборвать мобильную связь (аналог VPN-lockdown).
+Поле `mvnoType` **не добавлялось**: `setMvnoMatchData` публично недоступен, без данных сопоставления
+MVNO поле было бы нерабочим. Прежний прототип (`ProUtils.AddAPN` с зашитой точкой доступа и
+нерабочий ContentResolver-путь `AddAPN_old`) **удалён**, из манифеста убрано ненужное
+`WRITE_APN_SETTINGS` (resolution `signature|privileged` — приложению недоступно). Проверено:
+backend `gradlew test` — **474/474** (в т.ч. `ConfigurationServiceApnTest` — 8, попутно найден
+и исправлен дефект: `auth_type` — `NOT NULL`, а нормализация могла вернуть `null`),
+`compileJava` — OK; frontend `typecheck:all` + `lint` — 0 ошибок, Android unit-тесты — **149/149**,
+lint — **0 ошибок**, release-APK (R8) — **4 489 402 Б**, `json.ApnSettings` пережил минфикацию.
+**Прогон на `RF8N90KMN9J` (шаги 1–3) выполнен.** **Выкатка на боевой контур ВЫПОЛНЕНА
+2026-11-30 (backend + панель одной партией, 21 файл, `temp/apndeploy/`).** Первая попытка упала:
+`Schema-validation: missing column [mtuv4] in table [configuration_apns]` (Hibernate для `mtuV4`
+вывел `mtuv4`, миграция создала `mtu_v4`) → сервис вернули откатом (~1 мин), исправили (явные
+`@Column` у всех полей) и добавили страж-тест `ConfigurationApnSchemaTest`; повторная выкатка
+успешна: backend `Started … in 16.174 s`, health `UP`, Flyway `39`, `configuration_apns` (22 колонки),
+`configurations.apn_override_enabled`, панель `index-Di7VQ2mV.js` / `200`, анонимный `/api` → `401`,
+контракт `apnSettings`/`apnOverrideEnabled` виден в OpenAPI. Бэкап/теги:
+`/home/hmdm/apndeploy_backup_20261130_142110`, `qmdm-{backend,frontend}:pre_apn_20261130_142110`.
+**Осталось:** функциональный прогон в панели (владелец): включить APN в конфигурации тестового
+устройства → на устройстве ожидается `APN applied: added=1 …`, повторная синхронизация — без
+`added/updated`, снятие тумблера — `removed=1` (шаги 4–5 в `adr-010-apn-override.md` §6.1/§8.4).)
+
+**Последнее обновление (ранее):** 2026-11-29 (**Харденинг по результатам AppSec-аудита (`scan/`) — реализован.**
+Закрыт **реальный дефект backend**: `FileUploadController` строил имя файла из недоверенного
+`getOriginalFilename()` («всё после последней точки» пропускает `../`) → запись за пределами каталога
+загрузки (находка semgrep `tainted-file-path`, CWE-23). Введён чистый `util/SafeFileNamePolicy`
+(UUID + расширение `\.[A-Za-z0-9]{1,10}` + `resolveWithin`), `upload-apk-info` берёт фактический путь,
+`upload-apk-info`/`delete` получили `@PreAuthorize('device:write')`. **Клиент:** release — **только TLS**
+(`network_security_config.xml`, cleartext=false; HTTP лишь в варианте `debug`), **подпись v1+v2+v3**
+(Janus), явный `exported=true` для SIM/Shutdown-ресиверов + проверка action, удалена неиспользуемая
+`INJECT_EVENTS`. Ложные срабатывания («secrets» — наши строки UI и GUID WebSocket; insecure RNG /
+raw SQL / MD5 — библиотеки) разобраны с доказательствами. Backend **465** тестов (457 +
+`SafeFileNamePolicyTest` 8), снимок API — дифф только 2 маршрута. Разбор — `adr-009-appsec-hardening.md`,
+правило — `.clinerules/04 §3c`.)
+
+**Последнее обновление (ранее):** 2026-11-29 (**Дерево групп: компании и проекты — Этап 1 (бэкенд) реализован и
 проверен на стенде.** Задача: «Устройства распределены по дереву групп (организаций и проектов): My Company →
 Management/Sales/Warehouse Devices». Иерархия **уже была в схеме** (`device_groups.parent_id` + FK с V1), но
 сущность её не маппила — поэтому схему не переделывали, а «включили»: **V37** (индекс по родителю,
@@ -46,6 +214,709 @@ Backend **413/413**, Android **114/114**, lint 0 errors, APK 4.47 МБ; выка
 **Последнее обновление (ранее):** 2026-11-21 (**Время в панели + мобильная вёрстка: дефект «часового пояса» закрыт по варианту B.** Найдено: контейнеры работали в **UTC** (`TZ` пуст), а боевой контур — в `Asia/Almaty`, при этом backend хранит время как `LocalDateTime` (`TIMESTAMP WITHOUT TIME ZONE`), а панель **добавляла `Z`** и трактовала «стенное» время как UTC → «Последняя активность» и статус «Онлайн» были сдвинуты. Исправлено: `parseServerDate` больше не добавляет `Z`, добавлен `toServerLocalIso` для исходящих `LocalDateTime`-фильтров, `TZ`/`PGTZ`/`tzdata` зафиксированы в compose/Dockerfile. Мобильные дефекты: `overflow-visible` у 4 таблиц → `.table-scroll` + `tabIndex`/`role="region"` (меню действий устройств вынесено в портал — иначе обрезалось прокруткой), диалоги на `100dvh` + прокрутка тела (главный дефект — `GeofenceFormModal`: кнопка «Создать» была недоступна), QR адаптивный, `viewport-fit=cover`. Проверки: `typecheck:all` ✅, `lint` ✅, `build` ✅ (33 с). Подробности — §0.0.79.)
 
 **Последнее обновление (ранее):** 2026-11-20 (**Техдолги №37 и №38 закрыты, ВЫКАЧЕНЫ НА ПРОД И ПРОВЕРЕНЫ НА ЖИВОМ УСТРОЙСТВЕ `RF8N90KMN9J` (= `test3`).** Миграция **V30** применена на `hmdm.qrity.kz` (`30|30|t`, колонка `max_long_side`, ключ `remote.session.max.long.side=854`). Прогон подтвердил замеры: **кадр 384×854 (длинная сторона ровно 854, до правки портрет давал 1850)**, **36.3 КБ** вместо ~101 КБ, **2.39 fps**, **0.71 Мбит/с**; **`framesSent=18`** при остановке с панели (было пусто). Проверки: backend **319** тестов, Android **89**, APK **4.46 МБ**, lint/typecheck/build чисто; устройство — **0 FATAL**. Подробности — §0.0.78 → §0.0.77 → §0.0.76.)
+## 0.0.112. Прод-инцидент MQTT + F1/F2 (2026-12-03)
+
+**Симптом (владелец):** «опять проблема с MQTT. команды не доставляются. Удалённое управление и Удалённая
+поддержка не работают».
+
+### Диагностика (SSH `hmdm@192.168.2.100` + adb `RF8N90KMN9J`)
+
+| Проверка | Факт |
+|---|---|
+| Клиенты бэкенда в брокере | `qmdm-server-in` — **112** отказов, `qmdm-server-out` — **74** за 2 ч; **за весь лог** ни одного `New client connected` для `qmdm-server*` (только `disconnected: not authorised`) |
+| Healthcheck брокера | `exit=1 Connection error: Connection Refused: not authorised` → `qmdm-mosquitto` **unhealthy** |
+| Лог бэкенда | `Failed to publish push to test3: error occurred in message handler [bean 'mqttOutbound']` + `Push not published for command … (START_REMOTE_CONTROL / STOP_REMOTE_CONTROL / REQUEST_SCREENSHOT / REBOOT), device test3: left PENDING for polling` — **с 08:49**, т.е. до установки очищенного APK (11:56) |
+| Устройство | **исправно**: `New client connected … as test3 … u'qmdm'`, `PINGREQ from test3` каждые 5 мин; logcat `MqttAlarmPingSender: Sending Ping` |
+| Креды | в backend и mosquitto **одинаковые** (username 5 Б = 4 симв. `qmdm`; password 8 Б = 7 симв., дефолт compose `qmdm123`), но `mosquitto_pub -u qmdm -P qmdm123` → **отказ** ⇒ в `mosquitto/config/passwd` (13 ноя) **другой** пароль — тот, которым успешно входит устройство |
+| Топики | **совпадают** (клиент `subscribe(deviceId)`, сервер publish в `deviceId`) — не причина |
+| Compose | MQTT-строки не менялись (те же `${MQTT_*:-…}`); контейнеры подняты 03:27 UTC; `docker-compose.yml` правился 2026-12-02 23:20 (другие настройки) |
+
+**Корень:** контур публикует дефолтным паролем, а `passwd` содержит пароль устройства ⇒ бэкенд **не может
+опубликовать ни один push**. Следствия: команды доезжают только 15-мин опросом; **удалённое управление не может
+стартовать вообще** (TTL сессии 600 с < интервал опроса 900 с, watchdog закрывает PENDING-сессию раньше claim).
+
+**Исправление (владелец; трогает секреты):** в `/home/hmdm/qmdm/.env` — `MQTT_USERNAME`/`MQTT_PASSWORD` как в
+`mosquitto/config/passwd` (= как в APK `local.properties`), затем
+`cd /home/hmdm/qmdm && sudo docker compose up -d --no-deps mosquitto backend`.
+**Не** перегенерировать `passwd` под `qmdm123` — тогда отвалится устройство (пароль «зашит» в APK).
+
+### F1 — удалённое управление vs polling (код)
+`RemoteSessionService.request`: проверка `MqttHealthService.snapshot().healthy()` **до** создания сессии и
+`Delivery.PUBLISHED` **после** публикации → при недоступном MQTT **503 SERVICE_UNAVAILABLE** с причиной;
+транзакция откатывается (нет «мёртвой» PENDING-сессии, повторный запуск не блокируется 409-м). TTL команды
+`START_REMOTE_CONTROL` теперь ≥ TTL сессии (`max(DEFAULT_COMMAND_TTL_MINUTES, ceil(ttl/60))`).
+Панель показывает текст 503 (`getApiErrorMessage`) — админ видит причину, а не «ничего не произошло».
+
+### F2 — видимая деградация и понятная причина (код)
+| Артефакт | Что делает |
+|---|---|
+| `mqtt/MqttHealthService` (**новый**) | состояние канала: `healthy`, `lastSuccessAt/lastFailureAt`, **корень** причины, `consecutiveFailures`; активная проба раз в 60 с (`qmdm.mqtt.health-interval-ms`) в `qmdm/healthcheck/backend` (устройства не подписаны) |
+| `mqtt/MqttPublisher` | `recordSuccess()/recordFailure()`; в лог — `MqttHealthService.rootCause(e)` (напр. `MqttException: Connection Refused: not authorised`), а не обёртка `MessageHandlingException` |
+| `dto/stats/MqttStatusDto` + `GET /api/stats/mqtt` | контракт для панели (`stats:read`), секретов нет |
+| Панель | `api/mqttStatus.ts`, `components/ui/MqttStatusBanner.tsx` — баннер на главной и в карточке устройства («MQTT недоступен: команды доставляются только 15-минутным опросом…») |
+
+### Проверки
+| Проверка | Результат |
+|---|---|
+| `MqttHealthServiceTest` (**новый**) | ✅ **5/0/0** |
+| `RemoteSessionServiceTest` (+F1-тест) | ✅ **20/0/0** |
+| Backend `gradlew test` (полный, вкл. Contract Guard) | ✅ BUILD SUCCESSFUL; снапшот обновлён (дифф: `+GET /api/stats/mqtt`) |
+| Frontend `tsc` / `eslint` / `vite build` | ✅ 0 / ✅ 0 / ✅ |
+
+### Осталось / замечено
+* Владельцу: правка `.env` + пересоздание контейнеров, затем проверка (`docker compose ps` → mosquitto **healthy**;
+  брокер → `New client connected … qmdm-server-in`; бэкенд → `Push published to device test3`; панель → сессия стартует).
+* **Безопасность:** порт брокера **доступен из интернета** (в логе масса сканеров: `First packet not CONNECT`,
+  `not authorised`) — проверить ACL (разрешает ли бэкенду publish в `<deviceId>`) и ограничить доступ (§04).
+* Мёртвый код: `CommandRepository.findExpiredCommands` — 0 вызовов.
+
+---
+
+## 0.0.111. Расчистка мусора в Android-клиенте (Э0–Э3, в работе) — 2026-12-03
+
+**Задача владельца:** «посмотри, что не используется в клиенте; план очистки от мусора или исправления» → выбран порядок **Э0→Э5**.
+
+### Методика (что использовалось как доказательство)
+| Источник | Роль |
+|---|---|
+| `app/lint-baseline.xml` + `lint-results-masterRelease.txt` | неиспользуемые ресурсы, i18n, устаревшие API-ветки |
+| `mapping/masterRelease/resources.txt` (R8) | что реально вырезано из ресурсов |
+| `mapping/masterRelease/usage.txt` (R8) | **НЕ оракул**: при `-optimize` R8 инлайнит/сливает классы (`MainActivity`, `Utils` в списке) |
+| свой скрипт по `app/src`+`lib/src`+XML+gradle | мёртвые классы/константы (word-boundary, с учётом манифеста) |
+
+### Выполнено (Э0–Э5 — ЗАВЕРШЕНО)
+| Этап | Сделано | Проверка |
+|---|---|---|
+| **Э0** | `lint { xmlReport true }` + комментарий про baseline приведён к фактам; добавлен `app/lint.xml` (path-scoped подавление Paho: `ObsoleteSdkInt`, `Range`) | lint 0 errors |
+| **Э1** | удалено **34** неиспользуемых ресурса (3 drawable-файла, 2 color, 4 dimen, style `LineSeparator`, **24 строки**; 108 строковых записей в 13 файлах `values*`) | lint: `UnusedResources` = 0 |
+| **Э2** | в `values-ru` добавлены 3 реально отсутствовавших пользовательских перевода: `not_available`, `wallpaper_set_ok`, `wallpaper_set_failed` | diff — только добавления |
+| **Э3** | `ObsoleteSdkInt` **108 → 0** в нашем коде (Paho — через `lint.xml`): `Utils` 28, `MainActivity` 15, `ProUtils` 11, `LockActivity` 8, `DetailedInfoWorker` 5 (+удалён пустой `updateMobileInfoLegacy`), `SecurityPolicyManager` 5, `StorageHelper` 4, `RemoteControlService` 3 (+удалён `legacyScreenSizeBelow17`), `DeviceInfoProvider` 3, `InstallUtils` 3, `values/styles.xml` 4 (`tools:targetApi`), + мелкие файлы | lint: `ObsoleteSdkInt` = 0 |
+| **Э4** | удалены `app/src/test/.../ExampleUnitTest.java`, `assets/OpenSans-Semibold.ttf` (221 КБ), зависимости `material`, `jakarta.xml.bind-api`, `jaxb-runtime` (0 использований), **17 мёртвых констант `Const`** | APK **4.27 → 2.90 MiB** (−1.4 MiB) |
+| **Э5** | `:app:updateLintBaselineMasterRelease`: baseline **200 770 → 138 628 байт, 406 → 270 записей** (остались реальные долги: `RtlHardcoded` 35, `ApplySharedPref` 30, `ButtonStyle` 28, `TypographyEllipsis` 24, `SpUsage` 20, `InlinedApi` 12, `MissingTranslation` 7, …) | lint **0 errors / 0 warnings**; unit **176/0/0**; `assembleMasterRelease` ✅ |
+
+**Итог по lint:** видимых предупреждений было **144 → 0**; фильтруется baseline 270 записей (было 406).
+
+### Инциденты (найдены гейтами и исправлены — важно для будущих чисток)
+1. **`Utils.java`**: правка добавила дублированный 8-строчный «хвост» после закрывающей скобки класса → javac «class, interface, or enum expected». Удалён скриптом с валидацией (`temp/fix_utils_tail.ps1`), баланс скобок 292/292.
+2. **Импорты**: дважды заменял строку импорта вместо удаления → дубли/лишние импорты; вычищено `temp/import_hygiene.ps1` (дубли + неиспользуемые `Build`/`Bundle`/`Intent`/`RequiresApi`/`TargetApi`).
+3. **`ViewBindingUtils.java` — НЕ мусор (ложное срабатывание статического анализа).** Файл был удалён как «0 ссылок», но сборка упала: это **DataBinding `@BindingAdapter`** (`boolToVisible`, `boolToDisable`), который используется из layout'ов **по имени атрибута** (`bind:boolToVisible`) — такое по имени класса не ищется. Файл восстановлен (`git checkout`), в план-чеклист добавлено правило: перед удалением класса проверять `bind:*`-атрибуты в `res/layout`.
+4. **`MissingTranslation` «изменил хеш»**: добавление перевода в `values-ru` поменяло текст сообщения → 3 записи baseline перестали совпадать и всплыли как **ошибки** lint (сборка падала). Лечится перегенерацией baseline (Э5) — то есть **порядок «сначала код, потом baseline» обязателен**.
+
+**Осталось владельцу:** прогон на `RF8N90KMN9J` (обязателен после Э1/Э3/Э4: provisioning/QR, киоск, экран блокировки, снимок экрана, обои, отсутствие крашей) — парка нет, прогон и есть проверка. Особое внимание: удаление `material` (APK −1.4 MiB) должно быть подтверждено устройством.
+
+---
+
+## 0.0.110. Инвентарь приложений устройства (V41) — 2026-12-03
+
+---
+
+## 0.0.110. Инвентарь приложений устройства (V41) — 2026-12-03
+
+**Задача владельца:** «просканировать телефон на наличие системных приложений и включить их в конфигурацию;
+администратор выбирает, какие импортировать». Выбран **вариант 1**: новая команда `SCAN_APPS` + снимок в
+отдельной таблице + кнопка «Просканировать» (контракт `DeviceInfo` не меняется).
+
+### 1. Что уже было (проверено по коду)
+
+| Факт | Где |
+|---|---|
+| Клиент репортил **только приложения из конфигурации** (не весь список) | `DeviceInfoProvider.getDeviceInfo(ctx, perms, apps)` |
+| `QUERY_ALL_PACKAGES` **уже объявлен** → видимость пакетов не ограничивает скан | `AndroidManifest.xml:89` |
+| hmdm-контракт уже имел флаг `system` | `dto/hmdm/Application.java:15` |
+| **Никто в backend не потреблял** `DeviceInfo.applications` (только `devices.info` как JSON) | grep `getApplications()` |
+| Клиент **пропускает приложения без URL** → импорт системных (apkUrl=null) безопасен | `ConfigUpdater.java:799` |
+| Готовый шаблон «список с устройства» | `LIST_FILES` → `device_file_listings` + `DeviceFileService` + `DeviceFileApiController` |
+
+### 2. Что сделано
+
+| Слой | Изменение |
+|---|---|
+| Backend | миграция **V41** (`device_apps`, JSONB `entries`, индекс, ретеншен-настройка), `model/DeviceAppInventory`, `repository/DeviceAppInventoryRepository`, `dto/app/**` (`AppEntryDto`, `AppInventoryRequest` MAX=2000, `DeviceAppInventoryDto`, `ImportAppsRequest` MAX=500, `ImportAppsResult`), `service/DeviceAppService` (403/400, санитизация, SSE `device.updated`), `controller/hmdm/DeviceAppApiController` (`PUT /rest/plugins/deviceapps/list/{number}`), `controller/DeviceAppController` (`GET/scan/import`) |
+| Backend (проводка) | `Command.CommandType.SCAN_APPS`, `DeviceService.toPushMessage` → `scanApps`, `ApplicationService.importApps` (find-or-create каталога + привязка), `ArtifactRetentionJob` (чистка `device_apps`) |
+| Клиент | `json/AppInventoryRequest` (+`AppEntry`), `util/InstalledAppsScanner` (скан + лимит/`truncated`, JVM-тесты), `PushMessage.TYPE_SCAN_APPS`, `PushNotificationProcessor.scanApps` (primary → secondary), `ServerService.sendAppInventory` |
+| Панель | типы `DeviceAppEntry`/`DeviceAppInventory`/`ImportAppsRequest`/`ImportAppsResult`, `api/deviceApps.ts`, `components/apps/InstalledAppsPanel.tsx`, подключение в `pages/DeviceDetail.tsx`, SSE-инвалидация `['device-apps']` |
+| Правила | `.clinerules/03-api-contracts.md` (R22, AP1–AP3, §4.8c, `CommandType`, push-таблица), `.clinerules/01-android-client.md` §2.18 |
+
+### 3. Семантика импорта
+
+- Для каждого пакета: запись каталога находится или создаётся (`systemApp=true`, `apkUrl=null`), затем привязка
+  `ConfigurationApplication` (`remove=false`, `showIcon=true`). Идемпотентно (`skipped`).
+- **Импорт ничего не ставит/не удаляет на устройстве** — только разрешает/показывает приложение в конфигурации
+  (снимает запрет `blockUnlistedApps`).
+- `pkg` валидируется шаблоном; строки санитизируются; лимиты: снимок 2000 записей, импорт 500 за раз.
+
+### 4. Проверки
+
+| Проверка | Результат |
+|---|---|
+| Backend `gradlew test` (524 теста, вкл. Contract Guard) | ✅ BUILD SUCCESSFUL; снимок `api-surface.txt` перегенерирован |
+| Дифф `api-surface.txt` | добавления (R22 + AP1–AP3); **также выявлен ранее незакрытый дрейф**: `POST /api/files/upload-apk-info`, `DELETE /api/files/delete` были `[public]` в снимке, а в коде — `device:write`; добавлены license-маршруты |
+| Android `:app:testMasterReleaseUnitTest` | ✅ `InstalledAppsScannerTest` **4/4**, `AppLaunchPolicyTest` 9/9 |
+| Android `:app:assembleMasterRelease` + `:app:lintMasterRelease` | ✅ APK **4.49 МБ**, lint — 0 ошибок |
+| Frontend `tsc` / `eslint` / `vite build` | ✅ 0 / ✅ 0 / ✅ |
+
+**Осталось (владелец):** прогон на `RF8N90KMN9J`: карточка устройства → «Просканировать» → `logcat` `App inventory sent: N entries`
+→ в панели список приложений (фильтр «только системные») → импорт 2–3 системных приложений в конфигурацию →
+`configUpdated` → появление иконок/разрешений; повторный импорт тех же приложений → `skipped`.
+
+---
+
+## 0.0.109. Запрет запуска приложений вне списка конфигурации (`blockUnlistedApps`, V40) — 2026-12-02
+
+**Задача владельца:** «продумать план реализации запрета запуска приложений не из списка конфигурации» → выбрана **вариант A** (новое поле + починка accessibility-монитора).
+
+### 1. Что уже было (найдено при анализе)
+
+| Место | Факт |
+|---|---|
+| `CheckForegroundAppAccessibilityService` | код блокировки был, но **«мёртвый»**: `stopBlockingMode` default `true` и **никем не сбрасывался** |
+| `accessibility_service_config.xml` | `android:packageNames="…launcher,…systemui"` — фильтр **не доставлял** события смены приложения → блокировка не сработала бы даже при включённом гейте |
+| `CheckForegroundApplicationService` | usage-stats-путь — **stub** |
+| kiosk (`ProUtils.startCosuKioskMode`) | `setLockTaskPackages` уже ограничивает список, но **только в киоске** |
+| `permissive`/`allowedClasses` | поля в контрактах есть, UI нет; `allowedClasses` не использовался |
+
+### 2. Что сделано
+
+| Слой | Изменение |
+|---|---|
+| Backend | миграция **V40** (`configurations.block_unlisted_apps BOOLEAN NOT NULL DEFAULT false`), `Configuration`/`ConfigurationRequest`/`ConfigurationResponse`/`ConfigurationService`/`ServerConfigMapper`/`dto/hmdm/ServerConfig`; тест-страж `ConfigurationBlockUnlistedAppsSchemaTest` |
+| Клиент (политика) | **новый** `util/AppLaunchPolicy` (чистые функции, **9 JVM-тестов**) + `json/ServerConfig.blockUnlistedApps` |
+| Клиент (сервис) | `CheckForegroundAppAccessibilityService` переведён на политику; убран гейт `stopBlockingMode`; `settingsEnabled`/scope; регистрация приёмника `ACTION_PERMISSIVE_MODE` (админ-выход), кэш `own/home/ime` |
+| Клиент (xml) | `accessibility_service_config.xml`: **удалён `android:packageNames`** (комментарий с обоснованием) |
+| Клиент (hook) | `ConfigUpdater.applyAppBlockingPolicy()` — ensure accessibility enabled + «перевооружение» permissive при синхронизации |
+| Панель | тип `Configuration.blockUnlistedApps`; тумблер «Запретить запуск приложений вне списка» в категории «Безопасность и доступ» (`FormCard id="sec-hardening"`), через существующий `Toggle` |
+| Правила | `.clinerules/03-api-contracts.md` (§3.1/§4.3), `.clinerules/01-android-client.md` §2.17 |
+
+### 3. Политика (семантика)
+
+- Блокировать ⇔ `blockUnlistedApps == true` (или device `lock` — тогда блокируется всё, показывается экран блокировки).
+- **Always-allow:** свой пакет, SystemUI, GSF, `com.android.packageinstaller`(+google), `com.android.permissioncontroller`, `android`, текущая клавиатура (IME), текущий HOME. «Настройки» — только при админском доступе.
+- Пустой список приложений ⇒ **не блокировать** (иначе «кирпич»).
+- **Реактивно** (ОС не даёт allowlist вне lock task) — зафиксировано как известное ограничение; жёсткий режим = киоск.
+
+### 4. Проверки
+
+| Проверка | Результат |
+|---|---|
+| Backend `gradlew test` (schema + restriction) | ✅ `BUILD SUCCESSFUL` |
+| Android `:app:testMasterReleaseUnitTest` | ✅ `BUILD SUCCESSFUL`; `AppLaunchPolicyTest` **9/9** (0 failures) |
+| Frontend `tsc` (app+node) | ✅ 0 ошибок |
+| Frontend `eslint` / `vite build` | ✅ 0 / ✅ (см. вывод) |
+| `api-surface.txt` | не меняется (поле DTO) |
+
+**Осталось (владелец):** прогон на `RF8N90KMN9J`: включить тумблер → push `configUpdated` → открыть постороннее приложение (Калькулятор/Настройки) → возврат на лаунчер + «Доступ запрещён»; приложение из списка работает; `dumpsys accessibility` (capabilities снимка/жестов сохранены); обратное выключение.
+
+---
+
+## 0.0.108. Тёмная тема панели (полный охват) + ограничение «режим самолёта» (2026-12-02)
+
+**Задача владельца:** (1) «есть ли ограничение режима самолёта, если нет — добавить»;
+(2) «реализовать светлую/тёмную тему» (после уточнения — **полный охват**: инфраструктура + все страницы/компоненты +
+переключатель в шапке).
+
+### 1. Ограничение режима «самолёт»
+
+| Проверка | Факт |
+|---|---|
+| Backend `RestrictionCatalog` | значения нет |
+| Frontend `RestrictionSelector` | значения нет |
+| Android `app/src` (поиск `AIRPLANE_MODE`) | **0 вхождений** — отдельного кода не требуется |
+| `android.jar` (`javap`) | `DISALLOW_AIRPLANE_MODE = "no_airplane_mode"`, публичный с **API 28** |
+
+**Сделано:** `no_airplane_mode` добавлен в `RestrictionCatalog` (группа `NETWORK`, API 28) и в `RestrictionSelector`;
+тест `RestrictionCatalogTest.airplaneModePresent`; `.clinerules/03-api-contracts.md` §4.3 (~26 → ~27). Клиент применяет
+значение из CSV обобщённо (`Utils.lockUserRestrictions`) — правок Android нет. Прогон на `RF8N90KMN9J` — на владельце.
+
+### 2. Светлая/тёмная тема (полный охват)
+
+**Ключевое решение (сильно сокращает диффы):** в Tailwind v4 утилиты ссылаются на переменные темы
+(`.text-gray-800{color:var(--color-gray-800)}`), а переменные лежат в `@layer theme`. Переопределив `--color-gray-*`
+в `:root.dark` **вне слоёв**, весь UI на серой шкале перекрашивается сам — без правки 55+ компонентов.
+`--color-white` не трогается (на нём `text-white` на акцентах); роль «поверхности» — отдельный токен `--color-surface`.
+
+| Слой | Файл / приём |
+|---|---|
+| HTML | `index.html`: `<meta name="color-scheme">` + инлайн FOUC-скрипт (класс `.dark`/`.light` + meta до отрисовки) |
+| CSS | `index.css`: `@custom-variant dark (&:where(.dark,.dark *))`; `:root.dark{ --color-gray-50..950, --color-surface, --scrollbar-* }`; `body`/`.card`/`dialog.is-card` — на токены |
+| Контекст | `theme/theme.ts` (`useTheme`, типы) + `theme/ThemeProvider.tsx` (модель `system/light/dark`, `matchMedia`, `storage`, без setState в эффекте) |
+| UI | `components/ThemeToggle.tsx` (System/Light/Dark) → в шапку `MainLayout`; `App.tsx` `Toaster` — на токены |
+| Массовая миграция | `bg-white` → `bg-surface` (158); акцентные тинты/текст/границы + `dark:`-варианты (скрипт, идемпотентно) |
+| Исключения (точечно) | QR-код (`bg-white` — обязателен для сканирования), прогресс-бары `Dashboard` (`bg-white/20`+`bg-white`), декор `Login`; «намеренно тёмные» поверхности (`RemoteScreenView`→`dark:bg-black`, `DeleteGroupDialog`→`dark:bg-slate-700`, `DeviceLogs` code→`dark:bg-slate-950`) |
+
+**Проверки:** `npm run typecheck:all` — 0; `npm run lint` — 0; `vite build` — ✅ (`built in 41.79s`, warning о размере
+чанка — предсуществующий); в собранном CSS присутствуют `.bg-surface{…var(--color-surface)}`, `:root.dark{…}`,
+`dark:`-правила и `slate`/`black`-утилиты; `legacy-scan` — **2** находки (те же осознанные: `login-logo`-filter, `track.ts`);
+backend restriction-тесты — ✅.
+
+**Осталось (владелец):** визуальный прогон на стенде — переключение System/Light/Dark, отсутствие FOUC при
+перезагрузке, контраст, синхронизация вкладок; прогон `no_airplane_mode` на `RF8N90KMN9J`.
+
+---
+
+## 0.0.107. «Редактирование конфигурации»: 7 категорий и 21 карточка (2026-12-01)
+
+**Задача владельца:** «подготовить план улучшения вида "Редактирование конфигурации",
+распределить значения по категориям (например, всё про безопасность — в "Безопасность и доступ"),
+представить таблицей карточки со значениями». Решения по плану: **7 категорий**; «Безопасность и
+доступ» — **отдельная** категория; APN → «Сеть и связь»; мелкие починки — в этой же задаче;
+`<details>` — на усмотрение исполнителя (см. «Решения» ниже).
+
+### Было → стало
+
+| | Было | Стало |
+|---|---|---|
+| Верхний уровень | 6 вкладок по **индексу** (`activeTab: number`); переход из валидации — `setActiveTab(3)` | **7 категорий по ключу** (`ConfigTabId`), `setActiveTab('kiosk')` — перестановка разделов больше не ломает переход |
+| Безопасность | 5 разных карточек в 2 вкладках | **одна категория «Безопасность и доступ»** (8 карточек) + якорные чипы (`sec-*`, нативные fragment-ссылки) |
+| Файл страницы | 2180 строк, UI-примитивы внутри страницы | 2617 строк, примитивы вынесены |
+
+### Категории и карточки (21)
+
+| Категория | Карточки |
+|---|---|
+| Общее | Профиль |
+| **Безопасность и доступ** | Защита устройства и доступ · Пароль и блокировка экрана · Ограничения устройства (Android) · VPN (always-on) · Доверенные CA-сертификаты · Доступ к Wi-Fi · Соответствие политике · Смена сервера и развёртывание |
+| Сеть и связь | Модули связи · Мобильная сеть (APN) |
+| Киоск и оформление | Режим киоска · Оформление |
+| Экран и обновления | Экран и звук · Обновления и время |
+| Приложения и файлы | Приложения конфигурации · Разрешения и Push · Настройки приложений · Файлы на устройстве |
+| Данные и журналы | Детальная информация · Настройка логирования |
+
+**Ключевые «переезды»:** 5 security-карточек → «Безопасность и доступ»; `wifiSsid`/`wifiPassword`/
+`wifiSecurity` (+`showWifi`) → «Доступ к Wi-Fi»; `newServerUrl`/QR/моб. настройка → «Смена сервера»;
+APN → «Сеть и связь»; «Настройки приложений» и «Файлы» → «Приложения и файлы».
+
+### Гарантия полноты и связь с контрактом
+
+- **Контракт не менялся**: `handleSubmit`/`payload` не трогали — сохранение отправляет то же тело.
+- **Сверка полноты (главный риск):** множества `handleChange('<поле>')` до/после — **расхождений нет**
+  (в новом файле 80 уникальных полей, из них 79 совпадают с версией из git + `apnOverrideEnabled`,
+  который был в рабочей копии); число вызовов **88 = как до рефакторинга**.
+
+### Файлы
+
+| Файл | Что |
+|---|---|
+| `components/configuration/fields.tsx` (**новый**) | `FormCard` (section + `<h3>` + `id` для якорей), `Toggle` (+`aria-expanded/aria-controls`, видимый `:focus-visible`), `InputField`/`SelectField` (+`hint` через `aria-describedby`, `identifier`/`secret`) |
+| `components/configuration/CertificateSelector.tsx` (**новый**) | вынесен из страницы, `<fieldset>/<legend>` |
+| `pages/ConfigurationForm.tsx` | 7 категорий, вкладки по ключу, `<form onSubmit>`, предупреждения, `<dialog>` |
+| `index.css` | `html { scroll-behavior: smooth }` под `prefers-reduced-motion: no-preference` (якоря) |
+
+### Попутные починки (решения по §6 плана)
+
+1. **«Заголовок рабочего стола»**: вариант «Шаблон» со значением `CUSTOM` **не работал** (клиент
+   понимает только `none|deviceId|description|custom1..3|imei|serialNumber|externalIp` —
+   `ServerConfig.TITLE_*`, `MainActivity:2957–3001`). Заменён на реальные ключи;
+   для legacy-значений вне каталога селект добавляет пункт «(вне списка)», чтобы сохранение не
+   подменило значение молча.
+2. **`newServerUrl`**: добавлено предупреждение (`.clinerules/04` §3.1 — смена сервера = риск потери
+   управления), показывается при заполненном поле.
+3. **MTU (IPv4/IPv6)**: подсказка «применяется на Android 13+ (API 33)» — клиент игнорирует на более
+   старых.
+4. **`disableLocation` и `desktopHeader` — осознанно НЕ выведены** (проверено по коду):
+   `disableLocation` доезжает до клиента, но в лаунчере `getDisableLocation()` **никем не вызывается**
+   (только DTO) → тумблер был бы мёртвым; `desktopHeader` в backend-DTO **отсутствует** (только в TS
+   `Configuration`) → панель не может его отправить. Вывод UI создал бы ложное впечатление работающей
+   настройки.
+
+### Решения и границы
+
+- **`<details>` не применён**: скрывать настройки безопасности/сети за disclosure для MDM-консоли
+  рискованно (можно не заметить неверную политику), а длину решили категории + якоря.
+- **`<form>` добавлен** (гайд `forms` §1/§7): сохранение — `type="submit"`, прочие кнопки —
+  `type="button"`; поиск в «Приложениях» гасит нативный submit через `onEnterSubmit` (IME-safe).
+- **Нативный `required` у «Название» снят**: поле живёт в другой вкладке, а браузер не может
+  сфокусировать скрытый контрол → отправка молча не срабатывала бы. Валидация имени панелью, как и
+  раньше, не выполняется.
+- **ARIA-tabs (`role="tablist"`) не вводились**: корректный паттерн требует клавиатурного контракта
+  (стрелки) — это отдельная задача, «полупаттерн» был бы хуже текущих кнопок.
+- **Техдолг №28:** модалка правила логирования переведена на `<dialog>` + `useModalDialog`
+  (`modal-dialog is-card`), самописный оверлей удалён.
+
+### Проверки
+
+| Проверка | Результат |
+|---|---|
+| `npm run typecheck:all` | ✅ 0 ошибок |
+| `npm run lint` (eslint) | ✅ 0 замечаний |
+| `npm run build` (vite) | ✅ `built in 51.09s` (warning о размере чанка — предсуществующий) |
+| Полнота полей | ✅ `MISSING = none`; вызовов `handleChange` **88** (как до рефакторинга) |
+| Структура | ✅ 21 карточка `<FormCard>`, 7 категорий |
+
+**Прод не выкатывался** — изменение чисто UI; при выкатке панели проверять: сохранение конфигурации
+до/после (тело `PUT /api/configurations/{id}` не изменилось), доступность всех 7 категорий,
+`Esc` в модалке правила.
+
+---
+
+## 0.0.106. Гигиена сборки: `frontend/.dockerignore` + точечное подавление lint `ScheduleExactAlarm` (2026-12-01)
+
+**Задача владельца:** (1) добавить `.dockerignore` фронтенду (его не было — был только у backend);
+(2) закрыть оставшуюся lint-ошибку в vendored Paho — через `@SuppressLint("ScheduleExactAlarm")`
+на ветке API 19–30 **либо** записью в baseline.
+
+### 1. `frontend/.dockerignore` (новый файл)
+
+| Факт | Значение |
+|---|---|
+| Было | `.dockerignore` только у `backend/`; у `frontend/` — **нет** |
+| Следствие | в build-контекст попадали `node_modules/` (~246 МБ), `dist/`, логи → медленная сборка на проде |
+| Дополнительный риск | `COPY . .` в `Dockerfile` идёт **после** `npm ci`: зависимости хоста (Windows/glibc) могли перезаписать установленные в образе (alpine/**musl**) |
+| Исключено | `node_modules/`, `dist/`, `build/`, `.vite/`, `*.tsbuildinfo`, логи + `build.pid`/`build2.txt`, `.git/`, IDE/OS, `*.md`, черновики |
+| **Не** исключено (нужно `Dockerfile`) | `package*.json`, `tailwind.config.js`, `src/`, `index.html`, `vite.config.ts`, `tsconfig*.json`, `nginx.conf`, `nginx.prod.conf`, `qmdm_routes.conf`, `docker-entrypoint.sh` |
+
+### 2. Lint `ScheduleExactAlarm` — выбран `@SuppressLint`, а не baseline
+
+| Вариант | Решение |
+|---|---|
+| Запись в `app/lint-baseline.xml` | **Отклонено.** Baseline в проекте — «долг, который нельзя чинить вслепую» (`app/build.gradle`, блок `lint`), а здесь причина известна: срабатывание **ложное**. Перегенерация файла целиком «растворила» бы в дифе ещё и **112 висячих записей** (`InlinedApi`, `RtlHardcoded`, …) |
+| **`@SuppressLint("ScheduleExactAlarm")`** | **Выбрано — и точечно.** В Java аннотация не ставится на `if`-ветку, поэтому ветка API 19–30 вынесена в отдельный `private void setExactLegacyAlarm(...)` с аннотацией на нём; остальные вызовы `AlarmManager` в классе остаются под проверкой |
+
+**Почему это не «заглушка, лишь бы сборка прошла»:**
+- ошибка была **одна** — `AlarmPingSender.java:153`; вызов в ветке `>= 23` линтер **не** помечает, так
+  как там уже есть `catch (SecurityException)` (линтер сам называет это допустимым: «call
+  `canScheduleExactAlarms` **or handle SecurityExceptions**»);
+- ветка `>= 19` исполняется **только до API 30**, а разрешение `SCHEDULE_EXACT_ALARM` появилось в
+  Android 12 / `targetSdk 31` — на API 19–30 его не существует, значит `SecurityException` там
+  невозможен и `catch` был бы мёртвым кодом;
+- `SCHEDULE_EXACT_ALARM` уже объявлено в манифесте, а runtime-деградация на неточный будильник
+  реализована в ветке `>= 23` — **поведение не меняется**.
+
+### 3. Проверки
+
+| Проверка | Результат |
+|---|---|
+| `:app:lintMasterRelease` | ✅ **0 errors** (было **1**); предсуществующие warnings не затронуты |
+| Структурная проверка файла | `setExact(` — 1 (в новом методе), `setExactLegacyAlarm` — 2 (вызов + объявление), CRLF сохранён, BOM отсутствует |
+| Лицензии (`.clinerules/01` §1.6) | шапка EPL-1.0/EDL-1.0 (IBM) **сохранена**, строка `Modified by Qurity MDM … (see NOTICE)` **уже была** — чужая лицензия не перекрыта |
+| Документация форка | `FORK-NOTES.md` обновлён: §2 (строка о причине) и §3.1 (список изменений `AlarmPingSender.java`) |
+| Контекст сборки | состав `frontend/.dockerignore` сверен с `COPY`-инструкциями `Dockerfile` (см. п. 1) |
+
+**Файлы:** `frontend/.dockerignore` (**новый**),
+`qurity-mdm-android/app/src/main/java/org/eclipse/paho/android/service/AlarmPingSender.java`,
+`…/service/FORK-NOTES.md`.
+
+---
+
+## 0.0.105. Ограничения устройства (Android User Restrictions): каталог + diff-применение (2026-12-01)
+
+**Задача владельца:** «подготовить план отсутствующих рестрикшен для андроид и внесение в
+конфигурацию». Решение — **вариант A**: CSV-поле `restrictions` остаётся контрактом,
+добавляются каталог и валидация (**без миграции Flyway**); набор — курированный
+«киоск/безопасность» + сохранён режим «Дополнительно».
+
+### Что было (пробел)
+- Панель отдавала «сырую» строку (`<textarea> «Ограничения»`): опечатка или несуществующее имя
+  молча игнорировались, а на устройстве ограничение не включалось.
+- Клиент снимал **весь** набор при каждом обновлении конфигурации и вешал заново после установки
+  приложений — минуты, когда защита отключена.
+
+### Что сделано
+| Слой | Файл | Суть |
+|---|---|---|
+| Backend | `service/restriction/RestrictionCatalog` (**новый**) + `ConfigurationService.sanitizeRestrictions` | каталог ~26 значений (группы, `minApi`, `dangerous`, `managedBySetting`); канонизация, дедупликация, отсев **невалидного формата**, forward-compat для корректных значений вне каталога |
+| Frontend | `components/configuration/RestrictionSelector.tsx` (**новый**) + `ConfigurationForm.tsx` | группированный выбор (`<fieldset>/<legend>`), предупреждения об опасных значениях, режим «Дополнительно» |
+| Android | `util/RestrictionPolicy` (**новый**) + `ConfigUpdater` | diff «применено → требуется» (идемпотентно); снимаются только `no_install_apps`/`no_uninstall_apps` на время установки |
+
+### Проверки
+| Проверка | Результат |
+|---|---|
+| Backend `gradlew test` (`service.restriction.*`, `ConfigurationServiceRestrictionTest`) | **BUILD SUCCESSFUL** |
+| Frontend `typecheck:all` + `lint` | 0 ошибок |
+| Android `testMasterReleaseUnitTest` | **BUILD SUCCESSFUL** (`RestrictionPolicyTest` — 8) |
+| Android `assembleMasterRelease` (R8) | **BUILD SUCCESSFUL** |
+| Android `lintMasterRelease` | ✅ **0 errors** — оставшаяся lint-ошибка vendored Paho `AlarmPingSender.java:153` (`ScheduleExactAlarm`, из MQTT-работы §0.0.104) **закрыта** точечным `@SuppressLint` (см. §0.0.106); предсуществующие warnings не затронуты |
+| Прогон на `RF8N90KMN9J` (release 5.25) | ✅ установлен поверх владельца: **Device Owner сохранён** (DeviceOwner, Affiliated); **0 FATAL**; логи/локации/MQTT идут (`Logs are uploaded`, `LocationSender: 1 items sent`); effective restrictions без потерь (`no_config_brightness`, `no_add_managed_profile`, `no_safe_boot`); **0** `MSG_UPDATE_USER_RESTRICTIONS` в простое и после рестарта — нет churn «снять всё → навесить заново» |
+| Выкатка на прод `hmdm.qrity.kz` (2026-12-01) | ✅ **backend + frontend**. Изменённые файлы: `service/restriction/RestrictionCatalog` (**новый**), `ConfigurationService`, `components/configuration/RestrictionSelector.tsx` (**новый**), `ConfigurationForm.tsx` (+2 теста). Проверено `git diff` по скачанным прод-версиям: расхождение прод↔локально — **только мой диф**. Бэкап `/home/hmdm/restrdeploy_backup_20261201_123835`, safety-тег `qmdm-backend:pre_restr_20261201_123835`. Сборка на проде — **`docker buildx bake --allow=network.host`** (а НЕ `compose up --build`: Compose Bake требует entitlement). Верификация: `MD5_ALL_OK (6)`, backend **healthy**, `RestrictionCatalog` в jar, Flyway **39** (миграций нет), panel 443/8443 = **200**, `anon_api=401`, бандл панели содержит селектор |
+| **Сквозной прогон `RF8N90KMN9J` (=`test3`), прод (2026-12-01)** | ✅ **Добавление:** конфигурация `test` → `no_config_wifi` → устройство: `Got Push Message, type configUpdated` → `Configuration updated` → `dumpsys user` содержит `no_config_wifi`; команда `SENT`, backend-лог `Get config request: deviceNumber=test3`. ✅ **Diff (снятие+добавление):** `test` → `no_config_bluetooth,no_network_reset` → устройство: `no_config_wifi` **снят**, `no_config_bluetooth`+`no_network_reset` **добавлены**, прежние (`no_config_brightness`,`no_add_managed_profile`,`no_safe_boot`) **не тронуты**. Доставка — естественный 15-мин опрос `PushNotificationWorker` (MQTT-брокер требует аутентификацию ⇒ publish невозможен; `force-stop` не убивает Device Owner; `jobscheduler run -f` push-воркер не исполняет) |
+| Очистка/откат | Прод-конфигурация `test` возвращена в исходное (`restrictions = NULL`), устройству поставлена команда на снятие тестовых ограничений. Откат выкатки: `sudo docker tag qmdm-backend:pre_restr_20261201_123835 qmdm-backend:latest && sudo docker compose up -d --no-deps backend` (+ `frontend`) |
+
+Правило — `.clinerules/03-api-contracts.md` §4.3.
+
+---
+
+## 0.0.104. MQTT: push-команды не доходят + флуд WARN «MQTT connection failure» (2026-11-30)
+
+**Сообщения:** «проверь MQTT connection failure слишком много warn логов» → уточнение владельца:
+«push команды не доходят. частые MQTT connection failure. конфигурация не обновляется. только вручную».
+
+### Диагноз (подтверждён фактами: logcat устройства, лог брокера и tcpdump на проде)
+
+Источники: живой **logcat** устройства (`RF8N90KMN9J`, доступен по `adb`), лог **mosquitto на проде**
+и **`tcpdump` на проде** (`tcp port 31000`).
+
+| # | Установленный факт | Доказательство |
+|---|---|---|
+| 1 | Push-канал был **мёртв**: подписки `SUBSCRIBE from test3` не было ~**21 час** | `grep 'Received SUBSCRIBE' mosquitto.log` |
+| 2 | Брокер держал **250+ неотданных** QoS1-сообщений для `test3` | `Sending PUBLISH to test3 … m238..m256` (сессия `cleanSession=false`) |
+| 3 | Приложение **никогда не доходило до подписки**, а `MQTT connection failure` печаталось на каждую попытку | logcat: `Connecting {tcp://hmdm.qrity.kz:31000}` → `Do Real connect!` → (30 с) → `MQTT connection failure` |
+| 4 | **ДЕФЕКТ №1 (клиент)**: «залипание» — Paho бросал `MqttException (32110) = REASON_CODE_CONNECT_IN_PROGRESS` | logcat: `Exception occurred attempting to connect: Выполняется подключение (32110)` + стек `MqttService.connect(238)` / `MqttAndroidClient.doConnect(56)` |
+| 5 | Причина №4: `MqttService` держит `MqttConnection` по **стабильному `clientHandle`** (deviceId+URI) и переиспользует его, а наш `connect()` вызывал лишь `unregisterResources()` (отвязка сервиса) **вместо** `disconnect()` (удаление из карты сервиса) → залипший `MqttAsyncClient` оставался навсегда | код `MqttService.connect/getConnection/disconnect`, `MqttConnection.connect` |
+| 6 | **ДЕФЕКТ №2 (клиент)**: одновременные `connect()` из `ConfigUpdater.setupPushService()`, `PushNotificationWorker.mqttReconnect()` и воркера реконнекта → шторм (4–6 подключений за секунды) и `session taken over` | записи в БД 20:26:15…20:26:30 + broker log |
+| 7 | **Флуд WARN**: сообщение безусловное, без причины и без ограничения частоты; цикл `onFailure → ReconnectAfterFailureWorker(+900 с) → connect() → onFailure` самоподдерживающийся ⇒ ~**96 WARN/сутки** на устройство | записи в БД 21:00–21:15 и т.д. |
+| 8 | **ДЕФЕКТ №3 (сеть/инфраструктура)**: TCP-рукопожатие к порту **31000** на текущем канале ненадёжно — брокер завершал connect через десятки секунд–минуты, иногда до сервера не доходило **ни одного пакета** | `tcpdump tcp port 31000` на проде: **0 пакетов** за 75-с окно с попыткой; при этом `nc hmdm.qrity.kz 31000` с устройства → `rc=0`, а брокер логировал `New connection … as test3` через 16–300 с |
+| 9 | Сторож подключения (30 с) рубил попытку **раньше** завершения handshake ⇒ CONNACK/subscribe не происходили | logcat: `connection timeout after 30 s` ровно через 30 с после `Do Real connect!` |
+| 10 | Отдельный аспект: брокер видит `test3` в `ESTABLISHED`, а приложение считает себя «не подключённым» (`disconnect not connected`), хотя данные из backlog доходят | broker `netstat` + logcat; наблюдены `Got Push Message, type startRemoteControl/stopRemoteControl` **без** `connect success!` |
+| 11 | Paho-трассировка в серверный журнал **не** попадала (`traceCallback == null`) — сообщения в логе брокера не от Paho | `MqttAndroidClient.traceAction` |
+
+### Что исправлено (клиент, Android)
+
+| # | Файл | Правка |
+|---|---|---|
+| 1 | `util/MqttFailureLogPolicy` (**новый**, чистый) | Дедупликация WARN: WARN нужен, если связь **была и оборвалась**, это **первый** сбой, либо прошло ≥ 1 ч с прошлого WARN; повторы — не WARN (только logcat) |
+| 2 | `util/PushNotificationMqttWrapper` | `logMqttFailure(...)`: WARN/DEBUG + причина (`describeFailure`) + `(suppressed repeats: N)`; поля `mqttWasConnected`/`lastMqttFailureWarnAt`/`suppressedMqttFailures` |
+| 3 | там же | **`releaseClient()`** — полный сброс: `MqttAndroidClient.disconnect()` (**удаляет `MqttConnection` из `MqttService`**) + `unregisterResources()`. Именно `disconnect()` снимает «залипание» `32110` |
+| 4 | там же | **`synchronized connect()` + флаг `connectInProgress`** — параллельный/повторный `connect()` игнорируется (был шторм) |
+| 5 | там же | Ветка `isConnectInProgress(e)` в `onFailure`: `32110` — локальное состояние, а не сбой сети ⇒ `releaseClient()` и **быстрый** повтор (+15 с), а не WARN и +900 с |
+| 6 | там же | Сторож подключения **30 с → 180 с** (`MQTT_CONNECT_TIMEOUT_MS`): на мобильной сети handshake завершается позже 30 с |
+| 7 | `worker/PushNotificationWorker` | **Страховка доставки**: при `pushOptions = mqtt*` дополнительно выполняется штатный short-polling (`GET /rest/notifications/device/{number}`) — команды и `configUpdated` доезжают даже при мёртвом MQTT (сервер отдаёт только `PENDING` и помечает `SENT` ⇒ дублей нет). `doMqttWork`/`doPollingWork` → `boolean` |
+
+**Чего фикс НЕ делает (осознанно):** не меняет саму стратегию переподключения (цикл 15 мин — защита
+«не потерять устройство»), не трогает vendored Paho, не меняет keep-правила R8, не патчит прод.
+
+### Дополнение: «окно запрашиваем конфигурацию сервера» крутилось (найдено и исправлено)
+
+**Симптом владельца:** «при нажатии на обновить конфигурацию в клиенте крутится окно
+"запрашиваем конфигурацию сервера"; до правок по безопасности всё работало отлично».
+
+**Диагноз (logcat).** Конфигурация **реально обновлялась** (`Configuration updated` ≈ за 80 мс), но
+цепочка не доходила до `notifyThreads() → setActions() → onConfigUpdateComplete()`, поэтому экран не
+перестраивался и окно крутилось. В логе после `setupPushService() called` **не было**
+`checkFactoryReset() called`.
+
+**Причина.** `ConfigUpdater.setupPushService()` передавал `checkFactoryReset()` в
+`PushNotificationMqttWrapper.connect(...)` как **onSuccess/onFailure-колбэк**. Пока MQTT-подключение
+не завершалось (ни `onSuccess`, ни `onFailure`), продолжение обновления конфигурации не запускалось —
+**UI обновления конфигурации был жёстко связан с состоянием MQTT-канала**.
+
+**Исправление.** `connect(...)` вызывается «выстрелил-и-забыл» (`null, null`), а `checkFactoryReset()`
+вызывается **сразу** после него — цепочка больше не зависит от push-канала.
+
+**Проверка (RF8N90KMN9J).** После установки лог: `setupPushService() called` → `MQTT connect:` →
+**`checkFactoryReset() called`** → `updatePolicies(): proceed to updating files` →
+`loadAndInstallFiles(): Proceed to application update` → **`Showing content from setActions()`** →
+`Update flow completed` — всё за ≈1 с (раньше ждало колбэк MQTT).
+
+**Важно:** увеличение сторожа MQTT (30→180 с) **удлиняло** этот «зависший» экран (он ждал `onFailure`
+сторожа); после развязки длина сторожа на UI больше не влияет.
+
+**Проверена и отброшена гипотеза про `network_security_config`.** `cleartextTrafficPermitted="false"`
+применяется «best-effort» и **не** относится к raw-TCP (`java.net.Socket`), каким идёт Paho
+(`tcp://…:31000`) — то есть открытый HTTP-бан в NSC MQTT не блокирует (официальная док-я Android:
+флаг применяется стеками HTTP/WebView/DownloadManager и т. п.).
+
+---
+
+### ПРИЧИНА MQTT НАЙДЕНА (A/B-прогон) — отсутствовал `SCHEDULE_EXACT_ALARM`
+
+**A/B-эксперимент (2026-12-01):** собран APK с `targetSdk 30` (остальное без изменений).
+
+| Сборка | Поведение MQTT на `RF8N90KMN9J` |
+|---|---|
+| `targetSdk 30` | `Connecting` → **`subscribe({[test3]})`** → **`connect success!`** → очередь доставлена (`Got Push Message, type configUpdated` ×N) |
+| `targetSdk 36` (до фикса) | `Connecting` → `Do Real connect!` → **тишина** (ни `onSuccess`, ни `onFailure`); сторож → «MQTT connection failure» |
+
+⇒ Гипотеза владельца подтверждена: **MQTT сломали правки по безопасности/`targetSdk`**, а не сеть.
+
+**Первопричина.** `AlarmPingSender.start()` (вызывается Paho **внутри потока подключения**
+`ClientComms.connect()`) делает `AlarmManager.setExactAndAllowWhileIdle(...)`. При `targetSdk ≥ 31`
+нужно разрешение **`SCHEDULE_EXACT_ALARM`**, которого в манифесте **не было** → `SecurityException`.
+Исключение unchecked, а в Paho ловится только `catch (MqttException)` ⇒ поток подключения умирал
+молча: токен не завершался, `onSuccess`/`onFailure` не приходили — MQTT «зависал» навсегда,
+подписки не было.
+
+**Исправление (обе части обязательны):**
+1. `AndroidManifest.xml` — добавлено `<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>`.
+2. `org.eclipse.paho.android.service.AlarmPingSender` (наш форк, patch Qurity MDM) — вызов обёрнут в
+   `try/catch (SecurityException)` с деградацией до `setAndAllowWhileIdle` (на Android 13+ разрешение
+   может быть отозвано; падать нельзя — иначе снова «зависший» connect).
+
+**Проверка (`targetSdk 36` + фикс):** `Alarm schedule using setExactAndAllowWhileIdle` **без исключения**
+→ **`connect success!`** → **`subscribe({[test3]},[2],…)`**. Живой push-publish с прода не выполнить —
+ssh к `192.168.2.100` в момент проверки недоступен.
+
+**Побочно найдено и исправлено:** `connectInProgress` мог «залипнуть» до 180 с (старт в Direct Boot:
+resolve DNS не возвращается) и **блокировать** подключение после разблокировки — теперь попытка старше
+`MQTT_CONNECT_STALE_MS = 90 с` считается протухшей и сбрасывается; `describeFailure` логирует
+**корневую причину** (напр. `UnknownHostException`).
+
+### Что осталось
+
+- ~~«Порт 31000 теряет SYN»~~ — **снято**: A/B показал, что дело не в сети (с `targetSdk 30` тот же
+  канал поднимается и очередь доставляется). Наблюдение «0 пакетов к 31000» объясняется тем, что поток
+  подключения Paho умирал на `SecurityException` до сокетного этапа.
+- ~~«`test3` в `ESTABLISHED` без подписки»~~ — **объяснено тем же дефектом** (подписка не выполнялась,
+  т.к. токен подключения не завершался).
+- На владельца: опубликовать новую версию APK в панели (раскатка) и, при желании, повторить живой
+  push-publish с прода.
+
+### Проверки
+
+| Проверка | Результат |
+|---|---|
+| Android unit-тесты | **156/156** (в т.ч. `MqttFailureLogPolicyTest` — 7) |
+| `:app:assembleMasterRelease` (R8: minify + shrink + optimize) | **BUILD SUCCESSFUL** |
+| APK / установка | `app-master-release.apk` ≈ 4.28 МБ; `adb install -r` на `RF8N90KMN9J` — **Success**, Device Owner сохранён |
+| Прогон на устройстве | ✅ «залипание» `32110` убрано (в логе нет `32110`; повторы игнорируются: `MQTT connect already in progress, ignoring duplicate request`); ✅ **REST-фолбэк доставки работает**: backend логирует `GET /rest/notifications/device/test3` + `Push notifications (short polling) for device: test3` при старте приложения, устройство обработало полученное (`Got Push Message, type startRemoteControl/stopRemoteControl`) ⇒ команды/`configUpdated` доезжают **без MQTT**; ⚠️ полноценный `connect success → subscribe` по MQTT на **этой** сети не достигнут из-за п. 8 |
+| Прод (только чтение) | `qmdm-mosquitto` healthy, `0.0.0.0:31000->1883`, ACL `topic readwrite #` (топик = deviceId разрешён); прод-конфиги **не патчились** |
+| Артефакты диагностики | `C:\qmdm\temp\mqtt_live.txt`, `dev_live.txt`, `broker_live.txt`, `mqtt2.pcap`/`mqtt3.pcap` (прод, `/tmp`), SQL — `C:\qmdm\temp\mqtt_log.sql` |
+
+Файлы: `util/MqttFailureLogPolicy.java` (**новый**), `util/MqttFailureLogPolicyTest.java`
+(**новый**, 7), `util/PushNotificationMqttWrapper.java`, `worker/PushNotificationWorker.java`.
+
+---
+
+## 0.0.103. Compliance: «test3 соответствует» при разрешённом USB — ложный статус (2026-11-30)
+
+**Сообщение владельца:** «проверь на проде. соответствие. для test3 пишет соответствует, хотя у него включен usb накопитель».
+
+**Диагностика (прод, только чтение).** Политика конфигурации `test` требование **включает**:
+`compliance_enabled=t`, **`compliance_forbid_usb_storage=t`**, `require_gps=t`, `forbid_bluetooth=t`. При этом:
+- `device_detailed_info.usb_storage` (последний снимок) = `f` ⇒ статус `OK`;
+- клиент заполняет это поле из **legacy-настройки** `Settings.Global.usb_mass_storage_enabled`
+  (`DetailedInfoWorker.collectInfo`): на устройстве она `0` (проверено `adb shell settings get global
+  usb_mass_storage_enabled`), причём менялась от factory reset (18:43 → `t`, 20:03 → `f`), т.е. к наличию
+  накопителя отношения не имеет;
+- «Блокировка USB диска» в конфигурации **выключена** (`usb_storage=f`), и на устройстве нет
+  `DISALLOW_USB_FILE_TRANSFER` / `DISALLOW_MOUNT_PHYSICAL_MEDIA` (`dumpsys device_policy`).
+
+**Вывод:** соответствие считалось по показателю, который не означает ни «подключён накопитель», ни «USB
+заблокирован». Требование включено, USB на устройстве разрешён — а панель показывала «Соответствует».
+
+**Решение владельца — вариант A:** считать по факту блокировки (`compliance_forbid_usb_storage=true`
+требует `usb_storage=true`), правка только бэкенда (**без APK**).
+
+**Сделано:**
+- `ComplianceEvaluator.DeviceState`: поле `usbStorageMounted` → **`usbStorageBlocked`** («USB реально
+  запрещён на устройстве»); условие `forbidUsbStorage=true && !TRUE.equals(usbStorageBlocked)` →
+  `USB_STORAGE_ENABLED`;
+- `ComplianceService.buildState`: значение берётся из **применённой политики**
+  (`configurations.usb_storage == true` — «Блокировка USB диска»); legacy-флаг из detailed info больше
+  не используется для оценки (остаётся телеметрией в карточке устройства);
+- выключенная/неизвестная блокировка → требование считается невыполненным (нарушение);
+- панель: подпись кода `USB_STORAGE_ENABLED` → «USB-накопители не заблокированы»;
+- тесты `ComplianceEvaluatorTest` **20** (+2): «запрещён и НЕ заблокирован → нарушение», «запрещён и
+  заблокирован → OK», «требование не задано → не проверяется».
+
+**Влияние на прод (проверено запросом к БД):** compliance включён только у конфигурации `test`
+(3 устройства — `test2`, `test3`, `test4`), у всех `usb_storage=f` ⇒ **после выкатки все три станут
+`VIOLATION`** (`USB_STORAGE_ENABLED`). Чтобы стали соответствующими — включить в конфигурации
+«Блокировка USB диска».
+
+**Проверки:** backend **466/466** (было 465: +1 тест), фронтенд `typecheck:all` + `lint` — чисто.
+
+### Выкатка на прод `hmdm.qrity.kz` (2026-11-30) — backend выкачен, панель осталась прежней
+
+**Состав (9 файлов, скрипты — `temp/compliancedeploy/`):** compliance (`ComplianceEvaluator`, `ComplianceService`,
+`CompliancePolicyDto`, тест) **плюс** ранее подготовленный AppSec-бэкенд (`FileUploadController`,
+`ConfigurationService`, новый `util/SafeFileNamePolicy` + тест) и подпись кода в панели (`DevicesTable.tsx`).
+Дифф: **CHANGED 7 + ONLY_LOCAL 2, ONLY_PROD 0**.
+
+| Параметр | Значение |
+|---|---|
+| Бэкап | `/home/hmdm/compliancefix_backup_20261130_063955` |
+| Safety-теги | `qmdm-backend:pre_compliancefix_20261130_063955`, `qmdm-backend:pre_compliancebe_20261130_090515` |
+| Шаг 1 | исходники записаны, `MD5_ALL_OK (9 files)`, артефакты подтверждены (`usbStorageBlocked`=5/5, `SafeFileNamePolicy` на месте, старого имени нет) |
+| **Инцидент** | общая сборка (backend+frontend) ушла в длительную перегрузку 2-ядерного прода: панель периодически отдавала таймаут, **sshd перестал выдавать баннер** (`kex_exchange_identification: write: Connection refused`) — похоже на штрафы OpenSSH за частые попытки поверх нехватки ресурсов. Фронтенд-образ так и не собрался; контейнеры при этом **не пересоздавались** — прод не сломан |
+| Итог | **выкачен только backend** (`apply_backend_only.sh`): `bake ok` → образ `sha256:ac0607e3…`, контейнер `Recreated/Started`, **healthy ~50 с**, Flyway **38** (миграций нет), 0 ошибок старта, `panel=200`, `anon_api=401` |
+| Не выкачено | подпись `USB-накопители не заблокированы` в панели — образ фронтенда не пересобирался (косметика; на статусы не влияет) |
+| Откат | `sudo docker tag qmdm-backend:pre_compliancebe_20261130_090515 qmdm-backend:latest && sudo docker compose up -d --no-deps backend` |
+
+**Уроки процедуры (для будущих выкаток):**
+
+1. **`docker images --format '{{.CreatedSince}}'` показывает время СБОРКИ образа, а не применения тега.** По нему
+   нельзя судить, выкачен ли код: у `latest` и у safety-тега будет одна и та же дата. Проверять надо
+   **два факта**: собран ли образ заново и пересоздан ли контейнер — «перезапуск ≠ выкатка».
+2. Сборка на проде **насыщает 2-ядерный сервер**: sshd не отдаёт баннер, панель отвечает таймаутами.
+   Это перегрузка, а не инцидент, но **частые ssh-попытки усугубляют** (штрафы) → опрашивать редко
+   (≳ 2 мин), не бить в цикле, а лучше — один фоновый помощник.
+3. Большую сборку на проде делать **по частям** (сначала backend, потом frontend): дольше, но
+   предсказуемо и не блокирует панель на десятки минут.
+4. Логи сборки — только в свою папку; `sudo … > file` создаёт **root-овый** файл, который не читается
+   из-под `hmdm` → смотреть через `sudo tail`.
+
+**✅ Подтверждение фикса на проде (2026-11-30, 09:15):** часовой `ComplianceEvaluationJob`
+(`cron = "0 15 * * * *"`) отработал уже по новому коду —
+`Compliance re-evaluation: 3 devices evaluated, 1 statuses changed`, и в БД
+**`test3`: `OK` → `VIOLATION` (`USB_STORAGE_ENABLED`)**; `test4` — `USB_STORAGE_ENABLED,CERT_MISSING`;
+`test2` — `UNKNOWN` (у него конфигурация `Managed Launcher`, где compliance выключен).
+То есть требование «запрещать USB-накопители» теперь честно даёт нарушение, пока в конфигурации
+не включена «Блокировка USB диска» (`usb_storage = t`).
+
+---
+
+## 0.0.102. Харденинг по AppSec-аудиту (`scan/`): MobSF + Semgrep (2026-11-29)
+
+**Источник:** `scan/AppSec Scorecard.pdf` (MobSF v4.6.9 по APK `app-master-release.apk`, QMDM Agent 5.25:
+**39/100**, 3 High / 22 Medium / 1 Info / 2 Secure / 1 Hotspot) и `scan/semgrep-report.json`
+(semgrep 1.186.0 по каталогу `backend/`, 412 путей: **1 ERROR**). Разбор — `adr-009-appsec-hardening.md`.
+
+### Что было реальным и закрыто
+
+| # | Находка | Первопричина (по коду) | Исправление | Файлы |
+|---|---|---|---|---|
+| 1 | semgrep `tainted-file-path` (`FileUploadController.java:110`, CWE-23) | Имя файла = `UUID + originalFilename.substring(lastIndexOf("."))` → в имя попадали `/` и `..` → запись за пределы `uploads`; путь для парсинга ещё и «восстанавливался» из строки URL | Чистый `util/SafeFileNamePolicy` (`safeExtension` — только `\.[A-Za-z0-9]{1,10}`; `safeFileName`; `resolveWithin` — `normalize`+`startsWith`); `record StoredFile(response, path)`; `@PreAuthorize('device:write')` на `upload-apk-info` и `delete` | `util/SafeFileNamePolicy.java` (**новый**), `controller/FileUploadController.java` |
+| 2 | «Clear text traffic is Enabled» (High) | `android:usesCleartextTraffic="true"`, `network_security_config` отсутствовал | `usesCleartextTraffic="false"` + `networkSecurityConfig`; release-NSC `cleartextTrafficPermitted="false"` (+ `debug-overrides`), открытый HTTP оставлен **отдельным файлом варианта `debug`** | `app/src/main/res/xml/network_security_config.xml`, `app/src/debug/res/xml/network_security_config.xml`, `AndroidManifest.xml` |
+| 3 | «Vulnerable to Janus» (Medium) | Схемы подписи не задавались → фактически только v1 | `enableV1Signing`/`enableV2Signing`/`enableV3Signing true` | `app/build.gradle` |
+| 4 | «Broadcast Receiver is not Protected» (SIM/Shutdown) | `android:exported` не задан (неявный экспорт) | Явный `exported="true"` (иначе система не доставит событие) + проверка `intent.getAction()` в `onReceive` | `AndroidManifest.xml`, `receiver/SimChangedReceiver.java` |
+| 5 | Неиспользуемая `INJECT_EVENTS` | Объявлена, в коде не применяется (жесты — `dispatchGesture`) | Удалена из манифеста | `AndroidManifest.xml` |
+
+### Ложные срабатывания (доказательства)
+
+- «Hardcoded secrets» `enter_admin_password`/`wrong_password` — **наши строки UI**
+  (`values*/strings.xml:95`, 13 локалей); `library_zxingandroidembedded_author` — метаданные zxing;
+  `258EAFA5-E914-47DA-95CA-C5AB0DC85B11` — GUID рукопожатия WebSocket (RFC 6455);
+  `3071c871…`/`7d73d21f…`/`trNZd9Iv…` — в исходниках проекта **не найдены** (grep по `backend/`,
+  `frontend/`, `app/src`, `lib/src`, `assets`, `res`) ⇒ внутренности библиотек после R8.
+- «Insecure RNG» — у нас только `SecureRandom`; «raw SQL query» — наши запросы параметризованы
+  (`execSQL(SQL, new Object[]{…})`, `rawQuery(SQL, new String[]{…})`); «MD5/SHA-1 weak hash» —
+  обфусцированные библиотеки (Digest-Auth OkHttp, где MD5 предписан RFC 2617).
+
+### Открытые решения владельца (ADR-009 §3)
+
+`minSdk 16` (Android 4.1; конфликтует с `01 §2.1`), `targetSdk 30` → 34, **отдельный release-keystore**
+(текущий `QMDM_KEYSTORE_PATH` — vendor-ключ с сертификатом на MD5; смена ключа меняет отпечаток
+подписи и QR-`signatureChecksum`), MD5 → SHA-256 для контрольных сумм файлов.
+
+### Проверки
+
+| Проверка | Результат |
+|---|---|
+| Backend `test` | **465/465** (457 + `SafeFileNamePolicyTest` 8), 0 падений |
+| `updateApiSnapshot` | `BUILD SUCCESSFUL`; дифф `api-surface.txt` — **2 маршрута**: `DELETE /api/files/delete` и `POST /api/files/upload-apk-info`: `[public]` → `[hasAuthority('device:write')]` |
+| Android unit / lint / assemble | см. запись прогона ниже |
+| Подпись | `apksigner verify -v` → ожидается v1+v2+v3 |
+| Устройство | прогон на `RF8N90KMN9J` **обязателен** (release — только HTTPS) |
+
+### Решения владельца 2026-11-29 (minSdk / keystore / SHA-256 / targetSdk)
+
+| Решение | Что сделано |
+|---|---|
+| **minSdk 16 → 24** (Android 7.0) | `app/build.gradle`. Следствие: lint перешёл на runtime-модель разрешений → 8 новых `MissingPermission` закрыты точными `@SuppressLint` с обоснованием (Device Owner) в `DetailedInfoWorker` (×2), `ProUtils`, `Utils`. Правило `01 §2.1` обновлено |
+| **Новый release-keystore** | `C:\keystore\qmdm-release.jks` (RSA-4096, `SHA256withRSA`, срок до 2054, alias `qmdm-release`); `app/build.gradle` — блок `signingConfigs.release`; параметры в `local.properties` (не в git). Прежний ключ был **публично известен** (AOSP/platform testkey) — реальная уязвимость, а не формальность |
+| **MD5 → SHA-256** | Контрольные суммы файлов (backend `FileUploadController`, клиент `CryptoUtils`) и пароль киоск-конфигурации (`ConfigurationService`, `CryptoHelper`); **обратно совместимо** по длине (32 hex = MD5, 64 hex = SHA-256). Тесты: `CryptoUtilsTest`, `CryptoHelperTest` |
+| **targetSdk 30 → 36** | ✅ **Сделано** (`compileSdk` 36). AGP/Gradle повышать не потребовалось — `compileSdk 36` принимается и AGP 8.1.2 (проверено `--dry-run`), **версия R8 не менялась**. Найдены и закрыты **два реальных краша**: `PendingIntent` без `FLAG_IMMUTABLE` (`InstallUtils` — установка APK; vendored Paho `AlarmPingSender` — MQTT-пинг) и отсутствие `foregroundServiceType` (иначе `startForeground` падает на Android 14+). Также: +4 явных `android:exported`, `POST_NOTIFICATIONS` |
+
+**Важное следствие смены ключа:** APK с новой подписью **не устанавливается поверх** старого —
+устройство требует переразвёртывания (снять Device Owner и установить заново). Ожидаемо,
+зафиксировано в ADR-009 §6.1.
+
+**Прогон на устройстве `RF8N90KMN9J` (2026-11-29, Android 12 / API 31):** сняли DO (root) → factory reset →
+`adb install -g` нового APK → восстановили DO → `pm grant WRITE_SECURE_SETTINGS`. **Подтверждено:**
+на устройстве сборка **`minSdk 24 / targetSdk 36`** и **новый ключ** (APK выгружен с устройства:
+`CN=Qurity MDM`, `fc1f082e…`); DO сохраняется после ребута; **0 крашей** (`logcat -b crash` пуст);
+`LocationService`/`MqttService` — foreground при `targetSdkVersion:36` с видимыми уведомлениями;
+accessibility `capabilities=161` (скриншот + жесты); локации и логи уходят; `CA certificate already
+installed, skipping` (fix G9 работает). **Главный фикс подтверждён:** `MqttAlarmPingSender` регистрирует
+alarm-ресивер и планирует ping → `AlarmPingSender.start()` выполняется (до фикса здесь падало бы на
+Android 12 без `FLAG_IMMUTABLE`). **Не проверено на устройстве:** тихая установка APK (все версии
+совпадают — нужна публикация версии новее 5.25 в панели), команды из панели, MQTT-сессия
+(DNS в Direct Boot + гонка двойного `connect`; порт 31000 открыт, REST-поллинг работает — не наши правки).
+Разбор — `APPSEC-OWNER-ACTIONS.md` §3.
+
+**Правило:** `.clinerules/04-security-mdm.md` **§3c**; реестр — `03-api-contracts.md` §4.5 (защита пути загрузки).
+
+---
+
 ## 0.0.101. Трек геолокации: учёт разброса GPS + привязка к дорогам (self-hosted OSRM), 2026-11-28
 
 **Задача владельца:** «улучшить отображение треков. учесть разброс, привязать к дорогам».

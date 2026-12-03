@@ -348,7 +348,7 @@ Found 2 modernization opportunities across 2 guides
 **ожидаемый результат**. Остальные находки скана «погашены» правкой, а не подгонкой под
 статический анализатор.
 
-> **Дополнительно найдено (доступность) — устранено частично (8 из 19).** До правки ни одна
+> **Дополнительно найдено (доступность) — устранено частично (9 из 19).** До правки ни одна
 > из 8 модалок в `components/**` не имела `role="dialog"`/`aria-modal`, и в проекте было
 > **ноль** обработчиков `Escape` при **21** самописном оверлее `fixed inset-0`.
 >
@@ -359,15 +359,15 @@ Found 2 modernization opportunities across 2 guides
 > | Где | Что это | Статус |
 > |---|---|---|
 > | `components/**` (8 шт.) | модалки | ✅ **мигрированы** на `<dialog>` |
-> | `pages/Applications.tsx` (3), `pages/PushMessages.tsx`, `pages/DeviceLogs.tsx`, `pages/ConfigurationForm.tsx`, `pages/DeviceDetail.tsx`, `pages/admin/Groups.tsx` (2), `pages/Geofences.tsx`, `components/DevicesTable.tsx:454` | **инлайн-модалки в страницах** (11 шт.) | ⏳ **остаются самописными** — техдолг |
+> | `pages/Applications.tsx` (3), `pages/PushMessages.tsx`, `pages/DeviceLogs.tsx`, `pages/DeviceDetail.tsx`, `pages/admin/Groups.tsx` (2), `pages/Geofences.tsx`, `components/DevicesTable.tsx:454` | **инлайн-модалки в страницах** (10 шт.) | ⏳ **остаются самописными** — техдолг |
 > | `components/DevicesTable.tsx:370` | перехватчик закрытия меню (не диалог) | — корректно не трогать |
 > | `layouts/MainLayout.tsx:81` | фон мобильного сайдбара (не диалог) | — корректно не трогать |
 >
-> Из 11 оставшихся инлайн-модалок светлый откат есть у 4 (`Applications.tsx` ×3,
+> Из 10 оставшихся инлайн-модалок светлый откат есть у 4 (`Applications.tsx` ×3,
 > `DeviceLogs.tsx`) — при их миграции его нужно воспроизвести через `closedby="any"` +
 > fallback, иначе возможность потеряется (см. §6a).
 >
-> Мигрированные 8 — эталон для остальных: семантику, `Esc`, inert-фон, удержание и возврат
+> Мигрированные 9 — эталон для остальных: семантику, `Esc`, inert-фон, удержание и возврат
 > фокуса предоставляет браузер (и поэтому `role`/`aria-modal`/focus-trap добавлять нельзя).
 
 > **Дополнительно (совместимость рантайма) — проверено 2026-11-17.** Находка `js`

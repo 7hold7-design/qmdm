@@ -290,6 +290,53 @@
 
 ---
 
+## 3c. AppSec-аудит (MobSF + Semgrep) — результаты и принятые риски (2026-11-29)
+
+> **Источник:** отчёты в `scan/` — `AppSec Scorecard.pdf` (MobSF v4.6.9 по APK 5.25: 39/100,
+> 3 High / 22 Medium) и `semgrep-report.json` (SAST по каталогу `backend/`: 1 ERROR).
+> Полный разбор решений «что закрыто / что принято / что ложное» — `memory-bank/adr-009-appsec-hardening.md`.
+
+**Закрыто (правила, которые нужно соблюдать и впредь):**
+
+1. **Имя загружаемого файла не выводится из ввода клиента.** `util/SafeFileNamePolicy`
+   (UUID + расширение `\.[A-Za-z0-9]{1,10}`) + проверка принадлежности каталогу
+   (`resolveWithin`: `normalize()` + `startsWith`). «Взять всё после последней точки»
+   пропускает `../` — это CWE-23 (находка semgrep `tainted-file-path`,
+   `FileUploadController`).
+2. **Release-клиент — только TLS.** `res/xml/network_security_config.xml` с
+   `base-config cleartextTrafficPermitted="false"`; открытый HTTP разрешён **только** в
+   варианте `debug` (`src/debug/res/xml/network_security_config.xml`). Новые адреса боевого
+   контура — только `https`; MQTT-канал этим флагом не регулируется (отдельный TCP).
+3. **Подпись APK — v2+v3** (`enableV2Signing`/`enableV3Signing` в `app/build.gradle`; `enableV1Signing`
+   оставлен `true`, но **AGP пропускает v1 при `minSdk ≥ 24`** — она нужна только Android 5.0-6.0).
+   Именно отсутствие v2 делало APK уязвимым к Janus (CVE-2017-13156). После сборки —
+   `apksigner verify -v --print-certs`.
+4. **`INJECT_EVENTS` не объявлять** (удалено 2026-11-29): жесты — только `dispatchGesture`
+   (§2.14 `01-android-client.md`).
+5. **Ресиверы, вынужденно `exported="true"`** (иначе система не доставит событие: отправитель —
+   другой UID) обязаны проверять `intent.getAction()` — эталон `SimChangedReceiver.onReceive`.
+
+**Закрыто 2026-11-29 решением владельца:** `minSdk` **16 → 24** (Android 7.0); `targetSdk` **30 → 36**
+(`compileSdk` 34 → 36) — с обязательными спутниками: **явный `android:exported`** у всех компонентов
+с intent-filter, **`FLAG_IMMUTABLE`/`FLAG_MUTABLE`** в каждом `PendingIntent`, **`foregroundServiceType`
++ типизированное `FOREGROUND_SERVICE_*`-разрешение** для каждого foreground-сервиса,
+**`POST_NOTIFICATIONS`**; **MD5 → SHA-256** для контрольных сумм файлов и пароля киоск-конфигурации
+(обратно совместимо — клиент выбирает алгоритм по длине значения: 32 hex = MD5, 64 hex = SHA-256);
+**новый release-keystore** (RSA-4096, `SHA256withRSA`) вместо публично известного platform testkey.
+
+**Принятые риски (не «чинить», зафиксированы в ADR-009 §3):** `MainActivity.singleInstance`,
+экспортированный HOME-алиас, provisioning-точки и `AdminReceiver` (`BIND_DEVICE_ADMIN` —
+protection level *signature*), `PluginApiService` (защита — `PluginApiAccessPolicy`,
+техдолг №30/№33), внешнее хранилище (функция киоска), **пароль киоска по умолчанию
+`12345678`** (слабый — решение владельца).
+
+**Ложные срабатывания (не разбирать повторно):** `enter_admin_password`/`wrong_password` —
+наши строки UI; `258EAFA5-E914-47DA-95CA-C5AB0DC85B11` — GUID рукопожатия WebSocket (RFC 6455);
+«insecure RNG» / «raw SQL query» / «MD5|SHA-1 weak hash» в обфусцированных классах —
+библиотеки либо наши параметризованные запросы.
+
+---
+
 ## 4. Секреты в коде и конфигурации
 
 1. **НИКОГДА не коммитить** секреты: только переменные окружения / secrets-manager.
@@ -373,6 +420,22 @@
       обязателен, `disableScreenshots=true` → отказ, есть TTL/heartbeat/watchdog, аудит
       старт/стоп и инъекций, **текст ввода не логируется** (§3.1).
 - [ ] Проверки целостности (checksum/SHA-256) не ослаблены.
+- [ ] **Путь загружаемого файла не строится из ввода клиента** (`SafeFileNamePolicy`): расширение
+      только `\.[A-Za-z0-9]{1,10}`, итоговый путь проверяется на принадлежность каталогу
+      (`resolveWithin`). Не возвращать «взять всё после последней точки» (§3c).
+- [ ] В клиенте **нет открытого HTTP на боевом контуре**: `network_security_config.xml` с
+      `cleartextTrafficPermitted="false"`, открытый трафик — только в варианте `debug` (§3c).
+- [ ] Подпись APK — **v2+v3** (`enableV2Signing`/`V3`; при `minSdk ≥ 24` AGP v1 не добавляет);
+      при смене keystore — проверить `apksigner verify -v --print-certs` (§3c).
+- [ ] Ресиверы, вынужденно `exported="true"` (системные широковещательные события), проверяют
+      `intent.getAction()`; `INJECT_EVENTS` не объявляется (§3c).
+- [ ] Лицензия (офлайн-модель, `adr-011-licensing.md`): приватный ключ вендора **не** попадает
+      в продукт/образ (только офлайн-инструмент `tools/license-issuer`); публичный ключ —
+      `QMDM_LICENSE_PUBLIC_KEY` (**не секрет**); файл лицензии — на volume. Режим `hard`:
+      при недействительной/истёкшей лицензии панель read-only (кроме отчётов и `/api/license`),
+      единственная команда устройству — factory reset; при превышении лимита блокируется только
+      создание **новых** абонентов. В аудите `LICENSE` секретов нет.
+
 - [ ] Политики безопасности (G9): через панель передаются **только публичные CA** (содержимое
       с `PRIVATE KEY` → 400) и **флаги** VPN (профиль/ключи VPN в панель не попадают);
       хеш сертификата считается от **нормализованной PEM-строки**; загрузка/удаление CA —

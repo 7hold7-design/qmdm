@@ -210,6 +210,7 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | R14 | POST | `/rest/artifacts/upload/{token}` | **сырое бинарное тело** | пустое тело | **2026-11-16 (B3)**; приём содержимого по одноразовому токену. **Исключён из HMAC-проверки** (`signature-exempt-paths`): тело бинарное, а подпись строится по телу как UTF-8-строке. Авторизация — токен (одноразовый, TTL 5 мин, привязка к устройству). `401` при неизвестном/истёкшем токене; `400` при превышении размера или несовпадении SHA-256 |
 | R15 | PUT | `/rest/plugins/devicefiles/list/{number}` | `FileListingRequest` | `{"recorded":<int>}` | **2026-11-16 (B3)**; снимок каталога (ответ на `LIST_FILES`). `403` для неизвестного устройства; `400` при превышении числа записей |
 | R16 | POST | `/rest/plugins/devicefiles/artifact/{number}/status` | `ArtifactStatusRequest` | пустое тело | **2026-11-16 (B3)**; отчёт устройства о судьбе артефакта (`READY`/`FAILED`). `403`, если артефакт принадлежит другому устройству |
+| R22 | PUT | `/rest/plugins/deviceapps/list/{number}` | `AppInventoryRequest` | `{"recorded":<int>}` | **2026-12-02 (V41)**; снимок установленных приложений (ответ на `SCAN_APPS`), таблица `device_apps`. `403` для неизвестного устройства; `400` при превышении числа записей |
 
 > **Важно (R3–R12):** контроллеры возвращают `ResponseEntity.ok().build()` — тело **пустое**,
 > обработка ошибок выполняет `GlobalExceptionHandler`. Заголовки `X-Request-Signature`/
@@ -250,8 +251,19 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | Обновления | `systemUpdateType`, `systemUpdateFrom`, `systemUpdateTo`, `scheduleAppUpdate`, `appUpdateFrom`, `appUpdateTo`, `downloadUpdates`, `requestUpdates` |
 | Киоск | `kioskMode`, `mainApp`, `kioskHome`, `kioskRecents`, `kioskNotifications`, `kioskSystemInfo`, `kioskKeyguard`, `kioskLockButtons`, `kioskScreenOn`, `kioskExit`, `runDefaultLauncher`, `restrictions` |
 | Действия/сброс | `factoryReset`, `reboot`, `lock`, `lockMessage`, `passwordReset` |
-| Прочее | `pushOptions`, `keepaliveTime`, `newServerUrl`, `custom1`–`custom3` |
-| Коллекции | `applications: List<Application>`, `applicationSettings: List<ApplicationSetting>`, `files: List<RemoteFile>`, `actions: List<Action>` |
+| Прочее | `pushOptions`, `keepaliveTime`, `newServerUrl`, `custom1`–`custom3`, **`apnOverrideEnabled`**, **`blockUnlistedApps`** |
+| Коллекции | `applications: List<Application>`, `applicationSettings: List<ApplicationSetting>`, `files: List<RemoteFile>`, `actions: List<Action>`, **`apnSettings: List<ApnSettings>`** |
+
+> **Мобильная сеть (APN, миграция V39).** `apnOverrideEnabled` включает применение точек
+> доступа из `apnSettings` как **override APN** (`DevicePolicyManager.addOverrideApn`,
+> Device Owner, **API 28+**); клиент игнорирует флаг на более старых устройствах.
+> **`ApnSettings`** (контур устройства) = `entryName`, `apn`, `mcc`, `mnc`, `authType`
+> (0 NONE, 1 PAP, 2 CHAP, 3 PAP_OR_CHAP), `user`, `password`, `proxyHost`, `proxyPort`,
+> `mmsc`, `mmsProxyHost`, `mmsProxyPort`, `apnTypes` (битовая маска `TYPE_*`, 1 = default),
+> `protocol`/`roamingProtocol` (0 IP, 1 IPV6, 2 IPV4V6), `networkTypeBitmask`
+> (`null` = без ограничения), `carrierEnabled`, `mtuV4`/`mtuV6` (только API 33+ (Android 13)),
+> `lastUpdate`. **`password` — учётные данные:** передаётся по подписанному каналу,
+> в логи не попадает ни на сервере, ни на устройстве.
 
 Константы `ServerConfig` (не сериализуются): `TITLE_*` (`none`/`deviceId`/`description`/`custom1..3`/
 `imei`/`serialNumber`/`externalIp`), `DEFAULT_ICON_SIZE = 100`, `SYSTEM_UPDATE_*`
@@ -280,6 +292,7 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | `UNINSTALL_APP` | `uninstallApp` | `{"pkg":"<package>"}` (JSON-строка) |
 | `ENABLE_KIOSK_MODE` | `enableKiosk` | `null` (**2026-11-27**) — клиент входит в COSU-режим; конфигурация не меняется |
 | `DISABLE_KIOSK_MODE` | `disableKiosk` | `null` (**2026-11-27**) — клиент выходит из lock task |
+| `SCAN_APPS` | `scanApps` | `null` (**2026-12-02, V41**) — устройство высылает снимок инвентаря приложений на `PUT /rest/plugins/deviceapps/list/{number}`; артефакт не создаётся |
 | прочие | **push не создаётся** (`log.warn("No HMDM push mapping for …")`) | — |
 
 Константы типов `PushMessage` (полный список; часть — для совместимости с HMDM-клиентами):
@@ -515,7 +528,7 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 
 `INSTALL_APP`, `UNINSTALL_APP`, `UPDATE_APP`, `LOCK_DEVICE`, `UNLOCK_DEVICE`, `WIPE_DEVICE`,
 `REBOOT`, `RESET_PASSWORD`, `UPDATE_CONFIGURATION`, `GET_DEVICE_INFO`, `CLEAR_APP_DATA`,
-`ENABLE_KIOSK_MODE`, `DISABLE_KIOSK_MODE`, **`REQUEST_SCREENSHOT`**, **`LIST_FILES`**, **`PULL_FILE`**.
+`ENABLE_KIOSK_MODE`, `DISABLE_KIOSK_MODE`, **`REQUEST_SCREENSHOT`**, **`LIST_FILES`**, **`PULL_FILE`**, **`SCAN_APPS`**.
 
 **Команды удалённой поддержки (B3.2)** — не меняют устройство, а «возвращают информацию».
 Ответ приходит **не push-ом**, а артефактом (см. §3 R13–R16 / §4.8a), поэтому в
@@ -601,6 +614,7 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | `files` | `ConfigurationFileRequest` (`devicePath`, `filePath`, `externalUrl`, `remove`, `checksum`, `lastUpdate`) | `ConfigurationFileResponse` (то же + `id`) |
 | `actions` | `ConfigurationActionRequest` (`action`, `categories`, `packageId`, `activity`, `schemes`, `hosts`, `mimeTypes`) | `ConfigurationActionResponse` (то же + `id`) |
 | `loggingRules` | `LoggingRuleRequest` (`id`, `name`, `active`, `logLevel`, `filter`, `packageId`) | `LoggingRuleResponse` (те же поля) |
+| `apnSettings` (**V39**) | `ConfigurationApnRequest` (`entryName`, `apn`, `mcc`, `mnc`, `authType`, `user`, `password`, `proxyHost`, `proxyPort`, `mmsc`, `mmsProxyHost`, `mmsProxyPort`, `apnTypes`, `protocol`, `roamingProtocol`, `networkTypeBitmask`, `carrierEnabled`, `mtuV4`, `mtuV6`, `lastUpdate`) | `ConfigurationApnResponse` (то же + `id`) |
 
 Полный список «плоских» полей (общий для Request/Response): `name`, `description`,
 `backgroundColor`, `textColor`, `backgroundImageUrl`, `lockScreenImageUrl`, `wallpaperChangeMode`,
@@ -615,10 +629,28 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 `runDefaultLauncher`, `newServerUrl`, `lockSafeSettings`, `permissive`, `kioskExit`,
 `disableScreenshots`, `autostartForeground`, `showWifi`, `appName`, `vendor`, `useDefaultDesign`,
 `wifiSsid`, `wifiPassword`, `wifiSecurity`, `detailedInfoEnabled`, `detailedInfoIntervalMins`,
-`detailedInfoRetentionDays`.
+`detailedInfoRetentionDays`, **`apnOverrideEnabled`**, **`blockUnlistedApps`**.
 
-> В `ConfigurationRequest` реально расставлена Bean-валидация только на `mainApp`
-> (`@Size(max=255)` + `@Pattern`); остальные поля валидирует сервис.
+> **Запрет запуска приложений вне списка (V40, миграция `V40__configuration_block_unlisted_apps.sql`).**
+> `blockUnlistedApps` (по умолчанию `false`) включает на устройстве «монитор foreground-приложения»:
+> приложение, которого нет в `applications`, возвращает пользователя на лаунчер (вне режима киоска).
+> Критичные пакеты (лаунчер, SystemUI, GSF, клавиатура, HOME, установщик/контроллер разрешений) не
+> блокируются; механизм **реактивный** (ОС не даёт «allowlist запуска» вне lock task). Контракт
+> аддитивный: поле DTO, `api-surface.txt` **не меняется** (форма маршрутов не затрагивается).
+
+> **Настройка APN (V39, миграция `V39__configuration_apn_settings.sql`).** Список точек
+> доступа хранится в дочерней таблице `configuration_apns` и сохраняется **полной заменой**
+> (как `files`/`actions`); элементы валидируются Bean Validation (`@Valid` +
+> `@Size(max = 20)` на списке) и дополнительно нормализуются в `ConfigurationService`
+> (диапазоны MCC/MNC, маски, порты, дедупликация по `entryName`). **`apnOverrideEnabled` —
+> опасная политика:** неверная точка доступа может оборвать мобильную связь, поэтому тумблер
+> выключен по умолчанию, а панель показывает предупреждение. Применение на устройстве —
+> Device Owner, API 28+ (`ApnPolicyManager`, идемпотентно по подписи записи). **Пароль APN**
+> — учётные данные: в логи не попадает (`04-security-mdm.md` §1.2).
+
+> В `ConfigurationRequest` реально расставлена Bean-валидация на `mainApp`
+> (`@Size(max=255)` + `@Pattern`) и на элементах `apnSettings` (`@Valid` + ограничения полей,
+> V39); остальные поля валидирует сервис.
 
 **`mainApp` — основное приложение киоска** (колонка `configurations.main_app`):
 
@@ -629,6 +661,26 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | `ConfigurationService.sanitizeMainApp()` | trim → пустое в `null` → обрезка до 255 → проверка regex; при несоответствии — `null` + `log.warn` (без значения) |
 | `dto/hmdm/ServerConfig.mainApp` | значение уходит устройству (`DeviceService`) |
 | Клиент (`kz.qurity.mdm.launcher`) | при `kioskMode=true` и пустом `mainApp` **режим киоска не запускается** (лог «Kiosk mode disabled: please setup the main app!»). `kz.qurity.mdm.launcher` = киоск на самом лаунчере |
+
+> **Ограничения устройства (`restrictions`, каталог).** Поле `restrictions` — CSV строковых
+> имён `UserManager.DISALLOW_*` (напр. `no_config_wifi,no_install_apps`), применяется клиентом
+> через `DevicePolicyManager.addUserRestriction`. Правила (2026-12-01):
+> - **Канонизация и защита формата** выполняются на сервере
+>   (`service/restriction/RestrictionCatalog`): обрезка, дедупликация, приведение известных
+>   значений к каноническому виду; **невалидный формат ключа отбрасывается** (`log.warn` без
+>   значения), а корректные значения вне каталога **сохраняются** (forward-compat для режима
+>   «Дополнительно» в панели). Пустой результат → `null`.
+> - **Каталог курирован под киоск/безопасность** (~27 значений; группы «Сеть», «Приложения»,
+>   «Учётные записи», «Устройство и сброс», «Приватность»). Значения с признаком
+>   `managedBySetting` уже управляются отдельными полями (`usbStorage`, яркость, таймаут,
+>   громкость, экран блокировки). Панель
+>   (`components/configuration/RestrictionSelector.tsx`) собирает CSV из каталога; **источник
+>   истины — сервер** (клиентский список в `RestrictionSelector` зеркалит `RestrictionCatalog`).
+> - **Клиент применяет diff** (`util/RestrictionPolicy`): снимаются только ограничения, которых
+>   больше нет в конфигурации; `no_install_apps`/`no_uninstall_apps` снимаются на время установки
+>   приложений и возвращаются после. Раньше снимался **весь** набор и вешался заново — между
+>   снятием и повторным применением защита была отключена.
+> - **Миграции нет:** `configurations.restrictions` — та же колонка (CSV-строка).
 
 **Ошибки валидации панели:** `MethodArgumentNotValidException` → `400` c телом
 `{"message":"<поле: сообщение; …>","status":"error"}` (обработчик `exception/GlobalExceptionHandler`),
@@ -820,8 +872,22 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 |---|---|---|---|---|
 | POST | `/api/files/upload` | multipart `file` | `FileUploadResponse` (`url`, `checksum`) | POST + `device:write` |
 | POST | `/api/files/upload-apk` | multipart `file` | `FileUploadResponse` | POST + `device:write` |
-| POST | `/api/files/upload-apk-info` | multipart `file` | `{url, checksum, fileSize, signatureChecksum?, packageName?, name?, version?, versionCode?}` | **без `@PreAuthorize`** (закрыт `SecurityConfig` для `/api/files/**` POST) |
-| DELETE | `/api/files/delete` | `DeleteFileRequest` (`url`) | `200` (пусто) | **без `@PreAuthorize`** (закрыт `SecurityConfig` DELETE) |
+| POST | `/api/files/upload-apk-info` | multipart `file` | `{url, checksum, fileSize, signatureChecksum?, packageName?, name?, version?, versionCode?}` | POST + `device:write` (**`@PreAuthorize` добавлен 2026-11-29**) |
+| DELETE | `/api/files/delete` | `DeleteFileRequest` (`url`) | `200` (пусто) | DELETE + `device:write` (**`@PreAuthorize` добавлен 2026-11-29**) |
+
+> **Checksum файлов — SHA-256 (2026-11-29).** `FileUploadResponse.checksum` и
+> `ConfigurationFileRequest.checksum` содержат **SHA-256** (64 hex, нижний регистр); ранее — MD5
+> (32 hex). Клиент (`CryptoUtils.matchesChecksum`) принимает **оба** формата, выбирая алгоритм по
+> длине значения, поэтому старые конфигурации миграции не требуют. Пароль конфигурации
+> (`configurations.password`) — тоже SHA-256 (верхний регистр); MD5-значения принимаются
+> (`CryptoHelper.matchesPasswordHash`, `ConfigurationService`).
+
+> **Защита пути загрузки (2026-11-29).** Имя файла на диске **не выводится** из
+> `getOriginalFilename()`: используется `util/SafeFileNamePolicy` (UUID + расширение,
+> прошедшее проверку `\.[A-Za-z0-9]{1,10}`), а итоговый путь сверяется на принадлежность
+> каталогу загрузки (`normalize()` + `startsWith`). До этого расширение бралось «как всё
+> после последней точки», и через `../` можно было записать файл за пределы `uploads`
+> (CWE-23, находка semgrep `tainted-file-path`). Разбор — `memory-bank/adr-009-appsec-hardening.md`.
 
 > **Аудит (с 2026-11-16):** все три POST (включая `upload-apk-info`) пишут `UPLOAD`/`FILE`,
 > `delete` — `DELETE`/`FILE`. В `entityId` — **имя файла** (≤ 160 симв., колонка `entity_id`
@@ -846,6 +912,18 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | GET | `/api/stats/dashboard` | `DashboardStatsDTO` | `stats:read` + `/api/stats/**` → любой из 3 ролей |
 | GET | `/api/stats/whoami` | `{name, authorities: string[], authenticated}` | только аутентификация |
 | GET | `/api/stats/timeseries` | `TimeseriesResponseDto` | `stats:read` + `/api/stats/**` → любой из 3 ролей |
+| GET | `/api/stats/mqtt` | `MqttStatusDto` | `stats:read` + `/api/stats/**` → любой из 3 ролей |
+
+> **Состояние MQTT-канала публикации (F2, добавлено 2026-12-03).** `MqttStatusDto`: `healthy`
+> (Boolean — последняя публикация/проба удалась), `lastSuccessAt`/`lastFailureAt`
+> (`OffsetDateTime`, nullable), `lastError` (String, ≤200 симв. — **корень** причины, напр.
+> `MqttException: Connection Refused: not authorised`), `consecutiveFailures` (int).
+> **Секретов нет.** Зачем: без MQTT сервер не может опубликовать ни одного push — команды
+> доставляются только 15-минутным опросом устройства, а удалённое управление не стартует
+> (см. §4.10). Прод-инцидент 2026-12-03: 186 отказов за 2 ч (брокер отвечал `not authorised`),
+> а панель молчала. Проба канала — раз в `qmdm.mqtt.health-interval-ms` (60 с) в служебный
+> топик `qmdm/healthcheck/backend`. Панель показывает баннер `MqttStatusBanner` на главной и в
+> карточке устройства.
 
 `DashboardStatsDTO`: `totalDevices`, `activeDevices`, `pendingDevices`, `suspendedDevices`,
 `retiredDevices`, `recentCommands`, `failedCommands` (**все — `long`**).
@@ -1210,6 +1288,49 @@ OSM-дефолт; битое значение зума в БД → дефолт 
 
 ---
 
+### 4.8c. Инвентарь приложений устройства (V41) — `DeviceAppController` (`/api/devices/{deviceId}/apps`)
+
+**Новое 2026-12-02.** Чтобы добавить системное приложение в конфигурацию, администратору нужно сперва
+увидеть, что установлено на устройстве: клиент присылал только приложения из конфигурации, поэтому
+«просканировать телефон» было нельзя. Канал повторяет B3 (`LIST_FILES` → снимок), но **без артефактов**.
+
+| # | Метод | Путь | Запрос | Ответ | Доступ |
+|---|---|---|---|---|---|
+| AP1 | GET | `/api/devices/{deviceId}/apps` | — | `List<DeviceAppInventoryDto>` | `device:read` |
+| AP2 | POST | `/api/devices/{deviceId}/apps/scan` | — | `202` (создаётся команда `SCAN_APPS`) | `device:write` + аудит `SEND_COMMAND` |
+| AP3 | POST | `/api/devices/{deviceId}/apps/import` | `ImportAppsRequest` | `ImportAppsResult` | `device:write` + аудит (`CREATE`/`APPLICATION`, `UPDATE`/`CONFIGURATION`) |
+
+Контур устройств (HMAC обязателен): см. §3, **R22** — `PUT /rest/plugins/deviceapps/list/{number}`.
+
+**`DeviceAppInventoryDto`**: `id`, `deviceId`, `entries: List<AppEntryDto>`, `truncated` (Boolean — UI
+обязан показать), `createdAt`.
+**`AppEntryDto`** (один DTO на оба направления, как `FileEntryDto`): `pkg`, `name`, `version`,
+`system` (Boolean), `enabled` (Boolean).
+**`ImportAppsRequest`**: `configurationId` (`@NotBlank`), `packages: List<AppEntryDto>` (`@Size(max=500)`).
+**`ImportAppsResult`**: `configurationId`, `configurationName`, `created`, `attached`, `skipped`,
+`errors: List<String>`.
+
+**Как работает импорт.** Для каждого пакета запись каталога `Application` находится или создаётся
+(`systemApp=true`, `apkUrl=null` — системные приложения уже установлены на устройстве), затем
+привязывается к конфигурации (`ConfigurationApplication`, `remove=false`, `showIcon=true`).
+Идемпотентно: повторный импорт ничего не дублирует (попадает в `skipped`). **Импорт ничего не
+устанавливает и не удаляет** на устройстве — он лишь разрешает/показывает приложение в конфигурации
+(и снимает запрет `blockUnlistedApps`).
+
+**Безопасность/валидация.** Данные устройства недоверенные: `pkg` обязан соответствовать шаблону
+(`^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$`), строки очищаются от управляющих символов и
+обрезаются (255/128), число записей ограничено (`MAX_ENTRIES = 2000`; превышение → **400** без «тихого
+обрезания»), записи без корректного пакета отбрасываются. Незарегистрированное устройство → **403**.
+Ретеншен снимков — `qmdm.deviceapps.retention-days` (по умолчанию **1** день, `0` — не удалять),
+чистка в `ArtifactRetentionJob`. SSE: сохранение снимка публикует `device.updated` (панель не поллит).
+
+**Клиент (**`qurity-mdm-android`**):** `util/InstalledAppsScanner` (`getInstalledPackages`,
+`QUERY_ALL_PACKAGES` уже объявлено в манифесте), push `scanApps` → `PushNotificationProcessor.scanApps`
+→ `PUT …/deviceapps/list/{number}` (primary → secondary). Панель:
+`components/apps/InstalledAppsPanel.tsx`, `api/deviceApps.ts`.
+
+---
+
 ### 4.9. Геозоны и оповещения — `GeofenceController` / `AlertController` (B2)
 
 **Новое 2026-11-16** (Спринт B, B2). Geo-fencing: сервер сравнивает координаты устройств
@@ -1516,7 +1637,17 @@ getter-свойств** (геттер без поля/сеттера). Hibernate
 **Guard'ы (контрактные коды, покрыты тестами):** `apiLevel < 30` → **409**;
 `disableScreenshots = true` → **403**; роль **VIEWER** → **403**; уже есть живая сессия
 на устройстве → **409**; устройство не найдено → **404**; чужая/закрытая сессия при
-`claim`/`close` → **404** (токен не «оживляется»).
+`claim`/`close` → **404** (токен не «оживляется»); **MQTT недоступен → 503** (см. ниже).
+
+> **F1 (2026-12-03): без MQTT сессия не создаётся — `503` с причиной.** Живой экран нельзя
+> доставить 15-минутным опросом: TTL сессии (по умолчанию 600 с) истекает раньше, чем
+> устройство опросит сервер (900 с), а watchdog закрывает «мёртвую» `PENDING`-сессию (и она
+> же блокировала бы повторный запуск ответом `409`). Поэтому `startSession` проверяет
+> состояние канала **до** создания сессии и подтверждает `Delivery.PUBLISHED` **после**
+> публикации: иначе — `503 SERVICE_UNAVAILABLE` с текстом причины
+> (`MqttStatusDto.lastError`). Транзакция откатывается, «мёртвых» сессий не остаётся.
+> Текст сообщения содержит причину для администратора — это не утечка: брокер отвечает
+> `not authorised`/`Connection refused`, секретов в тексте нет.
 
 > **Порядок правил в `SecurityConfig` — часть контракта.** Правила сессий стоят **выше**
 > общих `/api/devices/**`: Spring Security применяет **первое совпавшее** правило, поэтому
@@ -1653,6 +1784,55 @@ APK **4.46 MB**, **lint — 0 ошибок** (закрыл 6 дефектов д
 клиентские DTO `CaCertificate`/`DeviceSecurityReport` в `launcher/json/**` (keep-правило R8),
 `ServerService.reportDeviceSecurity`, вызов из `ConfigUpdater.updatePolicies()` (primary → secondary).
 Каждый вызов под API-guard (`installCaCert` ≥ 21, `setAlwaysOnVpnPackage` ≥ 24) при `minSdk 16`.
+
+---
+
+### 4.12. Лицензирование (офлайн-модель) — `LicenseController` (`/api/license`)
+
+**Новое (2026-12-02).** Ограничение использования продукта по **числу абонентов** (управляемых
+устройств) и **сроку**. Модель — **офлайн**: лицензия это подписанный Ed25519-файл, проверяемый
+локально встроенным публичным ключом; запросов к серверу вендора нет. Разбор решений —
+`memory-bank/adr-011-licensing.md`.
+
+| # | Метод | Путь | Запрос | Ответ | Доступ |
+|---|---|---|---|---|---|
+| LIC1 | GET | `/api/license` | — | `LicenseStatusDto` | `device:read` (все роли) |
+| LIC2 | POST | `/api/license/reload` | — | `LicenseStatusDto` | **только `ROLE_ADMIN`** + аудит `UPDATE`/`LICENSE` |
+
+**`LicenseStatusDto`** (`dto/license/`): `configured` (Boolean), `state`
+(`VALID|EXPIRING|GRACE|EXPIRED|NOT_STARTED|NO_LICENSE|INVALID|FINGERPRINT_MISMATCH`),
+`blocking` (Boolean), `customer`, `licenseId`, `validFrom`/`validUntil` (`yyyy-MM-dd`),
+`daysLeft` (Long), `used` (long), `limit` (Integer), `overLimit` (Boolean), `features` (List),
+`instanceFingerprint`, `message`. **Секретов нет** — только данные о правах; отпечаток установки
+не секрет (его передают вендору для выпуска).
+
+**Поведение (enforcement, режим `qmdm.license.enforcement=hard`):**
+
+| Состояние | Панель | Команды устройству | Enrollment (`/rest/**` config) |
+|---|---|---|---|
+| `VALID`/`EXPIRING`/`GRACE` | полный доступ (по ролям) | все | по лимиту |
+| превышен лимит (`overLimit`) | полный доступ | все | **новые устройства — `403`** (create/import/enrollment) |
+| `EXPIRED`/`NO_LICENSE`/`NOT_STARTED`/`INVALID`/`FINGERPRINT_MISMATCH` | **read-only** + выгрузка отчётов + `/api/license` + `reload` + login | **только `WIPE_DEVICE`** (factory reset) | `403` |
+
+Точки применения: `DeviceService.getHmdmConfigForDevice` (enrollment), `DeviceService.sendCommand`
+и `prepareCommandToDevice` (whitelist `WIPE_DEVICE`), `DeviceController.createDevice`/`importDevices`
+(лимит), `LicenseGuard` (фильтр `read-only` на `/api/**` и `/rest/**`). Канал доставки `WIPE_DEVICE`
+(`GET /rest/notifications/device/{number}`) остаётся живым.
+
+**Конфигурация (только env, `04-security-mdm.md` §4):** `QMDM_LICENSE_FILE`, `QMDM_LICENSE`
+(inline base64), `QMDM_LICENSE_PUBLIC_KEY` (PEM/SPKI; **не секрет** — приватный ключ в продукт не
+попадает), `QMDM_LICENSE_INSTANCE_FILE`, `QMDM_LICENSE_ENFORCEMENT` (по умолчанию `hard`),
+`QMDM_LICENSE_GRACE_DAYS`, `QMDM_LICENSE_EXPIRING_DAYS`, `QMDM_LICENSE_RECHECK_MS`.
+
+**Настройки в БД (`app_settings`, без миграции):** `license.instance.id` (отпечаток установки),
+`license.last.seen.at` (анти-откат часов).
+
+**Метрики (G7):** `qmdm_license_devices_used`, `qmdm_license_devices_limit`,
+`qmdm_license_days_left` (`-1` — неизвестно).
+
+**Формат файла лицензии** (`tools/license-issuer/`) и каноническая строка подписи — в
+`tools/license-issuer/README.md`; канонизация обязана совпадать с
+`com.qmdm.license.LicenseCanonicalizer`.
 
 ---
 

@@ -614,8 +614,16 @@ Retrofit **2.9.0** этих правил ещё не содержит; они п
 
 ## 2. Правила кода (Java, Android)
 
-1. **Совместимость:** Java 8 (`sourceCompatibility = VERSION_1_8`), `minSdk 16`.
-   Не использовать API выше уровня без проверки `Build.VERSION.SDK_INT`.
+1. **Совместимость:** Java 8 (`sourceCompatibility = VERSION_1_8`), **`minSdk 24`** (Android 7.0;
+   поднят с 16 по результатам AppSec-аудита 2026-11-29 — решение владельца, см. `04 §3c`),
+   **`targetSdk 36`** / `compileSdk 36` (там же). Для API выше уровня по-прежнему проверять
+   `Build.VERSION.SDK_INT`: guard'ы не удалять.
+   **Спутники targetSdk ≥ 31/34 (обязательны):** явный `android:exported` у каждого компонента
+   с intent-filter; `FLAG_IMMUTABLE`/`FLAG_MUTABLE` в каждом `PendingIntent` (иначе
+   `IllegalArgumentException` на Android 12+); `android:foregroundServiceType` +
+   `FOREGROUND_SERVICE_*`-разрешение для каждого foreground-сервиса (иначе
+   `MissingForegroundServiceTypeException` на Android 14+); `POST_NOTIFICATIONS` — для видимости
+   уведомления-индикатора на Android 13+.
 2. **Компоненты:** активити — `AppCompatActivity`; уважать существующий `singleInstance`
    launchMode у `MainActivity`; не менять поведение лаунчера без явной задачи.
 3. **Контекст:** в долгоживущих объектах и Worker'ах хранить `getApplicationContext()`,
@@ -724,6 +732,39 @@ Retrofit **2.9.0** этих правил ещё не содержит; они п
     `LockActivity.stopLockTaskIfRunning()`, проверено — киоск включается и **остаётся**.
     Связано: `pro/KioskCommandPolicy` (решение о режиме), `ProUtils.kioskModeRequired`
     (переопределение от команды сервера имеет приоритет над `kioskMode` конфигурации).
+
+18. **Инвентарь приложений (V41) — «просканировать телефон».**
+    Команда сервера `SCAN_APPS` → push `scanApps` → клиент сканирует установленные приложения
+    (`util/InstalledAppsScanner`, `PackageManager.getInstalledPackages`; разрешение
+    **`QUERY_ALL_PACKAGES`** объявлено в манифесте) и присылает снимок на
+    `PUT /rest/plugins/deviceapps/list/{number}` → сервер `device_apps` → панель показывает список и
+    импортирует выбранные приложения в конфигурацию. Обязательно к соблюдению:
+    - **Артефакт не создаётся** (ответ — структурированный список, а не файл): иначе в «Полученных
+      артефактах» висела бы запись `PENDING`, которую никто не закроет.
+    - **Отправка в оба контура** (primary → secondary) — как у всех вызовов клиента.
+    - **Лимит и честное «обрезано»**: `MAX_ENTRIES = 2000`, при превышении ставится `truncated = true`
+      (панель обязана это показать: неполный список нельзя выдавать за полный).
+    - **Импорт не устанавливает и не удаляет приложения** — только разрешает/показывает их в
+      конфигурации (для системных приложений иного смысла нет).
+    - **R8:** DTO лежат в `launcher/json/**` (keep уже действует) — переименование геттеров
+      сломало бы JSON. Новый класс `InstalledAppsScanner` под keep не требует (вызовы прямые).
+
+19. **Запрет запуска приложений вне списка конфигурации (V40) — «монитор foreground».**
+    Поле `blockUnlistedApps` (по умолчанию `false`) включает блокировку: приложение, которого нет
+    в `config.applications`, возвращает пользователя на лаунчер через
+    `CheckForegroundAppAccessibilityService` (`ACTION_HIDE_SCREEN` → диалог «Доступ запрещён»).
+    Решение принимает **чистая** `util/AppLaunchPolicy` (JVM-тесты, паттерн `FileAccessPolicy`).
+    Обязательно к соблюдению:
+    - **Не сужать фильтр событий.** `accessibility_service_config.xml` — **без** `android:packageNames`:
+      иначе события `typeWindowStateChanged` не доставляются для посторонних пакетов, и блокировка
+      не срабатывает (фильтр удалён 2026-12-02).
+    - **Always-allow неизменяем:** свой пакет, SystemUI, GSF, установщик пакетов, контроллер
+      разрешений, текущая клавиатура, текущий HOME. Иначе устройство становится неуправляемым.
+    - **Пустой список приложений ⇒ не блокировать** («нечем запрещать» — иначе «кирпич»).
+    - **Админский выход** «permissive» (`ACTION_PERMISSIVE_MODE`, AdminActivity/push) действует
+      временно и **сбрасывается** при синхронизации конфигурации (`ConfigUpdater.applyAppBlockingPolicy`).
+    - Механизм **реактивный** (возможно краткое мелькание) — известное ограничение; «жёсткий»
+      режим = киоск (lock task, `setLockTaskPackages`), он уже ограничивает список приложений.
 
 
 ---
