@@ -261,6 +261,11 @@ export interface Configuration {
   wifi?: boolean | null;
   mobileData?: boolean | null;
   gps?: boolean | null;
+  /**
+   * «Блокировка USB диска» (V42) — производное поле: сервер выводит его из `restrictions`
+   * (любое из `no_usb_file_transfer` / `no_physical_media`). Отдельного тумблера в панели нет;
+   * в ответе приходит для обратной совместимости и compliance.
+   */
   usbStorage?: boolean;
   autoBrightness?: boolean;
   brightness?: number;

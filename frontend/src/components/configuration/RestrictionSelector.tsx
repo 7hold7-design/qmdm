@@ -20,8 +20,6 @@ interface RestrictionEntry {
   minApi: number;
   /** Требует осознанного применения (влияет на работу MDM/оверлеев). */
   dangerous?: boolean;
-  /** Уже управляется отдельной настройкой конфигурации (USB, яркость, экран блокировки). */
-  managedBySetting?: boolean;
 }
 
 const GROUP_ORDER: RestrictionGroup[] = ['NETWORK', 'APPS', 'ACCOUNTS', 'DEVICE', 'PRIVACY'];
@@ -58,11 +56,11 @@ const RESTRICTIONS: RestrictionEntry[] = [
   // Устройство и сброс
   { value: 'no_factory_reset', label: 'Запретить сброс к заводским настройкам', group: 'DEVICE', minApi: 22, dangerous: true },
   { value: 'no_network_reset', label: 'Запретить сброс настроек сети', group: 'DEVICE', minApi: 22 },
-  { value: 'no_safe_boot', label: 'Запретить безопасный режим', group: 'DEVICE', minApi: 21, managedBySetting: true },
-  { value: 'no_physical_media', label: 'Запретить физические носители (SD/USB)', group: 'DEVICE', minApi: 21, managedBySetting: true },
-  { value: 'no_usb_file_transfer', label: 'Запретить передачу файлов по USB', group: 'DEVICE', minApi: 21, managedBySetting: true },
+  { value: 'no_safe_boot', label: 'Запретить безопасный режим', group: 'DEVICE', minApi: 21 },
+  { value: 'no_physical_media', label: 'Запретить физические носители (SD/USB)', group: 'DEVICE', minApi: 21 },
+  { value: 'no_usb_file_transfer', label: 'Запретить передачу файлов по USB', group: 'DEVICE', minApi: 21 },
   { value: 'no_debugging_features', label: 'Запретить отладку по USB', group: 'DEVICE', minApi: 23 },
-  { value: 'no_create_windows', label: 'Запретить окна поверх других приложений', group: 'DEVICE', minApi: 23, dangerous: true, managedBySetting: true },
+  { value: 'no_create_windows', label: 'Запретить окна поверх других приложений', group: 'DEVICE', minApi: 23, dangerous: true },
   // Приватность и датчики
   { value: 'no_share_location', label: 'Запретить передачу геолокации приложениям', group: 'PRIVACY', minApi: 18 },
   { value: 'no_config_location', label: 'Запретить переключение геолокации', group: 'PRIVACY', minApi: 30, dangerous: true },
@@ -161,11 +159,6 @@ export function RestrictionSelector({ value, onChange }: RestrictionSelectorProp
                     <label htmlFor={id} className="text-sm text-gray-700 cursor-pointer">
                       {r.label}
                       <span className="ml-1 text-xs text-gray-400">(Android {r.minApi}+)</span>
-                      {r.managedBySetting && (
-                        <span className="block text-xs text-amber-600 dark:text-amber-300">
-                          Управляется отдельной настройкой конфигурации
-                        </span>
-                      )}
                     </label>
                   </div>
                 );

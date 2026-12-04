@@ -251,7 +251,6 @@ function ConfigurationFormInner({ id }: { id?: string }) {
     wifi: 'any',
     mobileData: 'any',
     gps: 'any',
-    usbStorage: false,
     brightnessMode: 'none',
     brightness: 50,
     manageTimeout: false,
@@ -401,7 +400,6 @@ function ConfigurationFormInner({ id }: { id?: string }) {
       gps: existingConfig.gps === true ? 'on' : (existingConfig.gps === false ? 'off' : 'any'),
       wifi: existingConfig.wifi === true ? 'on' : (existingConfig.wifi === false ? 'off' : 'any'),
       mobileData: existingConfig.mobileData === true ? 'on' : (existingConfig.mobileData === false ? 'off' : 'any'),
-      usbStorage: existingConfig.usbStorage ?? false,
       brightnessMode: existingConfig.autoBrightness ? 'auto' : (existingConfig.brightness != null ? 'manual' : 'none'),
       brightness: existingConfig.brightness ?? 50,
       manageTimeout: existingConfig.manageTimeout ?? false,
@@ -864,11 +862,6 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                     label="Блокировка статус-бара"
                   />
                   <Toggle
-                    checked={formData.usbStorage}
-                    onChange={(v: boolean) => handleChange('usbStorage', v)}
-                    label="Блокировка USB диска"
-                  />
-                  <Toggle
                     checked={formData.disableScreenshots}
                     onChange={(v: boolean) => handleChange('disableScreenshots', v)}
                     label="Запретить скриншоты"
@@ -943,7 +936,9 @@ function ConfigurationFormInner({ id }: { id?: string }) {
               <FormCard id="sec-restrictions" title="Ограничения устройства (Android)" className="lg:col-span-2">
                 <p className="text-xs text-gray-500 mb-4">
                   Политики устройства (<code>UserManager.DISALLOW_*</code>). Применяются клиентом
-                  на устройствах этой конфигурации. Значения вне каталога можно задать в режиме
+                  на устройствах этой конфигурации. «Блокировка USB диска» разделена на две
+                  политики — «Запретить физические носители (SD/USB)» и «Запретить передачу файлов
+                  по USB» (группа «Устройство и сброс»). Значения вне каталога можно задать в режиме
                   «Дополнительно» (сервер принимает корректный формат ключа).
                 </p>
                 <RestrictionSelector
