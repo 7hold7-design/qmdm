@@ -529,7 +529,9 @@ public class MainActivity
             InstallUtils.initUnsafeTrustManager();
         }
 
-        Utils.lockSafeBoot(this);
+        // Запрет безопасного режима управляется конфигурацией (no_safe_boot, V42) и применяется
+        // в ConfigUpdater.updatePolicies() (Utils.applySafeBootPolicy). Безусловный вызов убран:
+        // он не учитывался в трекинге применённых ограничений и не давал снять политику.
         Utils.initPasswordReset(this);
         // APN применяется из конфигурации сервера в ConfigUpdater.updatePolicies()
         // (ApnPolicyManager): прежний прототип с жёстко заданной точкой доступа удалён.

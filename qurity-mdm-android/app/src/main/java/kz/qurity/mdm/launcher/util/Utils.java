@@ -487,52 +487,35 @@ public class Utils {
                 isPackageInstalled(context, "com.miui.securitycenter");
     }
 
-    public static boolean lockSafeBoot(Context context) {
+    /**
+     * Применяет политику «запрет безопасного режима» ({@code no_safe_boot} из каталога
+     * ограничений, V42).
+     *
+     * <p>Раньше ограничение накладывалось <b>безусловно</b> при каждом старте лаунчера и не
+     * учитывалось в трекинге применённых ограничений ({@code ConfigUpdater}). Поэтому при
+     * переходе на управляемое значение недостаточно просто перестать его накладывать: на уже
+     * развёрнутых устройствах ограничение «залипло» бы до сброса. Здесь при {@code lock=false}
+     * оно явно <b>снимается</b>. Вызывается из {@code ConfigUpdater.updatePolicies()}.
+     */
+    public static void applySafeBootPolicy(boolean lock, Context context) {
         if (!isDeviceOwner(context)) {
-            return false;
+            return;
         }
-
         DevicePolicyManager devicePolicyManager = (DevicePolicyManager) context.getSystemService(
                 Context.DEVICE_POLICY_SERVICE);
         ComponentName adminComponentName = LegacyUtils.getAdminComponentName(context);
-
-        try {
-            devicePolicyManager.addUserRestriction(adminComponentName, UserManager.DISALLOW_SAFE_BOOT);
-        } catch (Exception e) {
-            e.printStackTrace();
-            return false;
+        if (devicePolicyManager == null || adminComponentName == null) {
+            return;
         }
-        return true;
-    }
-
-    public static boolean lockUsbStorage(boolean lock, Context context) {
-        if (!isDeviceOwner(context)) {
-            // Не Device Owner: DevicePolicyManager недоступен, пробуем устаревший системный ключ.
-            try {
-                Settings.Global.putInt(context.getContentResolver(), Settings.Global.USB_MASS_STORAGE_ENABLED, 0);
-            } catch (Exception e) {
-                return false;
-            }
-            return true;
-        }
-
-        DevicePolicyManager devicePolicyManager = (DevicePolicyManager) context.getSystemService(
-                Context.DEVICE_POLICY_SERVICE);
-        ComponentName adminComponentName = LegacyUtils.getAdminComponentName(context);
-
         try {
             if (lock) {
-                devicePolicyManager.addUserRestriction(adminComponentName, UserManager.DISALLOW_USB_FILE_TRANSFER);
-                devicePolicyManager.addUserRestriction(adminComponentName, UserManager.DISALLOW_MOUNT_PHYSICAL_MEDIA);
+                devicePolicyManager.addUserRestriction(adminComponentName, UserManager.DISALLOW_SAFE_BOOT);
             } else {
-                devicePolicyManager.clearUserRestriction(adminComponentName, UserManager.DISALLOW_USB_FILE_TRANSFER);
-                devicePolicyManager.clearUserRestriction(adminComponentName, UserManager.DISALLOW_MOUNT_PHYSICAL_MEDIA);
+                devicePolicyManager.clearUserRestriction(adminComponentName, UserManager.DISALLOW_SAFE_BOOT);
             }
         } catch (Exception e) {
             e.printStackTrace();
-            return false;
         }
-        return true;
     }
 
     public static boolean setBrightnessPolicy(Boolean auto, Integer brightness, Context context) {
@@ -1262,9 +1245,10 @@ public class Utils {
             Utils.setTimeZone(config.getTimeZone(), context);
         }
 
-        if (config.getUsbStorage() != null) {
-            Utils.lockUsbStorage(config.getUsbStorage(), context);
-        }
+        // USB-запрет (USB-накопители + передача файлов) больше не отдельный тумблер: он задаётся
+        // ключами каталога restrictions (no_usb_file_transfer / no_physical_media, V42) и
+        // применяется штатным путём RestrictionPolicy. Поле usbStorage оставлено только для
+        // обратной совместимости (старые APK читают его) — здесь его не применяем.
 
         // Null value is processed here, it means unlock brightness
         Utils.setBrightnessPolicy(config.getAutoBrightness(), config.getBrightness(), context);

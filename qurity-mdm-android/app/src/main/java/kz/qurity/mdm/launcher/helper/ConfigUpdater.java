@@ -30,6 +30,7 @@ import android.net.Uri;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.UserManager;
 import android.util.Log;
 
 import androidx.localbroadcastmanager.content.LocalBroadcastManager;
@@ -45,6 +46,7 @@ import kz.qurity.mdm.launcher.json.DeviceSecurityReport;
 import kz.qurity.mdm.launcher.json.PushMessage;
 import kz.qurity.mdm.launcher.json.RemoteFile;
 import kz.qurity.mdm.launcher.json.ServerConfig;
+import kz.qurity.mdm.launcher.pro.LockScreenPolicy;
 import kz.qurity.mdm.launcher.pro.service.CheckForegroundAppAccessibilityService;
 import kz.qurity.mdm.launcher.pro.worker.DetailedInfoWorker;
 import kz.qurity.mdm.launcher.server.ServerServiceKeeper;
@@ -489,7 +491,25 @@ public class ConfigUpdater {
         applyApnSettings();
         // V40: политика «запрет запуска приложений вне списка» (accessibility foreground-монитор).
         applyAppBlockingPolicy();
+        // V42: «запрет безопасного режима» — управляемое ограничение каталога (было безусловным
+        // на клиенте). Идемпотентно: при снятой политике ограничение явно снимается (важно для
+        // уже развёрнутых устройств, где оно «залипло»).
+        applySafeBootPolicy();
         checkAndUpdateFiles();
+    }
+
+    /**
+     * Применяет политику «запрет безопасного режима» ({@code no_safe_boot}, V42).
+     *
+     * <p>Значение берётся из каталога ограничений конфигурации; раньше ограничение накладывалось
+     * безусловно (см. {@code Utils.applySafeBootPolicy}).
+     */
+    private void applySafeBootPolicy() {
+        ServerConfig config = settingsHelper != null ? settingsHelper.getConfig() : null;
+        String restrictions = config != null ? config.getRestrictions() : null;
+        boolean blockSafeBoot = LockScreenPolicy.isRestrictionRequired(
+                restrictions, UserManager.DISALLOW_SAFE_BOOT);
+        Utils.applySafeBootPolicy(blockSafeBoot, context);
     }
 
     /**
