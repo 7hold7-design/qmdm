@@ -60,16 +60,13 @@ public final class RestrictionCatalog {
         private final Group group;
         private final int minApi;
         private final boolean dangerous;
-        private final boolean managedBySetting;
 
-        Restriction(String value, String label, Group group, int minApi,
-                    boolean dangerous, boolean managedBySetting) {
+        Restriction(String value, String label, Group group, int minApi, boolean dangerous) {
             this.value = value;
             this.label = label;
             this.group = group;
             this.minApi = minApi;
             this.dangerous = dangerous;
-            this.managedBySetting = managedBySetting;
         }
 
         public String getValue() {
@@ -92,14 +89,6 @@ public final class RestrictionCatalog {
         public boolean isDangerous() {
             return dangerous;
         }
-
-        /**
-         * Ограничение уже управляется отдельной настройкой конфигурации (USB, яркость,
-         * экран блокировки и т. д.). В панели помечается, чтобы не выглядело дублем.
-         */
-        public boolean isManagedBySetting() {
-            return managedBySetting;
-        }
     }
 
     /** Формат ключа ограничения (как у строковых имён {@code UserManager.DISALLOW_*}). */
@@ -115,41 +104,44 @@ public final class RestrictionCatalog {
         List<Restriction> list = new ArrayList<>();
 
         // ---- Сеть и связь ----
-        add(list, "no_config_wifi", "Запретить изменение настроек Wi-Fi", Group.NETWORK, 18, false, false);
-        add(list, "no_config_bluetooth", "Запретить изменение настроек Bluetooth", Group.NETWORK, 18, false, false);
-        add(list, "no_config_mobile_networks", "Запретить изменение мобильных сетей", Group.NETWORK, 23, false, false);
-        add(list, "no_config_tethering", "Запретить точку доступа и USB-модем", Group.NETWORK, 21, false, false);
-        add(list, "no_config_vpn", "Запретить изменение настроек VPN", Group.NETWORK, 19, false, false);
-        add(list, "no_config_private_dns", "Запретить изменение Private DNS", Group.NETWORK, 29, false, false);
-        add(list, "no_bluetooth", "Полностью отключить Bluetooth", Group.NETWORK, 28, false, false);
-        add(list, "no_data_roaming", "Запретить передачу данных в роуминге", Group.NETWORK, 28, false, false);
-        add(list, "no_airplane_mode", "Запретить включение режима «самолёт»", Group.NETWORK, 28, false, false);
+        add(list, "no_config_wifi", "Запретить изменение настроек Wi-Fi", Group.NETWORK, 18, false);
+        add(list, "no_config_bluetooth", "Запретить изменение настроек Bluetooth", Group.NETWORK, 18, false);
+        add(list, "no_config_mobile_networks", "Запретить изменение мобильных сетей", Group.NETWORK, 23, false);
+        add(list, "no_config_tethering", "Запретить точку доступа и USB-модем", Group.NETWORK, 21, false);
+        add(list, "no_config_vpn", "Запретить изменение настроек VPN", Group.NETWORK, 19, false);
+        add(list, "no_config_private_dns", "Запретить изменение Private DNS", Group.NETWORK, 29, false);
+        add(list, "no_bluetooth", "Полностью отключить Bluetooth", Group.NETWORK, 28, false);
+        add(list, "no_data_roaming", "Запретить передачу данных в роуминге", Group.NETWORK, 28, false);
+        add(list, "no_airplane_mode", "Запретить включение режима «самолёт»", Group.NETWORK, 28, false);
 
         // ---- Приложения ----
-        add(list, "no_install_apps", "Запретить установку приложений", Group.APPS, 21, true, false);
-        add(list, "no_uninstall_apps", "Запретить удаление приложений", Group.APPS, 21, true, false);
-        add(list, "no_install_unknown_sources", "Запретить установку из неизвестных источников", Group.APPS, 21, false, false);
-        add(list, "no_install_unknown_sources_globally", "Запретить установку из неизвестных источников (все пользователи)", Group.APPS, 29, false, false);
-        add(list, "no_apps_control", "Запретить управление приложениями (очистка данных, остановка)", Group.APPS, 21, false, false);
+        add(list, "no_install_apps", "Запретить установку приложений", Group.APPS, 21, true);
+        add(list, "no_uninstall_apps", "Запретить удаление приложений", Group.APPS, 21, true);
+        add(list, "no_install_unknown_sources", "Запретить установку из неизвестных источников", Group.APPS, 21, false);
+        add(list, "no_install_unknown_sources_globally", "Запретить установку из неизвестных источников (все пользователи)", Group.APPS, 29, false);
+        add(list, "no_apps_control", "Запретить управление приложениями (очистка данных, остановка)", Group.APPS, 21, false);
 
         // ---- Учётные записи ----
-        add(list, "no_add_user", "Запретить добавление пользователей", Group.ACCOUNTS, 21, false, false);
-        add(list, "no_add_managed_profile", "Запретить добавление рабочего профиля", Group.ACCOUNTS, 24, false, false);
-        add(list, "no_modify_accounts", "Запретить изменение учётных записей", Group.ACCOUNTS, 18, false, false);
+        add(list, "no_add_user", "Запретить добавление пользователей", Group.ACCOUNTS, 21, false);
+        add(list, "no_add_managed_profile", "Запретить добавление рабочего профиля", Group.ACCOUNTS, 24, false);
+        add(list, "no_modify_accounts", "Запретить изменение учётных записей", Group.ACCOUNTS, 18, false);
 
         // ---- Устройство и сброс ----
-        add(list, "no_factory_reset", "Запретить сброс к заводским настройкам", Group.DEVICE, 22, true, false);
-        add(list, "no_network_reset", "Запретить сброс настроек сети", Group.DEVICE, 22, false, false);
-        add(list, "no_safe_boot", "Запретить безопасный режим", Group.DEVICE, 21, false, true);
-        add(list, "no_physical_media", "Запретить физические носители (SD/USB)", Group.DEVICE, 21, false, true);
-        add(list, "no_usb_file_transfer", "Запретить передачу файлов по USB", Group.DEVICE, 21, false, true);
-        add(list, "no_debugging_features", "Запретить отладку по USB", Group.DEVICE, 23, false, false);
-        add(list, "no_create_windows", "Запретить окна поверх других приложений", Group.DEVICE, 23, true, true);
+        // Все ограничения этого блока управляются чекбоксами панели напрямую (V42):
+        // usbStorage (панельный тумблер) разделён на no_physical_media + no_usb_file_transfer,
+        // no_safe_boot стал управляемым (раньше блокировался безусловно на клиенте).
+        add(list, "no_factory_reset", "Запретить сброс к заводским настройкам", Group.DEVICE, 22, true);
+        add(list, "no_network_reset", "Запретить сброс настроек сети", Group.DEVICE, 22, false);
+        add(list, "no_safe_boot", "Запретить безопасный режим", Group.DEVICE, 21, false);
+        add(list, "no_physical_media", "Запретить физические носители (SD/USB)", Group.DEVICE, 21, false);
+        add(list, "no_usb_file_transfer", "Запретить передачу файлов по USB", Group.DEVICE, 21, false);
+        add(list, "no_debugging_features", "Запретить отладку по USB", Group.DEVICE, 23, false);
+        add(list, "no_create_windows", "Запретить окна поверх других приложений", Group.DEVICE, 23, true);
 
         // ---- Приватность и датчики ----
-        add(list, "no_share_location", "Запретить передачу геолокации приложениям", Group.PRIVACY, 18, false, false);
-        add(list, "no_config_location", "Запретить переключение геолокации", Group.PRIVACY, 30, true, false);
-        add(list, "no_camera", "Запретить камеру", Group.PRIVACY, 30, false, false);
+        add(list, "no_share_location", "Запретить передачу геолокации приложениям", Group.PRIVACY, 18, false);
+        add(list, "no_config_location", "Запретить переключение геолокации", Group.PRIVACY, 30, true);
+        add(list, "no_camera", "Запретить камеру", Group.PRIVACY, 30, false);
 
         ALL = Collections.unmodifiableList(list);
 
@@ -164,8 +156,31 @@ public final class RestrictionCatalog {
     }
 
     private static void add(List<Restriction> list, String value, String label, Group group,
-                            int minApi, boolean dangerous, boolean managedBySetting) {
-        list.add(new Restriction(value, label, group, minApi, dangerous, managedBySetting));
+                            int minApi, boolean dangerous) {
+        list.add(new Restriction(value, label, group, minApi, dangerous));
+    }
+
+    /**
+     * Ограничения, из которых складывается «Блокировка USB диска» (V42): панельный тумблер
+     * {@code usbStorage} разделён на два независимых ограничения каталога. Наличие любого из
+     * них означает, что USB-накопители/передача файлов запрещены.
+     */
+    private static final List<String> USB_STORAGE_KEYS =
+            List.of("no_usb_file_transfer", "no_physical_media");
+
+    /**
+     * Блокирует ли набор ограничений USB-накопители (для обратной совместимости поля
+     * {@code usbStorage}: старые клиенты читают его и применяют оба ограничения парой, а
+     * compliance берёт из него состояние {@code usbStorageBlocked}).
+     */
+    public static boolean blocksUsbStorage(String csv) {
+        List<String> values = normalizeValues(csv);
+        for (String value : values) {
+            if (USB_STORAGE_KEYS.contains(value)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Полный каталог (в порядке объявления, сгруппированный). */

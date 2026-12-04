@@ -187,7 +187,7 @@ public class ConfigurationService {
         config.setRequestUpdates(request.getRequestUpdates());
         config.setDisableLocation(request.getDisableLocation());
         config.setAppPermissions(request.getAppPermissions());
-        config.setUsbStorage(request.getUsbStorage());
+        // usbStorage — производное от restrictions (V42): см. ниже после setRestrictions.
         config.setAutoBrightness(request.getAutoBrightness());
         config.setBrightness(request.getBrightness());
         config.setManageTimeout(request.getManageTimeout());
@@ -206,7 +206,13 @@ public class ConfigurationService {
         config.setKioskKeyguard(request.getKioskKeyguard());
         config.setKioskLockButtons(request.getKioskLockButtons());
         config.setKioskScreenOn(request.getKioskScreenOn());
-        config.setRestrictions(sanitizeRestrictions(request.getRestrictions()));
+        String normalizedRestrictions = sanitizeRestrictions(request.getRestrictions());
+        config.setRestrictions(normalizedRestrictions);
+        // «Блокировка USB диска» больше не отдельный тумблер панели (V42): она равна наличию
+        // любого из двух USB-ограничений каталога (no_usb_file_transfer / no_physical_media).
+        // Значение сохраняем для обратной совместимости: старые APK читают usbStorage и
+        // применяют оба ограничения парой; compliance берёт из него usbStorageBlocked.
+        config.setUsbStorage(RestrictionCatalog.blocksUsbStorage(normalizedRestrictions));
         config.setCustom1(request.getCustom1());
         config.setCustom2(request.getCustom2());
         config.setCustom3(request.getCustom3());

@@ -99,4 +99,37 @@ class ConfigurationServiceRestrictionTest {
         assertNull(createAndGetRestrictions(null));
         assertNull(createAndGetRestrictions("   "));
     }
+
+    private ConfigurationResponse createAndGet(String rawRestrictions) {
+        ConfigurationRequest request = new ConfigurationRequest();
+        request.setName("test-config");
+        request.setRestrictions(rawRestrictions);
+        return service.createConfiguration(request);
+    }
+
+    @Test
+    @DisplayName("usbStorage выводится из restrictions (V42): любое USB-ограничение => TRUE")
+    void usbStorageDerivedFromRestrictions() {
+        // Одно из двух — TRUE
+        assertEquals(Boolean.TRUE, createAndGet("no_usb_file_transfer").getUsbStorage());
+        assertEquals(Boolean.TRUE, createAndGet("no_physical_media").getUsbStorage());
+        // Оба — TRUE
+        assertEquals(Boolean.TRUE,
+                createAndGet("no_usb_file_transfer,no_physical_media").getUsbStorage());
+        // Ни одного — FALSE
+        assertEquals(Boolean.FALSE, createAndGet("no_install_apps").getUsbStorage());
+        assertEquals(Boolean.FALSE, createAndGet(null).getUsbStorage());
+    }
+
+    @Test
+    @DisplayName("usbStorage запроса игнорируется: источник истины — restrictions")
+    void usbStorageRequestValueIgnored() {
+        ConfigurationRequest request = new ConfigurationRequest();
+        request.setName("test-config");
+        request.setRestrictions("no_camera");
+        request.setUsbStorage(Boolean.TRUE); // устаревшее поле из старого клиента панели
+        ConfigurationResponse response = service.createConfiguration(request);
+        assertEquals(Boolean.FALSE, response.getUsbStorage(),
+                "usbStorage должен вычисляться из restrictions, а не из тела запроса");
+    }
 }

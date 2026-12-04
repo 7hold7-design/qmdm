@@ -118,6 +118,18 @@ class RestrictionCatalogTest {
     }
 
     @Test
+    @DisplayName("blocksUsbStorage: TRUE при любом из USB-ограничений, иначе FALSE")
+    void blocksUsbStorageReflectsKeys() {
+        assertTrue(RestrictionCatalog.blocksUsbStorage("no_usb_file_transfer"));
+        assertTrue(RestrictionCatalog.blocksUsbStorage("no_physical_media"));
+        assertTrue(RestrictionCatalog.blocksUsbStorage("no_install_apps,no_physical_media"));
+        assertTrue(RestrictionCatalog.blocksUsbStorage("  No_Physical_Media  "));
+        assertFalse(RestrictionCatalog.blocksUsbStorage("no_install_apps,no_camera"));
+        assertFalse(RestrictionCatalog.blocksUsbStorage(null));
+        assertFalse(RestrictionCatalog.blocksUsbStorage(""));
+    }
+
+    @Test
     @DisplayName("isValidKey: формат ключа ограничения")
     void validKeyFormat() {
         assertTrue(RestrictionCatalog.isValidKey("no_config_wifi"));
