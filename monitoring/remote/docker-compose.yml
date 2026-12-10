@@ -1,0 +1,54 @@
+# Мониторинг-стек QMDM (Фаза 2, вариант B) — для ОТДЕЛЬНОГО сервера (maps.qrity.kz).
+# Prometheus + Grafana скрейпят экспортёры и метрики app-хоста (10.79.1.182) по сети.
+# Наружу ничего не публикуется: Grafana — только 127.0.0.1:3001 (доступ по SSH-туннелю).
+#   docker compose --env-file .env up -d
+# Секреты (Grafana admin, метрики backend) — ТОЛЬКО в .env (04-security-mdm.md §4).
+services:
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: qmdm-prometheus
+    restart: unless-stopped
+    environment:
+      QMDM_ENV: ${QMDM_ENV:-prod}
+      QMDM_APP_HOST: ${QMDM_APP_HOST:-10.79.1.182}
+      QMDM_METRICS_USERNAME: ${QMDM_METRICS_USERNAME:-}
+      QMDM_METRICS_PASSWORD: ${QMDM_METRICS_PASSWORD:-}
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    ports:
+      - "127.0.0.1:9090:9090"
+    networks:
+      - monitoring
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: qmdm-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3001:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - monitoring
+
+networks:
+  monitoring:
+    driver: bridge
+
+volumes:
+  prometheus_data:
+  grafana_data:

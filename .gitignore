@@ -51,6 +51,17 @@ mosquitto/config/acl.txt
 mosquitto/data/
 mosquitto/log/
 
+# ---------- Данные Docker (bind-mount в корне проекта) ----------
+# Data-каталоги в корне репозитория (переведены из именованных томов для надёжного
+# бэкапа/переезда — см. docker-compose.yml и techContext.md §3.1a). Ведущий `/`
+# ОБЯЗАТЕЛЕН: он привязывает шаблон к корню, иначе `artifacts/` затронул бы
+# ИСХОДНИКИ `frontend/src/components/artifacts/`.
+/postgres_qmdm/
+/redis/
+/rabbitmq/
+/uploads/
+/artifacts/
+
 # Данные OSRM (привязка трека к дорогам): датасеты — гигабайты, они не коммитятся.
 # Само приложение и скрипт подготовки — в репозитории (osrm/README.md).
 # Каталог сохраняется в git (`.gitkeep`), иначе docker создал бы его как root,

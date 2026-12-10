@@ -26,7 +26,8 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      # bind-mount в папку проекта: бэкап/переезд = копирование каталога QMDM (§3.1a techContext)
+      - ./postgres_qmdm:/var/lib/postgresql/data
     networks:
       - qmdm-network
     healthcheck:
@@ -43,7 +44,7 @@ services:
     ports:
       - "6379:6379"
     volumes:
-      - redis_data:/data
+      - ./redis:/data
     networks:
       - qmdm-network
     environment:
@@ -66,7 +67,7 @@ services:
       - "5672:5672"
       - "15672:15672"
     volumes:
-      - rabbitmq_data:/var/lib/rabbitmq
+      - ./rabbitmq:/var/lib/rabbitmq
     networks:
       - qmdm-network
     healthcheck:
@@ -213,10 +214,11 @@ services:
       - qmdm-network
     volumes:
       - ./logs:/app/logs
-      - uploads_data:/app/uploads
-      # Артефакты удалённой поддержки (B3) — отдельный volume: снимки экранов не должны
-      # попадать в публично раздаваемый /app/uploads (см. .clinerules/04-security-mdm.md §6).
-      - artifacts_data:/app/artifacts
+      # Данные — в bind-каталогах проекта (не именованные тома): бэкап/переезд = копирование
+      # папки QMDM. Артефакты — ОТДЕЛЬНЫЙ каталог: снимки экранов не должны попадать в
+      # публично раздаваемый /app/uploads (см. .clinerules/04-security-mdm.md §6).
+      - ./uploads:/app/uploads
+      - ./artifacts:/app/artifacts
     restart: unless-stopped
 
   frontend:
@@ -390,12 +392,8 @@ networks:
     driver: bridge
 
 volumes:
-  postgres_data:
-  redis_data:
-  rabbitmq_data:
-  uploads_data:
-  # Артефакты удалённой поддержки (B3): снимки экрана и файлы с устройств.
-  artifacts_data:
+  # Data-тома (postgres/redis/rabbitmq/uploads/artifacts) переведены в bind-mount внутри папки
+  # проекта (см. volumes у сервисов). Здесь остаются только тома мониторинга (профиль monitoring).
   # G7: данные мониторинга (профиль monitoring). Метрики/дашборды — НЕ критичные данные,
   # но том нужен, чтобы история метрик и логины Grafana пережили перезапуск.
   prometheus_data:

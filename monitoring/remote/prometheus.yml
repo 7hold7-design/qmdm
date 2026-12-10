@@ -1,0 +1,45 @@
+# Prometheus (Фаза 2, вариант B) — скрейпит экспортёры и метрики APP-хоста по сети.
+# Живёт на ОТДЕЛЬНОМ сервере (maps.qrity.kz / 10.79.1.196).
+#
+# Адрес app-хоста задан ЯВНО (10.79.1.182): подстановка ${VAR} в target-URL в текущей
+# сборке Prometheus не срабатывает — так надёжнее. При смене IP app-хоста — править здесь.
+
+global:
+  scrape_interval: 30s
+  scrape_timeout: 10s
+  external_labels:
+    env: prod
+    site: qmdm
+
+scrape_configs:
+  # Нагрузка ХОСТА app-сервера (CPU/RAM/диск/сеть/load) — node-exporter на app-хосте.
+  - job_name: node
+    static_configs:
+      - targets: ["10.79.1.182:9100"]
+        labels:
+          instance: "app-host"
+          role: "host"
+
+  # Per-container метрики (CPU/RAM/ФС/сеть) — cAdvisor на app-хосте.
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["10.79.1.182:9101"]
+        labels:
+          instance: "app-host"
+          role: "containers"
+
+  # Приложение (JVM/HTTP/DB-пул) — /actuator/prometheus backend (HTTP Basic, роль MONITORING).
+  # ВКЛЮЧАТЬ, только если порт backend доступен мониторинг-хосту: на проде backend НЕ публикует
+  # 8080 (доступ через edge-nginx:443; /actuator не проксируется). Раскомментируйте и задайте
+  # QMDM_METRICS_* в .env (иначе 401).
+  # - job_name: qmdm-backend
+  #   metrics_path: /actuator/prometheus
+  #   scheme: http
+  #   basic_auth:
+  #     username: ${QMDM_METRICS_USERNAME}
+  #     password: ${QMDM_METRICS_PASSWORD}
+  #   static_configs:
+  #     - targets: ["10.79.1.182:8080"]
+  #       labels:
+  #         instance: "qmdm-backend"
+
