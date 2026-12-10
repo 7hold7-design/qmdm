@@ -120,6 +120,7 @@ memory-bank/
 | Найден и устранён баг | `activeContext.md` (фокус, итог), `progress.md` (если системная проблема) |
 | Реализована новая функциональность | `progress.md` (§ работает), `activeContext.md` |
 | Изменилась архитектура / паттерн | `systemPatterns.md`, при необходимости `techContext.md` |
+| **Спроектирована новая фича / составлена спецификация** | `memory-bank/plan-<slug>.md` (скилл `tech-spec-writer`); решение с альтернативами — `adr-<NNN>-<slug>.md` |
 | Изменён API-контракт | `.clinerules/03-api-contracts.md` **и** связанные DTO/TS-типы |
 | Изменён стек / команды сборки / окружение | `techContext.md` |
 | Изменены требования / рамки | `projectbrief.md`, `productContext.md` |

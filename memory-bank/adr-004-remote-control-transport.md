@@ -290,7 +290,6 @@ app/src/main/java/kz/qurity/mdm/launcher/remote/
 │   └── TransportChannel.java      ← интерфейс: connect/send/onFrame/close
 │       └── OkHttpTransportChannel ← okhttp3.WebSocket (уже в APK)
 └── service/RemoteControlService.java  ← FGS: владеет ОДНОЙ сессией + уведомление 114
-worker/RemoteControlWatchdogWorker.java ← страховка: добивает зависшую сессию
 ```
 
 **Почему интерфейсы (`FrameSource`/`InputSink`/`TransportChannel`):** вся логика

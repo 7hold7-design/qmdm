@@ -1,7 +1,22 @@
 # План реализации: Bluetooth allowlist (подключение только к разрешённым устройствам)
 
-> **Статус:** согласован владельцем (2026-11-24), **не реализован** — ожидает отдельного
-> запуска. Решения владельца: **двухслойный подход**, **TEXT-колонка**, **фаза 2 (compliance)**.
+> **Статус:** ✅ **РЕАЛИЗОВАНО И ПРОВЕРЕНО НА УСТРОЙСТВЕ (2026-12-07)** — миграция **V43**, backend, панель,
+> Android-клиент и **Фаза 2 (compliance)**. **Ф4 пройден** на `RF8N90KMN9J` (deviceId `test3`) против боевого
+> контура (`qmdm-backend:pre_bt_20261207_154942`): restriction применён/снят, `createBond`-путь исполняется,
+> отчёт с `bondedBluetoothDevices` дошёл, compliance без ложного `BLUETOOTH_UNEXPECTED_DEVICE`, **0 FATAL**.
+> **Остаток:** прод-frontend выкачен; **Ф4 пройден** (реальное сопряжение изначально подтвердилось при ручном
+> подтверждении). **Авто-подтверждение сопряжения реализовано** (`BluetoothPairingReceiver` + `BluetoothPairingPolicy`):
+> broadcast доходит, политика гейтит (allowlist/enforce/variant), однако `setPairingConfirmation()` **отклоняется
+> платформой** при сопряжении с Windows (PIN-модель) — ограничение Samsung/партнёра, см. `adr-006` §4.5.
+>
+> **Операторская инструкция по подключению периферии:** `docs/bluetooth-pairing-just-works.md`.
+> Решения владельца: **двухслойный подход**, **TEXT-колонка**, **фаза 2 (compliance)**.
+> Разбор решений — `memory-bank/adr-006-bluetooth-allowlist.md`.
+>
+> **Актуализация 2026-12-07 (дельта к редакции 2026-11-24):** миграция — **V43** (не V34; latest был V42);
+> SDK клиента — **minSdk 24 / targetSdk 36 / compileSdk 36** (было 16/30/34); переиспользован контур отчётов
+> **G9** (`/rest/devicesecurity/public/{number}`, `devices.security_*`) вместо нового контура; ADR — **`adr-006`**
+> (был свободен).
 > **Область:** backend (сущность `Configuration`, DTO, миграция, compliance),
 > Android-клиент (`BluetoothPolicyManager`), панель (`ConfigurationForm.tsx`).
 > **Связанные документы:** `04-security-mdm.md` (§1.2, §3, §6), `01-android-client.md`

@@ -30,6 +30,15 @@
 - Добавлять тег `Const.WORK_TAG_COMMON` — по нему задачи управляются как группа.
 - Ограничения по сети/зарядке задавать явно, если задача того требует
   (`setConstraints(Constraints.Builder()...build())`).
+  - ⚠️ **`NetworkType.CONNECTED` НЕ использовать для сетевых задач клиента (дефект 2026-12-05).**
+    WorkManager трактует «CONNECTED» как сеть с признаком **`VALIDATED`** (проверка доступа в
+    интернет). На корпоративной APN (сервер в приватной сети) валидация не проходит
+    (`PARTIAL_CONNECTIVITY`), и задача **не запускается вовсе** — `dumpsys jobscheduler` показывает
+    `Unsatisfied constraints: CONNECTIVITY`. Наблюдалось: артефакты оставались «Ожидает устройство»,
+    хотя сеть до сервера работает (`listFiles` через `BackgroundRunner` отвечал). Правильно:
+    **сетевое ограничение не задавать**, а при сбое возвращать `Result.retry()` из `doWork()`
+    (эталоны: `ArtifactUploadWorker`, `LocationSenderWorker`, `SendDeviceInfoWorker`).
+    Ограничение по зарядке (`requiresCharging`) этому не подвержено — его можно использовать.
 - Ошибку сети обрабатывать **возвратом статуса**, а не падением:
   `Result.retry()` для временных сбоев, `Result.failure()` — когда ретрай бессмысленен.
   Эталон: `worker/RemoteLogWorker.java`.
@@ -67,7 +76,7 @@
 | 3 | Ограниченный срок | `TTL` сессии (по умолчанию 10 мин, настраиваемо) + назад-таймер |
 | 4 | Завершение отображается | отчёт о закрытии на сервер + причина (`STOP`/`TTL`/`heartbeat`/`сбой`) |
 | 5 | Пользователь может остановить | тап по уведомлению закрывает сессию |
-| 6 | Страховка от «вечной» сессии | `worker/RemoteControlWatchdogWorker` добивает зависшую сессию |
+| 6 | Страховка от «вечной» сессии | клиент: TTL проверяется **в цикле кадров каждую итерацию**; сервер: `RemoteSessionWatchdogJob` закрывает сессию по TTL |
 
 **Эталон реализации — `RemoteControlService` (G10).** Основание выбора инструмента —
 скилл `android-workmanager-notifications` (API Choice Matrix:
@@ -160,7 +169,7 @@
    В `debug` минификация остаётся выключенной: отладка на устройстве по стектрейсам
    и `adb` иначе превращается в расшифровку `mapping.txt` на каждом шаге.
 2. **`SourceFile,LineNumberTable` — обязательны.** APK ставится на устройство по MDM,
-   «сходить на устройство» нельзя. Без этих атрибутов `RemoteLogger`, `ANRError`,
+   «сходить на устройство» нельзя. Без этих атрибутов `RemoteLogger`,
    `Log.getStackTraceString`, `e.printStackTrace()` дают нечитаемый стек.
    `-renamesourcefileattribute SourceFile` скрывает имя исходника, сохраняя строки.
    **Проверено:** в `mapping.txt` номера строк присутствуют (`9:13:…:103:103`) — retrace рабочий.
@@ -219,6 +228,20 @@
     у библиотеки (`paho` — нет) и добавлять `-keep` на весь рефлексивный пакет
     (детали — §1.4.5, пункт «Paho»).
 
+
+12. **JSON-зависимости: Jackson выровнен с backend (2.17.2); Jetifier отключён (2026-12-05).**
+    `android.enableJetifier=false` (`gradle.properties`): проект полностью на AndroidX, ни одна
+    зависимость runtime-classpath не содержит **классов** `android.support.*` (проверено сканом
+    74 jar — в `androidx.core:core` это лишь пустые каталоги). Отключение было **обязательным
+    условием** апгрейда Jackson: `jackson-core` 2.15+ несёт мультирелизные классы Java 21
+    (`META-INF/versions/21/...`, class major **65**), а Jetifier их не умеет
+    (`Failed to transform … Unsupported class file major version 65`). Последовательность
+    2026-12-05: 2.9.4 → **2.14.3** (потолок при включённом Jetifier) → **Jetifier off** →
+    **2.17.2** (равно backend: Spring Boot 3.3.11 → jackson-bom 2.17.2). Обновление версий и
+    правку Jetifier выполнять **отдельным шагом** (сетевой ре-резолв + прогон на устройстве):
+    всё проверено на `RF8N90KMN9J` (логи/локации уходят, MQTT `ESTABLISHED`, 0 ошибок адаптера,
+    0 `android.support`/`NoClassDefFoundError`). Репозитории: `jcenter()` **удалён** — только
+    `google()` + `mavenCentral()`.
 
 ### 1.4.2. Порядок проверки (повторять при изменении правил)
 
@@ -579,7 +602,6 @@ Retrofit **2.9.0** этих правил ещё не содержит; они п
 | Наш код (`kz.qurity.*`) | Apache-2.0, `Copyright (C) 2026 Qurity MDM` | шапка Qurity | — |
 | Форк Headwind MDM (Apache-2.0) | Apache-2.0, `Copyright (C) 2019 Headwind Solutions LLC` **сохраняется** | добавить строку `Modified by Qurity MDM` | **заменять** copyright Headwind на свой |
 | Форк Eclipse Paho (`org.eclipse.paho.*`) | **EPL-1.0 / EDL-1.0**, IBM | добавить `Modified by Qurity MDM` | **ставить** Apache-шапку Qurity; удалять заголовок IBM |
-| `com.github.anrwatchdog` | **MIT**, Salomon BRYS | MIT-уведомление | ставить copyright Qurity / Apache-шапку |
 
 ### 1.6.2. Почему это не «бюрократия», а конкретные риски
 
@@ -593,16 +615,20 @@ Retrofit **2.9.0** этих правил ещё не содержит; они п
    что неверно. Поэтому §1.4 «Что нельзя делать» и R8-правила Paho-пакета — не
    взаимоисключающие: код остаётся под EPL, а keep-правило в `proguard-rules.pro` — это
    сборочная настройка, а не лицензионный акт.
-3. **MIT** требует сохранять уведомление об авторстве: `ANRError.java` его **терял**
-   (в соседнем `ANRWatchDog.java` оно есть) — исправлено, добавлено MIT-уведомление.
+3. **Vendored-библиотека ANRWatchDog (MIT) удалена 2026-12-05** (`app/src/main/java/com/github/anrwatchdog/`):
+   диагностический сторож ANR в закрытой среде не используется (дефолтный слушатель **бросал**
+   исключение → перезапуск киоска; флаг `ANR_WATCHDOG` всегда был `false`), а его единственная
+   ценность — телеметрия — покрыта существующим обработчиком необработанных исключений +
+   `RemoteLogger`. Запись MIT-уведомления удалена из `NOTICE`.
 
 ### 1.6.3. Где искать правду по конкретному файлу
 
 | Вопрос | Где ответ |
 |---|---|
 | Чей это код в MQTT-стеке, что патчили, что pristine | `app/src/main/java/org/eclipse/paho/android/service/FORK-NOTES.md` |
-| Атрибуция лицензий (Paho EPL, ANRWatchDog MIT, форк Headwind) | `qurity-mdm-android/NOTICE` |
+| Атрибуция лицензий (Paho EPL, форк Headwind) | `qurity-mdm-android/NOTICE` |
 | Общая лицензия проекта (наши файлы) | `qurity-mdm-android/LICENSE` (Apache-2.0) |
+| Как устроен API плагинов (AIDL/SDK `lib`) и «Настройки приложений» (`<packageId>.<имя>`) | `docs/plugin-api-and-app-settings.md` |
 
 ### 1.6.4. Правило при правке чужого файла
 
@@ -778,6 +804,54 @@ Retrofit **2.9.0** этих правил ещё не содержит; они п
     - Новые ограничения добавлять **в каталог `restrictions`** (применяются diff-ом
       `RestrictionPolicy`), а не отдельными тумблерами/полями конфигурации.
 
+21. **Тайный жест на экране блокировки — вход в админ-панель (2026-12-05).**
+    - На `ui/LockActivity` добавлен **скрытый жест**: N быстрых тапов по логотипу
+      (`SECRET_TAP_COUNT = 5`, окно `SECRET_TAP_WINDOW_MS = 3000`) открывают диалог пароля
+      администратора → при успехе `AdminActivity`. Визуальных подсказок нет; жест **не
+      ослабляет** блокировку (без пароля входа нет) и **не снимает lock task**
+      (`ProUtils.unlockKiosk` молча не вызывается — устройство остаётся заблокированным).
+    - **Лимит попыток:** `AdminPasswordManager.MAX_ATTEMPTS = 5`, блокировка `LOCKOUT_MS = 5 мин`;
+      состояние — в DE-хранилище (переживает перезапуск процесса). Неудачи входа пишутся
+      через `RemoteLogger` — **без** значений пароля/хеша.
+
+22. **Пароль администратора: онлайн + офлайн (гибрид A+B, 2026-12-05).**
+    - Единый источник логики — `helper/AdminPasswordManager` (чистые методы + JVM-тесты).
+      Порядок проверки: **онлайн** (`ServerConfig.getPassword()` из панели; SHA-256, legacy MD5
+      по длине 32) → **локальный override** (`OfflinePasswordStore`; задаётся в меню клиента) →
+      **производный** (`deriveDefault`: последние 6 цифр от `serial → IMEI → deviceId`).
+    - **Секреты — только Keystore:** override хранится **зашифрованным** (Android Keystore,
+      AES/GCM, `OfflinePasswordStore`); внешняя зависимость `security-crypto` намеренно не
+      подключена (правила допускают «EncryptedSharedPreferences **или** Android Keystore»).
+      Сбой чтения/крипто → деградация к производному значению (не падать, не блокировать админа).
+    - **Локальный сброс до заводских** (кнопка в `ui/AdminActivity`, `factoryReset`): обязательное
+      подтверждение **подтверждающим словом** (`factory_reset_confirm_word`); выполняется локально
+      (`Utils.factoryReset` → `dpm.wipeData(0)`), сеть не требуется. Операция необратима →
+      событие пишется в `RemoteLogger` (правило §3 `04-security-mdm.md`).
+    - Значения паролей и хешей **никогда** не логируются (§1.2 `04-security-mdm.md`).
+    - **i18n новых админ-строк:** базовые строки помечены `translatable="false"` (английский),
+      русский перевод — в `values-ru`. Осознанно: политика проекта — `lint-baseline.xml`
+      **уменьшать**, а не пополнять `MissingTranslation`.
+23. **Bluetooth allowlist (V43, 2026-12-07) — подключение только к разрешённым устройствам.**
+    Публичного per-device whitelist в Android **нет**, поэтому политика **двухслойная**:
+    (1) предсопряжение разрешённых (`BluetoothAdapter.getRemoteDevice` + `createBond()`);
+    (2) запрет конфигурирования (`addUserRestriction(UserManager.DISALLOW_CONFIG_BLUETOOTH)`).
+    Обязательно к соблюдению:
+    - **`removeBond()` — скрытый API** (`@UnsupportedAppUsage`): снять сопряжение с «лишними»
+      публично **нельзя** — только честная диагностика (`BluetoothPolicy.extras`), а не удаление;
+    - **`BLUETOOTH_CONNECT` (API 31+)** нужен для `getBondedDevices`/`createBond`: при отсутствии
+      права — управляемая деградация (`SecurityException` → `WARN`), **без падения**; Bluetooth-вызовы —
+      под `@SuppressLint("MissingPermission")`;
+    - логика — в **чистом** `util/BluetoothPolicy` (+ JVM-тест), Android-вызовы — в
+      `helper/BluetoothPolicyManager` (по образцу `SecurityPolicyManager`, G9);
+    - применение — из `ConfigUpdater.applySecurityPolicies()`; фактические MAC уходят в отчёт G9
+      (`DeviceSecurityReport.bondedBluetoothDevices` → compliance `BLUETOOTH_UNEXPECTED_DEVICE`);
+    - политика активна только при `bluetoothEnforceAllowlist==true` **и** Device Owner **и**
+      `bluetooth != off`; пустой список = строгий режим «сопрягать нельзя ничего»;
+    - **MAC в логи не выводить** сверх необходимого (§1.2 `04-security-mdm.md`).
+
+
+
+
 
 
 ---
@@ -810,7 +884,7 @@ Retrofit **2.9.0** этих правил ещё не содержит; они п
 - [ ] Unit-тесты проходят: `.\gradlew.bat :app:testMasterReleaseUnitTest`
 - [ ] Новая **фоновая** работа реализована через WorkManager (или `BackgroundRunner` — см. §1.1).
       Новый `Service` допустим **только** как интерактивная сессия по явной команде
-      администратора со всеми признаками §1.1.3 (уведомление, TTL, отчёт, стоп пользователем, watchdog).
+      администратора со всеми признаками §1.1.3 (уведомление, TTL, отчёт, стоп пользователем, страховка от зависшей сессии).
 - [ ] Новые данные, требующие надёжности, хранятся в SQLite-очереди.
 - [ ] Схема БД: `DATABASE_VERSION` поднят, `onCreate` + `onUpgrade` обновлены.
 - [ ] Секреты не добавлены в код/SharedPreferences.
@@ -838,6 +912,6 @@ Retrofit **2.9.0** этих правил ещё не содержит; они п
       **никогда** не логируется. Реализация — `launcher/remote/**` + `RemoteControlService`
       (`NOTIFICATION_ID = 114`); логика покрыта тестами (политика 15, протокол 12, сессия 13).
 - [ ] Лицензии не нарушены (§1.6): в новом файле — шапка Qurity (Apache-2.0);
-      в чужом файле с чужой лицензией (Paho EPL, ANRWatchDog MIT) — Apache-шапка **не**
+      в чужом файле с чужой лицензией (Paho EPL) — Apache-шапка **не**
       поставлена, оригинальный copyright сохранён, при наличии правок — строка
       `Modified by Qurity MDM … (see NOTICE)`; атрибуция в `NOTICE` обновлена.

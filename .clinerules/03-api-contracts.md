@@ -195,7 +195,7 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 |---|---|---|---|---|---|
 | R1 | POST | `/rest/public/sync/configuration/{number}` | `DeviceEnrollOptions` (body, optional) + заголовки `X-Request-Signature`, `X-CPU-Arch` | `ServerConfigResponse` | **Enrollment**: `200`; устройства нет в БД → `403` (`{"status":"ERROR","message":…}`); без конфигурации назначается дефолтная `00000000-0000-0000-0000-000000000001`. **С 2026-11-29 опции enrollment используются:** `groups` (**строка** через запятую — так их передаёт клиент HMDM; массив Jackson отвергает, выбирая строковый сеттер) — путь по дереву групп, напр. `"My Company/Sales Devices"`; конфигурация выбирается в порядке: явная `configuration` (id или имя) → **`defaultConfigurationId` узла** → исторический дефолт. Группа и конфигурация применяются **только если ещё не назначены** (повторный sync не воюет с решениями администратора в панели); неизвестный путь **не ломает enrollment** — устройство подключается без группы, причина в `WARN` |
 | R2 | GET | `/rest/public/sync/configuration/{number}` | заголовки `X-Request-Signature`, `X-CPU-Arch` | `ServerConfigResponse` | `200` / `403` (тот же путь сервиса, `options=null`) |
-| R3 | POST | `/rest/public/sync/info` | `DeviceInfo` | пустое тело | `200 OK` (ранее документировано `204` — фактически `200`) |
+| R3 | POST | `/rest/public/sync/info` | `DeviceInfo` | пустое тело | `200 OK` (ранее документировано `204` — фактически `200`); **аддитивно с 2026-12-08:** тело может содержать `applicationSettings` — снимок фактических «Настроек приложений» устройства (обратная запись, техдолг №45); сервер нормализует список (`DeviceReportedSettingsPolicy`) и сохраняет его **внутри `devices.info`**, панель показывает значения в «Информации об устройстве» |
 | R4 | GET | `/rest/notifications/device/{number}` | заголовок `X-Request-Signature` | `PushResponse` | `200`; выборка `Command` со статусом `PENDING`, при отдаче → `SENT` |
 | R4a | GET | `/rest/notification/polling/{number}` | заголовок `X-Request-Signature` | `PushResponse` | `200`; long-polling (та же логика, что R4) |
 | R5 | GET | `/rest/plugins/devicelog/log/rules/{number}` | — | `RemoteLogConfigResponse` | `200`; пустой `data`, если у устройства нет конфигурации |
@@ -251,7 +251,7 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | Обновления | `systemUpdateType`, `systemUpdateFrom`, `systemUpdateTo`, `scheduleAppUpdate`, `appUpdateFrom`, `appUpdateTo`, `downloadUpdates`, `requestUpdates` |
 | Киоск | `kioskMode`, `mainApp`, `kioskHome`, `kioskRecents`, `kioskNotifications`, `kioskSystemInfo`, `kioskKeyguard`, `kioskLockButtons`, `kioskScreenOn`, `kioskExit`, `runDefaultLauncher`, `restrictions` |
 | Действия/сброс | `factoryReset`, `reboot`, `lock`, `lockMessage`, `passwordReset` |
-| Прочее | `pushOptions`, `keepaliveTime`, `newServerUrl`, `custom1`–`custom3`, **`apnOverrideEnabled`**, **`blockUnlistedApps`** |
+| Прочее | `pushOptions`, `keepaliveTime`, `newServerUrl`, `custom1`–`custom3`, **`apnOverrideEnabled`**, **`blockUnlistedApps`**, **`maxLocationAccuracyM`**, **`locationIntervalSec`**, **`locationMinDistanceM`**, **`gpsOnly`** |
 | Коллекции | `applications: List<Application>`, `applicationSettings: List<ApplicationSetting>`, `files: List<RemoteFile>`, `actions: List<Action>`, **`apnSettings: List<ApnSettings>`** |
 
 > **Мобильная сеть (APN, миграция V39).** `apnOverrideEnabled` включает применение точек
@@ -335,7 +335,16 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 `deviceId`, `phone`, `imei`, `mdmMode`, `kioskMode`, `batteryLevel`, `batteryCharging`,
 `androidVersion`, `factoryReset`, `location` (`{ts,lat,lon}`), `launcherType`, `launcherPackage`,
 `defaultLauncher`, `iccid`, `imsi`, `phone2`, `imei2`, `iccid2`, `imsi2`, `cpu`, `serial`,
-`custom1`–`custom3`.
+`custom1`–`custom3`, **`applicationSettings: List<ApplicationSetting>`** (с 2026-12-08).
+
+> **`applicationSettings` (обратная запись, техдолг №45).** Снимок фактических значений
+> «Настроек приложений» (`<packageId>.<имя>`) на устройстве. Данные **недоверенные** — сервер
+> нормализует их до сериализации: лимит 200 записей, шаблоны `packageId`/`name` (как в конфигурации),
+> обрезка значения до 1024 символов, удаление управляющих символов, клампинг `lastUpdate`
+> и дедупликация по ключу (`service/deviceinfo/DeviceReportedSettingsPolicy` + тесты).
+> Хранится **внутри `devices.info`** (отдельной таблицы нет — снимок, а не история).
+> Панель: секция «Настройки приложений (с устройства)» в информации об устройстве.
+> **Остаток:** приоритет значений по `lastUpdate` при синхронизации конфигурации — техдолг №45.2.
 
 **Не используются текущим контроллером** (оставлены в коде для совместимости/будущего):
 `CommandRequest`, `DeviceConfigurationResponse`, `DeviceRegistrationRequest`, `ServerResponse`
@@ -433,6 +442,13 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 `groupId`, `properties: Map<String,String>`, `createdAt`, `updatedAt`, `configurationId`,
 `info` (String/JSON), `detailedInfo` (String/JSON), `locked` (Boolean), `lockMessage` (String).
 
+> **Семантика `lastSeen` (2026-12-07).** «Последняя активность» = время **любого** обращения
+> устройства к серверу (любой запрос контура `/rest/**` с идентификатором устройства в пути —
+> локации, логи, опрос команд, отчёты, артефакты; плюс device/detailed info). Обновляется
+> перехватчиком `config/DeviceActivityInterceptor` → `DeviceService.touchLastSeen` (массовый `UPDATE`
+> `devices.last_seen`), поэтому отражает реальные обращения (локации идут ~1/мин), а не только
+> 15-минутные периодические воркеры клиента. Сбой отметки запрос устройства не ломает.
+
 **`DeviceRequest`** (запрос): `deviceId`, `name`, `model`, `manufacturer`, `groupId`,
 `configurationId`, `groupName`, `configurationName`, `imei`, `serial`, `phone`.
 (`groupName`/`configurationName` резолвятся в ID; значение `__none__` → снять привязку,
@@ -459,6 +475,7 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | D15 | GET | `/api/devices/{deviceId}/locations/latest` | — | `DeviceLocationDto` / `204` | `device:read` | **2026-11-14**; последняя точка или `204 No Content`, если данных нет |
 | D16 | GET | `/api/devices/{deviceId}/locations/track` | query `from`,`to` (**обязательны**, ISO-8601), `maxPoints` (по умолч. 1000) | `List<DeviceLocationDto>` | `device:read` | **2026-11-15**; трек для карты панели: фильтр по **`ts`** (время точки на устройстве), сортировка **`ts ASC`**; `400` при `from > to`, отсутствии границ или периоде шире **31 суток**; `maxPoints` клампится в **[2, 2000]**; при превышении — равномерное прореживание (первая и последняя точки сохраняются), жёсткий кап чтения **20 000** строк |
 | D16a | GET | `/api/devices/{deviceId}/locations/track/snapped` | query `from`,`to` (**обязательны**, ISO-8601), `profile` (**опц.**, `driving`\|`walking`) | `SnappedTrackDto` | `device:read` | **2026-11-28**; привязка трека к дорогам (**представление**, не данные): тот же период и те же `400`, что у D16 (общий метод валидации). Привязка считается по **полному** треку (кап чтения 20 000), результат кэшируется (LRU 128 / TTL 5 мин). **Всегда `200`**: `source = SNAPPED` (участки + `confidence` + счётчики) либо `source = RAW` + `reason` (выключено в настройках / движок недоступен / дорога не найдена / меньше двух точек / **на дороги легла меньшая часть точек — доля ниже `MIN_MATCHED_FRACTION = 0.5`**) — 5xx не отдаётся, чтобы панель показывала исходный трек, а не «ошибку» |
+| D17 | POST | `/api/devices/{deviceId}/app-settings/apply` | `ApplyReportedSettingRequest` (`packageId`, `name`) | `ConfigurationApplicationSettingResponse` | `device:write` (правило `POST /api/devices/**` — ADMIN/OPERATOR) | **2026-12-09 (техдолг №45.2, вариант C)**; администратор применяет значение «Настройки приложения», **сообщённое устройством**, в конфигурацию устройства. **Значения в теле запроса нет** — сервер берёт его из снимка `devices.info` (`DeviceReportedSettingsPolicy.find`), поэтому подсунуть произвольную строку из браузера нельзя. `200` — применено/создано (у новой строки `readOnly=false`); `404` — устройство не найдено **или** не сообщало эту настройку; `400` — нет конфигурации/`packageId`/`name` не прошли шаблон; **`409`** — строка конфигурации помечена `readOnly` (политику обойти нельзя). `lastUpdate` ставится **серверным «сейчас»** — после применения конфигурация побеждает клиентский merge. Аудит `UPDATE`/`CONFIGURATION` (без значения). **Запись меняет общую конфигурацию — затронет все её устройства** (предупреждение в UI) |
 
 **`SnappedTrackDto`** (`dto/location/`, D16a): `source` (`SNAPPED`\|`RAW`), `profile`, `reason`
 (при `RAW`), `confidence` (0..1, минимум по участкам), `matchedPoints`, `totalPoints`, `from`/`to`
@@ -511,6 +528,14 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 > а `receivedAt` используется только ретеншеном. Диапазон задаётся query-параметрами
 > `from`/`to` (ISO-8601); фронтенд-тип `DeviceLocation` в `frontend/src/types/index.ts`
 > соответствует DTO слово в слово.
+>
+> **Скоростной фильтр трека (2026-12-06).** Перед отдачей трек (D16 и вход D16a) отбрасывает
+> точки, требующие нереальной средней скорости относительно последней **принятой** точки
+> (порог `maxPlausibleSpeedMps` из **панели настроек** — §4.8b S11/S12 `/api/settings/locations`,
+> по умолчанию `55` м/с ≈ 198 км/ч; `≤ 0` — фильтр отключён). Это **представление**: сырые
+> точки в `device_locations` сохраняются (геозоны/аудит — по исходным данным). Убирает
+> «телепорты» грубых сетевых фиксов на карте. Реализация — `service/location/TrackSpeedFilter`
+> (чистая функция, покрыта тестами).
 
 **`AuditLogDto`** (`dto/audit/`): `id` (Long), `userId`, `username`, `action`, `entityType`,
 `entityId`, `details` (`Map<String,Object>`; **без секретов**), `ipAddress`, `createdAt` (ISO).
@@ -629,7 +654,35 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 `runDefaultLauncher`, `newServerUrl`, `lockSafeSettings`, `permissive`, `kioskExit`,
 `disableScreenshots`, `autostartForeground`, `showWifi`, `appName`, `vendor`, `useDefaultDesign`,
 `wifiSsid`, `wifiPassword`, `wifiSecurity`, `detailedInfoEnabled`, `detailedInfoIntervalMins`,
-`detailedInfoRetentionDays`, **`apnOverrideEnabled`**, **`blockUnlistedApps`**.
+`detailedInfoRetentionDays`, **`apnOverrideEnabled`**, **`blockUnlistedApps`**,
+**`bluetoothAllowedDevices`** (V43: строки `<метка>|<MAC>`), **`bluetoothEnforceAllowlist`** (V43).
+
+> **Требования к паролю — значения `passwordMode` и G9-поля (уточнено 2026-12-08).**
+> `passwordMode` принимает значения панели `none | present | simple | medium | strong`; клиент
+> понимает и исторические алиасы `easy` (=simple) / `moderate` (=medium). `none` (и пустая строка)
+> **снимает** требования (`PASSWORD_QUALITY_UNSPECIFIED`).
+> Отображение в `DevicePolicyManager`: `present` → `SOMETHING`, `simple` → **`NUMERIC`**,
+> `medium` → `ALPHANUMERIC`, `strong` → `COMPLEX`.
+> Дополнительные поля `passwordMinLength`, `passwordExpirationDays`, `keyguardTimeoutSecs` (миграция
+> **V32**) применяются **вместе с режимом, одним проходом**: единая точка — клиентский
+> `Utils.applyPasswordPolicy(...)` (вызывается из `SecurityPolicyManager.applyAndReport`).
+> **Пустое поле = снять требование** (на устройство уходит `0`), иначе прежнее значение оставалось бы
+> действовать. Платформенное ограничение Android: `setPasswordMinimumLength` требует
+> `passwordQuality >= NUMERIC`, а минимумы `numeric/letters/symbols` — `>= COMPLEX`. Поэтому
+> `simple` выставляет **NUMERIC** (иначе «6 символов+» не применялись бы), а `present` (SOMETHING)
+> длину задать не может — в панели поле «Мин. длина» для `none`/`present` **отключается** с
+> пояснением. Значения актуальны для клиента ≥ сборки 2026-12-08 (проверено на устройстве:
+> `simple` → `Password quality: 131072`, `minimumPasswordLength=6`).
+
+> **Расписание обновлений приложений и системные обновления (уточнено 2026-12-08).**
+> `scheduleAppUpdate` — **включатель** расписания: окно `appUpdateFrom`/`appUpdateTo` применяется клиентом
+> **только при `scheduleAppUpdate = true`**. Раньше mapper принудительно отправлял `false`, а клиент решал по
+> наличию окна — снятие тумблера в панели не отключало расписание (окно оставалось в БД).
+> `systemUpdateType = 0` («По умолчанию») — **снятие** ранее заданной политики (`setSystemUpdatePolicy` с `null`);
+> раньше вызов пропускался, и прежняя политика оставалась на устройстве.
+> `downloadUpdates` / `displayStatus` / `kioskScreenOn` присутствуют в контракте устройства, но **клиентом не
+> используются** (полей нет в `launcher/json/ServerConfig`) и в панели не выведены — наследие HMDM.
+
 
 > **Запрет запуска приложений вне списка (V40, миграция `V40__configuration_block_unlisted_apps.sql`).**
 > `blockUnlistedApps` (по умолчанию `false`) включает на устройстве «монитор foreground-приложения»:
@@ -767,6 +820,7 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 |---|---|---|
 | `CREATE`/`UPDATE`/`DELETE` · `DEVICE` | `DeviceController` (+ `import` → `CREATE` с `import=true`; `PATCH .../group`, `bulk/group` → `UPDATE`) | `name`, `groupId`, `bulkGroup`, `count`, `import`/`created`/`updated`/`skipped` |
 | `CREATE`/`UPDATE`/`DELETE` · `CONFIGURATION` | `ConfigurationController` | `name` |
+| `UPDATE` · `CONFIGURATION` | `DeviceController.applyReportedAppSetting` (D17, №45.2) | **значение не пишется**: `packageId`, `name`, `appliedFrom=device` (факт «администратор перенёс значение устройства в конфигурацию» восстановим) |
 | `CREATE`/`UPDATE`/`DELETE` · `GROUP`, `APPLICATION` | `GroupController`, `ApplicationController` | `name` |
 | `CREATE`/`UPDATE`/`DELETE` · `APPLICATION_VERSION` | `ApplicationVersionController` (**2026-11-16**) | `applicationId`, `version`, `archType`, `versionCode` |
 | `SEND_COMMAND` · `COMMAND` | `DeviceController.sendCommand` (опасные типы — только `ROLE_ADMIN`), `entityId` = `deviceId` | `type`, `deviceId`, `dangerous` |
@@ -930,6 +984,18 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | GET | `/api/stats/whoami` | `{name, authorities: string[], authenticated}` | только аутентификация |
 | GET | `/api/stats/timeseries` | `TimeseriesResponseDto` | `stats:read` + `/api/stats/**` → любой из 3 ролей |
 | GET | `/api/stats/mqtt` | `MqttStatusDto` | `stats:read` + `/api/stats/**` → любой из 3 ролей |
+| GET | `/api/stats/servers` | `ServersStatusDto` | `stats:read` + `/api/stats/**` → любой из 3 ролей (**2026-12-06**, дашборд → «Инфраструктура») |
+
+> **`ServersStatusDto`** (`dto/stats/`, дашборд «Инфраструктура», 2026-12-06): `source`
+> (`native`\|`prometheus`), `capturedAt` (ISO, стенное время), `host` (`cpuUsagePct`, `cpuCores`,
+> `loadAvg1m`, `ramUsedBytes`/`ramTotalBytes`/`ramUsagePct`, `disks: [{label, mount, usedBytes,
+> totalBytes, usagePct}]`), `jvm` (`heapUsedBytes`/`heapMaxBytes`/`heapUsagePct`, `threads`,
+> `uptimeSeconds`), `services: [{name, up, latencyMs, detail}]`, `warnings: string[]`.
+> Источник — **локальные метрики JVM/OS** backend (`OperatingSystemMXBean`/`FileStore` + Actuator
+> `HealthIndicator` (db/redis/diskSpace/ping/rabbit) + `MqttHealthService`); **Prometheus не нужен**
+> (профиль `monitoring` на проде не поднят). Значения `-1` = метрика недоступна. Секретов/строк
+> подключения/произвольных путей в ответе нет (04-security-mdm.md §7). Проверки кэшируются (TTL 10 c).
+> `services[].name`: `db`, `redis`, `rabbit`, `diskSpace`, `ping`, `mqtt`. Пороги предупреждений: диск/CPU/RAM ≥ 80/90/90 %.
 
 > **Состояние MQTT-канала публикации (F2, добавлено 2026-12-03).** `MqttStatusDto`: `healthy`
 > (Boolean — последняя публикация/проба удалась), `lastSuccessAt`/`lastFailureAt`
@@ -1017,6 +1083,7 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | `push.created` (`meta.sent`) | `POST /api/admin/push/send` | **ADMIN, OPERATOR** |
 | `audit.created` (`meta.entityType`) | любая запись `AuditService.record(...)` | **только ADMIN** |
 | `alert.created` (`meta.alertId`, `meta.alertType`) | `AlertService.create(...)` — переход границы геозоны (B2) | все роли |
+| `file.listing` | `PUT /rest/plugins/devicefiles/list/{number}` (R15) — снимок каталога (ответ на `LIST_FILES`); панель обновляет «Содержимое каталога» без F5 | **ADMIN, OPERATOR** |
 
 **Безопасность (обязательно к соблюдению):**
 
@@ -1183,7 +1250,7 @@ OSM-дефолт; битое значение зума в БД → дефолт 
 |---|---|---|---|---|
 | AR1 | GET | `/api/devices/{deviceId}/artifacts` | `List<DeviceArtifactDto>` | `device:read` |
 | AR2 | GET | `/api/devices/{deviceId}/file-listings` | `List<DeviceFileListingDto>` | `device:read` |
-| AR3 | GET | `/api/artifacts/{id}/content` | содержимое (стрим, `Content-Disposition: attachment`) | `device:read` + запись `EXPORT`/`ARTIFACT` в аудит |
+| AR3 | GET | `/api/artifacts/{id}/content` | содержимое (стрим, `Content-Disposition: attachment`, **читаемое имя файла** — см. ниже) | `device:read` + запись `EXPORT`/`ARTIFACT` в аудит |
 | AR4 | DELETE | `/api/artifacts/{id}` | `204` | `device:write` + `DELETE`/`ARTIFACT` |
 | S5 | GET | `/api/settings/artifacts` | `ArtifactSettingsDto` | `hasAnyRole('ADMIN','OPERATOR','VIEWER')` |
 | S6 | PUT | `/api/settings/artifacts` | `ArtifactSettingsDto` | **только `hasRole('ADMIN')`** + `UPDATE`/`SETTING` в аудит |
@@ -1205,6 +1272,18 @@ OSM-дефолт; битое значение зума в БД → дефолт 
    сверка constant-time (`ArtifactUploadTokenService`, тесты).
 6. SHA-256 содержимого: устройство заявляет → сервер считает сам стримом; расхождение →
    файл **не** сохраняется (тесты `ArtifactServiceTest`).
+7. **Имя файла в AR3 — читаемое (исправлено 2026-12-04).** Формат:
+   `«вид артефакта»-«имя устройства»-«yyyyMMdd-HHmmss».«расширение»` (напр.
+   `screenshot-Test-Device-20261204-153000.png`; для выгруженного файла его имя сохраняется
+   как основа). Собирает чистая политика `util/ArtifactFilenamePolicy` (тесты `ArtifactFilenamePolicyTest`),
+   имя устройства отдаёт `ArtifactService.deviceDisplayName` (fallback — `deviceId`).
+   Значение попадает в заголовок, поэтому из него вычищаются кавычки, переводы строк и
+   разделители пути (§2.4 `04-security-mdm.md`), а расширение берётся только «буквы/цифры».
+   **Клиент обязан читать параметр `filename*=UTF-8''…`** (RFC 5987), а не `filename="…"`:
+   Spring для не-ASCII имён шлёт **оба** подряд, и первый — RFC 2047 encoded-word
+   (`=?UTF-8?Q?…?=`), из-за которого панель сохраняла файл как `=?UTF-8?Q?screenshot.png?=`.
+   Разбор на клиенте — общий хелпер `frontend/src/utils/downloadFilename.ts`
+   (`filenameFromDisposition`, используется в `api/artifacts.ts` и `api/reports.ts`).
 
 **Ретеншен — `job/ArtifactRetentionJob`** (`@Scheduled 0 30 5 * * *`): удаляет
 `READY`/`FAILED` старше `artifacts.retention.days` (`0` = не удалять; `PENDING` **не** трогает —
@@ -1212,8 +1291,11 @@ OSM-дефолт; битое значение зума в БД → дефолт 
 `qmdm.artifacts.listing-retention-days` (дефолт 1). Аудит `DELETE`/`ARTIFACT` — только при
 фактическом удалении.
 
-**SSE:** `artifact.created` (`meta`: `kind`, `phase` = `declared|ready|failed`) — аудитория
+**SSE:** `artifact.created` (`meta`: `kind`, `phase` = `requested|declared|ready|failed`) — аудитория
 **ADMIN/OPERATOR**, так как это содержимое экрана рабочего места (`DomainEvent.ARTIFACT_CREATED`).
+`requested` публикуется **панелью** при создании записи (отправка команды `REQUEST_SCREENSHOT`/`PULL_FILE`),
+`declared`/`ready`/`failed` — от устройства (`ArtifactService`). Без `requested` список «Полученные артефакты»
+обновлялся только по F5 (дефект 2026-12-05).
 
 > **Клиент:** типы `DeviceArtifact`/`DeviceFileListing`/`DeviceFileEntry`/`ArtifactSettings`
 > добавлены в `types/index.ts`, `api/artifacts.ts` (хуки) — в B3.4. **Команды (типы
@@ -1261,6 +1343,43 @@ OSM-дефолт; битое значение зума в БД → дефолт 
 > **Секретов в контракте нет.** Значения — включатель, профиль, радиус, допуск; пароли/токены
 > отсутствуют. Привязка **выключена по умолчанию**: исходный трек — источник истины (D16),
 > привязка (D16a) — подсказка для чтения маршрута.
+
+**Геолокация и трек (S11/S12, добавлено 2026-12-06)** — тот же контроллер:
+
+| # | Метод | Путь | Запрос | Ответ | Доступ |
+|---|---|---|---|---|---|
+| S11 | GET | `/api/settings/locations` | — | `LocationSettingsDto` | `hasAnyRole('ADMIN','OPERATOR','VIEWER')` |
+| S12 | PUT | `/api/settings/locations` | `LocationSettingsDto` (`@Valid`) | `LocationSettingsDto` | **только `hasRole('ADMIN')`** + аудит `UPDATE`/`SETTING` |
+
+**`LocationSettingsDto`** (`dto/settings/`; все поля — обёртки, частичное обновление):
+
+| Поле | Диапазон / дефолт | Смысл |
+|---|---|---|
+| `maxPlausibleSpeedMps` | 0..300, **55** | Порог **серверного** скоростного фильтра трека («телепорты», D16/D16a); `0` — выключен |
+| `trackSpikeMinDeviationM` | 0..5000, **150** | Порог **серверного** фильтра одиночных «выбросов» трека (языков GPS) для **отображения**; `0` — выключен. Сырые точки в БД сохраняются |
+| `trackMedianOutlierM` | 0..5000, **300** | Порог **серверного** робастного фильтра выбросов (отклонение от локальной **медианной** базы + >1.5× размаха окна) — ловит **многоточечные** «самосогласованные» выбросы, которые не ловят скоростной и spike-фильтры; `0` — выключен |
+| `trackMaxAccuracyM` | 0..1000, **0** (выкл) | Порог **серверного** фильтра грубых фиксов трека (**только отображение**, добавлено 2026-12-09): точки с `accuracy` хуже порога не показываются на карте (грубые фиксы «уезжают» в сторону и дают «языки»); `accuracy = null` — точка остаётся; первая/последняя точки сохраняются; `0` — выключен |
+| `maxAccuracyM` | 0..10000, **100** | Порог точности фикса **клиента**; уходит устройству в `ServerConfig.maxLocationAccuracyM` (грубее — не отправлять); `0` — выключен |
+| `locationIntervalSec` | 5..600, **60** | Интервал запроса фиксов **клиента** (`ServerConfig.locationIntervalSec`) |
+| `locationMinDistanceM` | 0..1000, **0** | Минимальное смещение между фиксами **клиента** (`ServerConfig.locationMinDistanceM`); `0` — без ограничения |
+| `gpsOnly` | Boolean, **false** | Только GPS-провайдер **клиента** (`ServerConfig.gpsOnly`) — для киосков без интернета |
+
+> **Серверные фильтры трека** (`maxPlausibleSpeedMps`, `trackSpikeMinDeviationM`, `trackMedianOutlierM`,
+> `trackMaxAccuracyM`) применяются в
+> `LocationService.readTrackRows` и влияют **только на отображение** (D16/D16a): исходные точки
+> `device_locations` не изменяются (геозоны, аудит, выгрузки — по исходным данным).
+> **Клиентские настройки** (`maxAccuracyM`, `locationIntervalSec`, `locationMinDistanceM`,
+> `gpsOnly`) передаются устройству в `ServerConfig` и применяются при следующей синхронизации:
+> `util/LocationAccuracyPolicy` (порог точности) и `util/LocationSamplingPolicy` (интервал,
+> мин. смещение, выбор провайдера) в `service/LocationService` / `pro/ProUtils.processLocation`.
+
+**Ключи `app_settings`:** `locations.max.plausible.speed.mps`, `locations.track.spike.min.deviation.m`,
+`locations.track.median.outlier.m`,
+`locations.max.accuracy.m`, `locations.interval.sec`, `locations.min.distance.m`, `locations.gps.only`
+(миграций не требуется — таблица `app_settings` уже есть). Сервис —
+`service/LocationSettingsService`; тип `LocationSettings` в `types/index.ts`, хуки
+`api/locationSettings.ts`, форма `components/settings/LocationSettingsForm.tsx` (раздел
+«Настройки → Геолокация и трек»).
 
 **`RetentionSettingsDto`** (`dto/settings/`; все — Integer, дни, `@Min(0)`):
 
@@ -1407,6 +1526,7 @@ OSM-дефолт; битое значение зума в БД → дефолт 
 | Первое измерение по зоне | сохраняется состояние, **оповещения нет** (иначе устройство в зоне «шумело» бы на каждой выгрузке) |
 | было «снаружи» → стало «внутри» | `GEOFENCE_ENTER`, `severity = INFO` |
 | было «внутри» → стало «снаружи» | `GEOFENCE_EXIT`, `severity = WARNING` (выход важнее входа) |
+| **подтверждение перехода (дебаунс, 2026-12-06)** | переход фиксируется только после **N = 2** подряд идущих точек на новой стороне (`CONFIRM_POINTS`): одиночный выброс GPS не меняет состояние и **не** оповещает. Возврат на прежнюю сторону **сбрасывает** счётчик. Заменяет прежний «пропуск точки по `accuracy`» (§0.0.135), который при грубых, но частых фиксах делал **малые** зоны инертными (состояние не обновлялось вовсе) |
 | состояние не изменилось | оповещения нет; время точки обновляется |
 | `alerts.geofence.enabled = false` | оценка пропускается целиком (состояние не пишется) |
 | **зона `enabled = false`** | зона **не действует**: ни оповещений, ни действий. Фильтруется и в приёме координат (`findApplicable` → `findByEnabledTrue`), и в страховочном джобе (`findEnabledEntities`), и **дополнительно перепроверяется** в `applyZone` (дефект: джоб брал `findAll()` и выключенная зона срабатывала) |
@@ -1456,13 +1576,14 @@ OSM-дефолт; битое значение зума в БД → дефолт 
 (`canExecute`) — флаг мог быть снят между сохранением и срабатыванием; не прошедшее действие
 не выполняется и попадает в аудит с `result=skipped`.
 
-**Антидребезг (важно).**
-- Алерт — на «сыром» переходе (одна точка), как и раньше.
-- **Действие** — только после **N = 2** подряд идущих точек на новой стороне
-  (`geofence_device_state.pending_inside_count`) и с **cooldown 5 минут**
-  (`last_action_at`): защита от дрейфа GPS на границе зоны и от «туда-обратно».
-- Зоны **без** действий сохраняют прежнее поведение (лишних записей состояния нет) —
-  обратная совместимость.
+**Антидребезг (важно, изменено 2026-12-06).**
+- **И алерт, и действие** фиксируются только после **N = 2** подряд идущих точек на новой
+  стороне (`geofence_device_state.pending_inside_count`, `CONFIRM_POINTS`): одиночный выброс
+  GPS не меняет состояние и не оповещает. Ранее алерт срабатывал по **одной** точке — это и
+  давало ложные ENTER/EXIT (инцидент NITec, §0.0.137).
+- **Действие** дополнительно защищено **cooldown 5 минут** (`last_action_at`) — от «туда-обратно».
+- Возврат на прежнюю сторону **сбрасывает** счётчик кандидата.
+- Зоны **без** действий сохраняют прежнее поведение по записям состояния — обратная совместимость.
 
 **Исполнение (`service/geofence/GeofenceActionExecutor`) — в ДВЕ фазы** (исправлено 2026-11-27,
 дефект №44: записи, сделанные в `afterCommit`, молча откатывались — см. `02-server-backend.md` §6a.4):
@@ -1562,6 +1683,15 @@ getter-свойств** (геттер без поля/сеттера). Hibernate
 | `text` | `{"t":"text","v":"<строка>"}` | ввод в поле в фокусе (**не логируется никогда**) |
 
 Кадры — **сырой JPEG** бинарным сообщением (не base64, без заголовка).
+
+> **Снимок экрана в панели (2026-12-05).** В окне «Экран устройства» есть кнопка
+> **«Снимок экрана»**: она сохраняет **текущий кадр потока** (сырой JPEG из WebSocket) как файл
+> `screenshot-<устройство>-yyyyMMdd-HHmmss.jpg`. Это **клиентское** действие — показанный кадр
+> уже получен по сессии (она видима на устройстве и аудируется как `REMOTE_SESSION`); отдельного
+> запроса к устройству и записи в аудит оно не создаёт. Доступно любой роли, допущенной к
+> наблюдению (`ADMIN`/`OPERATOR`). Кадр **потока** (ограничен `maxLongSide`, сжатие q60) — не то же
+> самое, что полноразмерный серверный артефакт от команды `REQUEST_SCREENSHOT` (§4.2, режим
+> «Удалённая поддержка» §4.8a): тот асинхронный и сохраняется на сервере с ретеншеном.
 
 
 **Контур устройств (`/rest/**`) — аддитивно, HMAC обязателен:**
@@ -1778,7 +1908,7 @@ APK **4.46 MB**, **lint — 0 ошибок** (закрыл 6 дефектов д
 
 - **`DeviceSecurityReport`** (`dto/hmdm/`, `launcher/json/`): `encryptionStatus`
   (`ENCRYPTED`/`UNENCRYPTED`/`UNKNOWN`), `vpnActive`, `vpnPackage`, `caCount`,
-  `installedCaSha256`. **Секретов не содержит** — только состояние и счётчики.
+  `installedCaSha256`, `bondedBluetoothDevices` (V43: MAC сопряжённых для Bluetooth allowlist). **Секретов не содержит** — только состояние и счётчики.
 - Сервер нормализует статус шифрования к допустимому набору (недоверенный ввод) и пишет
   `devices.security_*`; compliance пересчитывается сразу.
 - **CA-сертификаты раздаются вместе с конфигурацией:** `ServerConfig.caCertificates[]` (`name`,
@@ -1794,7 +1924,7 @@ APK **4.46 MB**, **lint — 0 ошибок** (закрыл 6 дефектов д
 `securityCaCount`, `securityReportedAt` (аддитивно).
 
 **Compliance (B1.1, расширение):** новые коды `ENCRYPTION_DISABLED`, `VPN_NOT_ACTIVE`,
-`CERT_MISSING`. Требование шифрования/VPN без отчёта → `UNKNOWN` (оценить нельзя), а не
+`CERT_MISSING`, **`BLUETOOTH_UNEXPECTED_DEVICE`** (V43: сопряжено устройство вне allowlist). Требование шифрования/VPN без отчёта → `UNKNOWN` (оценить нельзя), а не
 ложное нарушение; требование CA не действует, если к конфигурации ничего не привязано.
 
 **Клиент (Android):** `helper/SecurityPolicyManager` (`applyAndReport`: CA → VPN → отчёт),
@@ -1815,12 +1945,27 @@ APK **4.46 MB**, **lint — 0 ошибок** (закрыл 6 дефектов д
 |---|---|---|---|---|---|
 | LIC1 | GET | `/api/license` | — | `LicenseStatusDto` | `device:read` (все роли) |
 | LIC2 | POST | `/api/license/reload` | — | `LicenseStatusDto` | **только `ROLE_ADMIN`** + аудит `UPDATE`/`LICENSE` |
+| LIC3 | POST | `/api/license` | `multipart/form-data` (`file` — подписанный JSON) | `LicenseStatusDto` | **только `ROLE_ADMIN`** + аудит `UPDATE`/`LICENSE` (**2026-12-07**) |
+| LIC4 | DELETE | `/api/license` | — | `LicenseStatusDto` | **только `ROLE_ADMIN`** + аудит `DELETE`/`LICENSE` (**2026-12-07**) |
+
+> **Загрузка лицензии из панели (LIC3, 2026-12-07).** Ранее (ADR-011 §2, п.8) загрузка была
+> **отклонена** — лицензия только читалась из файла/строки. Пересмотрено владельцем: администратор
+> загружает подписанный JSON прямо в панели, **путь на сборке (`QMDM_LICENSE_FILE`) не обязателен**.
+> Содержимое хранится в `app_settings` (ключ `license.content`) и становится **основным источником**;
+> приоритет: **БД (панель) → `QMDM_LICENSE` (inline) → `QMDM_LICENSE_FILE` (файл)**.
+> **Валидация обязательна:** размер ≤ `qmdm.license.max-upload-bytes`; содержимое разбирается как
+> конверт лицензии, проходит **полную** криптопроверку (подпись Ed25519 + отпечаток) **до** сохранения;
+> при `MALFORMED`/`UNSUPPORTED_FORMAT`/`INVALID_SIGNATURE`/`FINGERPRINT_MISMATCH` → **`400` и файл НЕ
+> сохраняется** (битый файл не должен «сломать» действующую лицензию). Лицензия с корректной подписью,
+> но вне срока (истёкшая/не начавшаяся) — принимается. LIC4 возвращает источник к env.
+> Загрузка разрешена даже при блокирующем состоянии (`LicenseOperationPolicy` пропускает `/api/license/**`).
 
 **`LicenseStatusDto`** (`dto/license/`): `configured` (Boolean), `state`
 (`VALID|EXPIRING|GRACE|EXPIRED|NOT_STARTED|NO_LICENSE|INVALID|FINGERPRINT_MISMATCH`),
 `blocking` (Boolean), `customer`, `licenseId`, `validFrom`/`validUntil` (`yyyy-MM-dd`),
 `daysLeft` (Long), `used` (long), `limit` (Integer), `overLimit` (Boolean), `features` (List),
-`instanceFingerprint`, `message`. **Секретов нет** — только данные о правах; отпечаток установки
+`instanceFingerprint`, **`licenseSource`** (`PANEL|FILE|INLINE|NONE` — откуда взята лицензия, **2026-12-07**),
+`message`. **Секретов нет** — только данные о правах; отпечаток установки
 не секрет (его передают вендору для выпуска).
 
 **Поведение (enforcement, режим `qmdm.license.enforcement=hard`):**
@@ -1829,20 +1974,22 @@ APK **4.46 MB**, **lint — 0 ошибок** (закрыл 6 дефектов д
 |---|---|---|---|
 | `VALID`/`EXPIRING`/`GRACE` | полный доступ (по ролям) | все | по лимиту |
 | превышен лимит (`overLimit`) | полный доступ | все | **новые устройства — `403`** (create/import/enrollment) |
-| `EXPIRED`/`NO_LICENSE`/`NOT_STARTED`/`INVALID`/`FINGERPRINT_MISMATCH` | **read-only** + выгрузка отчётов + `/api/license` + `reload` + login | **только `WIPE_DEVICE`** (factory reset) | `403` |
+| `EXPIRED`/`NO_LICENSE`/`NOT_STARTED`/`INVALID`/`FINGERPRINT_MISMATCH` | **read-only** + выгрузка отчётов + `/api/license` (статус, **загрузка LIC3**, сброс LIC4) + `reload` + login | **только `WIPE_DEVICE`** (factory reset) | `403` |
 
 Точки применения: `DeviceService.getHmdmConfigForDevice` (enrollment), `DeviceService.sendCommand`
 и `prepareCommandToDevice` (whitelist `WIPE_DEVICE`), `DeviceController.createDevice`/`importDevices`
 (лимит), `LicenseGuard` (фильтр `read-only` на `/api/**` и `/rest/**`). Канал доставки `WIPE_DEVICE`
 (`GET /rest/notifications/device/{number}`) остаётся живым.
 
-**Конфигурация (только env, `04-security-mdm.md` §4):** `QMDM_LICENSE_FILE`, `QMDM_LICENSE`
+**Конфигурация (только env, `04-security-mdm.md` §4):** `QMDM_LICENSE_FILE` (**необязателен** — лицензию
+можно загрузить в панели), `QMDM_LICENSE`
 (inline base64), `QMDM_LICENSE_PUBLIC_KEY` (PEM/SPKI; **не секрет** — приватный ключ в продукт не
 попадает), `QMDM_LICENSE_INSTANCE_FILE`, `QMDM_LICENSE_ENFORCEMENT` (по умолчанию `hard`),
-`QMDM_LICENSE_GRACE_DAYS`, `QMDM_LICENSE_EXPIRING_DAYS`, `QMDM_LICENSE_RECHECK_MS`.
+`QMDM_LICENSE_GRACE_DAYS`, `QMDM_LICENSE_EXPIRING_DAYS`, `QMDM_LICENSE_RECHECK_MS`,
+`QMDM_LICENSE_MAX_UPLOAD_BYTES` (лимит размера загрузки через панель, по умолчанию `262144`).
 
 **Настройки в БД (`app_settings`, без миграции):** `license.instance.id` (отпечаток установки),
-`license.last.seen.at` (анти-откат часов).
+`license.last.seen.at` (анти-откат часов), **`license.content`** (лицензия, загруженная через панель, **2026-12-07**).
 
 **Метрики (G7):** `qmdm_license_devices_used`, `qmdm_license_devices_limit`,
 `qmdm_license_days_left` (`-1` — неизвестно).

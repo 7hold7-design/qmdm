@@ -31,7 +31,7 @@
 | applicationId | `kz.qurity.mdm.launcher` |
 | Сборка | Gradle 8.5 + **Android Gradle Plugin 8.1.2** |
 | Сеть | **Retrofit 2.9.0** + OkHttp 4.12.0, конвертер Jackson |
-| JSON | Jackson (core/annotations/databind 2.9.4) |
+| JSON | Jackson (core/annotations/databind **2.17.2** — выровнено с backend; Jetifier отключён 2026-12-05) |
 | Фоновые задачи | **androidx.work (WorkManager) 2.9.0** (on-demand init; в Direct Boot стартует после разблокировки) |
 | MQTT | `org.eclipse.paho.client.mqttv3` 1.2.0 (клиент) / **1.2.5** (backend). В клиенте — **vendored-форк** `org.eclipse.paho.android.service` (16 файлов, **EPL-1.0/EDL-1.0**, не Apache-2.0): Direct Boot, `WorkerPingSender`, `PingDeathDetector`. Паспорт форка — `app/src/main/java/org/eclipse/paho/android/service/FORK-NOTES.md`; атрибуция — `NOTICE`; правила лицензий — `.clinerules/01-android-client.md` §1.6; техдолг №34 (апгрейд до 1.2.5, триггер — включение TLS) |
 | Прочее | **Glide 4.16.0** (загрузка изображений), ZXing 4.3.0 (QR), commons-io, JAX-B |
@@ -125,7 +125,7 @@
 4. **Раскатка/версионирование APK** (`versionName`/`versionCode`, привязка версии
    к конфигурации в панели) нужны для **автообновления по панели**, а не «для парка».
    На тестовом устройстве обновление можно ставить и по `adb install -r`.
-5. **Прод-контур существует** (§3.1a: `hmdm.qrity.kz`) — серверная часть выкатывается туда
+5. **Прод-контур существует** (§3.1a: `qmdm.qrity.kz`) — серверная часть выкатывается туда
    штатно; ограничение «парка» касалось **устройств**, не сервера.
 
 > **Как читать слово «парк» в документации.** Оно встречается в двух ролях:
@@ -141,23 +141,79 @@
 docker compose up -d --build                              # поднять всё
 docker ps --format "{{.Names}} | {{.Status}}"             # статус
 docker logs qmdm-backend --tail 200                       # логи backend
+docker logs qmdm-mosquitto --tail 200                     # логи MQTT (с 2026-12-08 только stdout; файл-лог отключён)
 docker compose up -d --build backend                      # пересобрать backend
 ```
 
 ### 3.1a. Боевой контур (прод) — развёртывание
 
+> 🔁 **Прод-сервер переехал 2026-12-04 (проверено):** было `hmdm@192.168.2.100` / `hmdm.qrity.kz`,
+> стало **`qmdm@10.79.1.182`** (он же **`qmdm.qrity.kz`**, A-запись → `10.79.1.182`).
+> Скрипты откатов **ниже** относятся к **прежнему** контуру — это исторические записи.
+
 | Параметр | Значение |
 |---|---|
-| Сервер | `hmdm@192.168.2.100` (он же `hmdm.qrity.kz`), SSH-ключ `c:\qmdm\.ssh\id_ed25519`, `sudo` без пароля |
-| Каталог | `/home/hmdm/qmdm` (Ubuntu, Docker 29.3.0, **Compose v5.1.0**, buildx) |
+| Сервер | **`qmdm@10.79.1.182`** (он же `qmdm.qrity.kz`), SSH-ключ `c:\qmdm\.ssh\id_ed25519` |
+| Каталог | **`/home/qmdm/QMDM`** (compose-проект `qmdm`, 6 сервисов; Ubuntu, Docker, **Compose v5.8.1**) |
 | Git (прод-контур) | каталог на сервере — **не** git-репозиторий: код копируется (scp/rsync/tar). Репозиторий живёт **локально** (`c:\qmdm`, ветка `main`, remote `origin`); см. §3.1b |
 | Сборка | `build.network: host`; публикация — только **443** (HTTPS) |
 
-> ✅ **Доступ (проверено 2026-11-15): SSH `192.168.2.100:22` восстановлен** — `ssh -i c:\qmdm\.ssh\id_ed25519 hmdm@192.168.2.100`.
-> ⚠️ Docker на хосте — **только через `sudo`** (`hmdm` не в группе `docker`). Веб-контур `https://hmdm.qrity.kz:443` доступен.
-> Выкатка SSE выполнена 2026-11-15 (см. `activeContext.md` §0.0.42). Скрипты выкладки — `temp/sse_deploy_*.sh`.
-> Выкатка «env-централизация» и удаление `POST /api/auth/register` — тоже 2026-11-15
->(см. `activeContext.md` §0.0.43). Скрипты — `temp/envres_*.sh`, `temp/regfix/`.
+> ✅ **SSH (проверено 2026-12-04):** `ssh -i c:\qmdm\.ssh\id_ed25519 qmdm@10.79.1.182` (то же по
+> `qmdm.qrity.kz`). Пользователь `qmdm` (uid 1000, `/bin/bash`), группы: `sudo`, `lxd`, **`docker`** (добавлен 2026-12-04).
+> 🔐 Приватный ключ — только локально (`c:\qmdm\.ssh\id_ed25519`, в `.gitignore`); содержимое не читать (§1.1 `04-security-mdm.md`).
+> ✅ **`sudo` — БЕЗ пароля (включено владельцем 2026-12-04):** `/etc/sudoers.d/90-qmdm-nopasswd` (`0440 root:root`),
+> `qmdm ALL=(ALL) NOPASSWD: ALL`; проверено — `sudo -n true` → OK, `sudo -n id` → `uid=0(root)`.
+> ⚠️ Область — **все команды** (полный root без пароля): это **осознанное решение владельца**;
+> на боевом хосте расширяет поверхность атаки. При отказе — `sudo rm /etc/sudoers.d/90-qmdm-nopasswd`.
+> ✅ **`docker` / `docker compose` (CLI) — БЕЗ sudo** (пользователь в группе `docker`); `docker ps` работает.
+> `docker-compose` (legacy) не установлен — только плагин `docker compose` (v5.8.1).
+> ✅ **`docker compose` работает (проверено 2026-12-04):** `.env` = `root:qmdm 640` (читается `qmdm`), каталог
+> `/home/qmdm/QMDM` принадлежит `qmdm:qmdm`; `cd /home/qmdm/QMDM && docker compose ps` показывает 6 сервисов,
+> `docker compose config -q` → `RC=0`. Деплой (build/up) как `qmdm` — **без sudo и без пароля**.
+> Ранее падало (`open …/.env: permission denied`: `.env` был `root:root 600`) — вылечено `chgrp qmdm`+`chmod 640`
+> на `.env` и `chown qmdm:qmdm` на каталог.
+> Веб-контур `https://qmdm.qrity.kz:443` (порты 22/80/443 открыты; диск `/` — 57 %).
+> ⚠️ **Потеря файловых томов при переезде (2026-12-04):** `qmdm_artifacts_data` и `qmdm_uploads_data` **пусты на обоих
+> серверах** — артефакты (снимки/файлы) и загруженные APK (`/files/apk/*.apk`) **утрачены** (перенесены только БД и
+> образы). Разбор и рекомендации — `activeContext.md` §0.0.119.
+> ✅ **Data-каталоги переведены в папку проекта (2026-12-05).** `postgres_qmdm` был bind уже раньше; `uploads`,
+> `artifacts`, `redis`, `rabbitmq` перенесены из именованных томов в bind-mountы `./uploads`, `./artifacts`,
+> `./redis`, `./rabbitmq` (данные скопированы, права сохранены «по образцу» исходного `_data`). Теперь
+> **бэкап/переезд = копирование каталога `QMDM/`** целиком. Неиспользуемые тома `qmdm_*_data` можно удалить
+> (`docker volume rm qmdm_uploads_data qmdm_artifacts_data qmdm_redis_data qmdm_rabbitmq_data`). `docker-compose.yml`
+> (репозиторий и сервер) приведены к одному виду; data-каталоги добавлены в `.gitignore` (с ведущим `/`).
+> ⚠️ **Инцидент фронтенда при переезде (2026-12-05):** серверный `frontend/nginx.conf` был подменён **фрагментом**
+> (без секции `events`), а `frontend/Dockerfile` не копировал `qmdm_routes.conf` → пересборка frontend давала
+> crash-loop (`no "events" section`). Восстановлено из **репозитория** — на сервер скопированы `nginx.conf`,
+> `qmdm_routes.conf`, `Dockerfile`, `docker-entrypoint.sh` (**источник истины — `frontend/` в репозитории**),
+> frontend пересобран; панель отвечает `200`. Если после переезда правился nginx-конфиг на сервере — сверить с репозиторием.
+> ✅ **`frontend/vite.config.ts` выкачен 2026-12-05** (`manualChunks`: maplibre/charts/query/react-vendor/icons/qrcode/date/axios);
+> frontend пересобран. APK (`/files/apk/*.apk`) перезалиты владельцем и проверены: `https://qmdm.qrity.kz/files/apk/…` → **200**.
+
+> 🗺️ **Картографический сервер `maps.qrity.kz` (`10.79.1.196`, hostname `osm`) — OSRM (map matching).**
+> Развёрнут **2026-12-06**: движок привязки трека к дорогам вынесен на карт-сервер (он же отдаёт
+> тайлы/геокодинг). Сервисы **`osrm-car` (порт 5001)** и **`osrm-foot` (порт 5002)** — MLD-датасеты
+> Казахстана из `kazakhstan-260105.osm.pbf` (car 771 МБ / foot 1.1 ГБ), `--restart unless-stopped`,
+> Docker на сервере `enabled`. **SSH: `root@10.79.1.196`** по ключу `c:\qmdm\.ssh\id_ed25519`
+> (другие пользователи не авторизованы). **Интернета на сервере нет** — образ OSRM (254 МБ) перенесён
+> `docker save` (на qmdm-сервере) → `docker load`, не `pull` (дайджест `e1929ae2…`).
+> **Интеграция прод-контура:** на `qmdm@10.79.1.182` создан обратимый
+> `/home/qmdm/QMDM/docker-compose.override.yml` с `QMDM_OSRM_CAR_URL=http://10.79.1.196:5001`,
+> `QMDM_OSRM_FOOT_URL=http://10.79.1.196:5002`; привязка включена (`app_settings.map.matching.enabled=true`).
+> Откат — удалить override и `docker compose up -d --no-deps backend`. Порядок пересборки датасета и
+> команды — `/home/osm/osrm/README.md` на карт-сервере.
+
+**Выкатка загрузки лицензии через панель (2026-12-07):** контур `/api/license` (новые `POST` multipart и `DELETE`,
+ADR-011 п.8 пересмотрен). Прод `qmdm@10.79.1.182:/home/qmdm/QMDM`, docker **без sudo**, пересобраны backend+frontend,
+`up -d --no-deps backend frontend`, backend `healthy`, Flyway v42. STAMP `20261207_132241`; откат —
+`docker tag qmdm-backend:pre_lic_20261207_132241 qmdm-backend:latest` (+`qmdm-frontend` аналогично) →
+`docker compose up -d --no-deps backend frontend`. Бэкап файлов `/home/qmdm/licdeploy_backup_20261207_132241`
+(`LicenseStatusCard.tsx` в файловый бэкап не попал — восстанавливать из тега образа). Скрипты — `temp/licdeploy/`
+(`stage.py`-эквивалент в PowerShell + `apply.sh`). Проверено: md5 = манифест; `source=FILE, outcome=OK` в логах.
+
+> 📜 **Прежний контур (до 2026-12-04, исторические записи):** `hmdm@192.168.2.100` (`hmdm.qrity.kz`),
+> каталог `/home/hmdm/qmdm` (Compose v5.1.0), Docker — только через `sudo` (`hmdm` не в группе `docker`).
+> Выкатки SSE (§0.0.42), env-централизация и удаление `POST /api/auth/register` (§0.0.43) — 2026-11-15.
 
 **Откат фикса `register` (2026-11-15):**
 
@@ -655,6 +711,35 @@ docker compose --profile monitoring up -d prometheus grafana
 `.env`; в репозитории/`application.yml`/compose дефолтов нет (пусто = закрыто/не поднимется).
 
 
+
+
+### 3.3d. Фаза 2 (вариант B): внешний мониторинг серверов на отдельном хосте — 2026-12-06
+
+> Дополнение к §3.3c: Prometheus+Grafana вынесены на **отдельный сервер**, экспортёры — на app-хост.
+> Причина: диск app-хоста ограничен; профиль `monitoring` на app-хосте не используется.
+
+| Компонент | Хост | Размещение |
+|---|---|---|
+| `node-exporter` (:9100), `cAdvisor` (:9101) | **app** `10.79.1.182` | `docker-compose.override.yml` прода, профиль `exporters` (**main compose прода не перезаписываем**) |
+| `prometheus` (:9090, 127.0.0.1), `grafana` (:3001, 127.0.0.1) | **maps** `10.79.1.196` | `/root/qmdm-monitoring/`, `docker compose` (плагин v2.29.7 поставлен вручную в `/usr/local/lib/docker/cli-plugins/docker-compose`) |
+
+- **Артефакты репозитория:** `monitoring/remote/**` — `prometheus.yml`, `docker-compose.yml`,
+  `grafana/provisioning/**` + дашборд `qmdm-infra.json` (6 панелей: CPU/RAM/диск/load хоста, per-container CPU/RAM),
+  `.env.example`, `README.md`, `app-host-exporters.yml` (канонический сниппет экспортёров).
+- **Сеть:** maps→app нужны `9100/9101` (открыты, проверено). Backend `8080` на проде **не** публикуется
+  (доступ через edge-nginx:443) → job `qmdm-backend` в `prometheus.yml` **закомментирован** (включать только
+  при открытии порта). Порты экспортёров на LAN — ограничить firewall'ом (доступ только с maps).
+- **Prometheus:** подстановка `${VAR}` в target-URL **не сработала** → адрес app-хоста прописан ЯВНО
+  (`10.79.1.182`). Ретеншен 15d. Цели `node`/`cadvisor` — `up`, данные идут (проверено `node_load1`).
+- **Grafana:** доступ по SSH-туннелю `ssh -L 3001:127.0.0.1:3001 root@10.79.1.196` → `http://localhost:3001`;
+  admin-пароль сгенерирован и лежит в `/root/qmdm-monitoring/.env` (600, **не** в репозитории). Дашборд
+  «QMDM — Инфраструктура (серверы)» провижнится автоматически.
+- **Образы:** перенесены на maps (нет интернета) `docker save | gzip` → scp → `docker load`
+  (`prom/prometheus:v2.55.1`, `grafana/grafana:11.3.0`; ~234 МБ gz).
+- **Безопасность:** cAdvisor — `privileged` + ro-монтирования (осознанный мониторинговый компонент, §04);
+  наружу ничего не публикуется (Prometheus/Grafana — только `127.0.0.1`). Секреты — в `.env` (04 §4).
+- **Откат:** app — `docker compose --profile exporters rm -sf node-exporter cadvisor` (+ удалить блок из
+  `docker-compose.override.yml`, бэкап `docker-compose.override.yml.bak_exporters`); maps — `docker compose down`.
 
 
 ### 3.4. Frontend
