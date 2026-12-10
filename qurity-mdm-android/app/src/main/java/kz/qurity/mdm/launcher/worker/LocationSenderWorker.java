@@ -23,9 +23,7 @@ package kz.qurity.mdm.launcher.worker;
 import android.content.Context;
 
 import androidx.annotation.NonNull;
-import androidx.work.Constraints;
 import androidx.work.ExistingWorkPolicy;
-import androidx.work.NetworkType;
 import androidx.work.OneTimeWorkRequest;
 import androidx.work.WorkManager;
 import androidx.work.Worker;
@@ -89,12 +87,12 @@ public class LocationSenderWorker extends Worker {
      */
     public static void scheduleUpload(Context context) {
         Context app = context.getApplicationContext();
+        // Без сетевого ограничения (исправление 2026-12-05): NetworkType.CONNECTED требует
+        // VALIDATED-сеть (доступ в интернет). На корпоративной APN его нет (PARTIAL_CONNECTIVITY),
+        // и задача не запускалась. Очередь защищена БД: при сбое doWork() вернёт Result.retry().
         OneTimeWorkRequest request =
                 new OneTimeWorkRequest.Builder(LocationSenderWorker.class)
                         .addTag(Const.WORK_TAG_COMMON)
-                        .setConstraints(new Constraints.Builder()
-                                .setRequiredNetworkType(NetworkType.CONNECTED)
-                                .build())
                         .build();
         WorkManager.getInstance(app)
                 .enqueueUniqueWork(WORK_TAG_LOCATION_UPLOAD, ExistingWorkPolicy.KEEP, request);

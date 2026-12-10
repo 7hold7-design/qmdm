@@ -61,6 +61,13 @@ public final class ScreenshotCapture {
     /** Ожидание callback: дольше ждать смысла нет — снимок либо есть, либо нет. */
     private static final long TIMEOUT_SECONDS = 10;
 
+    /**
+     * Код {@code takeScreenshot}: интервал между снимками слишком мал (платформенный rate-limit,
+     * ~1 снимок в секунду). Это <b>не дефект</b>, а ограничение платформы — повтор с задержкой
+     * проходит (доказано спайком G10, см. `.clinerules/01-android-client.md` §2.15).
+     */
+    public static final int ERROR_INTERVAL_TIME_SHORT = 3;
+
     private ScreenshotCapture() {
         // утилитный класс
     }
@@ -74,18 +81,25 @@ public final class ScreenshotCapture {
     public static final class Result {
         private final File file;
         private final String error;
+        private final Integer errorCode;
 
-        private Result(File file, String error) {
+        private Result(File file, String error, Integer errorCode) {
             this.file = file;
             this.error = error;
+            this.errorCode = errorCode;
         }
 
         static Result ok(File file) {
-            return new Result(file, null);
+            return new Result(file, null, null);
         }
 
         static Result error(String message) {
-            return new Result(null, message);
+            return new Result(null, message, null);
+        }
+
+        /** Отказ с кодом платформы — нужен, чтобы отличить временный rate-limit от постоянного. */
+        static Result error(int code, String message) {
+            return new Result(null, message, code);
         }
 
         public boolean isSuccess() {
@@ -99,6 +113,14 @@ public final class ScreenshotCapture {
         /** Причина отказа (без содержимого экрана) — уходит в отчёт о статусе. */
         public String getError() {
             return error;
+        }
+
+        /**
+         * Отказ временный и его стоит повторить. Сейчас это только
+         * {@link #ERROR_INTERVAL_TIME_SHORT} — слишком частые снимки; повтор с задержкой проходит.
+         */
+        public boolean isRetryable() {
+            return errorCode != null && errorCode == ERROR_INTERVAL_TIME_SHORT;
         }
     }
 
@@ -138,7 +160,9 @@ public final class ScreenshotCapture {
                     @Override
                     public void onFailure(int errorCode) {
                         // Код ошибки осмыслен для отладки и не раскрывает содержимое экрана.
-                        holder[0] = Result.error("Screenshot failed (error code " + errorCode + ")");
+                        // Код 3 — rate-limit платформы: помечаем как временный (воркер повторит).
+                        holder[0] = Result.error(errorCode,
+                                "Screenshot failed (error code " + errorCode + ")");
                         latch.countDown();
                     }
                 });

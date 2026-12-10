@@ -29,12 +29,16 @@ import kz.qurity.mdm.launcher.json.Application;
 import kz.qurity.mdm.launcher.json.ApplicationSetting;
 import kz.qurity.mdm.launcher.json.RemoteFile;
 import kz.qurity.mdm.launcher.json.ServerConfig;
+import kz.qurity.mdm.launcher.util.AppSettingsMergePolicy;
 import kz.qurity.mdm.launcher.util.StorageHelper;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -394,11 +398,22 @@ public class SettingsHelper {
         if (config == null || config.getApplicationSettings() == null) {
             return;
         }
+        Map<String, ApplicationSetting> merged =
+                buildMergedAppSettings(config.getApplicationSettings(), appSettings);
         appSettings.clear();
-        for (ApplicationSetting setting : config.getApplicationSettings()) {
-            String key = setting.getPackageId() + "." + setting.getName();
-            appSettings.put(key, setting);
-        }
+        appSettings.putAll(merged);
+    }
+
+    /**
+     * Эффективная карта настроек для синхронизации конфигурации (техдолг №45.2, вариант C).
+     *
+     * <p>Состав настроек задаёт конфигурация, но значение, выставленное на устройстве, сохраняется,
+     * если оно новее и настройка не помечена «только чтение» (см. {@link AppSettingsMergePolicy}).
+     * Метод статический и без Android-зависимостей — проверяется JVM-тестом.
+     */
+    public static Map<String, ApplicationSetting> buildMergedAppSettings(
+            List<ApplicationSetting> fromServer, Map<String, ApplicationSetting> localMap) {
+        return AppSettingsMergePolicy.merge(fromServer, localMap);
     }
 
     private void updateAllowedClassesSet(ServerConfig config) {
@@ -422,6 +437,23 @@ public class SettingsHelper {
         return setting.getValue();
     }
 
+    /**
+     * Снимок фактических значений «Настроек приложений» (обратная запись, техдолг №45).
+     *
+     * <p>Возвращается копия записей, отсортированная по ключу {@code <packageId>.<имя>}: JSON
+     * отчёта устройства должен быть стабильным, иначе каждое отправление выглядело бы как
+     * «изменение» при сравнении.
+     */
+    public List<ApplicationSetting> getAppSettings() {
+        List<ApplicationSetting> result = new ArrayList<>(appSettings.values());
+        Collections.sort(result, (left, right) -> {
+            String leftKey = left.getPackageId() + "." + left.getName();
+            String rightKey = right.getPackageId() + "." + right.getName();
+            return leftKey.compareTo(rightKey);
+        });
+        return result;
+    }
+
     public boolean setAppPreference(String packageId, String attr, String value) {
         String key = packageId + "." + attr;
         ApplicationSetting setting = appSettings.get(key);
@@ -441,8 +473,27 @@ public class SettingsHelper {
         return true;
     }
 
+    /**
+     * Настройки пакета объявлены актуальными (обратная запись, техдолг №45).
+     *
+     * <p>Раньше здесь был {@code TODO}: значения, выставленные приложением через SDK, никуда
+     * не уходили, а администратор их не видел. Теперь снимок настроек уезжает на сервер штатным
+     * отчётом устройства ({@code POST /rest/public/sync/info} → {@code devices.info}), а здесь
+     * обновляется {@code lastUpdate} — панель видит, когда значение менялось в последний раз.
+     *
+     * <p>Немедленную отправку отчёта инициирует вызывающая сторона ({@code PluginApiService}),
+     * т.к. планирование фоновой работы требует {@code Context} (правила {@code 01-android-client.md} §1.1).
+     */
     public void commitAppPreferences(String packageId) {
-        // TODO: send new preferences to server
+        if (packageId == null) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        for (ApplicationSetting setting : appSettings.values()) {
+            if (packageId.equals(setting.getPackageId())) {
+                setting.setLastUpdate(now);
+            }
+        }
     }
 
     public Set<String> getAllowedClasses() {

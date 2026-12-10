@@ -102,10 +102,12 @@
 -dontwarn okhttp3.**
 
 # ─── 6. Jackson databind ─────────────────────────────────────────────────────
-# jackson-databind 2.9.4 НЕ поставляет consumer-правил (в отличие от OkHttp и
+# jackson-databind НЕ поставляет consumer-правил (в отличие от OkHttp и
 # Retrofit) — их объявляем здесь. Optional-модули и типы java.beans/org.joda
 # отсутствуют на Android, но на них ссылается код библиотеки: без -dontwarn
 # R8 валит сборку на «missing class» в удаляемых ветках.
+# Актуальная версия — Jackson 2.17.2 (выровнено с backend; правила не зависят от версии).
+# (Ранее потолок 2.14.x задавал Jetifier — он отключён 2026-12-05.)
 -dontwarn com.fasterxml.jackson.databind.ext.**
 -dontwarn com.fasterxml.jackson.databind.**
 -dontwarn com.fasterxml.jackson.core.**

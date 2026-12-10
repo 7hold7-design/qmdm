@@ -185,6 +185,10 @@ public class DeviceInfoProvider {
         deviceInfo.setLauncherPackage(launcherPackage != null ? launcherPackage : "");
         deviceInfo.setDefaultLauncher(context.getPackageName().equals(launcherPackage));
 
+        // Фактические значения «Настроек приложений» (обратная запись, техдолг №45):
+        // снимок уходит на сервер вместе с device info и отображается в панели.
+        deviceInfo.setApplicationSettings(config.getAppSettings());
+
         return deviceInfo;
     }
 

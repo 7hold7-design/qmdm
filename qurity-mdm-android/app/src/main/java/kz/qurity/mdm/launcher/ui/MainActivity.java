@@ -79,7 +79,6 @@ import androidx.databinding.DataBindingUtil;
 import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 import androidx.recyclerview.widget.GridLayoutManager;
 
-import com.github.anrwatchdog.ANRWatchDog;
 import kz.qurity.mdm.launcher.AdminReceiver;
 import kz.qurity.mdm.launcher.BuildConfig;
 import kz.qurity.mdm.launcher.Const;
@@ -89,12 +88,14 @@ import kz.qurity.mdm.launcher.databinding.DialogAccessibilityServiceBinding;
 import kz.qurity.mdm.launcher.databinding.DialogAdministratorModeBinding;
 import kz.qurity.mdm.launcher.databinding.DialogEnterPasswordBinding;
 import kz.qurity.mdm.launcher.databinding.DialogFileDownloadingFailedBinding;
+import kz.qurity.mdm.launcher.databinding.DialogAllFilesAccessBinding;
 import kz.qurity.mdm.launcher.databinding.DialogHistorySettingsBinding;
 import kz.qurity.mdm.launcher.databinding.DialogMiuiPermissionsBinding;
 import kz.qurity.mdm.launcher.databinding.DialogOverlaySettingsBinding;
 import kz.qurity.mdm.launcher.databinding.DialogPermissionsBinding;
 import kz.qurity.mdm.launcher.databinding.DialogSystemSettingsBinding;
 import kz.qurity.mdm.launcher.databinding.DialogUnknownSourcesBinding;
+import kz.qurity.mdm.launcher.helper.AdminPasswordManager;
 import kz.qurity.mdm.launcher.helper.CertInstaller;
 import kz.qurity.mdm.launcher.helper.ConfigUpdater;
 import kz.qurity.mdm.launcher.helper.CryptoHelper;
@@ -150,7 +151,6 @@ import java.util.List;
 import okhttp3.Cache;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
-import okhttp3.logging.HttpLoggingInterceptor;
 public class MainActivity
         extends BaseActivity
         implements View.OnLongClickListener, BaseAppListAdapter.OnAppChooseListener,
@@ -170,6 +170,9 @@ public class MainActivity
 
     private Dialog overlaySettingsDialog;
     private DialogOverlaySettingsBinding dialogOverlaySettingsBinding;
+
+    private Dialog allFilesAccessDialog;
+    private DialogAllFilesAccessBinding dialogAllFilesAccessBinding;
 
     private Dialog historySettingsDialog;
     private DialogHistorySettingsBinding dialogHistorySettingsBinding;
@@ -246,8 +249,6 @@ public class MainActivity
 
     // This flag is used by the broadcast receiver to determine what to do if it gets a policy violation report
     private boolean isBackground;
-
-    private ANRWatchDog anrWatchDog;
 
     private int lastNetworkType;
 
@@ -519,11 +520,6 @@ public class MainActivity
 
         // Crashlytics is not included in the open-source version
         ProUtils.initCrashlytics(this);
-
-        if (BuildConfig.ANR_WATCHDOG) {
-            anrWatchDog = new ANRWatchDog();
-            anrWatchDog.start();
-        }
 
         if (BuildConfig.TRUST_ANY_CERTIFICATE) {
             InstallUtils.initUnsafeTrustManager();
@@ -1508,18 +1504,10 @@ public class MainActivity
                 .putInt(Const.PREFERENCES_ALL_FILES_ACCESS, Const.PREFERENCES_ON)
                 .commit();
 
-        try {
-            Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                    Uri.parse("package:" + getPackageName()));
-            startActivity(intent);
-        } catch (Exception e) {
-            // Некоторые прошивки не поддерживают per-app экран — открываем общий
-            try {
-                startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
-            } catch (Exception e1) {
-                e1.printStackTrace();
-            }
-        }
+        // Показываем диалог (как для overlay/usage), а не открываем настройки «молча»:
+        // Device Owner не может выдать это разрешение сам (специальный appop), поэтому
+        // объясняем администратору и по «Продолжить» ведём на системный экран.
+        createAndShowAllFilesAccessDialog();
         return true;    // прерываем текущий поток, продолжим в onResume после возврата
     }
     private boolean checkMiuiPermissions(int screen) {
@@ -1975,7 +1963,11 @@ public class MainActivity
             }
         }
 
-        if (!Utils.setPasswordMode(config.getPasswordMode(), this)) {
+        // Парольную политику (режим + мин. длина/срок/тайм-аут) применяет ЕДИНАЯ точка —
+        // ConfigUpdater → SecurityPolicyManager.applyAndReport (см. Utils.applyPasswordPolicy).
+        // Здесь только проверяем достаточность текущего пароля, чтобы показать экран его смены:
+        // повторное применение режима отсюда сбрасывало бы минимумы расширенных полей.
+        if (!Utils.isActivePasswordSufficient(this)) {
             Intent updatePasswordIntent = new Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD);
             // Different Android versions/builds use different activities to setup password
             // So we have to enable temporary access to settings here (and only here!)
@@ -3071,6 +3063,7 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
         dismissDialog(networkErrorDialog);
         dismissDialog(enterPasswordDialog);
         dismissDialog(historySettingsDialog);
+        dismissDialog(allFilesAccessDialog);
         dismissDialog(unknownSourcesDialog);
         dismissDialog(overlaySettingsDialog);
         dismissDialog(administratorModeDialog);
@@ -3234,6 +3227,47 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
         } catch (/* ActivityNotFound*/Exception e) {
             Toast.makeText(this, R.string.overlays_not_supported, Toast.LENGTH_LONG).show();
             overlayWithoutPermission(view);
+        }
+    }
+
+    private void createAndShowAllFilesAccessDialog() {
+        dismissDialog(allFilesAccessDialog);
+        allFilesAccessDialog = new Dialog( this );
+        dialogAllFilesAccessBinding = DataBindingUtil.inflate(
+                LayoutInflater.from( this ),
+                R.layout.dialog_all_files_access,
+                null,
+                false );
+        dialogAllFilesAccessBinding.hint.setText(
+                getString(R.string.dialog_all_files_access_title, getString(R.string.white_app_name)));
+        allFilesAccessDialog.setCancelable( false );
+        allFilesAccessDialog.requestWindowFeature( Window.FEATURE_NO_TITLE );
+
+        allFilesAccessDialog.setContentView( dialogAllFilesAccessBinding.getRoot() );
+        allFilesAccessDialog.show();
+    }
+
+    public void allFilesWithoutPermission( View view ) {
+        dismissDialog(allFilesAccessDialog);
+        // Разрешение уже «спрошено» (флаг выставлен до показа диалога) — просто продолжаем
+        // запуск; запись файлов будет недоступна, причина видна в логе.
+        checkAndStartLauncher();
+    }
+
+    public void continueAllFilesAccess( View view ) {
+        dismissDialog(allFilesAccessDialog);
+
+        try {
+            Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        } catch (Exception e) {
+            // Некоторые прошивки не поддерживают per-app экран — открываем общий.
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+            } catch (Exception e1) {
+                e1.printStackTrace();
+            }
         }
     }
 
@@ -3461,27 +3495,34 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
     }
 
     public void checkAdministratorPassword( View view ) {
+        long now = System.currentTimeMillis();
+        AdminPasswordManager.AttemptState state = AdminPasswordManager.loadAttempts(this);
+        if (AdminPasswordManager.isLocked(state, now)) {
+            // Лимит попыток: временная блокировка ввода.
+            dialogEnterPasswordBinding.setError( true );
+            Toast.makeText(this, R.string.password_locked_out, Toast.LENGTH_LONG).show();
+            RemoteLogger.log(this, Const.LOG_WARN, "Admin password entry temporarily locked (too many attempts)");
+            return;
+        }
         dialogEnterPasswordBinding.setLoading( true );
         GetServerConfigTask task = new GetServerConfigTask( this ) {
             @Override
             protected void onPostExecute( Integer result ) {
                 dialogEnterPasswordBinding.setLoading( false );
 
-                // ВНИМАНИЕ: пароль по умолчанию «12345678» слабый и одинаков для всех устройств
-                // (находка аудита) — оставлен как есть до решения владельца; заданный пароль
-                // конфигурации имеет приоритет. Хеш переведён на SHA-256.
-                String masterPassword = CryptoHelper.getSha256String( "12345678" );
-                if ( settingsHelper.getConfig() != null && settingsHelper.getConfig().getPassword() != null ) {
-                    masterPassword = settingsHelper.getConfig().getPassword();
-                }
+                // Единый источник логики (онлайн-пароль из панели → локальный override →
+                // производный по идентификатору устройства). Значения пароля/хеша НЕ логируются.
+                String candidate = dialogEnterPasswordBinding.password.getText().toString();
+                boolean ok = AdminPasswordManager.verify(MainActivity.this, candidate);
+                AdminPasswordManager.saveAttempts(MainActivity.this,
+                        AdminPasswordManager.next(
+                                AdminPasswordManager.loadAttempts(MainActivity.this),
+                                ok, System.currentTimeMillis()));
 
-                if ( CryptoHelper.matchesPasswordHash(
-                        dialogEnterPasswordBinding.password.getText().toString(), masterPassword ) ) {
+                if ( ok ) {
                     dismissDialog(enterPasswordDialog);
                     dialogEnterPasswordBinding.setError( false );
-                    /// /////////////////////
 
-                   /////////////////////////
                     if (ProUtils.kioskModeRequired(MainActivity.this)) {
                         ProUtils.unlockKiosk(MainActivity.this);
                     }

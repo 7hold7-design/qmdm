@@ -41,6 +41,9 @@ public class DeviceSecurityReport {
     private Integer caCount;
     private List<String> installedCaSha256;
 
+    /** MAC сопряжённых Bluetooth-устройств (Bluetooth allowlist, V43) — для compliance. */
+    private List<String> bondedBluetoothDevices;
+
     public String getEncryptionStatus() {
         return encryptionStatus;
     }
@@ -79,5 +82,13 @@ public class DeviceSecurityReport {
 
     public void setInstalledCaSha256(List<String> installedCaSha256) {
         this.installedCaSha256 = installedCaSha256;
+    }
+
+    public List<String> getBondedBluetoothDevices() {
+        return bondedBluetoothDevices;
+    }
+
+    public void setBondedBluetoothDevices(List<String> bondedBluetoothDevices) {
+        this.bondedBluetoothDevices = bondedBluetoothDevices;
     }
 }

@@ -33,6 +33,8 @@ import android.os.Looper;
 import android.os.UserManager;
 import android.util.Log;
 
+import androidx.core.content.ContextCompat;
+
 import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 
 import kz.qurity.mdm.launcher.BuildConfig;
@@ -564,7 +566,10 @@ public class ConfigUpdater {
      * обрыве связи, как у остальных выгрузок через {@code ServerService}).
      */
     private void applySecurityPolicies() {
-        DeviceSecurityReport report = SecurityPolicyManager.applyAndReport(context, settingsHelper.getConfig());
+        ServerConfig config = settingsHelper.getConfig();
+        DeviceSecurityReport report = SecurityPolicyManager.applyAndReport(context, config);
+        // Bluetooth allowlist (V43): политика + фактически сопряжённые устройства в тот же отчёт.
+        BluetoothPolicyManager.applyAndReport(context, config, report);
         sendSecurityReport(report);
     }
 
@@ -1161,7 +1166,17 @@ public class ConfigUpdater {
 
         try {
             Log.d(Const.LOG_TAG, "Install completion receiver registered");
-            context.registerReceiver(appInstallReceiver, new IntentFilter(Const.ACTION_INSTALL_COMPLETE));
+            // ACTION_INSTALL_COMPLETE — НАШ собственный броадкаст: он приходит от системы по нашему
+            // PendingIntent.getBroadcast(..., FLAG_IMMUTABLE) (InstallUtils.createIntentSender), т.е.
+            // от имени нашего UID. С targetSdk 34 динамическая регистрация ресивера БЕЗ флага экспорта
+            // бросает SecurityException (Android 14+) — текущий try/catch его бы проглотил, и установка
+            // приложений молча перестала бы продолжаться. RECEIVER_NOT_EXPORTED — и корректно
+            // (источник — мы сами), и безопаснее (чужое приложение не может подделать событие).
+            ContextCompat.registerReceiver(
+                    context,
+                    appInstallReceiver,
+                    new IntentFilter(Const.ACTION_INSTALL_COMPLETE),
+                    ContextCompat.RECEIVER_NOT_EXPORTED);
         } catch (Exception e) {
             // On earlier Android versions (4, 5):
             // Fatal Exception: android.content.ReceiverCallNotAllowedException
@@ -1330,6 +1345,12 @@ public class ConfigUpdater {
     }
 
     public static boolean checkAppUpdateTimeRestriction(ServerConfig config) {
+        // Расписание включается ТОЛЬКО флагом из панели. Раньше решение принималось по наличию
+        // окна, поэтому снятый тумблер «Обновлять приложения по расписанию» ничего не менял:
+        // окно оставалось в БД, и обновления продолжали ждать его начала.
+        if (!Boolean.TRUE.equals(config.getScheduleAppUpdate())) {
+            return true;
+        }
         if (config.getAppUpdateFrom() == null || config.getAppUpdateTo() == null) {
             return true;
         }

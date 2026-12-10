@@ -40,7 +40,10 @@ import androidx.core.app.NotificationCompat;
 
 import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.R;
+import kz.qurity.mdm.launcher.helper.SettingsHelper;
+import kz.qurity.mdm.launcher.json.ServerConfig;
 import kz.qurity.mdm.launcher.pro.ProUtils;
+import kz.qurity.mdm.launcher.util.LocationSamplingPolicy;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
 
 public class LocationService extends Service {
@@ -55,8 +58,6 @@ public class LocationService extends Service {
 
     boolean updateViaGps = false;
     boolean started = false;
-
-    private static final int LOCATION_UPDATE_INTERVAL = 60000;
 
     // Use different location listeners for GPS and Network
     // Not sure what happens if we share the same listener for both providers
@@ -132,8 +133,10 @@ public class LocationService extends Service {
     }
 
     private boolean requestLocationUpdates() {
-        if (updateViaGps && (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) !=
-                PackageManager.PERMISSION_GRANTED || !locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER))) {
+        boolean fineGranted = ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED;
+        boolean gpsEnabled = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER);
+        if (updateViaGps && (!fineGranted || !gpsEnabled)) {
             updateViaGps = false;
         }
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) !=
@@ -142,18 +145,39 @@ public class LocationService extends Service {
             return false;
         }
 
-        boolean gpsEnabled = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER);
+        // Настройки сэмплинга из панели («Настройки → Геолокация и трек»). Конфиг может быть ещё
+        // не загружен (Direct Boot / до синхронизации) — тогда безопасные значения по умолчанию
+        // (60 с, без мин. смещения, сетевой + GPS), совпадающие с прежним поведением.
+        ServerConfig config = null;
+        try {
+            config = SettingsHelper.getInstance(this).getConfig();
+        } catch (Exception ignored) {
+            // ignore: работаем по значениям по умолчанию
+        }
+        Integer cfgInterval = config != null ? config.getLocationIntervalSec() : null;
+        Integer cfgMinDistance = config != null ? config.getLocationMinDistanceM() : null;
+        Boolean cfgGpsOnly = config != null ? config.getGpsOnly() : null;
+
         boolean networkEnabled = locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
         boolean passiveEnabled = locationManager.isProviderEnabled(LocationManager.PASSIVE_PROVIDER);
-        RemoteLogger.log(this, Const.LOG_VERBOSE,
-                "Request location updates. gps=" + gpsEnabled + ", network=" + networkEnabled + ", passive=" + passiveEnabled);
+        long intervalMs = LocationSamplingPolicy.intervalSeconds(cfgInterval) * 1000L;
+        float minDistance = LocationSamplingPolicy.minDistanceMeters(cfgMinDistance);
+        boolean useNetwork = LocationSamplingPolicy.useNetworkProvider(cfgGpsOnly) && networkEnabled;
+        boolean useGps = LocationSamplingPolicy.useGpsProvider(updateViaGps, cfgGpsOnly) && fineGranted && gpsEnabled;
+
+        RemoteLogger.log(this, Const.LOG_INFO,
+                "Request location updates. network=" + useNetwork + ", gps=" + useGps
+                        + ", passive=" + passiveEnabled + ", interval=" + (intervalMs / 1000L)
+                        + "s, minDistance=" + minDistance + "m");
 
         locationManager.removeUpdates(networkLocationListener);
         locationManager.removeUpdates(gpsLocationListener);
         try {
-            locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, LOCATION_UPDATE_INTERVAL, 0, networkLocationListener);
-            if (updateViaGps) {
-                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, LOCATION_UPDATE_INTERVAL, 0, gpsLocationListener);
+            if (useNetwork) {
+                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, intervalMs, minDistance, networkLocationListener);
+            }
+            if (useGps) {
+                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, intervalMs, minDistance, gpsLocationListener);
             }
         } catch (Exception e) {
             // Provider may not exist, so process it friendly
@@ -161,6 +185,9 @@ public class LocationService extends Service {
             return false;
         }
 
+        if (!useNetwork && !useGps) {
+            RemoteLogger.log(this, Const.LOG_WARN, "No location provider requested (gpsOnly/disabled)");
+        }
         return true;
     }
 
@@ -184,13 +211,18 @@ public class LocationService extends Service {
     public int onStartCommand(Intent inputIntent, int flags, int startId) {
         boolean legacyGpsFlag = updateViaGps;
         if (inputIntent != null && inputIntent.getAction() != null) {
-            if (inputIntent.getAction().equals(ACTION_STOP)) {
+            // Действие приходит из конфигурации (ServerConfig.requestUpdates) и может быть в любом
+            // регистре: панель шлёт «GPS», а константа — «gps». Сравниваем БЕЗ учёта регистра —
+            // иначе GPS-провайдер не запрашивался вовсе (только сетевой), и позиции были грубыми,
+            // с «улетающими» фиксами и пропусками (найдено на RF8N90KMN9J, 2026-12-07).
+            String action = inputIntent.getAction();
+            if (ACTION_STOP.equalsIgnoreCase(action)) {
                 // Stop service
                 started = false;
                 stopForeground(true);
                 stopSelf();
                 return Service.START_NOT_STICKY;
-            } else if (inputIntent.getAction().equals(ACTION_UPDATE_GPS)) {
+            } else if (ACTION_UPDATE_GPS.equalsIgnoreCase(action)) {
                 updateViaGps = true;
             } else {
                 updateViaGps = false;

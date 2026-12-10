@@ -20,6 +20,7 @@
 
 package kz.qurity.mdm.launcher.ui;
 
+import android.app.Dialog;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Context;
@@ -29,12 +30,17 @@ import android.graphics.PixelFormat;
 import android.os.Bundle;
 import android.os.UserManager;
 import android.service.autofill.SaveInfo;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -46,10 +52,12 @@ import kz.qurity.mdm.launcher.BuildConfig;
 import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.R;
 import kz.qurity.mdm.launcher.databinding.ActivityAdminBinding;
+import kz.qurity.mdm.launcher.helper.AdminPasswordManager;
+import kz.qurity.mdm.launcher.helper.CryptoHelper;
+import kz.qurity.mdm.launcher.helper.OfflinePasswordStore;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.ServerConfig;
 import kz.qurity.mdm.launcher.pro.ProUtils;
-import kz.qurity.mdm.launcher.pro.worker.DetailedInfoWorker;
 import kz.qurity.mdm.launcher.server.ServerServiceKeeper;
 import kz.qurity.mdm.launcher.util.AppInfo;
 import kz.qurity.mdm.launcher.util.LegacyUtils;
@@ -153,6 +161,10 @@ public class AdminActivity extends BaseActivity {
         }
         Utils.unlockUserRestrictions(this, restrictions);
         Utils.disableScreenshots(false, this);
+        // Дополнительно снимаем экран блокировки (если открыт): локально гасим флаг lock,
+        // иначе MainActivity покажет его снова сразу после закрытия.
+        LockActivity.requestCloseFromAdmin(this);
+        RemoteLogger.log(this, Const.LOG_INFO, "Admin: lock screen dismissed along with restrictions");
         LocalBroadcastManager.getInstance( this ).sendBroadcast( new Intent( Const.ACTION_PERMISSIVE_MODE ) );
         LocalBroadcastManager.getInstance( this ).sendBroadcast( new Intent( Const.ACTION_STOP_CONTROL ) );
         Toast.makeText(this, R.string.permissive_mode_enabled, Toast.LENGTH_LONG).show();
@@ -244,30 +256,116 @@ public class AdminActivity extends BaseActivity {
         }
     }
 
-    public void test(View view){
+    /**
+     * Локальный сброс до заводских настроек (НЕОБРАТИМАЯ операция).
+     *
+     * <p>Требует явного подтверждения: пользователь обязан ввести подтверждающее слово
+     * (см. {@code R.string.factory_reset_confirm_word}), кнопка «Стереть» заблокирована
+     * до точного совпадения. Выполняется локально ({@link Utils#factoryReset}) — сеть
+     * не требуется; для необратимого действия (правило {@code 04-security-mdm.md} §3)
+     * событие логируется. Секретов в лог не попадает.
+     */
+    public void factoryReset(View view) {
+        final Dialog dialog = new Dialog(this);
+        View content = LayoutInflater.from(this).inflate(R.layout.dialog_confirm_reset, null, false);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setContentView(content);
 
+        final EditText input = content.findViewById(R.id.confirmInput);
+        final Button confirm = content.findViewById(R.id.confirmButton);
+        Button cancel = content.findViewById(R.id.cancelButton);
+        final String word = getString(R.string.factory_reset_confirm_word);
 
+        confirm.setEnabled(false);
+        input.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
 
-//ProUtils.preventStatusBarExpansion(AdminActivity.this);
-//ProUtils.disableStatusBar(true,this);
-     //  String IPInfo = DetailedInfoWorker.getIPAddress(false);
-//ProUtils.GPS1(this);
-       // Toast.makeText(this, IPInfo, Toast.LENGTH_LONG).show();
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
 
-        //************************
-       // Intent intent2 = new Intent(this.getApplicationContext(), LockActivity.class);
-       // intent2.putExtra("txtMessageVisible","0");
-        //intent2.putExtra("txtMessageSet",getString(R.string.device_locked,SettingsHelper.getInstance(this).getDeviceId()));
-      //  intent2.putExtra("imgLogoSupervisorVisible","4");
-     //   intent2.putExtra("txtTitleSupervisorVisible","4");
-     //   intent2.putExtra("txtNameSupervisorVisible","4");
-     //   intent2.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            @Override
+            public void afterTextChanged(Editable s) {
+                confirm.setEnabled(s != null && word.equals(s.toString().trim()));
+            }
+        });
 
-      // this.startActivity(intent2);
-       // new ProUtils().LockScreen(this);
+        confirm.setOnClickListener(v -> {
+            dialog.dismiss();
+            RemoteLogger.log(AdminActivity.this, Const.LOG_WARN,
+                    "Factory reset requested from the local admin panel");
+            if (!Utils.factoryReset(AdminActivity.this)) {
+                Toast.makeText(AdminActivity.this, R.string.factory_reset_failed, Toast.LENGTH_LONG).show();
+                RemoteLogger.log(AdminActivity.this, Const.LOG_WARN,
+                        "Factory reset failed (device owner rights required)");
+            }
+        });
+        cancel.setOnClickListener(v -> dialog.dismiss());
 
-
-
+        try {
+            dialog.show();
+        } catch (Exception e) {
+            RemoteLogger.log(AdminActivity.this, Const.LOG_WARN,
+                    "Failed to show factory reset dialog: " + e.getMessage());
+        }
     }
 
+    /**
+     * Смена ЛОКАЛЬНОГО (офлайн) пароля администратора — «override» модели гибрид A+B
+     * (см. {@link AdminPasswordManager}). Онлайн-пароль задаётся в панели и имеет приоритет.
+     *
+     * <p>Текущий пароль проверяется по той же модели (онлайн → override → производный).
+     * Новый хеш хранится зашифрованно ({@link OfflinePasswordStore}); «Сбросить к значению
+     * по умолчанию» удаляет override. Значения паролей/хешей не логируются.
+     */
+    public void changeLocalPassword(View view) {
+        final Dialog dialog = new Dialog(this);
+        View content = LayoutInflater.from(this).inflate(R.layout.dialog_change_password, null, false);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setContentView(content);
+
+        final EditText current = content.findViewById(R.id.currentPassword);
+        final EditText next = content.findViewById(R.id.newPassword);
+        Button save = content.findViewById(R.id.saveButton);
+        Button clear = content.findViewById(R.id.clearButton);
+        Button cancel = content.findViewById(R.id.cancelButton);
+
+        save.setOnClickListener(v -> {
+            if (!AdminPasswordManager.verify(AdminActivity.this, current.getText().toString())) {
+                Toast.makeText(AdminActivity.this, R.string.change_password_error, Toast.LENGTH_LONG).show();
+                return;
+            }
+            String newValue = next.getText().toString();
+            if (newValue.trim().isEmpty()) {
+                return;
+            }
+            boolean saved = OfflinePasswordStore.getInstance(AdminActivity.this)
+                    .setOverrideHash(CryptoHelper.getSha256String(newValue));
+            if (saved) {
+                dialog.dismiss();
+                Toast.makeText(AdminActivity.this, R.string.change_password_saved, Toast.LENGTH_LONG).show();
+                RemoteLogger.log(AdminActivity.this, Const.LOG_INFO, "Local admin password changed");
+            }
+        });
+        clear.setOnClickListener(v -> {
+            if (!AdminPasswordManager.verify(AdminActivity.this, current.getText().toString())) {
+                Toast.makeText(AdminActivity.this, R.string.change_password_error, Toast.LENGTH_LONG).show();
+                return;
+            }
+            OfflinePasswordStore.getInstance(AdminActivity.this).clear();
+            dialog.dismiss();
+            Toast.makeText(AdminActivity.this, R.string.change_password_cleared, Toast.LENGTH_LONG).show();
+            RemoteLogger.log(AdminActivity.this, Const.LOG_INFO, "Local admin password reset to default");
+        });
+        cancel.setOnClickListener(v -> dialog.dismiss());
+
+        try {
+            dialog.show();
+        } catch (Exception e) {
+            RemoteLogger.log(AdminActivity.this, Const.LOG_WARN,
+                    "Failed to show change password dialog: " + e.getMessage());
+        }
+    }
 }

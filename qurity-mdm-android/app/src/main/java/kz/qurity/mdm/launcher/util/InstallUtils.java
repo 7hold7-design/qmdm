@@ -51,6 +51,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import android.annotation.SuppressLint;
+
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.Iterator;
@@ -496,7 +498,10 @@ public class InstallUtils {
         return "UNKNOWN";
     }
 
-    // always verify the host - dont check for certificate
+    // Осознанно небезопасный верификатор хоста. Используется ТОЛЬКО при BuildConfig.TRUST_ANY_CERTIFICATE
+    // (вызов: MainActivity под флагом; в релизе флаг обязан быть false — .clinerules/04-security-mdm.md §5.1),
+    // поэтому lint-предупреждение здесь подавлено с фиксацией причины, а не «заглушено».
+    @SuppressLint("BadHostnameVerifier")
     final static HostnameVerifier DO_NOT_VERIFY = new HostnameVerifier() {
         public boolean verify(String hostname, SSLSession session) {
             return true;
@@ -507,6 +512,7 @@ public class InstallUtils {
      * Trust every server - dont check for any certificate
      * This should be called at the app start if TRUST_ANY_CERTIFICATE is set to true
      */
+    @SuppressLint({"CustomX509TrustManager", "TrustAllX509TrustManager"})
     public static void initUnsafeTrustManager() {
         // Create a trust manager that does not validate certificate chains
         TrustManager[] trustAllCerts = new TrustManager[] { new X509TrustManager() {

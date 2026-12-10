@@ -40,6 +40,7 @@ import kz.qurity.mdm.launcher.util.DeviceInfoProvider;
 import kz.qurity.mdm.launcher.util.PluginApiAccessPolicy;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
 import kz.qurity.mdm.launcher.util.Utils;
+import kz.qurity.mdm.launcher.worker.SendDeviceInfoWorker;
 
 public class PluginApiService extends Service {
     // Data keys
@@ -209,6 +210,11 @@ public class PluginApiService extends Service {
                 return;
             }
             settingsHelper.commitAppPreferences(packageId);
+            // Обратная запись (техдолг №45): отправляем снимок настроек на сервер сейчас, а не
+            // «когда-нибудь» — разовым запуском штатного отчёта устройства (WorkManager,
+            // внутри воркера — primary → secondary). Значения попадут в devices.info.
+            SendDeviceInfoWorker.scheduleOnce(PluginApiService.this);
+            Log.i(Const.LOG_TAG, "App preferences committed, device info send scheduled");
         }
 
         @Override

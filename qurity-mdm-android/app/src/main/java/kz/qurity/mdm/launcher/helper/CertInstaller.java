@@ -28,6 +28,7 @@ import android.util.Log;
 import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.R;
 import kz.qurity.mdm.launcher.util.LegacyUtils;
+import kz.qurity.mdm.launcher.util.RemoteLogger;
 import kz.qurity.mdm.launcher.util.Utils;
 
 import java.io.IOException;
@@ -64,8 +65,28 @@ public class CertInstaller {
     public static boolean installCertificate(Context context, String cert) {
         try {
             DevicePolicyManager dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
+            if (dpm == null) {
+                return false;
+            }
             ComponentName adminComponentName = LegacyUtils.getAdminComponentName(context);
-            boolean res = dpm.installCaCert(adminComponentName, cert.getBytes());
+            byte[] bytes = cert.getBytes();
+            // Идемпотентность (дефект 2026-12-07). installCertificatesFromAssets() вызывается
+            // при КАЖДОМ старте приложения (MainActivity/InitialSetupActivity), а installCaCert()
+            // порождает системное уведомление «Сертификаты ЦС установлены». Уже доверенный
+            // сертификат не переустанавливаем — иначе уведомление всплывает на каждом запуске,
+            // хотя сертификат уже стоит. Безопасная деградация: не смогли проверить — ставим.
+            // hasCaCertInstalled — API 21; minSdk проекта 24, доп. проверка версии не нужна.
+            try {
+                if (dpm.hasCaCertInstalled(adminComponentName, bytes)) {
+                    RemoteLogger.log(context, Const.LOG_DEBUG,
+                            "CA certificate (assets) already installed, skipping");
+                    return true;
+                }
+            } catch (Exception e) {
+                RemoteLogger.log(context, Const.LOG_DEBUG,
+                        "CA (assets) presence check failed: " + e.getMessage());
+            }
+            boolean res = dpm.installCaCert(adminComponentName, bytes);
             return res;
         } catch (Exception e) {
             e.printStackTrace();

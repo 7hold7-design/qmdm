@@ -44,6 +44,7 @@
     <string name="main_activity_applications_update">Обновляем приложения</string>
     <string name="dialog_overlay_settings_title">Пожалуйста, разрешите наложение поверх других окон.\n\nЭтот параметр помогает лучше блокировать нежелательные приложения и включает аварийный выход из режима киоска.\n\nНажмите \"Продолжить\", чтобы открыть страницу настроек. Найдите элемент \"%s\", дайте разрешение и нажмите \"Назад\".</string>
     <string name="dialog_history_settings_title">Пожалуйста, разрешите доступ к данным об использовании.\n\nЭта опция позволяет контролировать приложения и настройки.\n\nЭто может вызвать более быстрый разряд батареи. Чтобы сэкономить заряд батареи, пропустите этот параметр (вместо этого используйте специальные возможности или режим киоска).\n\nНажмите \"Продолжить\", чтобы открыть страницу настроек. Найдите элемент \"%s\", дайте разрешение и нажмите \"Назад\".</string>
+    <string name="dialog_all_files_access_title">Пожалуйста, разрешите приложению доступ ко всем файлам.\n\nПриложение сохраняет файлы конфигурации (и другие файлы, назначенные администратором) на устройстве. На Android 11+ для этого нужно разрешение «Доступ ко всем файлам», иначе файлы записать нельзя.\n\nНажмите «Продолжить», чтобы открыть страницу настроек. Найдите элемент «%s», включите «Разрешить управление всеми файлами» и нажмите «Назад».</string>
     <string name="dialog_history_settings_continue">Продолжить</string>
     <string name="dialog_history_settings_skip">Без разрешения</string>
     <string name="dialog_unknown_sources_title">Пожалуйста, разрешите установку приложений из неизвестных источников. Сейчас откроется окно настроек Android, найдите \"Неизвестные источники\", включите разрешение и нажмите \"Назад\".</string>
@@ -72,7 +73,6 @@
     <string name="settings_allowed">Изменение настроек разрешено в течение 3 минут</string>
     <string name="admin_clear_restrictions">Снять ограничения</string>
     <string name="permissive_mode_enabled">Вам разрешено запускать все приложения в течение 3 минут.</string>
-    <string name="admin_refresh">Обновить конфигурацию</string>
     <string name="admin_reset_permissions">Проверить разрешения</string>
     <string name="admin_reset_network">Сброс политик сети</string>
     <string name="admin_reset_network_hint">Сетевые политики сброшены. Вы можете включить сеть и обновить конфигурацию устройства.</string>
@@ -84,7 +84,7 @@
     <string name="message_turn_on_mobile_data">Мобильные данные выключены. Пожалуйста, откройте статус-бар и включите мобильные данные.</string>
     <string name="message_turn_off_mobile_data">Мобильные данные включены. Пожалуйста, откройте статус-бар и ВЫКЛЮЧИТЕ мобильные данные.</string>
     <string name="message_set_password">Качество вашего пароля недостаточно. Сейчас откроется экран настроек. Пожалуйста, измените пароль и нажмите Назад.</string>
-    <string name="switch_off_blockings">Отключаем блокировку...</string>
+    <string name="switch_off_blockings">Отключаем блокировку…</string>
     <string name="kiosk_mode_requires_overlays">Режим киоска не включен: не выдано разрешение на отображение поверх других окон приложению %s.</string>
     <string name="enter_admin_password">Введите пароль администратора</string>
     <string name="wrong_password">Неверный пароль</string>
@@ -110,7 +110,7 @@
     <string name="background_location">%s требует разрешения на определение местоположения в фоне. Нажмите \'Далее\', чтобы открыть разрешения. Выберите \'Местоположение\', и разрешите определение местоположения всегда.</string>
     <string name="location_disable">Отключить местоположение</string>
     <string name="background_location_continue">Далее</string>
-    <string name="initializing_mdm">Инициализация приложения, управляющего мобильным устройством...</string>
+    <string name="initializing_mdm">Инициализация приложения, управляющего мобильным устройством…</string>
     <string name="dialog_server_error_title">MDM сервер %s вернул неверный ответ. Пожалуйста, свяжитесь с администратором.</string>
     <string name="mdm_choice_message">Это устройство будет полностью управляться вашей организацией. Ваши данные не будут конфиденциальными и могут быть удалены или просмотрены вашим ИТ-администратором в любое время.</string>
     <string name="overlays_not_supported">К сожалению, наложение окон не поддерживается вашим устройством.</string>
@@ -133,4 +133,21 @@
     <string name="not_available">Недоступно</string>
     <string name="wallpaper_set_ok">Обои применены</string>
     <string name="wallpaper_set_failed">Не удалось установить обои</string>
+
+    <!-- Админ-панель клиента: локальный сброс до заводских и локальный (офлайн) пароль. -->
+    <string name="admin_factory_reset">Сброс до заводских</string>
+    <string name="admin_change_password">Сменить локальный пароль</string>
+    <string name="factory_reset_confirm_title">Сброс до заводских настроек</string>
+    <string name="factory_reset_confirm_message">Все данные на устройстве будут СТЁРТЫ, отменить это нельзя. Введите подтверждающее слово для продолжения.</string>
+    <string name="factory_reset_confirm_word">СБРОС</string>
+    <string name="factory_reset_confirm_button">Стереть устройство</string>
+    <string name="factory_reset_failed">Не удалось выполнить сброс. Требуются права владельца устройства (Device Owner).</string>
+    <string name="change_password_current">Текущий пароль</string>
+    <string name="change_password_new">Новый пароль</string>
+    <string name="change_password_save">Сохранить</string>
+    <string name="change_password_clear">Сбросить к значению по умолчанию</string>
+    <string name="change_password_saved">Локальный пароль обновлён.</string>
+    <string name="change_password_cleared">Локальный пароль сброшен к значению по умолчанию.</string>
+    <string name="change_password_error">Неверный текущий пароль.</string>
+    <string name="password_locked_out">Слишком много попыток. Попробуйте позже.</string>
 </resources>

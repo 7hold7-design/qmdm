@@ -22,7 +22,7 @@
     <string name="app_name" translatable="false">Qurity MDM</string>
     <string name="admin_title">Administrator</string>
     <string name="vendor" translatable="false">qurity.kz</string>
-    <string name="install_error">Error installing </string>
+    <string name="install_error">Error installing</string>
     <string name="dialog_enter_device_id_error">This ID is not registered at %s. Get the ID from \"Devices\" tab of the control panel.</string>
     <string name="dialog_enter_device_id_qrcode">QR code</string>
     <string name="dialog_enter_device_id_variants">Variants</string>
@@ -75,7 +75,6 @@
     <string name="settings_allowed">You are allowed to change settings within 3 minutes.</string>
     <string name="admin_clear_restrictions">Clear restrictions</string>
     <string name="permissive_mode_enabled">You are allowed to run all apps within 3 minutes.</string>
-    <string name="admin_refresh">Update configuration</string>
     <string name="admin_exit">Exit to system launcher</string>
     <string name="admin_reset_permissions">Check permissions</string>
     <string name="admin_reset_network">Reset network policy</string>
@@ -87,7 +86,7 @@
     <string name="message_turn_on_mobile_data">Mobile data are disabled! Please open the status bar and turn on mobile data.</string>
     <string name="message_turn_off_mobile_data">Mobile data are enabled. Please open the status bar and TURN OFF mobile data.</string>
     <string name="message_set_password">Your password quality is not good enough. The settings screen will open. Please change the password and click Back.</string>
-    <string name="switch_off_blockings">Switching off restrictions...</string>
+    <string name="switch_off_blockings">Switching off restrictions…</string>
     <string name="kiosk_mode_requires_overlays">Kiosk mode disabled: no permission to draw over other windows. Please allow %s to draw over other windows.</string>
     <string name="enter_admin_password">Enter administrator password</string>
     <string name="wrong_password">Wrong password</string>
@@ -114,7 +113,7 @@
     <string name="background_location">%s requires the background location permission. Click \'Continue\' to open permissions, click \'Location\' and allow to determine location always.</string>
     <string name="location_disable">Disable location</string>
     <string name="background_location_continue">Continue</string>
-    <string name="initializing_mdm">Initializing the mobile device management application...</string>
+    <string name="initializing_mdm">Initializing the mobile device management application…</string>
     <string name="dialog_server_error_title">MDM server %s returned an invalid response. Please contact your administrator.</string>
     <string name="mdm_choice_message">This device will be fully managed by your organization. Your data won\'t be private and can be erased or reviewed by your IT admin at any time.</string>
     <string name="overlays_not_supported">Unfortunately overlays are not supported by your device.</string>
@@ -145,5 +144,26 @@
 
     <string name="wallpaper_set_failed">Failed to set wallpaper</string>
 
+
+    <string name="admin_change_password" translatable="false">Change local password</string>
+    <string name="admin_factory_reset" translatable="false">Factory reset</string>
+    <string name="change_password_clear" translatable="false">Reset to default</string>
+    <string name="change_password_cleared" translatable="false">Local password reset to default.</string>
+    <string name="change_password_current" translatable="false">Current password</string>
+    <string name="change_password_error" translatable="false">Wrong current password.</string>
+    <string name="change_password_new" translatable="false">New password</string>
+    <string name="change_password_save" translatable="false">Save</string>
+    <string name="change_password_saved" translatable="false">Local password updated.</string>
+    <string name="dialog_all_files_access_title" translatable="false">Please allow the app to access all files.\n\nThe app stores configuration files (and other files assigned by the administrator) on the device. On Android 11+ this requires the \"All files access\" permission; otherwise files cannot be written.\n\nTap \"Continue\" to open a settings sheet. Find the \"%s\" item, enable \"Allow access to manage all files\", and tap \"Back\".</string>
+    <string name="factory_reset_confirm_button" translatable="false">Erase device</string>
+    <string name="factory_reset_confirm_message" translatable="false">This will ERASE all data on the device and cannot be undone. Type the confirmation word to proceed.</string>
+    <string name="factory_reset_confirm_title" translatable="false">Factory reset</string>
+    <string name="factory_reset_confirm_word" translatable="false">RESET</string>
+    <string name="factory_reset_failed" translatable="false">Factory reset failed. Device owner rights are required.</string>
+    <string name="password_locked_out" translatable="false">Too many attempts. Try again later.</string>
+
+    <!-- Technical non-translatable labels (issue 47: HardcodedText removed from layouts). -->
+    <string name="separator_slash" translatable="false">/</string>
+    <string name="iccid" translatable="false">ICCID</string>
 
 </resources>

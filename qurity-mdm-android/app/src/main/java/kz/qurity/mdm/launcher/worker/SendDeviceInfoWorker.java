@@ -24,10 +24,8 @@ import android.content.Context;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
-import androidx.work.Constraints;
 import androidx.work.ExistingPeriodicWorkPolicy;
 import androidx.work.ExistingWorkPolicy;
-import androidx.work.NetworkType;
 import androidx.work.OneTimeWorkRequest;
 import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
@@ -75,20 +73,19 @@ public class SendDeviceInfoWorker extends Worker {
     private static final String WORK_TAG_DEVICE_INFO_ONCE =
             "kz.qurity.mdm.launcher.WORK_TAG_DEVICEINFO_ONCE";
 
-    /** Разовые/периодические работы требуют сети. */
-    private static Constraints networkConstraints() {
-        return new Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build();
-    }
-
-    /** Разовая отправка device info (например, после применения конфигурации). */
+    /**
+     * Разовая отправка device info (например, после применения конфигурации).
+     *
+     * <p><b>Без сетевого ограничения (исправление 2026-12-05).</b> {@code NetworkType.CONNECTED}
+     * требует сеть с признаком VALIDATED (доступ в интернет). На корпоративной APN сервер доступен,
+     * а валидация не проходит (PARTIAL_CONNECTIVITY) → задача не запускалась вовсе. При сбое
+     * {@link #doWork()} вернёт {@code Result.retry()}, и WorkManager повторит с задержкой.
+     */
     public static void scheduleOnce(Context context) {
         Context app = context.getApplicationContext();
         OneTimeWorkRequest request =
                 new OneTimeWorkRequest.Builder(SendDeviceInfoWorker.class)
                         .addTag(Const.WORK_TAG_COMMON)
-                        .setConstraints(networkConstraints())
                         .build();
         Log.i(Const.LOG_TAG, "SendDeviceInfoWorker: one-time send scheduled");
         WorkManager.getInstance(app)
@@ -102,7 +99,6 @@ public class SendDeviceInfoWorker extends Worker {
                 new PeriodicWorkRequest.Builder(SendDeviceInfoWorker.class, FIRE_PERIOD_MINS, TimeUnit.MINUTES)
                         .addTag(Const.WORK_TAG_COMMON)
                         .setInitialDelay(FIRE_PERIOD_MINS, TimeUnit.MINUTES)
-                        .setConstraints(networkConstraints())
                         .build();
         Log.i(Const.LOG_TAG, "SendDeviceInfoWorker: periodic send scheduled (" + FIRE_PERIOD_MINS + " mins)");
         WorkManager.getInstance(app).enqueueUniquePeriodicWork(

@@ -19,6 +19,8 @@
 
 package kz.qurity.mdm.launcher.server;
 
+import android.annotation.SuppressLint;
+
 import kz.qurity.mdm.launcher.Const;
 
 import java.security.cert.CertificateException;
@@ -33,6 +35,17 @@ import javax.net.ssl.X509TrustManager;
 
 import okhttp3.OkHttpClient;
 
+/**
+ * «Доверяющий всем» HTTP-клиент — <b>осознанно небезопасная</b> реализация (существует именно для этого),
+ * поэтому проверки {@code TrustAllX509TrustManager} / {@code CustomX509TrustManager} /
+ * {@code BadHostnameVerifier} к ней по смыслу неприменимы — подавление фиксирует решение.
+ *
+ * <p><b>Безопасность обеспечивают условия вызова, а не этот класс:</b> оба потребителя
+ * ({@code QmdmGlideModule}, {@code ServerServiceKeeper}) берут его только внутри
+ * {@code if (BuildConfig.TRUST_ANY_CERTIFICATE)}, который в релизе обязан быть {@code false}
+ * (.clinerules/04-security-mdm.md §5.1; {@code TRUST_ANY_CERTIFICATE=true} — только локальная LAN-отладка).
+ */
+@SuppressLint({"CustomX509TrustManager", "TrustAllX509TrustManager", "BadHostnameVerifier"})
 public class UnsafeOkHttpClient {
 
     /**

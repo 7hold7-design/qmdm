@@ -30,12 +30,14 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.Locale;
 
 public class PreferenceLogger {
 
     private static boolean DEBUG = BuildConfig.DEVICE_ADMIN_DEBUG;
 
-    private static SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
+    // Локаль фиксирована: формат лога — техническая ASCII-метка (иначе в локалях вида tr/ar цифры форматировались бы иначе).
+    private static SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
 
     private static void _log(SharedPreferences preferences, String message) {
         Log.d(Const.LOG_TAG, message);

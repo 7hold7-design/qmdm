@@ -94,9 +94,10 @@ public final class SecurityPolicyManager {
         if (config != null) {
             List<String> installed = installCaCertificates(context, config.getCaCertificates());
             applyVpnPolicy(context, config);
-            // Расширенная парольная политика (G9): длина/срок/тайм-аут — аддитивно к passwordMode.
-            Utils.applyExtendedPasswordPolicy(context, config.getPasswordMinLength(),
-                    config.getPasswordExpirationDays(), config.getKeyguardTimeoutSecs());
+            // Парольная политика (G9) — ЕДИНАЯ точка применения: режим (passwordMode) + длина/
+            // срок/тайм-аут. Раньше режим применялся из MainActivity отдельно от этих полей —
+            // гонка, из-за которой заданная «Мин. длина» перезаписывалась значением режима.
+            Utils.applyPasswordPolicy(context, config);
             report.setInstalledCaSha256(installed);
             report.setCaCount(installed.size());
         } else {
@@ -323,14 +324,36 @@ public final class SecurityPolicyManager {
             return;
         }
 
+        // «Всегда держать VPN включённым» снят в панели → политику always-on НЕ навязываем
+        // (VPN остаётся обычным приложением). Флаг проверяется ДО наличия пакета: очистка
+        // политики пакета не требует. Раньше флаг игнорировался, и VPN принудительно
+        // переводился в always-on даже при снятой галочке.
+        boolean alwaysOn = Boolean.TRUE.equals(config.getVpnAlwaysOn());
+        boolean lockdown = Boolean.TRUE.equals(config.getVpnLockdown());
+        if (!alwaysOn && !lockdown) {
+            try {
+                dpm.setAlwaysOnVpnPackage(admin, null, false);
+                RemoteLogger.log(context, Const.LOG_INFO,
+                        "Always-on VPN disabled by configuration (vpnAlwaysOn=false): pkg=" + vpnPackage);
+            } catch (Exception e) {
+                RemoteLogger.log(context, Const.LOG_DEBUG, "Failed to clear always-on VPN: " + e.getMessage());
+            }
+            return;
+        }
+
         if (!isPackageInstalled(context, vpnPackage)) {
             RemoteLogger.log(context, Const.LOG_WARN,
                     "VPN policy set, but package is not installed: " + vpnPackage + " — lockdown not applied");
             return;
         }
 
-        // Lockdown разрешаем только при явном флаге: он блокирует трафик без VPN.
-        boolean lockdown = Boolean.TRUE.equals(config.getVpnLockdown());
+        // Lockdown без always-on заблокировал бы ВЕСЬ трафик, пока VPN не поднят
+        // (устройство потеряло бы связь с сервером) — трактуем его как always-on.
+        if (!alwaysOn) {
+            RemoteLogger.log(context, Const.LOG_WARN,
+                    "vpnLockdown=true при vpnAlwaysOn=false: включаю always-on, иначе трафик блокируется");
+        }
+
         try {
             // setAlwaysOnVpnPackage() возвращает void и бросает исключение при отказе
             // (нет прав / недоступный пакет) — успех определяется отсутствием исключения.

@@ -64,6 +64,7 @@ import java.io.OutputStreamWriter;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import android.os.Handler;
 import android.os.Looper;
@@ -248,9 +249,17 @@ public class Utils {
                 systemUpdateType == ServerConfig.SYSTEM_UPDATE_MANUAL && currentPolicy.getPolicyType() == SystemUpdatePolicy.TYPE_POSTPONE) {
                 return;
             }
+        } else if (systemUpdateType == ServerConfig.SYSTEM_UPDATE_DEFAULT) {
+            // Политики нет и снимать нечего — лишний вызов в system_server не нужен.
+            return;
         }
         SystemUpdatePolicy newPolicy = null;
         switch (systemUpdateType) {
+            case ServerConfig.SYSTEM_UPDATE_DEFAULT:
+                // «По умолчанию» = снять ранее заданную политику: null очищает её на устройстве
+                // (раньше вызов вовсе пропускался, и прежняя политика оставалась действовать).
+                newPolicy = null;
+                break;
             case ServerConfig.SYSTEM_UPDATE_INSTANT:
                 newPolicy = SystemUpdatePolicy.createAutomaticInstallPolicy();
                 break;
@@ -658,8 +667,17 @@ public class Utils {
      * минимальную длину, срок действия и тайм-аут блокировки экрана.
      *
      * <p>Дополняет {@link #setPasswordMode(String, Context)}: режим задаёт качество пароля,
-     * эти поля — конкретные числовые требования. Незаданное ({@code null}/0) не применяется,
-     * чтобы пустое поле в панели не превращалось в невыполнимое требование.
+     * эти поля — конкретные числовые требования.
+     *
+     * <p><b>Пустое поле = «требование не проверяется».</b> {@code null}/0 — это не «оставить
+     * как есть», а <b>явный сброс</b>: устройство хранит прежнее требование (срок/тайм-аут)
+     * до тех пор, пока не получит конкретное число, поэтому на устройство всегда уходит значение.
+     *
+     * <p><b>Каждый сеттер — в своём {@code try}.</b> Часть прошивок (в т.ч. Samsung) требует
+     * {@code passwordQuality >= NUMERIC} для {@code setPasswordMinimumLength} и бросает
+     * {@code IllegalStateException}. Раньше единый {@code try} из-за этого отменял <b>и срок
+     * действия, и тайм-аут</b>, хотя им качество не нужно (наблюдалось на устройстве:
+     * поля применялись только со второй синхронизации).
      *
      * <p>Корректность: вызывать <b>после</b> {@code setPasswordMode}, иначе обнуление
      * минимумов сбросит установленную длину.
@@ -674,23 +692,68 @@ public class Utils {
             return;
         }
         ComponentName admin = LegacyUtils.getAdminComponentName(context);
+
+        // Длина: null/0 → снять прежнее требование (0), иначе — заданное значение.
+        int minLen = (minLength == null || minLength <= 0) ? 0 : minLength;
+        applyMinimum(context, dpm, admin, "length", minLen, (d, a, v) -> d.setPasswordMinimumLength(a, v));
+
+        // Срок действия — в миллисекундах; 0 = без ограничения.
+        long expirationMs = (expirationDays == null || expirationDays <= 0)
+                ? 0L : (long) expirationDays * 24L * 60L * 60L * 1000L;
         try {
-            if (minLength != null && minLength > 0) {
-                dpm.setPasswordMinimumLength(admin, minLength);
-            }
-            if (expirationDays != null && expirationDays > 0) {
-                // Срок действия задаётся в миллисекундах.
-                dpm.setPasswordExpirationTimeout(admin, (long) expirationDays * 24L * 60L * 60L * 1000L);
-            }
-            if (timeoutSecs != null && timeoutSecs > 0) {
-                dpm.setMaximumTimeToLock(admin, (long) timeoutSecs * 1000L);
-            }
-            RemoteLogger.log(context, Const.LOG_DEBUG,
-                    "Extended password policy applied: minLen=" + minLength
-                            + " expDays=" + expirationDays + " timeoutSecs=" + timeoutSecs);
+            dpm.setPasswordExpirationTimeout(admin, expirationMs);
         } catch (Exception e) {
-            // Не прерываем настройку конфигурации: часть прошивок не поддерживает сеттеры.
-            RemoteLogger.log(context, Const.LOG_WARN, "Failed to apply extended password policy: " + e.getMessage());
+            RemoteLogger.log(context, Const.LOG_WARN,
+                    "Failed to set password expiration (" + expirationMs + " ms): " + e.getMessage());
+        }
+
+        // Тайм-аут блокировки экрана — в миллисекундах; 0 = без ограничения.
+        long lockMs = (timeoutSecs == null || timeoutSecs <= 0) ? 0L : (long) timeoutSecs * 1000L;
+        try {
+            dpm.setMaximumTimeToLock(admin, lockMs);
+        } catch (Exception e) {
+            RemoteLogger.log(context, Const.LOG_WARN,
+                    "Failed to set max time to lock (" + lockMs + " ms): " + e.getMessage());
+        }
+
+        RemoteLogger.log(context, Const.LOG_DEBUG,
+                "Extended password policy applied: minLen=" + minLen
+                        + " expirationMs=" + expirationMs + " lockMs=" + lockMs);
+    }
+
+    /**
+     * Единая точка применения парольной политики (G9): режим + расширенные требования.
+     *
+     * <p>Порядок обязателен: {@code setPasswordMode} обнуляет минимумы и выставляет режим,
+     * затем {@link #applyExtendedPasswordPolicy} задаёт конкретные значения. Вызывается из
+     * {@code ConfigUpdater.updatePolicies()} (через {@code SecurityPolicyManager.applyAndReport}).
+     * Раньше режим применялся из {@code MainActivity}, а расширенные поля — из фоновой
+     * синхронизации: результат зависел от порядка вызовов (гонка), из-за чего заданная
+     * «Мин. длина» могла перезаписываться значением режима.
+     *
+     * @return {@code true}, если текущий экранный пароль удовлетворяет политике
+     */
+    public static boolean applyPasswordPolicy(Context context, ServerConfig config) {
+        if (config == null) {
+            return true;
+        }
+        boolean sufficient = setPasswordMode(config.getPasswordMode(), context);
+        applyExtendedPasswordPolicy(context, config.getPasswordMinLength(),
+                config.getPasswordExpirationDays(), config.getKeyguardTimeoutSecs());
+        return sufficient;
+    }
+
+    /**
+     * Достаточен ли текущий экранный пароль требованиям (только чтение — политику не меняет).
+     * Используется UI, чтобы решить, показывать ли экран смены пароля.
+     */
+    public static boolean isActivePasswordSufficient(Context context) {
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
+            return dpm == null || dpm.isActivePasswordSufficient();
+        } catch (Exception e) {
+            // «Не смогли проверить» не должно превращаться в навязчивый диалог.
+            return true;
         }
     }
 
@@ -721,27 +784,50 @@ public class Utils {
             ComponentName adminComponentName = LegacyUtils.getAdminComponentName(context);
 
             // 1) Сбрасываем ВСЕ минимумы: они stateful и иначе «протекают» из прежнего режима.
-            resetPasswordMinimums(devicePolicyManager, adminComponentName);
+            resetPasswordMinimums(context, devicePolicyManager, adminComponentName);
 
             // 2) Применяем требования выбранного режима.
-            if (passwordMode == null) {
+            //
+            // Значения режима приходят из панели («none|present|simple|medium|strong»), но в
+            // исторических конфигурациях встречались алиасы клиента («easy»/«moderate») —
+            // принимаем оба набора, иначе режим молча не применялся (дефект: «Простой» и
+            // «Средний» не работали вовсе).
+            String mode = passwordMode == null ? null : passwordMode.trim().toLowerCase(Locale.ROOT);
+            if (mode == null || mode.isEmpty() || "none".equals(mode) || "unspecified".equals(mode)) {
+                // «Нет» — снимаем требования (раньше строка "none" не сопоставлялась с null
+                // и прежнее качество пароля оставалось действовать).
                 devicePolicyManager.setPasswordQuality(adminComponentName, DevicePolicyManager.PASSWORD_QUALITY_UNSPECIFIED);
-            } else if (passwordMode.equals(Const.PASSWORD_QUALITY_PRESENT)) {
+            } else if ("present".equals(mode) || "something".equals(mode)) {
                 devicePolicyManager.setPasswordQuality(adminComponentName, DevicePolicyManager.PASSWORD_QUALITY_SOMETHING);
-                devicePolicyManager.setPasswordMinimumLength(adminComponentName, 1);
-            } else if (passwordMode.equals(Const.PASSWORD_QUALITY_EASY)) {
-                devicePolicyManager.setPasswordQuality(adminComponentName, DevicePolicyManager.PASSWORD_QUALITY_SOMETHING);
-                devicePolicyManager.setPasswordMinimumLength(adminComponentName, 6);
-            } else if (passwordMode.equals(Const.PASSWORD_QUALITY_MODERATE)) {
+                applyMinimum(context, devicePolicyManager, adminComponentName, "length", 1,
+                        (d, a, v) -> d.setPasswordMinimumLength(a, v));
+            } else if ("simple".equals(mode) || "easy".equals(mode)) {
+                // NUMERIC (0x20000), а не SOMETHING: иначе Android отклоняет setPasswordMinimumLength
+                // («password quality should be at least 131072») и «6 символов+» остаётся обещанием
+                // без исполнения. NUMERIC — это НИЖНЯЯ планка качества; более сложный пароль
+                // (буквы/знаки) ей тоже удовлетворяет, то есть digits-only не навязывается.
+                devicePolicyManager.setPasswordQuality(adminComponentName, DevicePolicyManager.PASSWORD_QUALITY_NUMERIC);
+                applyMinimum(context, devicePolicyManager, adminComponentName, "length", 6,
+                        (d, a, v) -> d.setPasswordMinimumLength(a, v));
+            } else if ("medium".equals(mode) || "moderate".equals(mode)) {
                 devicePolicyManager.setPasswordQuality(adminComponentName, DevicePolicyManager.PASSWORD_QUALITY_ALPHANUMERIC);
-                devicePolicyManager.setPasswordMinimumLength(adminComponentName, 8);
-            } else if (passwordMode.equals(Const.PASSWORD_QUALITY_STRONG)) {
+                applyMinimum(context, devicePolicyManager, adminComponentName, "length", 8,
+                        (d, a, v) -> d.setPasswordMinimumLength(a, v));
+            } else if ("strong".equals(mode)) {
                 devicePolicyManager.setPasswordQuality(adminComponentName, DevicePolicyManager.PASSWORD_QUALITY_COMPLEX);
-                devicePolicyManager.setPasswordMinimumLowerCase(adminComponentName, 1);
-                devicePolicyManager.setPasswordMinimumUpperCase(adminComponentName, 1);
-                devicePolicyManager.setPasswordMinimumNumeric(adminComponentName, 1);
-                devicePolicyManager.setPasswordMinimumSymbols(adminComponentName, 1);
-                devicePolicyManager.setPasswordMinimumLength(adminComponentName, 8);
+                applyMinimum(context, devicePolicyManager, adminComponentName, "lowerCase", 1,
+                        (d, a, v) -> d.setPasswordMinimumLowerCase(a, v));
+                applyMinimum(context, devicePolicyManager, adminComponentName, "upperCase", 1,
+                        (d, a, v) -> d.setPasswordMinimumUpperCase(a, v));
+                applyMinimum(context, devicePolicyManager, adminComponentName, "numeric", 1,
+                        (d, a, v) -> d.setPasswordMinimumNumeric(a, v));
+                applyMinimum(context, devicePolicyManager, adminComponentName, "symbols", 1,
+                        (d, a, v) -> d.setPasswordMinimumSymbols(a, v));
+                applyMinimum(context, devicePolicyManager, adminComponentName, "length", 8,
+                        (d, a, v) -> d.setPasswordMinimumLength(a, v));
+            } else {
+                RemoteLogger.log(context, Const.LOG_WARN,
+                        "Unknown password mode '" + passwordMode + "': policy left unchanged");
             }
             boolean result = devicePolicyManager.isActivePasswordSufficient();
             if (passwordMode != null) {
@@ -758,25 +844,43 @@ public class Utils {
         }
     }
 
+    /** Сеттер минимума пароля (на части прошивок бросает исключение). */
+    private interface PasswordMinimumSetter {
+        void apply(DevicePolicyManager dpm, ComponentName admin, int value);
+    }
+
+    /**
+     * Безопасный вызов сеттера минимума: исключение не прерывает остальные настройки.
+     *
+     * <p>Нужно потому, что прошивки (в т.ч. Samsung) требуют {@code passwordQuality >= NUMERIC}
+     * для {@code setPasswordMinimumLength} и бросают {@code IllegalStateException}; раньше единый
+     * {@code try} обрывал всю цепочку настроек (см. {@link #applyExtendedPasswordPolicy}).
+     */
+    private static void applyMinimum(Context context, DevicePolicyManager dpm, ComponentName admin,
+                                     String name, int value, PasswordMinimumSetter setter) {
+        try {
+            setter.apply(dpm, admin, value);
+        } catch (Exception e) {
+            RemoteLogger.log(context, Const.LOG_WARN,
+                    "Password minimum " + name + "=" + value + " not applied: " + e.getMessage());
+        }
+    }
+
     /**
      * Обнуляет все индивидуальные минимумы пароля.
      *
      * <p>Нужно перед сменой режима: минимумы stateful (не сбрасываются вместе с
      * {@code passwordQuality}), из-за чего прежний строгий режим продолжал действовать.
+     * Каждый сеттер вызывается отдельно: часть прошивок не поддерживает отдельные из них.
      */
-    private static void resetPasswordMinimums(DevicePolicyManager dpm, ComponentName admin) {
-        try {
-            dpm.setPasswordMinimumLength(admin, 0);
-            dpm.setPasswordMinimumLowerCase(admin, 0);
-            dpm.setPasswordMinimumUpperCase(admin, 0);
-            dpm.setPasswordMinimumNumeric(admin, 0);
-            dpm.setPasswordMinimumSymbols(admin, 0);
-            dpm.setPasswordMinimumLetters(admin, 0);
-            dpm.setPasswordMinimumNonLetter(admin, 0);
-        } catch (Exception e) {
-            // Некоторые прошивки не поддерживают часть сеттеров — не прерываем настройку режима.
-            android.util.Log.w(Const.LOG_TAG, "Failed to reset password minimums", e);
-        }
+    private static void resetPasswordMinimums(Context context, DevicePolicyManager dpm, ComponentName admin) {
+        applyMinimum(context, dpm, admin, "length", 0, (d, a, v) -> d.setPasswordMinimumLength(a, v));
+        applyMinimum(context, dpm, admin, "lowerCase", 0, (d, a, v) -> d.setPasswordMinimumLowerCase(a, v));
+        applyMinimum(context, dpm, admin, "upperCase", 0, (d, a, v) -> d.setPasswordMinimumUpperCase(a, v));
+        applyMinimum(context, dpm, admin, "numeric", 0, (d, a, v) -> d.setPasswordMinimumNumeric(a, v));
+        applyMinimum(context, dpm, admin, "symbols", 0, (d, a, v) -> d.setPasswordMinimumSymbols(a, v));
+        applyMinimum(context, dpm, admin, "letters", 0, (d, a, v) -> d.setPasswordMinimumLetters(a, v));
+        applyMinimum(context, dpm, admin, "nonLetter", 0, (d, a, v) -> d.setPasswordMinimumNonLetter(a, v));
     }
 
     public static boolean setTimeZone(String timeZone, Context context) {
@@ -1219,9 +1323,9 @@ public class Utils {
      */
     @SuppressLint("MissingPermission")
     public static void applyEarlyNonInteractivePolicies(Context context, ServerConfig config) {
-        if (config.getSystemUpdateType() != null &&
-                config.getSystemUpdateType() != ServerConfig.SYSTEM_UPDATE_DEFAULT &&
-                Utils.isDeviceOwner(context)) {
+        if (config.getSystemUpdateType() != null && Utils.isDeviceOwner(context)) {
+            // SYSTEM_UPDATE_DEFAULT тоже применяем: это СНЯТИЕ политики (setSystemUpdatePolicy
+            // с null). Раньше вызов пропускался, и ранее заданная политика оставалась на устройстве.
             Utils.setSystemUpdatePolicy(context, config.getSystemUpdateType(), config.getSystemUpdateFrom(), config.getSystemUpdateTo());
         }
 

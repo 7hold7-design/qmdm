@@ -398,6 +398,9 @@ public class BaseActivity extends AppCompatActivity {
 
 
     public void exitToSystemLauncher( View view ) {
+        // Если открыт экран блокировки — закрыть его: иначе lock task не даст выйти
+        // и выбор системного лаунчера не появится.
+        LockActivity.requestCloseFromAdmin(this);
         LocalBroadcastManager.getInstance( this ).sendBroadcast( new Intent( Const.ACTION_SERVICE_STOP ) );
         LocalBroadcastManager.getInstance( this ).sendBroadcast( new Intent( Const.ACTION_EXIT ) );
 

@@ -57,6 +57,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:id="@+id/server_url"
+            android:inputType="textUri"
             android:hint="@string/dialog_enter_server_hint"
             android:text="@{server}"
             android:layout_marginTop="@dimen/activity_vertical_margin"

@@ -23,10 +23,8 @@ import android.content.Context;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
-import androidx.work.Constraints;
 import androidx.work.Data;
 import androidx.work.ExistingWorkPolicy;
-import androidx.work.NetworkType;
 import androidx.work.OneTimeWorkRequest;
 import androidx.work.WorkManager;
 import androidx.work.Worker;
@@ -82,13 +80,6 @@ public class ArtifactUploadWorker extends Worker {
     private static final String KEY_PATH = "path";
     private static final String KEY_COMMAND_ID = "commandId";
 
-    /** Сеть обязательна: без неё ни заявку, ни передачу выполнить нельзя. */
-    private static Constraints networkConstraints() {
-        return new Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build();
-    }
-
     /**
      * Ставит задачу выгрузки артефакта.
      *
@@ -105,9 +96,13 @@ public class ArtifactUploadWorker extends Worker {
                 .putString(KEY_PATH, path)
                 .putString(KEY_COMMAND_ID, commandId)
                 .build();
+        // Без сетевого ограничения (исправление 2026-12-05): WorkManager для NetworkType.CONNECTED
+        // требует сеть с признаком VALIDATED (проверка доступа в интернет). На корпоративной APN
+        // сервер доступен, а интернет-валидация не проходит (PARTIAL_CONNECTIVITY) — задача не
+        // запускалась ВООБЩЕ (dumpsys jobscheduler: Unsatisfied constraints: CONNECTIVITY).
+        // Надёжность даёт сам воркер: при сбое он вернёт Result.retry() с задержкой.
         OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(ArtifactUploadWorker.class)
                 .addTag(Const.WORK_TAG_COMMON)
-                .setConstraints(networkConstraints())
                 .setInputData(data)
                 .build();
         Log.i(Const.LOG_TAG, "ArtifactUploadWorker scheduled for artifact " + artifactId);
@@ -150,6 +145,13 @@ public class ArtifactUploadWorker extends Worker {
         // Шаг 1: получить содержимое (снимок экрана или файл).
         Source source = obtainSource(kind, path);
         if (source.error != null) {
+            if (source.retryable) {
+                // Временный отказ (например, платформенный rate-limit takeScreenshot, код 3):
+                // НЕ помечаем артефакт FAILED, а повторяем позже с задержкой WorkManager.
+                RemoteLogger.log(context, Const.LOG_WARN,
+                        "Artifact source temporarily failed, will retry: " + source.error);
+                return Result.retry();
+            }
             RemoteLogger.log(context, Const.LOG_WARN, "Artifact source failed: " + source.error);
             reportStatus(artifactId, ArtifactStatusRequest.STATUS_FAILED, source.error);
             return Result.failure();
@@ -179,17 +181,25 @@ public class ArtifactUploadWorker extends Worker {
         final String originalName;
         final String mime;
         final String error;
+        /** Отказ временный (rate-limit снимка) — надо повторить, а не помечать FAILED. */
+        final boolean retryable;
 
-        private Source(File file, String kind, String originalName, String mime, String error) {
+        private Source(File file, String kind, String originalName, String mime,
+                       String error, boolean retryable) {
             this.file = file;
             this.kind = kind;
             this.originalName = originalName;
             this.mime = mime;
             this.error = error;
+            this.retryable = retryable;
         }
 
         static Source failed(String message) {
-            return new Source(null, null, null, null, message);
+            return new Source(null, null, null, null, message, false);
+        }
+
+        static Source retryable(String message) {
+            return new Source(null, null, null, null, message, true);
         }
     }
 
@@ -219,10 +229,13 @@ public class ArtifactUploadWorker extends Worker {
                 kz.qurity.mdm.launcher.pro.service.ScreenshotCapture.capture(target);
         if (!result.isSuccess()) {
             deleteQuietly(target);
-            return Source.failed(result.getError());
+            // Временный отказ (rate-limit снимка, код 3) — повторим, а не помечаем FAILED.
+            return result.isRetryable()
+                    ? Source.retryable(result.getError())
+                    : Source.failed(result.getError());
         }
         return new Source(result.getFile(), ArtifactDeclareRequest.KIND_SCREENSHOT,
-                "screenshot.png", "image/png", null);
+                "screenshot.png", "image/png", null, false);
     }
 
     /**
@@ -248,7 +261,7 @@ public class ArtifactUploadWorker extends Worker {
         }
         String name = FileAccessPolicy.fileNameOf(path);
         return new Source(file, ArtifactDeclareRequest.KIND_PULLED_FILE,
-                name, "application/octet-stream", null);
+                name, "application/octet-stream", null, false);
     }
 
     /** Удаляет файл, не бросая исключений (уборка — не место для сбоя задачи). */

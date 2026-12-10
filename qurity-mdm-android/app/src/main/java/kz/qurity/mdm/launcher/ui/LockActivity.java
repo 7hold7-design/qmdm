@@ -22,6 +22,7 @@ package kz.qurity.mdm.launcher.ui;
 import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
 import android.app.ActivityManager;
+import android.app.Dialog;
 import android.app.admin.DevicePolicyManager;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
@@ -33,18 +34,23 @@ import android.os.Bundle;
 import android.os.UserManager;
 import android.util.Log;
 import android.view.KeyEvent;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.databinding.DataBindingUtil;
 import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 
 import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.R;
+import kz.qurity.mdm.launcher.databinding.DialogEnterPasswordBinding;
+import kz.qurity.mdm.launcher.helper.AdminPasswordManager;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.ServerConfig;
 import kz.qurity.mdm.launcher.pro.LockScreenPolicy;
@@ -106,6 +112,18 @@ public class LockActivity extends AppCompatActivity {
     private View statusBarBlockerView;
     private View rightBlockerView;
 
+    // --- Тайный жест для входа в админ-панель (см. AdminPasswordManager) ---
+    /** Сколько быстрых тапов по логотипу открывают диалог пароля администратора. */
+    private static final int SECRET_TAP_COUNT = 5;
+    /** Окно, в пределах которого считаются тапы. */
+    private static final long SECRET_TAP_WINDOW_MS = 3000L;
+
+    private int secretTapCount = 0;
+    private long lastSecretTapTs = 0L;
+
+    private Dialog enterPasswordDialog;
+    private DialogEnterPasswordBinding dialogEnterPasswordBinding;
+
     private final BroadcastReceiver lockReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -154,12 +172,53 @@ public class LockActivity extends AppCompatActivity {
         return sb.toString();
     }
 
+    /**
+     * Запрос на закрытие экрана блокировки из админ-действий клиента
+     * («Снять ограничения», «Выйти в системный лаунчер»).
+     *
+     * <p>Локально снимает флаг {@code configurations.lock} — иначе {@code MainActivity}
+     * покажет экран блокировки заново сразу после закрытия — и отправляет
+     * {@link #ACTION_CLOSE_LOCK}. Если экран не показан, сигнал просто игнорируется.
+     *
+     * <p>Изменение <b>локальное</b>: при следующей синхронизации сервер вернёт
+     * актуальную политику (блокировка от {@code LOCK_DEVICE}/{@code devices.locked}
+     * снова появится — это серверный инвариант).
+     */
+    public static void requestCloseFromAdmin(Context context) {
+        if (context == null) {
+            return;
+        }
+        try {
+            SettingsHelper helper = SettingsHelper.getInstance(context);
+            ServerConfig cfg = helper.getConfig();
+            if (cfg != null && cfg.getLock() != null && cfg.getLock()) {
+                cfg.setLock(false);
+                helper.updateConfig(cfg);
+            }
+        } catch (Exception e) {
+            Log.w("LockActivity", "requestCloseFromAdmin: failed to clear lock flag: " + e.getMessage());
+        }
+        try {
+            LocalBroadcastManager.getInstance(context)
+                    .sendBroadcast(new Intent(ACTION_CLOSE_LOCK));
+        } catch (Exception e) {
+            Log.w("LockActivity", "requestCloseFromAdmin: failed to send close signal: " + e.getMessage());
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_lock);
 
         txtMessage = findViewById(R.id.txtMessage);
+
+        // Тайный жест: несколько быстрых тапов по логотипу открывают ввод пароля
+        // администратора (вход в админ-панель). Визуальных подсказок нет.
+        View logo = findViewById(R.id.logo);
+        if (logo != null) {
+            logo.setOnClickListener(v -> registerSecretTap());
+        }
 
         Intent myIntent = getIntent();
         lockReason = myIntent.getStringExtra(EXTRA_LOCK_REASON);
@@ -195,6 +254,7 @@ public class LockActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        dismissAdminPasswordDialog();
         try {
             LocalBroadcastManager.getInstance(this).unregisterReceiver(lockReceiver);
         } catch (Exception e) {
@@ -608,5 +668,101 @@ public class LockActivity extends AppCompatActivity {
             RemoteLogger.log(this, Const.LOG_WARN, "Failed to notify unlock: " + e.getMessage());
         }
         closeAndReturnHome();
+    }
+
+    // ------------------------------------------------------------------
+    // Тайный жест + диалог пароля администратора (вход в админ-панель)
+    // ------------------------------------------------------------------
+
+    /**
+     * Регистрирует быстрый тап по логотипу. Несколько тапов подряд
+     * ({@link #SECRET_TAP_COUNT} в пределах {@link #SECRET_TAP_WINDOW_MS}) открывают
+     * диалог ввода пароля администратора. Визуальных подсказок на экране нет.
+     */
+    private void registerSecretTap() {
+        long now = System.currentTimeMillis();
+        if (now - lastSecretTapTs > SECRET_TAP_WINDOW_MS) {
+            secretTapCount = 0;
+        }
+        lastSecretTapTs = now;
+        secretTapCount++;
+        if (secretTapCount >= SECRET_TAP_COUNT) {
+            secretTapCount = 0;
+            showAdminPasswordDialog();
+        }
+    }
+
+    /** Показывает диалог ввода пароля администратора поверх экрана блокировки. */
+    private void showAdminPasswordDialog() {
+        try {
+            dismissAdminPasswordDialog();
+            enterPasswordDialog = new Dialog(this);
+            dialogEnterPasswordBinding = DataBindingUtil.inflate(
+                    LayoutInflater.from(this), R.layout.dialog_enter_password, null, false);
+            enterPasswordDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            enterPasswordDialog.setCancelable(true);
+            enterPasswordDialog.setContentView(dialogEnterPasswordBinding.getRoot());
+            dialogEnterPasswordBinding.setLoading(false);
+            dialogEnterPasswordBinding.setError(false);
+
+            View login = dialogEnterPasswordBinding.getRoot().findViewById(R.id.loginButton);
+            View cancel = dialogEnterPasswordBinding.getRoot().findViewById(R.id.cancelButton);
+            if (login != null) {
+                login.setOnClickListener(v -> attemptAdminLogin());
+            }
+            if (cancel != null) {
+                cancel.setOnClickListener(v -> dismissAdminPasswordDialog());
+            }
+            enterPasswordDialog.show();
+        } catch (Exception e) {
+            RemoteLogger.log(this, Const.LOG_WARN,
+                    "Lock screen: failed to show admin password dialog: " + e.getMessage());
+        }
+    }
+
+    /** Закрывает диалог пароля (если показан). */
+    private void dismissAdminPasswordDialog() {
+        try {
+            if (enterPasswordDialog != null) {
+                enterPasswordDialog.dismiss();
+            }
+        } catch (Exception ignored) {
+        }
+        enterPasswordDialog = null;
+        dialogEnterPasswordBinding = null;
+    }
+
+    /**
+     * Проверяет введённый пароль и, при успехе, открывает админ-панель
+     * ({@link AdminActivity}). Устройство остаётся заблокированным: lock task не снимается.
+     * Действует лимит попыток (см. {@link AdminPasswordManager}).
+     */
+    private void attemptAdminLogin() {
+        if (dialogEnterPasswordBinding == null) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        AdminPasswordManager.AttemptState state = AdminPasswordManager.loadAttempts(this);
+        if (AdminPasswordManager.isLocked(state, now)) {
+            dialogEnterPasswordBinding.setError(true);
+            Toast.makeText(this, R.string.password_locked_out, Toast.LENGTH_LONG).show();
+            return;
+        }
+        String candidate = dialogEnterPasswordBinding.password.getText().toString();
+        boolean ok = AdminPasswordManager.verify(this, candidate);
+        AdminPasswordManager.saveAttempts(this, AdminPasswordManager.next(
+                AdminPasswordManager.loadAttempts(this), ok, System.currentTimeMillis()));
+        if (ok) {
+            dismissAdminPasswordDialog();
+            RemoteLogger.log(this, Const.LOG_INFO, "Administrator panel opened (lock screen)");
+            try {
+                startActivity(new Intent(this, AdminActivity.class));
+            } catch (Exception e) {
+                RemoteLogger.log(this, Const.LOG_WARN,
+                        "Lock screen: failed to open admin panel: " + e.getMessage());
+            }
+        } else {
+            dialogEnterPasswordBinding.setError(true);
+        }
     }
 }

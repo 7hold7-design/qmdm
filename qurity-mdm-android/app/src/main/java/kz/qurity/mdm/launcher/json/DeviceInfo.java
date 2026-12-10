@@ -64,6 +64,12 @@ public class DeviceInfo {
     private String custom2;
     private String custom3;
 
+    /**
+     * Фактические значения «Настроек приложений» на устройстве — снимок для обратной записи
+     * на сервер (техдолг №45). Заполняется в {@code DeviceInfoProvider} из карты настроек.
+     */
+    private List<ApplicationSetting> applicationSettings = new LinkedList();
+
     public static class Location {
         private long ts;
         private double lat;
@@ -325,5 +331,13 @@ public class DeviceInfo {
 
     public void setCustom3(String custom3) {
         this.custom3 = custom3;
+    }
+
+    public List<ApplicationSetting> getApplicationSettings() {
+        return applicationSettings;
+    }
+
+    public void setApplicationSettings(List<ApplicationSetting> applicationSettings) {
+        this.applicationSettings = applicationSettings;
     }
 }

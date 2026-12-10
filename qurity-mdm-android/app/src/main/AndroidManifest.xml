@@ -279,7 +279,14 @@
 
         <service android:name=".pro.service.CheckForegroundApplicationService"/>
 
-        <service android:name=".service.PluginApiService" android:enabled="true" android:exported="true">
+        <!-- exported=true — так задумано SDK: сторонние плагины подключаются неявным интентом
+             (kz.qurity.mdm.action.Connect). permission/protectionLevel="signature" применить нельзя:
+             подписи плагинов отличаются от лаунчера (разбор — .clinerules/04-security-mdm.md §3a,
+             техдолг №30/№33). Реальная уязвимость «действие от имени чужого packageId» закрыта
+             проверкой владельца вызывающего (util/PluginApiAccessPolicy) в каждом методе,
+             поэтому lint-предупреждение ExportedService подавлено осознанно. -->
+        <service android:name=".service.PluginApiService" android:enabled="true" android:exported="true"
+                 tools:ignore="ExportedService">
             <intent-filter>
                 <action android:name="kz.qurity.mdm.action.Connect" />
             </intent-filter>

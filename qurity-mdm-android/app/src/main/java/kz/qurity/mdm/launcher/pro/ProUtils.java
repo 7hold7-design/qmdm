@@ -20,49 +20,41 @@
 
 package kz.qurity.mdm.launcher.pro;
 
-import android.annotation.SuppressLint;
 
 
 
 
 
-import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.location.GpsSatellite;
-import android.location.GpsStatus;
 import android.location.Location;
-import android.location.LocationManager;
-import android.net.Uri;
 import android.os.Build;
 import android.os.UserManager;
 import android.util.Log;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.ImageView;
-import android.widget.Toast;
 
 import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.R;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.Application;
-import kz.qurity.mdm.launcher.json.DetailedInfo;
 import kz.qurity.mdm.launcher.json.ServerConfig;
 import kz.qurity.mdm.launcher.pro.service.CheckForegroundApplicationService;
 import kz.qurity.mdm.launcher.ui.LockActivity;
 import kz.qurity.mdm.launcher.ui.custom.BlockingBar;
 import kz.qurity.mdm.launcher.util.LegacyUtils;
+import kz.qurity.mdm.launcher.util.LocationAccuracyPolicy;
+import kz.qurity.mdm.launcher.util.RemoteLogger;
 import kz.qurity.mdm.launcher.util.Utils;
 
 import java.util.Calendar;
 import java.util.HashSet;
-import java.util.Iterator;
 
 /**
  * These functions are available in Pro-version only
@@ -516,6 +508,16 @@ public class ProUtils {
         String appPreference;
         SettingsHelper instance = SettingsHelper.getInstance(context);
         if (instance.getConfig() != null && (appPreference = instance.getAppPreference(context.getPackageName(), "location_update_time")) != null) {
+            // Фильтр точности (панель «Настройки → Геолокация и трек» → maxLocationAccuracyM):
+            // грубые сетевые фиксы (сотни метров) не ставим в очередь — они дают «телепорты»
+            // на карте и ложные пересечения границ геозон. 0 — фильтр отключён (как раньше).
+            Integer maxAccuracy = instance.getConfig().getMaxLocationAccuracyM();
+            int maxAccuracyM = maxAccuracy == null ? 0 : maxAccuracy;
+            if (location != null && !LocationAccuracyPolicy.isAcceptable(location.getAccuracy(), maxAccuracyM)) {
+                RemoteLogger.log(context, Const.LOG_VERBOSE,
+                        "Location skipped: accuracy " + location.getAccuracy() + " m > " + maxAccuracyM + " m");
+                return;
+            }
             int i = 0;
             try {
                 i = Integer.parseInt(appPreference);
@@ -558,60 +560,4 @@ public class ProUtils {
         intent2.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         context.startActivity(intent2);
     }
-/**
- * Диагностический сбор GPS-статуса. <b>Нигде не вызывается</b> (в {@code AdminActivity}
- * вызов закомментирован) — оставлен как справочный код; при следующем касании файла удалить.
- *
- * <p>{@code @SuppressLint("MissingPermission")}: приложение — Device Owner, разрешения
- * выдаются при provisioning (см. adr-009-appsec-hardening.md §6).
- */
-@SuppressLint("MissingPermission")
-public static void GPS1(Context context){
-    LocationManager lm = (LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
-    try {
-
-
-        Location location;
-
-        Location location1;
-        //location1 = (Location) lm.getGpsStatus(null);
-        location = lm.getLastKnownLocation("gps");
-        GpsStatus gpsStatus = lm.getGpsStatus(null);
-        String status =gpsStatus.toString();
-        if(gpsStatus != null) {
-            Iterable<GpsSatellite>satellites = gpsStatus.getSatellites();
-            Iterator<GpsSatellite> sat = satellites.iterator();
-            String lSatellites = null;
-            int i = 0;
-            while (sat.hasNext()) {
-                GpsSatellite satellite = sat.next();
-                lSatellites = "Satellite" + (i++) + ": "
-                        + satellite.getPrn() + ","
-                        + satellite.usedInFix() + ","
-                        + satellite.getSnr() + ","
-                        + satellite.getAzimuth() + ","
-                        + satellite.getElevation()+ "\n\n";
-                Log.i(Const.LOG_TAG, "SATELLITE " + lSatellites);
-               // Log.d("SATELLITE",lSatellites);
-            }
-            Toast.makeText(context, "SATELLITE "+lSatellites ,Toast.LENGTH_SHORT).show();
-            Log.i(Const.LOG_TAG, "SATELLITE " + lSatellites);
-        }
-        double latitude = location.getLatitude();
-        double altitude =location.getAltitude();
-        double bearing = location.getBearing();
-        double longitude = location.getLongitude();
-
-        double speed = location.getSpeed(); //spedd in meter/minute
-        speed = (speed * 3600) / 1000;
-
-
-      //  Toast.makeText(context, "Status "+status+"Current speed:" + location.getSpeed()+ " latitude"+ latitude+ " altitude"+ altitude+" bearing"+ bearing+" lohgtitude"+ longitude ,Toast.LENGTH_SHORT).show();
-    }catch (Exception unused) {
-    }
-}
-//////////////////////
-
-///////////////////////
-
 }

@@ -53,6 +53,12 @@ public class ServerConfig {
     private Integer systemUpdateType;
     private String systemUpdateFrom;
     private String systemUpdateTo;
+    /**
+     * Обновлять приложения по расписанию (окно {@code appUpdateFrom}/{@code appUpdateTo}).
+     * Раньше флаг не доезжал до устройства (mapper отправлял {@code false}) и расписание
+     * определялось наличием окна — снятие тумблера в панели ничего не меняло.
+     */
+    private Boolean scheduleAppUpdate;
     private String appUpdateFrom;
     private String appUpdateTo;
 
@@ -88,6 +94,10 @@ public class ServerConfig {
     private Boolean kioskKeyguard;
     private Boolean kioskLockButtons;
     private String restrictions;
+    /** Bluetooth allowlist (V43): строки "<метка>|<MAC>" (одна на строку). */
+    private String bluetoothAllowedDevices;
+    /** Bluetooth allowlist (V43): TRUE — сопряжение только с разрешёнными устройствами. */
+    private Boolean bluetoothEnforceAllowlist;
 
     private String description;
     private String custom1;
@@ -126,6 +136,21 @@ public class ServerConfig {
 
     /** Включён ли override APN этой конфигурации (Device Owner, API 28+). */
     private Boolean apnOverrideEnabled;
+
+    /**
+     * Порог точности фикса геолокации, метры (0 — не фильтровать). Клиент не ставит в очередь
+     * и не отправляет точки грубее порога (грубые сетевые фиксы дают «телепорты» и ложные геозоны).
+     */
+    private Integer maxLocationAccuracyM;
+
+    /** Интервал запроса фиксов у провайдеров, секунды (панель «Настройки → Геолокация и трек»). */
+    private Integer locationIntervalSec;
+
+    /** Минимальное смещение между фиксами, метры ({@code 0} — без ограничения). */
+    private Integer locationMinDistanceM;
+
+    /** Только GPS-провайдер (для устройств без интернета). */
+    private Boolean gpsOnly;
 
     private List<Application> applications = new LinkedList();
 
@@ -298,6 +323,38 @@ public class ServerConfig {
         this.apnOverrideEnabled = apnOverrideEnabled;
     }
 
+    public Integer getMaxLocationAccuracyM() {
+        return maxLocationAccuracyM;
+    }
+
+    public void setMaxLocationAccuracyM(Integer maxLocationAccuracyM) {
+        this.maxLocationAccuracyM = maxLocationAccuracyM;
+    }
+
+    public Integer getLocationIntervalSec() {
+        return locationIntervalSec;
+    }
+
+    public void setLocationIntervalSec(Integer locationIntervalSec) {
+        this.locationIntervalSec = locationIntervalSec;
+    }
+
+    public Integer getLocationMinDistanceM() {
+        return locationMinDistanceM;
+    }
+
+    public void setLocationMinDistanceM(Integer locationMinDistanceM) {
+        this.locationMinDistanceM = locationMinDistanceM;
+    }
+
+    public Boolean getGpsOnly() {
+        return gpsOnly;
+    }
+
+    public void setGpsOnly(Boolean gpsOnly) {
+        this.gpsOnly = gpsOnly;
+    }
+
     public List< ApnSettings > getApnSettings() {
         return apnSettings;
     }
@@ -452,6 +509,14 @@ public class ServerConfig {
 
     public void setAppUpdateFrom(String appUpdateFrom) {
         this.appUpdateFrom = appUpdateFrom;
+    }
+
+    public Boolean getScheduleAppUpdate() {
+        return scheduleAppUpdate;
+    }
+
+    public void setScheduleAppUpdate(Boolean scheduleAppUpdate) {
+        this.scheduleAppUpdate = scheduleAppUpdate;
     }
 
     public String getAppUpdateTo() {
@@ -778,6 +843,22 @@ public class ServerConfig {
 
     public void setRestrictions(String restrictions) {
         this.restrictions = restrictions;
+    }
+
+    public String getBluetoothAllowedDevices() {
+        return bluetoothAllowedDevices;
+    }
+
+    public void setBluetoothAllowedDevices(String bluetoothAllowedDevices) {
+        this.bluetoothAllowedDevices = bluetoothAllowedDevices;
+    }
+
+    public Boolean getBluetoothEnforceAllowlist() {
+        return bluetoothEnforceAllowlist;
+    }
+
+    public void setBluetoothEnforceAllowlist(Boolean bluetoothEnforceAllowlist) {
+        this.bluetoothEnforceAllowlist = bluetoothEnforceAllowlist;
     }
 
     public String getDescription() {
