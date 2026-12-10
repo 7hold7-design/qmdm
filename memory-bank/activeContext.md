@@ -94,6 +94,15 @@ Device Owner сохранён. Сверка дампом нового APK про
 т.е. от имени нашего UID (как и предполагал AOSP-анализ). По итогам плагин установлен **MDM** (installer = наш клиент) — то есть проверена
 и обратная сторона: установка приложений из конфигурации работает end-to-end.
 
+**Коммит накопленного (2026-12-10).** Рабочая копия разбита на 7 логических коммитов
+(`chore(skills)` → `ops` → `backend` → `frontend` → `android` → `docs` → `docs: правила/Memory Bank`),
+всего **261 файл** (+16 445 / −4 111); проверки перед коммитом: backend `compileJava` + `test` —
+BUILD SUCCESSFUL, frontend `typecheck:all` — 0 ошибок, android — lint/тесты/R8 и прогон на устройстве (см. №47).
+Скретчи удалены (`backend/gradle_t.err`, `qurity-mdm-android/and_t.err`); в коммиты не попали секреты
+(`local.properties`, `application-local.yml`, `.env*` — под `.gitignore`; `monitoring/remote/.env.example` — шаблон
+с пустыми плейсхолдерами). Рабочая копия чистая; остаётся **один untracked-файл** `monitor_safe_mobile.apk`
+(тестовый APK владельца — не коммитил и не удалял).
+
 
 **Техдолг закрыт (2026-12-10): линт-гейт клиента починен, `lint-baseline.xml` сокращена, 1 реальный дефект устранён.**
 
