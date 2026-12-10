@@ -145,6 +145,12 @@ callback'и снятой попытки, счётчик сбоев подряд 
 `ResumedActivity=…LauncherAlias`. Сборка `BUILD SUCCESSFUL`, тесты **222/222** (+8), APK 3 061 608 Б (R8), `install -r` → Success.
 Файлы: `util/MqttRetryPolicy.java`, `util/MqttRetryPolicyTest.java`, `util/PushNotificationMqttWrapper.java`.
 
+Побочно зафиксировано и **вынесено отдельной задачей владельцем** (техдолг **№50**, `progress.md` §4.2): при снятии
+«залипшей» попытки в логе есть `D/MQTT release: disconnect failed: … MqttService.disconnect(…) on a null object reference`.
+В наблюдении безвредно (исключение поймано, подключение восстанавливается за 278 мс), но «старый `MqttConnection` может
+остаться в `MqttService`» — та же ветка, от которой защищает `isConnectInProgress`. «На глаз» не чинилось: правки рядом
+с реконнектом/reflection делаем отдельным шагом с прогоном на устройстве (`.clinerules/01-android-client.md` §1.4.3).
+
 
 **Техдолг закрыт (2026-12-10): линт-гейт клиента починен, `lint-baseline.xml` сокращена, 1 реальный дефект устранён.**
 
