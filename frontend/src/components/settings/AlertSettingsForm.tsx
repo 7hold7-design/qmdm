@@ -60,7 +60,7 @@ export default function AlertSettingsForm({ value, saving, canEdit, onSubmit }: 
           checked={enabled}
           disabled={!canEdit}
           onChange={(e) => setEnabled(e.target.checked)}
-          className="mt-0.5 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+          className="mt-0.5 rounded border-border-strong text-primary-600 focus:ring-indigo-500"
         />
         <span>
           <span className="font-medium">Контроль геозон включён</span>
@@ -71,7 +71,7 @@ export default function AlertSettingsForm({ value, saving, canEdit, onSubmit }: 
         </span>
       </label>
 
-      <div className="border border-gray-100 rounded-lg p-4">
+      <div className="border border-border rounded-lg p-4">
         <ChannelRow
           icon={<Webhook className="h-4 w-4 text-indigo-600 dark:text-indigo-300 mt-0.5" />}
           title="Webhook"
@@ -83,7 +83,7 @@ export default function AlertSettingsForm({ value, saving, canEdit, onSubmit }: 
         />
       </div>
 
-      <div className="border border-gray-100 rounded-lg p-4 space-y-3">
+      <div className="border border-border rounded-lg p-4 space-y-3">
         <ChannelRow
           icon={<Mail className="h-4 w-4 text-teal-600 dark:text-teal-300 mt-0.5" />}
           title="E-mail"
@@ -188,7 +188,7 @@ function ChannelRow({
           checked={enabled}
           disabled={!canEdit}
           onChange={(e) => onToggle(e.target.checked)}
-          className="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+          className="rounded border-border-strong text-primary-600 focus:ring-indigo-500"
         />
         <span>{enabled ? 'включён' : 'выключен'}</span>
       </label>
@@ -231,7 +231,7 @@ function RecipientsEditor({
           type="button"
           onClick={onAdd}
           disabled={disabled}
-          className="inline-flex items-center px-3 py-2 text-sm border border-gray-200 rounded-lg
+          className="inline-flex items-center px-3 py-2 text-sm border border-border rounded-lg
                      hover:bg-gray-50 disabled:opacity-50 whitespace-nowrap"
         >
           <Plus className="h-4 w-4 mr-1" />
@@ -247,7 +247,7 @@ function RecipientsEditor({
             <li
               key={email}
               className="inline-flex items-center px-2.5 py-1 text-xs bg-gray-50
-                         border border-gray-200 rounded-lg text-gray-700"
+                         border border-border rounded-lg text-gray-700"
             >
               {email}
               <button

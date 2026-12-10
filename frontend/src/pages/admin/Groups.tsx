@@ -10,6 +10,7 @@ import {
   Plus,
   Search,
   Settings2,
+  ShieldAlert,
   Trash2,
   Upload,
   Users,
@@ -33,6 +34,7 @@ import DeleteGroupDialog from '../../components/groups/DeleteGroupDialog';
 import type { Group, GroupRequest } from '../../types';
 import { flattenGroupTree, groupPathLabel } from '../../utils/groupTree';
 import { getApiErrorMessage } from '../../utils/apiError';
+import Collapsible from '../../components/ui/Collapsible';
 
 const ROW_BTN_CLS = 'p-1.5 rounded hover:bg-gray-100 text-gray-500';
 
@@ -76,7 +78,7 @@ function GroupRow({
   const deleteBlocked = (group.children?.length ?? 0) > 0 || (group.deviceCount ?? 0) > 0;
   return (
     <div
-      className="flex items-center gap-2 px-3 py-2 border-b border-gray-100 hover:bg-gray-50 last:border-b-0"
+      className="flex items-center gap-2 px-3 py-2 border-b border-border hover:bg-gray-50/50 last:border-b-0"
       style={{ paddingLeft: 12 + depth * 20 }}
     >
       {hasChildren ? (
@@ -347,17 +349,37 @@ export default function Groups() {
   const saving = createMut.isPending || updateMut.isPending;
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      {/* Заголовок раздела — как в журналах панели («Журнал аудита», «Оповещения»): единый вид. */}
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
         <div>
-          <h1 className="text-xl font-semibold text-gray-900">Компании и группы</h1>
-          <p className="text-sm text-gray-500">
+          <h1 className="text-3xl font-bold text-gray-900">Компании и группы</h1>
+          <p className="mt-2 text-sm text-gray-600">
             Дерево организаций и проектов: устройства привязаны к узлам, фильтры и массовые операции — по узлу
             или по всему поддереву.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setFormState({ mode: 'create', group: null, parent: null })}
+            className="inline-flex items-center px-4 py-2.5 gradient-primary text-white rounded-lg hover:opacity-90 text-sm font-medium shrink-0"
+          >
+            <Plus className="w-4 h-4 mr-2" /> Добавить компанию
+          </button>
+        )}
+      </div>
+
+      {!isAdmin && (
+        <p className="mb-6 text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20 rounded-lg px-3 py-2">
+          Структуру дерева меняет только администратор: здесь доступны просмотр и фильтрация устройств по узлам.
+        </p>
+      )}
+
+      {/* Панель инструментов: поиск и экспорт/импорт (сворачивается). */}
+      <Collapsible title="Поиск и экспорт" icon={Search} persistKey="groups-tools" className="mb-6" defaultOpen>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-[220px]">
             <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
             <input
               type="search"
@@ -365,7 +387,7 @@ export default function Groups() {
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Поиск по названию"
               aria-label="Поиск по дереву групп"
-              className="pl-9 pr-8 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
+              className="w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm pl-9 pr-8 py-2.5"
             />
             {search && (
               <button
@@ -381,7 +403,7 @@ export default function Groups() {
           <button
             type="button"
             onClick={handleExport}
-            className="px-3 py-2 text-sm border border-gray-200 rounded-lg hover:bg-gray-50 inline-flex items-center gap-1.5"
+            className="px-4 py-2.5 text-sm border border-border rounded-lg hover:bg-gray-50 inline-flex items-center gap-1.5"
           >
             <Download className="w-4 h-4" /> Экспорт
           </button>
@@ -390,7 +412,7 @@ export default function Groups() {
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
-                className="px-3 py-2 text-sm border border-gray-200 rounded-lg hover:bg-gray-50 inline-flex items-center gap-1.5"
+                className="px-4 py-2.5 text-sm border border-border rounded-lg hover:bg-gray-50 inline-flex items-center gap-1.5"
               >
                 <Upload className="w-4 h-4" /> Импорт
               </button>
@@ -401,30 +423,20 @@ export default function Groups() {
                 className="hidden"
                 onChange={handleImportFile}
               />
-              <button
-                type="button"
-                onClick={() => setFormState({ mode: 'create', group: null, parent: null })}
-                className="px-3 py-2 text-sm gradient-primary text-white rounded-lg hover:opacity-90 inline-flex items-center gap-1.5"
-              >
-                <Plus className="w-4 h-4" /> Добавить компанию
-              </button>
             </>
           )}
         </div>
-      </div>
+      </Collapsible>
 
-      {!isAdmin && (
-        <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20 rounded-lg px-3 py-2">
-          Структуру дерева меняет только администратор: здесь доступны просмотр и фильтрация устройств по узлам.
-        </p>
-      )}
-
-      <div className="bg-surface rounded-xl border border-gray-100 shadow-sm overflow-hidden">
+      <div className="bg-surface rounded-xl shadow-sm border border-border overflow-hidden">
         {isLoading ? (
-          <div className="p-6 text-sm text-gray-500">Загрузка…</div>
+          <div className="p-12 text-center text-gray-500">Загрузка...</div>
         ) : visibleNodes.length === 0 ? (
-          <div className="p-6 text-sm text-gray-500">
-            {query ? 'Ничего не найдено' : 'Дерево пустое — создайте первую компанию.'}
+          <div className="p-12 text-center">
+            <Building2 className="h-10 w-10 text-gray-300 mx-auto mb-3" aria-hidden="true" />
+            <p className="text-gray-500">
+              {query ? 'Ничего не найдено' : 'Дерево пустое — создайте первую компанию.'}
+            </p>
           </div>
         ) : (
           visibleNodes.map(({ group, depth, hasChildren }) => (
@@ -443,6 +455,14 @@ export default function Groups() {
             />
           ))
         )}
+      </div>
+
+      <div className="mt-4 flex items-start space-x-2 text-xs text-gray-400">
+        <ShieldAlert className="h-4 w-4 mt-0.5" />
+        <span>
+          Перемещение узла меняет область действия геозон и массовых операций. Структуру дерева изменяет только
+          администратор.
+        </span>
       </div>
 
       {formState && (

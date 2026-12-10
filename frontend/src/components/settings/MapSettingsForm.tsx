@@ -152,7 +152,7 @@ function KindOption({ checked, label, hint, onChange }: KindOptionProps) {
     <label
       className={
         'flex-1 min-w-[12rem] flex items-start gap-2 px-3 py-2 rounded-lg border text-xs ' +
-        (checked ? 'border-primary-500 bg-primary-50/50 cursor-pointer' : 'border-gray-200 bg-surface cursor-pointer')
+        (checked ? 'border-primary-500 bg-primary-50/50 cursor-pointer' : 'border-border bg-surface cursor-pointer')
       }
     >
       <input
@@ -186,7 +186,7 @@ function PresetButtons({ canEdit, onApply, onReset }: PresetButtonsProps) {
           disabled={!canEdit}
           onClick={() => onApply(preset)}
           title={preset.hint}
-          className="px-2.5 py-1 text-xs rounded-lg border border-gray-200 bg-surface text-gray-600
+          className="px-2.5 py-1 text-xs rounded-lg border border-border bg-surface text-gray-600
                      hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {preset.label}
@@ -196,7 +196,7 @@ function PresetButtons({ canEdit, onApply, onReset }: PresetButtonsProps) {
         type="button"
         disabled={!canEdit}
         onClick={onReset}
-        className="inline-flex items-center px-2.5 py-1 text-xs rounded-lg border border-gray-200
+        className="inline-flex items-center px-2.5 py-1 text-xs rounded-lg border border-border
                    bg-surface text-gray-600 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
       >
         <RotateCcw className="h-3 w-3 mr-1" />

@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { format, formatDistanceToNow } from 'date-fns';
 import { ru } from 'date-fns/locale';
 import toast from 'react-hot-toast';
 import {
-  Send, X, AlertTriangle, Plus, RefreshCw, MessageSquare, FilterX,
+  Send, X, AlertTriangle, Plus, MessageSquare, FilterX,
 } from 'lucide-react';
 import { usePushHistory, useSendPush } from '../api/push';
 import { useDevices } from '../api/devices';
@@ -12,6 +12,7 @@ import { useGroups } from '../api/groups';
 import GroupSelect from '../components/GroupSelect';
 import { parseServerDate } from '../utils/date';
 import { getApiErrorMessage } from '../utils/apiError';
+import { useModalDialog } from '../hooks/useModalDialog';
 import type { PushMessageType, Device, Configuration, Group } from '../types';
 
 const PAGE_SIZE = 20;
@@ -72,7 +73,7 @@ export default function PushMessages() {
     dateTo: debouncedFilters.dateTo || undefined,
   };
 
-  const { data: pageData, isLoading, refetch, isFetching } = usePushHistory(queryParams);
+  const { data: pageData, isLoading } = usePushHistory(queryParams);
   const { data: devices = [] } = useDevices();
   const { data: configurations = [] } = useConfigurations();
   const { data: groups = [] } = useGroups();
@@ -127,13 +128,7 @@ export default function PushMessages() {
               Сбросить
             </button>
           )}
-          <button
-            onClick={() => refetch()}
-            className="p-2.5 hover:bg-gray-100 rounded-lg text-gray-500 hover:text-indigo-600 dark:text-indigo-300 border border-gray-200"
-            title="Обновить"
-          >
-            <RefreshCw className={`h-5 w-5 ${isFetching ? 'animate-spin' : ''}`} />
-          </button>
+          {/* Кнопки «Обновить» нет: история обновляется Live (SSE `push.created`). */}
           <button
             onClick={() => setModalOpen(true)}
             className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg px-6 py-2.5 font-medium transition-colors shadow-sm flex items-center justify-center whitespace-nowrap"
@@ -144,7 +139,7 @@ export default function PushMessages() {
         </div>
       </div>
 
-      <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+      <div className="bg-surface p-6 rounded-xl shadow-sm border border-border overflow-hidden">
         {items.length === 0 ? (
           <div className="py-16 text-center">
             <div className="mx-auto w-12 h-12 bg-gray-100 rounded-xl flex items-center justify-center mb-4">
@@ -186,7 +181,7 @@ export default function PushMessages() {
               role="region"
               aria-label="История push-сообщений"
             >
-              <table className="min-w-full divide-y divide-gray-200">
+              <table className="min-w-full divide-y divide-border">
                 <thead className="bg-gray-50">
                   <tr>
                     <th className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Дата</th>
@@ -195,7 +190,7 @@ export default function PushMessages() {
                     <th className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Payload</th>
                     <th className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Статус</th>
                   </tr>
-                  <tr className="bg-surface border-b border-gray-100">
+                  <tr className="bg-surface border-b border-border">
                     <th className="px-3 py-2 font-normal">
                       <div className="flex items-center gap-1">
                         <input
@@ -203,7 +198,7 @@ export default function PushMessages() {
                           value={filters.dateFrom}
                           onChange={(e) => setFilters((f) => ({ ...f, dateFrom: e.target.value }))}
                           placeholder="с"
-                          className="w-[110px] rounded-md border border-gray-300 text-xs px-2 py-1 focus:border-indigo-500 focus:ring-indigo-500"
+                          className="w-[110px] rounded-md border border-border-strong text-xs px-2 py-1 focus:border-indigo-500 focus:ring-indigo-500"
                           title="Дата с"
                         />
                         <input
@@ -211,7 +206,7 @@ export default function PushMessages() {
                           value={filters.dateTo}
                           onChange={(e) => setFilters((f) => ({ ...f, dateTo: e.target.value }))}
                           placeholder="по"
-                          className="w-[110px] rounded-md border border-gray-300 text-xs px-2 py-1 focus:border-indigo-500 focus:ring-indigo-500"
+                          className="w-[110px] rounded-md border border-border-strong text-xs px-2 py-1 focus:border-indigo-500 focus:ring-indigo-500"
                           title="Дата по"
                         />
                       </div>
@@ -222,14 +217,14 @@ export default function PushMessages() {
                         value={filters.deviceId}
                         onChange={(e) => setFilters((f) => ({ ...f, deviceId: e.target.value }))}
                         placeholder="Поиск по ID…"
-                        className="w-full rounded-md border border-gray-300 text-xs px-2 py-1 focus:border-indigo-500 focus:ring-indigo-500"
+                        className="w-full rounded-md border border-border-strong text-xs px-2 py-1 focus:border-indigo-500 focus:ring-indigo-500"
                       />
                     </th>
                     <th className="px-3 py-2 font-normal">
                       <select
                         value={filters.pushType}
                         onChange={(e) => setFilters((f) => ({ ...f, pushType: e.target.value }))}
-                        className="w-full rounded-md border border-gray-300 text-xs px-2 py-1 bg-surface focus:border-indigo-500 focus:ring-indigo-500"
+                        className="w-full rounded-md border border-border-strong text-xs px-2 py-1 bg-surface focus:border-indigo-500 focus:ring-indigo-500"
                       >
                         <option value="">Все типы</option>
                         {PUSH_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
@@ -241,14 +236,14 @@ export default function PushMessages() {
                         value={filters.payload}
                         onChange={(e) => setFilters((f) => ({ ...f, payload: e.target.value }))}
                         placeholder="Поиск по payload…"
-                        className="w-full rounded-md border border-gray-300 text-xs px-2 py-1 focus:border-indigo-500 focus:ring-indigo-500"
+                        className="w-full rounded-md border border-border-strong text-xs px-2 py-1 focus:border-indigo-500 focus:ring-indigo-500"
                       />
                     </th>
                     <th className="px-3 py-2 font-normal">
                       <select
                         value={filters.status}
                         onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}
-                        className="w-full rounded-md border border-gray-300 text-xs px-2 py-1 bg-surface focus:border-indigo-500 focus:ring-indigo-500"
+                        className="w-full rounded-md border border-border-strong text-xs px-2 py-1 bg-surface focus:border-indigo-500 focus:ring-indigo-500"
                       >
                         <option value="">Все</option>
                         <option value="PENDING">Ожидает</option>
@@ -258,7 +253,7 @@ export default function PushMessages() {
                     </th>
                   </tr>
                 </thead>
-                <tbody className="bg-surface divide-y divide-gray-200">
+                <tbody className="bg-surface divide-y divide-border">
                   {items.map((item) => {
                     const statusInfo = getStatusInfo(item.status);
                     return (
@@ -305,25 +300,25 @@ export default function PushMessages() {
             </div>
 
             {total > 0 && (
-              <div className="flex items-center justify-between mt-4 pt-4 border-t border-gray-100">
+              <div className="flex items-center justify-between mt-4 pt-4 border-t border-border">
                 <span className="text-xs text-gray-500">{rangeFrom}–{rangeTo} из {total}</span>
                 <div className="flex items-center space-x-1">
                   <button
                     type="button" onClick={() => setPage(0)} disabled={safePage === 0}
-                    className="px-2 py-1 text-sm rounded-md border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40"
+                    className="px-2 py-1 text-sm rounded-md border border-border text-gray-600 hover:bg-gray-50 disabled:opacity-40"
                   >«</button>
                   <button
                     type="button" onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={safePage === 0}
-                    className="px-2 py-1 text-sm rounded-md border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40"
+                    className="px-2 py-1 text-sm rounded-md border border-border text-gray-600 hover:bg-gray-50 disabled:opacity-40"
                   >‹</button>
                   <span className="px-3 py-1 text-sm font-medium text-gray-700">{safePage + 1} / {totalPages}</span>
                   <button
                     type="button" onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))} disabled={safePage >= totalPages - 1}
-                    className="px-2 py-1 text-sm rounded-md border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40"
+                    className="px-2 py-1 text-sm rounded-md border border-border text-gray-600 hover:bg-gray-50 disabled:opacity-40"
                   >›</button>
                   <button
                     type="button" onClick={() => setPage(totalPages - 1)} disabled={safePage >= totalPages - 1}
-                    className="px-2 py-1 text-sm rounded-md border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40"
+                    className="px-2 py-1 text-sm rounded-md border border-border text-gray-600 hover:bg-gray-50 disabled:opacity-40"
                   >»</button>
                 </div>
               </div>
@@ -370,6 +365,11 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
   const [payload, setPayload] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Форма push-сообщения — нативный `<dialog>` (техдолг №28). «Светлый откат» выключен:
+  // форма с введёнными данными не должна теряться от случайного клика по фону.
+  const titleId = useId();
+  const dialogRef = useModalDialog(onClose);
 
   // Синхронизация payload с шаблоном типа сообщения — guard в рендере вместо эффекта.
   const [prevMessageType, setPrevMessageType] = useState(messageType);
@@ -426,10 +426,14 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
   const hint = TYPE_HINTS[messageType];
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-surface rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-          <h3 className="text-lg font-semibold text-gray-900">Новое push-сообщение</h3>
+    <dialog
+      ref={dialogRef}
+      className="modal-dialog max-w-lg w-full"
+      aria-labelledby={titleId}
+    >
+      <div className="bg-surface rounded-xl shadow-xl max-h-[90vh] flex flex-col">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-border">
+          <h3 id={titleId} className="text-lg font-semibold text-gray-900">Новое push-сообщение</h3>
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-500">
             <X className="h-5 w-5" />
           </button>
@@ -441,7 +445,7 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
             <select
               value={target}
               onChange={(e) => setTarget(e.target.value as 'DEVICE' | 'CONFIGURATION' | 'GROUP' | 'ALL')}
-              className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
+              className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
             >
               <option value="DEVICE">Устройство</option>
               <option value="CONFIGURATION">Конфигурация</option>
@@ -464,10 +468,10 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
                 onFocus={() => setShowDeviceDropdown(true)}
                 onBlur={() => setTimeout(() => setShowDeviceDropdown(false), 150)}
                 placeholder="Начните вводить ID или имя…"
-                className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
+                className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
               />
               {showDeviceDropdown && filteredDevices.length > 0 && !selectedDevice && (
-                <div className="absolute z-10 mt-1 w-full bg-surface border border-gray-200 rounded-lg shadow-lg max-h-56 overflow-auto">
+                <div className="absolute z-10 mt-1 w-full bg-surface border border-border rounded-lg shadow-lg max-h-56 overflow-auto">
                   {filteredDevices.map((d) => (
                     <button
                       key={d.id}
@@ -490,7 +494,7 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
               <select
                 value={configurationId}
                 onChange={(e) => setConfigurationId(e.target.value)}
-                className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
+                className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
               >
                 <option value="">— выберите конфигурацию —</option>
                 {configurations.map((c) => (
@@ -512,7 +516,7 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
                 value={groupId || null}
                 onChange={(value) => setGroupId(value ?? '')}
                 emptyLabel="— выберите группу —"
-                className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
+                className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
               />
               {selectedGroup && (
                 <div className="mt-2 rounded-lg bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/30 p-3 flex items-start space-x-2">
@@ -527,7 +531,7 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
                 <p className="mt-2 text-xs text-gray-500">
                   Групп пока нет. Создайте группу в разделе{' '}
                   <a href="/admin/groups" className="text-indigo-600 dark:text-indigo-300 hover:underline">
-                    Администрирование → Группы
+                    Администрирование → Компании и группы
                   </a>.
                 </p>
               )}
@@ -548,7 +552,7 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
             <select
               value={messageType}
               onChange={(e) => setMessageType(e.target.value as PushMessageType)}
-              className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
+              className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
             >
               {PUSH_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
@@ -572,7 +576,7 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
               onChange={(e) => setPayload(e.target.value)}
               placeholder={hint.placeholder}
               rows={4}
-              className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 font-mono text-xs"
+              className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 font-mono text-xs"
             />
             <p className="text-xs text-gray-500 mt-1">
               {hint.template
@@ -588,12 +592,12 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
           )}
         </div>
 
-        <div className="flex justify-end space-x-3 px-6 py-4 border-t border-gray-100">
+        <div className="flex justify-end space-x-3 px-6 py-4 border-t border-border">
           <button
             type="button"
             onClick={onClose}
             disabled={submitting}
-            className="px-6 py-2.5 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 font-medium disabled:opacity-50"
+            className="px-6 py-2.5 border border-border-strong text-gray-700 rounded-lg hover:bg-gray-50 font-medium disabled:opacity-50"
           >
             Отмена
           </button>
@@ -608,6 +612,6 @@ function SendPushModal({ devices, configurations, groups, onClose, onSend }: Sen
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

@@ -168,7 +168,7 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
   return (
     <dialog ref={dialogRef} className="modal-dialog max-w-2xl" aria-labelledby={titleId}>
       <div className="bg-surface rounded-2xl shadow-2xl max-h-[calc(100dvh-2rem)] flex flex-col">
-        <div className="flex items-center justify-between gap-3 px-4 py-4 border-b border-gray-100 flex-shrink-0 sm:px-6">
+        <div className="flex items-center justify-between gap-3 px-4 py-4 border-b border-border flex-shrink-0 sm:px-6">
           <h2 id={titleId} className="text-lg font-semibold text-gray-900 min-w-0">
             {mode === 'create' ? 'Новое устройство' : `Редактировать: ${device?.name || device?.deviceId}`}
           </h2>
@@ -193,7 +193,7 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
                 onChange={(e) => setForm({ ...form, deviceId: e.target.value })}
                 disabled={mode === 'edit'}
                 required={mode === 'create'}
-                className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2 disabled:bg-gray-50 disabled:text-gray-500"
+                className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2 disabled:bg-gray-50 disabled:text-gray-500"
               />
               {mode === 'edit' && (
                 <p className="text-xs text-gray-500 mt-1">ID нельзя изменить</p>
@@ -207,7 +207,7 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
                   type="text"
                   value={form.name ?? ''}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2"
+                  className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2"
                 />
               </div>
 
@@ -217,7 +217,7 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
                   type="text"
                   value={form.model ?? ''}
                   onChange={(e) => setForm({ ...form, model: e.target.value })}
-                  className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2"
+                  className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2"
                 />
                 <FromInfo active={sources.model === 'info'} />
               </div>
@@ -228,7 +228,7 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
                   type="text"
                   value={form.manufacturer ?? ''}
                   onChange={(e) => setForm({ ...form, manufacturer: e.target.value })}
-                  className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2"
+                  className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2"
                 />
                 <FromInfo active={sources.manufacturer === 'info'} />
               </div>
@@ -239,7 +239,7 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
                   type="text"
                   value={form.imei ?? ''}
                   onChange={(e) => setForm({ ...form, imei: e.target.value })}
-                  className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2"
+                  className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2"
                 />
                 <FromInfo active={sources.imei === 'info'} />
               </div>
@@ -250,7 +250,7 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
                   type="text"
                   value={form.serial ?? ''}
                   onChange={(e) => setForm({ ...form, serial: e.target.value })}
-                  className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2"
+                  className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2"
                 />
                 <FromInfo active={sources.serial === 'info'} />
               </div>
@@ -261,7 +261,7 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
                   type="text"
                   value={form.phone ?? ''}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                  className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2"
+                  className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2"
                 />
                 <FromInfo active={sources.phone === 'info'} />
               </div>
@@ -277,7 +277,7 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
                   value={form.groupId ?? null}
                   onChange={(groupId) => setForm({ ...form, groupId })}
                   emptyLabel="— Без группы —"
-                  className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2 bg-surface"
+                  className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2 bg-surface"
                 />
               </div>
 
@@ -286,7 +286,7 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
                 <select
                   value={form.configurationId ?? ''}
                   onChange={(e) => setForm({ ...form, configurationId: e.target.value || null })}
-                  className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2 bg-surface"
+                  className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2 bg-surface"
                 >
                   <option value="">— Без конфигурации —</option>
                   {configurations?.map((c) => (
@@ -297,7 +297,7 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
             </div>
 
             {mode === 'edit' && (
-              <div className="text-xs text-gray-500 bg-gray-50 border border-gray-200 rounded-lg p-3 space-y-1">
+              <div className="text-xs text-gray-500 bg-gray-50 border border-border rounded-lg p-3 space-y-1">
                 <p>
                   Поля с бейджем <span className="text-indigo-600 dark:text-indigo-300">«получено с устройства»</span> сейчас
                   показывают данные из последнего отчёта <code>info</code> (MDM-клиент).
@@ -310,12 +310,12 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
             )}
           </div>
 
-          <div className="flex justify-end gap-3 px-6 py-4 border-t border-gray-100 bg-gray-50 flex-shrink-0">
+          <div className="flex justify-end gap-3 px-6 py-4 border-t border-border bg-gray-50 flex-shrink-0">
             <button
               type="button"
               onClick={() => dialogRef.current?.close()}
               disabled={saving}
-              className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-100 disabled:opacity-50"
+              className="px-4 py-2 border border-border-strong text-gray-700 rounded-lg hover:bg-gray-100 disabled:opacity-50"
             >
               Отмена
             </button>

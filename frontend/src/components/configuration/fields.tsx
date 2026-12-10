@@ -43,7 +43,12 @@ export function FormCard({ title, id, className = '', children }: FormCardProps)
       aria-labelledby={title ? headingId : undefined}
       className={`scroll-mt-28 ${className}`}
     >
-      <Card>
+      {/* `h-full`: карточка заполняет свою ячейку сетки. Элемент сетки (этот `<section>`)
+          растягивается по строке сам (align-items: stretch), но вложенный блок высотой
+          «по контенту» — из-за этого рамка и фон карточки заканчивались раньше соседней,
+          и карточки в одной строке выглядели разной высоты (гайд `css-layout` §3:
+          карточка сама должна быть ячейкой/заполнять её; размер задаёт одна сторона — сетка). */}
+      <Card className="h-full">
         {title && (
           <h3 id={headingId} className="text-lg font-semibold text-gray-800 mb-4 border-b pb-2">
             {title}
@@ -172,7 +177,7 @@ export function InputField({
         autoCorrect={identifier ? 'off' : undefined}
         autoCapitalize={identifier ? 'none' : undefined}
         spellCheck={identifier ? false : undefined}
-        className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 transition-all disabled:bg-gray-100"
+        className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 transition-all disabled:bg-gray-100"
       />
       {hint && (
         <p id={hintId} className="text-xs text-gray-500 mt-1">
@@ -212,7 +217,7 @@ export function SelectField({ label, value, onChange, options, hint, disabled }:
         disabled={disabled}
         aria-describedby={hint ? hintId : undefined}
         onChange={(e) => onChange(e.target.value)}
-        className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface disabled:bg-gray-100"
+        className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface disabled:bg-gray-100"
       >
         {options.map((opt) => (
           <option key={opt.value} value={opt.value}>

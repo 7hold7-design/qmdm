@@ -1,10 +1,12 @@
+import { useRef, type ChangeEvent } from 'react';
 import toast from 'react-hot-toast';
-import { Loader2, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
-import { useLicenseStatus, useReloadLicense } from '../../api/license';
+import { Loader2, RefreshCw, ShieldAlert, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import { useDeleteLicense, useLicenseStatus, useReloadLicense, useUploadLicense } from '../../api/license';
 import { getApiErrorMessage } from '../../utils/apiError';
+import type { LicenseSource } from '../../types';
 
 interface LicenseStatusCardProps {
-  /** ADMIN может «Перечитать» файл лицензии (правило продублировано на сервере). */
+  /** ADMIN может загрузить/перечитать/сбросить лицензию (правила продублированы на сервере). */
   canManage: boolean;
 }
 
@@ -20,6 +22,14 @@ const STATE_LABEL: Record<string, string> = {
   FINGERPRINT_MISMATCH: 'Привязана к другой установке',
 };
 
+/** Человекочитаемые подписи источников лицензии (зеркалят `licenseSource` на сервере). */
+const SOURCE_LABEL: Record<LicenseSource, string> = {
+  PANEL: 'Загружена через панель',
+  FILE: 'Файл из окружения',
+  INLINE: 'Строка из окружения',
+  NONE: 'Не найдена',
+};
+
 function formatDeadline(validUntil?: string | null, daysLeft?: number | null): string {
   if (!validUntil) {
     return '—';
@@ -32,14 +42,18 @@ function formatDeadline(validUntil?: string | null, daysLeft?: number | null): s
 
 /**
  * Карточка лицензии в разделе «Настройки». Показывает состояние, заказчика, срок, лимит
- * абонентов и отпечаток установки (его передают вендору для выпуска лицензии).
+ * абонентов, источник и отпечаток установки (его передают вендору для выпуска лицензии).
  *
- * Загрузки лицензии здесь нет: файл кладётся средствами развёртывания, в панели — «Перечитать».
+ * Администратор может **загрузить** файл лицензии прямо здесь (`POST /api/license`), перечитать
+ * источник из окружения («Перечитать») и сбросить загруженную лицензию («Удалить из панели»).
  * Секретов нет: приватный ключ и подпись обрабатываются на сервере.
  */
 export default function LicenseStatusCard({ canManage }: LicenseStatusCardProps) {
   const { data, isLoading, isError } = useLicenseStatus();
   const reload = useReloadLicense();
+  const upload = useUploadLicense();
+  const remove = useDeleteLicense();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleReload = async () => {
     try {
@@ -47,6 +61,30 @@ export default function LicenseStatusCard({ canManage }: LicenseStatusCardProps)
       toast.success('Лицензия перечитана с диска');
     } catch (err) {
       toast.error(getApiErrorMessage(err, 'Не удалось перечитать лицензию'));
+    }
+  };
+
+  const handleFileSelected = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    // Сбрасываем значение, чтобы повторный выбор того же файла тоже срабатывал.
+    event.target.value = '';
+    if (!file) {
+      return;
+    }
+    try {
+      const saved = await upload.mutateAsync(file);
+      toast.success(`Лицензия загружена: ${STATE_LABEL[saved.state] ?? saved.state}`);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Не удалось загрузить лицензию'));
+    }
+  };
+
+  const handleClear = async () => {
+    try {
+      await remove.mutateAsync();
+      toast.success('Лицензия из панели удалена — используется источник из окружения');
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Не удалось удалить лицензию'));
     }
   };
 
@@ -70,12 +108,16 @@ export default function LicenseStatusCard({ canManage }: LicenseStatusCardProps)
       label: 'Абоненты',
       value: data.limit != null ? `${data.used} из ${data.limit}` : `${data.used} (без ограничения)`,
     },
+    {
+      label: 'Источник',
+      value: data.licenseSource ? (SOURCE_LABEL[data.licenseSource] ?? data.licenseSource) : '—',
+    },
   ];
 
   return (
     <div>
       <div className={`flex items-start gap-3 rounded-lg border px-4 py-3 text-sm ${
-        data.blocking ? 'border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 text-red-800 dark:text-red-300' : 'border-gray-100 bg-gray-50 text-gray-700'
+        data.blocking ? 'border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 text-red-800 dark:text-red-300' : 'border-border bg-gray-50 text-gray-700'
       }`}>
         {data.blocking
           ? <ShieldAlert className="h-5 w-5 shrink-0 mt-0.5" aria-hidden />
@@ -102,17 +144,52 @@ export default function LicenseStatusCard({ canManage }: LicenseStatusCardProps)
       )}
 
       {canManage && (
-        <button
-          type="button"
-          onClick={handleReload}
-          disabled={reload.isPending}
-          className="mt-5 inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-surface px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-        >
-          {reload.isPending
-            ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-            : <RefreshCw className="h-4 w-4" aria-hidden />}
-          Перечитать файл лицензии
-        </button>
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={handleFileSelected}
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={upload.isPending || remove.isPending}
+            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+          >
+            {upload.isPending
+              ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+              : <Upload className="h-4 w-4" aria-hidden />}
+            Загрузить лицензию
+          </button>
+
+          <button
+            type="button"
+            onClick={handleReload}
+            disabled={reload.isPending}
+            className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          >
+            {reload.isPending
+              ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+              : <RefreshCw className="h-4 w-4" aria-hidden />}
+            Перечитать файл лицензии
+          </button>
+
+          {data.licenseSource === 'PANEL' && (
+            <button
+              type="button"
+              onClick={handleClear}
+              disabled={remove.isPending || upload.isPending}
+              className="inline-flex items-center gap-2 rounded-lg border border-red-200 dark:border-red-500/30 px-4 py-2 text-sm font-medium text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50"
+            >
+              {remove.isPending
+                ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                : <Trash2 className="h-4 w-4" aria-hidden />}
+              Удалить из панели
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

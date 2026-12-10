@@ -258,6 +258,10 @@ export interface Configuration {
   pushOptions?: string;
   keepaliveTime?: number;
   bluetooth?: boolean | null;
+  /** Bluetooth allowlist (V43): строки "<метка>|<MAC>" (одна на строку); нормализуется сервером. */
+  bluetoothAllowedDevices?: string | null;
+  /** Bluetooth allowlist (V43): TRUE — сопряжение только с разрешёнными устройствами. */
+  bluetoothEnforceAllowlist?: boolean | null;
   wifi?: boolean | null;
   mobileData?: boolean | null;
   gps?: boolean | null;
@@ -319,7 +323,6 @@ export interface Configuration {
   wifiPassword?: string;
   wifiSecurity?: string;
   qrCodeKey?: string;
-  configureViaMobile?: boolean;
   restrictions?: string;
   newServerUrl?: string;
   applications?: ConfigurationApplicationInfo[];
@@ -534,6 +537,15 @@ export interface ConfigurationApplicationSettingRequest {
   lastUpdate?: number;
 }
 
+/**
+ * Запрос «применить значение, сообщённое устройством, в конфигурацию» (D17, техдолг №45.2).
+ * Значения в запросе нет: источник — снимок `devices.info` на сервере.
+ */
+export interface ApplyReportedSettingRequest {
+  packageId: string;
+  name: string;
+}
+
 export interface ConfigurationFileRequest {
   devicePath: string;
   filePath?: string;
@@ -576,6 +588,13 @@ export interface DeviceInfoLocation {
   ts?: number;
 }
 
+export interface DeviceInfoApplicationSetting {
+  packageId?: string;
+  name?: string;
+  value?: string;
+  lastUpdate?: number;
+}
+
 export interface DeviceInfo {
   model?: string;
   permissions?: number[];
@@ -606,6 +625,8 @@ export interface DeviceInfo {
   custom3?: string;
   manufacturer?: string;
   apiLevel?: number | string;
+  /** Фактические значения «Настроек приложений» на устройстве (обратная запись, техдолг №45). */
+  applicationSettings?: DeviceInfoApplicationSetting[];
 }
 
 // ==================== DetailedInfo (плагин deviceinfo) ====================
@@ -1323,6 +1344,92 @@ export interface LicenseStatus {
   features: string[];
   /** Отпечаток установки — его передают вендору для выпуска лицензии. */
   instanceFingerprint?: string | null;
+  /**
+   * Источник лицензии: `PANEL` (загружена через панель), `FILE` (файл из окружения),
+   * `INLINE` (inline-строка из окружения), `NONE` (не найдена).
+   */
+  licenseSource?: LicenseSource | null;
   message?: string | null;
+}
+
+export type LicenseSource = 'PANEL' | 'FILE' | 'INLINE' | 'NONE';
+
+/**
+ * Состояние серверов контура (`GET /api/stats/servers`). Соответствует Java `ServersStatusDto`
+ * слово в слово (`03-api-contracts.md` §5): нагрузка хоста backend (CPU/RAM/диск/load), JVM и
+ * доступность зависимостей (БД, Redis, RabbitMQ, MQTT). Секретов нет — только числа и статусы.
+ * Значения `-1` означают «метрика недоступна на этой платформе».
+ */
+export interface ServerHostInfo {
+  /** Загрузка CPU в процентах (-1 = неизвестно). */
+  cpuUsagePct: number;
+  cpuCores: number;
+  /** Средняя загрузка 1 минута (load average; -1 = неизвестно). */
+  loadAvg1m: number;
+  ramUsedBytes: number;
+  ramTotalBytes: number;
+  ramUsagePct: number;
+  disks: ServerDiskInfo[];
+}
+
+export interface ServerDiskInfo {
+  /** Безопасная метка (`root` | `uploads` | `artifacts`). */
+  label: string;
+  mount: string;
+  usedBytes: number;
+  totalBytes: number;
+  usagePct: number;
+}
+
+export interface ServerJvmInfo {
+  heapUsedBytes: number;
+  heapMaxBytes: number;
+  heapUsagePct: number;
+  threads: number;
+  uptimeSeconds: number;
+}
+
+export interface ServerServiceInfo {
+  /** Имя зависимости (`db`, `redis`, `rabbit`, `diskSpace`, `ping`, `mqtt`). */
+  name: string;
+  up: boolean;
+  latencyMs?: number | null;
+  /** Детали отказа без секретов (статус/текст), если `up = false`. */
+  detail?: string | null;
+}
+
+export interface ServersStatus {
+  /** Источник данных: `native` | `prometheus`. */
+  source: string;
+  /** Момент снятия снимка (ISO, стенное время сервера). */
+  capturedAt: string;
+  host: ServerHostInfo;
+  jvm: ServerJvmInfo;
+  services: ServerServiceInfo[];
+  /** Человекочитаемые предупреждения (диск/CPU/RAM/сервисы); пусто — всё в норме. */
+  warnings: string[];
+}
+
+/**
+ * Настройки геолокации/трека (`GET /api/settings/locations`). Соответствует Java
+ * `LocationSettingsDto` слово в слово.
+ */
+export interface LocationSettings {
+  /** Порог «нереальной» скорости между точками трека, м/с (0 — фильтр отключён). */
+  maxPlausibleSpeedMps: number;
+  /** Порог точности фикса на устройстве, метры (0 — не фильтровать). */
+  maxAccuracyM: number;
+  /** Интервал запроса фиксов на устройстве, секунды (5..600). */
+  locationIntervalSec: number;
+  /** Минимальное смещение между фиксами, метры (0 — без ограничения). */
+  locationMinDistanceM: number;
+  /** Только GPS-провайдер на устройстве (для киосков без интернета). */
+  gpsOnly: boolean;
+  /** Порог отброса одиночных «выбросов» трека, метры (0 — фильтр отключён). */
+  trackSpikeMinDeviationM: number;
+  /** Порог робастного фильтра выбросов (локальная медианная база), метры (0 — фильтр отключён). */
+  trackMedianOutlierM: number;
+  /** Порог точности фикса для ОТОБРАЖЕНИЯ трека (на сервере), метры (0 — фильтр отключён). */
+  trackMaxAccuracyM: number;
 }
 

@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useDevice, useDeviceCommands, useSendCommand, useAssignConfiguration } from '../api/devices';
 import { useConfigurations } from '../api/configurations';
@@ -25,6 +25,7 @@ import { formatDistanceToNow, format } from 'date-fns';
 import { ru } from 'date-fns/locale';
 import toast from 'react-hot-toast';
 import { useTick } from '../hooks/useTick';
+import { useModalDialog } from '../hooks/useModalDialog';
 import { parseServerDate } from '../utils/date';
 import { getEffectiveStatus } from '../utils/deviceStatus';
 import { usePushHistory } from '../api/push';
@@ -106,13 +107,13 @@ export default function DeviceDetail() {
     ? getEffectiveStatus(device.lastSeen, device.status)
     : null;
 
-  const PAGE_SIZE = 10;
-  const [page, setPage] = useState(0);
   const { data: pushPage } = usePushHistory(
     { page: 0, size: 100, deviceId: device?.deviceId },
     { enabled: !!device?.deviceId }
   );
   const pushItems = useMemo(() => pushPage?.content ?? [], [pushPage]);
+  /** `id` заголовка «История команд» — для `aria-labelledby` скролл-региона таблицы. */
+  const historyTitleId = useId();
 
   type HistoryKind = 'COMMAND' | 'PUSH';
   type HistoryItem = {
@@ -147,24 +148,6 @@ export default function DeviceDetail() {
     });
   }, [commands, pushItems]);
 
-  const totalItems = unifiedHistory.length;
-  const totalPages = Math.max(1, Math.ceil(totalItems / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages - 1);
-  const pagedHistory = useMemo(() => {
-    const start = safePage * PAGE_SIZE;
-    return unifiedHistory.slice(start, start + PAGE_SIZE);
-  }, [unifiedHistory, safePage]);
-  const rangeFrom = totalItems > 0 ? safePage * PAGE_SIZE + 1 : 0;
-  const rangeTo = Math.min((safePage + 1) * PAGE_SIZE, totalItems);
-
-  // Сброс страницы при смене устройства/списка — guard в рендере вместо эффектов
-  // (react-hooks/set-state-in-effect). safePage ниже всё равно клампится.
-  const historySignature = `${device?.deviceId ?? ''}|${totalItems}`;
-  const [prevHistorySignature, setPrevHistorySignature] = useState(historySignature);
-  if (prevHistorySignature !== historySignature) {
-    setPrevHistorySignature(historySignature);
-    setPage(0);
-  }
   const [confirmAction, setConfirmAction] = useState<{
     type: CommandType;
     title: string;
@@ -183,6 +166,12 @@ export default function DeviceDetail() {
 
   /** Ввод подтверждающего слова (только для необратимых операций). */
   const [confirmWordInput, setConfirmWordInput] = useState('');
+
+  // Подтверждение действия устройства — нативный `<dialog>` (техдолг №28). Здесь бывают
+  // необратимые операции (factory reset, сброс пароля), поэтому «светлый откат» выключен,
+  // а фокус ставится на безопасное действие («Отмена»).
+  const confirmTitleId = useId();
+  const confirmDialogRef = useModalDialog(() => setConfirmAction(null), confirmAction !== null);
 
   const requestCommand = (
     type: CommandType,
@@ -274,7 +263,7 @@ export default function DeviceDetail() {
   if (!device) {
     return (
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="bg-surface p-12 rounded-xl shadow-sm border border-gray-100 text-center">
+        <div className="bg-surface p-12 rounded-xl shadow-sm border border-border text-center">
           <h2 className="text-xl font-semibold text-gray-900">Устройство не найдено</h2>
           <p className="text-gray-500 mt-2">Устройство с указанным ID не существует или удалено</p>
         </div>
@@ -319,16 +308,8 @@ export default function DeviceDetail() {
             <p className="mt-1 text-sm text-gray-500 break-all">ID: {device.deviceId}</p>
           </div>
           <button
-            onClick={() => refetch()}
-            className="touch-target p-2.5 hover:bg-gray-100 rounded-lg transition-colors text-gray-500 hover:text-indigo-600 dark:text-indigo-300 border border-gray-200"
-            title="Обновить данные"
-            aria-label="Обновить данные"
-          >
-            <RefreshCw className="h-5 w-5" />
-          </button>
-          <button
             onClick={() => navigate(`/logs?deviceNumber=${device.deviceId}`)}
-            className="inline-flex items-center px-4 py-2.5 bg-surface border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 text-sm font-medium"
+            className="inline-flex items-center px-4 py-2.5 bg-surface border border-border text-gray-700 rounded-lg hover:bg-gray-50 text-sm font-medium"
             title="Открыть журнал этого устройства"
           >
             <FileText className="w-4 h-4 mr-2" />
@@ -339,7 +320,7 @@ export default function DeviceDetail() {
 
       {/* Информационные карточки */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-        <div className="bg-surface p-5 rounded-xl shadow-sm border border-gray-100">
+        <div className="bg-surface p-5 rounded-xl shadow-sm border border-border">
           <div className="flex items-center space-x-3">
             <div className="p-2.5 bg-indigo-50 dark:bg-indigo-500/10 rounded-lg">
               <Smartphone className="h-5 w-5 text-indigo-600 dark:text-indigo-300" />
@@ -352,7 +333,7 @@ export default function DeviceDetail() {
           </div>
         </div>
 
-        <div className="bg-surface p-5 rounded-xl shadow-sm border border-gray-100">
+        <div className="bg-surface p-5 rounded-xl shadow-sm border border-border">
           <div className="flex items-center space-x-3">
             <div className="p-2.5 bg-green-50 dark:bg-green-500/10 rounded-lg">
               <Cpu className="h-5 w-5 text-green-600 dark:text-green-300" />
@@ -365,7 +346,7 @@ export default function DeviceDetail() {
           </div>
         </div>
 
-        <div className="bg-surface p-5 rounded-xl shadow-sm border border-gray-100">
+        <div className="bg-surface p-5 rounded-xl shadow-sm border border-border">
           <div className="flex items-center space-x-3">
             <div className="p-2.5 bg-purple-50 dark:bg-purple-500/10 rounded-lg">
               <Clock className="h-5 w-5 text-purple-600 dark:text-purple-300" />
@@ -379,7 +360,7 @@ export default function DeviceDetail() {
           </div>
         </div>
 
-        <div className="bg-surface p-5 rounded-xl shadow-sm border border-gray-100">
+        <div className="bg-surface p-5 rounded-xl shadow-sm border border-border">
           <div className="flex items-center space-x-3">
             <div className="p-2.5 bg-gray-50 rounded-lg">
               <div className={`h-3 w-3 rounded-full ${
@@ -448,7 +429,7 @@ export default function DeviceDetail() {
         {/* Левая колонка: Действия и Назначения */}
         <div className="lg:col-span-1 space-y-6">
           {/* Быстрые действия */}
-          <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100">
+          <div className="bg-surface p-6 rounded-xl shadow-sm border border-border">
             <h3 className="text-base font-semibold text-gray-800 mb-4">Быстрые действия</h3>
             <div className="space-y-3">
               <button
@@ -459,7 +440,7 @@ export default function DeviceDetail() {
                   true
                 )}
                 disabled={sendCommand.isPending || !!device.locked}
-                className="w-full flex items-center justify-center px-4 py-2.5 bg-gray-50 text-gray-700 rounded-lg hover:bg-gray-100 border border-gray-200 text-sm font-medium disabled:opacity-50"
+                className="w-full flex items-center justify-center px-4 py-2.5 bg-gray-50 text-gray-700 rounded-lg hover:bg-gray-100 border border-border text-sm font-medium disabled:opacity-50"
               >
                 <Lock className="h-4 w-4 mr-2" /> Заблокировать экран
               </button>
@@ -467,7 +448,7 @@ export default function DeviceDetail() {
               <button
                 onClick={() => handleCommand('UNLOCK_DEVICE')}
                 disabled={sendCommand.isPending || !device.locked}
-                className="w-full flex items-center justify-center px-4 py-2.5 bg-gray-50 text-gray-700 rounded-lg hover:bg-gray-100 border border-gray-200 text-sm font-medium disabled:opacity-50"
+                className="w-full flex items-center justify-center px-4 py-2.5 bg-gray-50 text-gray-700 rounded-lg hover:bg-gray-100 border border-border text-sm font-medium disabled:opacity-50"
               >
                 <Unlock className="h-4 w-4 mr-2" /> Разблокировать
               </button>
@@ -479,7 +460,7 @@ export default function DeviceDetail() {
                   'Устройство будет перезагружено. Это может занять несколько минут — устройство будет недоступно в это время.'
                 )}
                 disabled={sendCommand.isPending}
-                className="w-full flex items-center justify-center px-4 py-2.5 bg-gray-50 text-gray-700 rounded-lg hover:bg-gray-100 border border-gray-200 text-sm font-medium disabled:opacity-50"
+                className="w-full flex items-center justify-center px-4 py-2.5 bg-gray-50 text-gray-700 rounded-lg hover:bg-gray-100 border border-border text-sm font-medium disabled:opacity-50"
               >
                 <Power className="h-4 w-4 mr-2" /> Перезагрузить
               </button>
@@ -495,7 +476,7 @@ export default function DeviceDetail() {
                   'был активирован — то есть пользователь хотя бы раз вводил текущий пароль.'
                 )}
                 disabled={sendCommand.isPending}
-                className="w-full flex items-center justify-center px-4 py-2.5 bg-gray-50 text-gray-700 rounded-lg hover:bg-gray-100 border border-gray-200 text-sm font-medium disabled:opacity-50"
+                className="w-full flex items-center justify-center px-4 py-2.5 bg-gray-50 text-gray-700 rounded-lg hover:bg-gray-100 border border-border text-sm font-medium disabled:opacity-50"
               >
                 <KeyRound className="h-4 w-4 mr-2" /> Сброс пин-кода
               </button>
@@ -520,9 +501,13 @@ export default function DeviceDetail() {
             </div>
           </div>
 
-          {/* НАЗНАЧЕНИЯ: конфигурация + группа */}
-          <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100">
-            <h3 className="text-base font-semibold text-gray-800 mb-4">Назначения</h3>
+          {/* НАЗНАЧЕНИЯ: конфигурация + группа (вторичные действия — сворачивается) */}
+          <Collapsible
+            title="Назначения"
+            icon={Layers}
+            persistKey="device-assignments"
+            summary={configurations?.find((c) => c.id === device.configurationId)?.name ?? 'без конфигурации'}
+          >
 
             {/* --- Конфигурация --- */}
             <div className="space-y-3">
@@ -532,7 +517,7 @@ export default function DeviceDetail() {
               <select
                 value={selectedConfigId}
                 onChange={(e) => setSelectedConfigId(e.target.value)}
-                className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface transition-all"
+                className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface transition-all"
               >
                 <option value="">-- Без конфигурации --</option>
                 {configurations?.map((cfg) => (
@@ -559,7 +544,7 @@ export default function DeviceDetail() {
             </div>
 
             {/* Разделитель */}
-            <div className="my-5 border-t border-gray-100" />
+            <div className="my-5 border-t border-border" />
 
             {/* --- Группа --- */}
             <div className="space-y-3">
@@ -575,7 +560,7 @@ export default function DeviceDetail() {
                   handleAssignGroup(gid);
                 }}
                 disabled={assignGroup.isPending}
-                className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 sm:text-sm border px-4 py-2.5 bg-surface transition-all disabled:opacity-50"
+                className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface transition-all disabled:opacity-50"
               >
                 <option value="">— Без группы —</option>
                 {groups?.map((g) => (
@@ -616,14 +601,15 @@ export default function DeviceDetail() {
                 </p>
               )}
             </div>
-          </div>
+          </Collapsible>
 
-          {/* ГЕОЛОКАЦИЯ: последняя точка + история */}
-          <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100">
-            <h3 className="text-base font-semibold text-gray-800 mb-4 flex items-center">
-              <MapPin className="h-4 w-4 mr-2 text-indigo-600 dark:text-indigo-300" />
-              Геолокация
-            </h3>
+          {/* ГЕОЛОКАЦИЯ: последняя точка + история (вторичный блок — сворачивается) */}
+          <Collapsible
+            title="Геолокация"
+            icon={MapPin}
+            persistKey="device-geolocation"
+            summary={latestLocation ? `${latestLocation.lat.toFixed(4)}, ${latestLocation.lon.toFixed(4)}` : 'точек нет'}
+          >
 
             {latestLocation ? (
               <div className="space-y-3">
@@ -671,7 +657,7 @@ export default function DeviceDetail() {
                         {locations.map((loc) => {
                           const rd = parseServerDate(loc.receivedAt);
                           return (
-                            <tr key={loc.id} className="border-t border-gray-50">
+                            <tr key={loc.id} className="border-t border-border">
                               <td className="px-2 py-1 font-mono">
                                 {loc.lat.toFixed(4)}, {loc.lon.toFixed(4)}
                               </td>
@@ -693,29 +679,41 @@ export default function DeviceDetail() {
                 (очередь `locations` на клиенте).
               </p>
             )}
-          </div>
+          </Collapsible>
         </div>
 
-        {/* Правая колонка: История команд (без изменений) */}
+        {/* Правая колонка: История команд. Список заполняет всю высоту карточки
+            (карточка растянута по высоте ряда: `lg:absolute lg:inset-0`) и прокручивается
+            внутри неё; шапка таблицы «залипает» при прокрутке (гайд `responsive-table`). */}
         <div className="lg:col-span-2 lg:relative">
-          <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100
+          <div className="bg-surface p-6 rounded-xl shadow-sm border border-border
                           flex flex-col overflow-hidden
                           max-h-[60vh] lg:max-h-none lg:absolute lg:inset-0">
-            <h3 className="text-base font-semibold text-gray-800 mb-4 flex-shrink-0">
-              История команд
-            </h3>
-            <div className="flex-1 min-h-0 overflow-auto -mx-6">
+            <div className="flex items-baseline justify-between gap-3 mb-4 flex-shrink-0">
+              <h3 id={historyTitleId} className="text-base font-semibold text-gray-800">
+                История команд
+              </h3>
+              {unifiedHistory.length > 0 ? (
+                <span className="text-xs text-gray-500">{unifiedHistory.length} событий</span>
+              ) : null}
+            </div>
+            <div
+              tabIndex={0}
+              role="region"
+              aria-labelledby={historyTitleId}
+              className="flex-1 min-h-0 overflow-auto -mx-6"
+            >
               <table className="min-w-full">
-                <thead>
-                  <tr className="border-b border-gray-100">
-                    <th className="px-6 pb-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Событие</th>
-                    <th className="px-6 pb-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Статус</th>
-                    <th className="px-6 pb-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Дата</th>
+                <thead className="sticky top-0 z-10 bg-surface">
+                  <tr className="border-b border-border">
+                    <th className="px-6 pb-3 bg-surface text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Событие</th>
+                    <th className="px-6 pb-3 bg-surface text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Статус</th>
+                    <th className="px-6 pb-3 bg-surface text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Дата</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-50">
-                  {pagedHistory.length > 0 ? (
-                    pagedHistory.map((item) => {
+                <tbody className="divide-y divide-border">
+                  {unifiedHistory.length > 0 ? (
+                    unifiedHistory.map((item) => {
                       const statusInfo = getStatusInfo(item.status);
                       return (
                         <tr key={item.id} className="hover:bg-gray-50/50 transition-colors">
@@ -752,27 +750,6 @@ export default function DeviceDetail() {
                 </tbody>
               </table>
             </div>
-
-            {totalItems > 0 && (
-              <div className="flex-shrink-0 flex items-center justify-between pt-4 mt-2 border-t border-gray-100">
-                <span className="text-xs text-gray-500">{rangeFrom}–{rangeTo} из {totalItems}</span>
-                <div className="flex items-center space-x-1">
-                  <button type="button" onClick={() => setPage(0)} disabled={safePage === 0}
-                    className="px-2 py-1 text-sm rounded-md border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
-                    title="Первая страница">«</button>
-                  <button type="button" onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={safePage === 0}
-                    className="px-2 py-1 text-sm rounded-md border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
-                    title="Предыдущая">‹</button>
-                  <span className="px-3 py-1 text-sm font-medium text-gray-700">{safePage + 1} / {totalPages}</span>
-                  <button type="button" onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))} disabled={safePage >= totalPages - 1}
-                    className="px-2 py-1 text-sm rounded-md border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
-                    title="Следующая">›</button>
-                  <button type="button" onClick={() => setPage(totalPages - 1)} disabled={safePage >= totalPages - 1}
-                    className="px-2 py-1 text-sm rounded-md border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
-                    title="Последняя страница">»</button>
-                </div>
-              </div>
-            )}
           </div>
         </div>
       </div>
@@ -788,14 +765,18 @@ export default function DeviceDetail() {
       )}
 
       {confirmAction && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-surface rounded-xl shadow-xl p-6 w-full max-w-md">
+        <dialog
+          ref={confirmDialogRef}
+          className="modal-dialog max-w-md w-full"
+          aria-labelledby={confirmTitleId}
+        >
+          <div className="bg-surface rounded-xl shadow-xl p-6">
             <div className="flex items-start space-x-3 mb-4">
               <div className="p-2 bg-amber-50 dark:bg-amber-500/10 rounded-lg flex-shrink-0">
                 <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-300" />
               </div>
               <div>
-                <h3 className="text-lg font-semibold text-gray-900">{confirmAction.title}</h3>
+                <h3 id={confirmTitleId} className="text-lg font-semibold text-gray-900">{confirmAction.title}</h3>
                 <p className="text-sm text-gray-600 mt-1">{confirmAction.message}</p>
               </div>
             </div>
@@ -811,7 +792,7 @@ export default function DeviceDetail() {
                   rows={3}
                   maxLength={512}
                   placeholder="Например: устройство не сдано в конце смены. Обратитесь к руководителю."
-                  className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
+                  className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
                 />
                 <p className="text-xs text-gray-500 mt-1">
                   Причина будет показана пользователю на экране блокировки. Необязательно.
@@ -830,7 +811,7 @@ export default function DeviceDetail() {
                   onChange={(e) => setConfirmWordInput(e.target.value)}
                   autoComplete="off"
                   placeholder={confirmAction.confirmWord}
-                  className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-red-500 focus:ring-red-500 sm:text-sm border px-4 py-2.5"
+                  className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
                 />
                 <p className="text-xs text-gray-500 mt-1">
                   Операция необратима. Это защита от случайного нажатия.
@@ -842,7 +823,8 @@ export default function DeviceDetail() {
               <button
                 type="button"
                 onClick={() => setConfirmAction(null)}
-                className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 font-medium"
+                className="px-4 py-2 border border-border-strong text-gray-700 rounded-lg hover:bg-gray-50 font-medium"
+                autoFocus
               >
                 Отмена
               </button>
@@ -859,7 +841,7 @@ export default function DeviceDetail() {
               </button>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );

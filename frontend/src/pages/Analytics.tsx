@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Activity, AlertCircle, FileText, Smartphone, RefreshCw } from 'lucide-react';
+import { Activity, AlertCircle, FileText, Smartphone } from 'lucide-react';
 import { useTimeseries } from '../api/stats';
 import { ActivityTimeseriesChart } from '../components/charts/ActivityTimeseriesChart';
 import LoadingSpinner from '../components/ui/LoadingSpinner';
@@ -24,7 +24,7 @@ const RANGES: { value: TimeseriesRange; label: string }[] = [
  */
 export default function Analytics() {
   const [range, setRange] = useState<TimeseriesRange>('7d');
-  const { data, isLoading, error, refetch, isFetching } = useTimeseries(range);
+  const { data, isLoading, error, refetch } = useTimeseries(range);
 
   const totals = data?.totals;
   const points = useMemo(() => data?.points ?? [], [data]);
@@ -48,7 +48,7 @@ export default function Analytics() {
         </div>
         <div className="flex items-center gap-2">
           <div
-            className="inline-flex rounded-lg border border-gray-300 bg-surface p-0.5 shadow-sm"
+            className="inline-flex rounded-lg border border-border-strong bg-surface p-0.5 shadow-sm"
             role="group"
             aria-label="Период аналитики"
           >
@@ -66,14 +66,6 @@ export default function Analytics() {
               </button>
             ))}
           </div>
-          <button
-            onClick={() => refetch()}
-            disabled={isFetching}
-            className="inline-flex items-center px-4 py-2.5 bg-surface border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50 disabled:opacity-50 shadow-sm"
-          >
-            <RefreshCw className={`w-4 h-4 mr-2 ${isFetching ? 'animate-spin' : ''}`} />
-            Обновить
-          </button>
         </div>
       </div>
 
@@ -88,7 +80,7 @@ export default function Analytics() {
           value={totals?.enrollments ?? 0} hint="устройств поставлено на учёт" bg="bg-emerald-50 dark:bg-emerald-500/10" />
       </div>
 
-      <div className="bg-surface rounded-xl shadow-sm border border-gray-100 p-6">
+      <div className="bg-surface rounded-xl shadow-sm border border-border p-6">
         <div className="flex flex-wrap justify-between items-center mb-4 gap-2">
           <div>
             <h3 className="text-lg font-semibold text-gray-800">Активность парка</h3>
@@ -124,7 +116,7 @@ interface TotalCardProps {
 
 function TotalCard({ icon, label, value, hint, bg }: TotalCardProps) {
   return (
-    <div className="bg-surface rounded-xl shadow-sm border border-gray-100 p-6">
+    <div className="bg-surface rounded-xl shadow-sm border border-border p-6">
       <div className="flex justify-between items-start">
         <div>
           <p className="text-sm font-medium text-gray-500 mb-1">{label}</p>

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { Link, useLocation } from 'react-router';
 import logo from '../assets/Qurity_without_fon.svg';
 import { 
@@ -7,7 +7,6 @@ import {
   Settings, 
   LogOut,
   Menu,
-  Search,
   Layers,
   ChevronDown,
   Package,
@@ -18,6 +17,7 @@ import {
   UserCog,
   FileDown,
   ScrollText,
+  RefreshCw,
   Wifi,
   WifiOff,
   MapPinned,
@@ -27,9 +27,11 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/auth';
 import { useServerEvents } from '../api/events';
+import { useQueryClient, useIsFetching } from '@tanstack/react-query';
 import { useUnacknowledgedAlertCount } from '../api/alerts';
 import LicenseBanner from '../components/license/LicenseBanner';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { PageLoader } from '../components/ui/PageLoader';
 
 interface MainLayoutProps {
   children: React.ReactNode;
@@ -41,6 +43,14 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   const [profileMenuOpen, setProfileMenuOpen] = React.useState(false);
   const location = useLocation();
   const { user, logout } = useAuth();
+  // Глобальное ручное обновление. Live (SSE) обновляет страницы сам, но кнопка остаётся
+  // как «сделать сейчас»: при офлайн-режиме (разрыв потока) и для данных без доменного
+  // события (каталог приложений, сертификаты, настройки) — см. §A плана.
+  const queryClient = useQueryClient();
+  const fetchingCount = useIsFetching();
+  const handleRefreshAll = React.useCallback(() => {
+    void queryClient.invalidateQueries();
+  }, [queryClient]);
   const [adminOpen, setAdminOpen] = React.useState(
     location.pathname.startsWith('/admin')
   );
@@ -96,7 +106,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         lg:translate-x-0
       `}>
         {/* Logo */}
-        <div className="h-16 flex items-center justify-center border-b border-gray-100">
+        <div className="h-16 flex items-center justify-center border-b border-border">
           <div className="flex items-center space-x-2">
             <div className="w-8 h-8  flex items-center justify-center">
             {/*  <Smartphone className="w-4 h-4 text-red-500 dark:text-red-400" />*/}
@@ -164,7 +174,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   </button>
 
   {adminOpen && (
-    <div className="ml-4 pl-3 border-l-2 border-gray-100 space-y-1">
+    <div className="ml-4 pl-3 border-l-2 border-border space-y-1">
       <Link
   to="/admin/groups"
   onClick={() => setSidebarOpen(false)}
@@ -176,7 +186,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   `}
 >
   <Users className="w-4 h-4 mr-2" />
-  <span className="font-medium">Группы</span>
+  <span className="font-medium">Компании и группы</span>
 </Link>
       <Link
         to="/admin/push"
@@ -249,7 +259,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
       {/* Main content */}
       <div className="lg:ml-64">
         {/* Header */}
-        <header className="bg-surface/80 backdrop-blur-md border-b border-gray-200 sticky top-0 z-30">
+        <header className="bg-surface/80 backdrop-blur-md border-b border-border sticky top-0 z-30">
           <div className="flex items-center justify-between px-4 sm:px-6 lg:px-8 py-3">
             {/* Mobile menu button */}
             <button
@@ -259,21 +269,33 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
               <Menu className="w-5 h-5 text-gray-600" />
             </button>
 
-            {/* Search */}
-            <div className="hidden md:flex items-center flex-1 max-w-md ml-4">
-              <div className="relative w-full">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
-                <input
-                  type="text"
-                  placeholder="Поиск устройств, команд..."
-                  className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 bg-gray-50"
-                />
-              </div>
+            {/* Предупреждение о лицензии — на месте прежнего поля поиска (оно было
+                декоративным: без обработчика, ничего не искало). Показывается, когда
+                лицензия истекает/истекла/недействительна или превышен лимит абонентов. */}
+            <div className="flex-1 min-w-0 mr-2">
+              <LicenseBanner />
             </div>
 
             <div className="flex items-center space-x-3">
               {/* Переключатель темы (система / светлая / тёмная) */}
               <ThemeToggle />
+
+              {/* Ручное обновление данных страницы. Состояние занятости НЕ объявляем
+                  live-регионом (a11y-гайд: «Loading…/Updating…» — шум), а кнопку не
+                  «выключаем» через `disabled` (теряется фокус) — `aria-disabled` + спиннер. */}
+              <button
+                type="button"
+                onClick={handleRefreshAll}
+                aria-disabled={fetchingCount > 0}
+                aria-label="Обновить данные"
+                title="Обновить данные на странице (Live обновляет автоматически)"
+                className={`hidden sm:inline-flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-border text-gray-600 hover:bg-gray-50 transition-colors ${
+                  fetchingCount > 0 ? 'opacity-60' : ''
+                }`}
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${fetchingCount > 0 ? 'animate-spin' : ''}`} />
+                <span>Обновить</span>
+              </button>
 
               {/* Индикатор живого обновления (SSE): зелёный — поток подключён */}
               <div
@@ -305,7 +327,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
                 </button>
 
                 {profileMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-48 bg-surface rounded-xl shadow-lg border border-gray-100 py-1">
+                  <div className="absolute right-0 mt-2 w-48 bg-surface rounded-xl shadow-lg border border-border py-1">
                     <button
                       onClick={logout}
                       className="flex items-center px-4 py-2 text-sm text-red-600 dark:text-red-300 hover:bg-red-50 dark:bg-red-500/10 w-full"
@@ -320,12 +342,13 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
           </div>
         </header>
 
-        {/* Строка состояния лицензии: видна, когда лицензия истекает/истекла или превышен лимит абонентов. */}
-        <LicenseBanner />
-
         {/* Page content */}
         <main>
-          {children}
+          {/* Ленивые страницы (React.lazy): Suspense ЗДЕСЬ, а не вокруг всего дерева,
+              чтобы при переходах оставались боковая панель и шапка. */}
+          <Suspense fallback={<PageLoader />}>
+            {children}
+          </Suspense>
         </main>
       </div>
     </div>

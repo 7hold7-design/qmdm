@@ -106,7 +106,7 @@ export function QrCodeModal({ deviceId, deviceName, onClose }: QrCodeModalProps)
               на узком экране фиксированный размер выталкивал кнопку «Распечатать»
               за пределы окна. `viewBox`/`width=100%` сохраняют читаемость кода.
             */}
-            <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-200 mb-6 max-w-full">
+            <div className="bg-white p-4 rounded-xl shadow-sm border border-border mb-6 max-w-full">
               <QRCodeSVG
                 id="qr-svg"
                 value={payload}

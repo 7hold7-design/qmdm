@@ -49,7 +49,7 @@ export interface CollapsibleProps {
 const STORAGE_PREFIX = 'qmdm.ui.collapsed.';
 
 /** Классы «карточки» панели (совпадают с остальными блоками страниц). */
-const CARD_CLS = 'bg-surface rounded-xl shadow-sm border border-gray-100';
+const CARD_CLS = 'bg-surface rounded-xl shadow-sm border border-border';
 
 /** Скрывает нативный треугольник `summary` (стандарт + legacy WebKit-псевдоэлемент). */
 const SUMMARY_RESET = 'list-none [&::-webkit-details-marker]:hidden cursor-pointer';

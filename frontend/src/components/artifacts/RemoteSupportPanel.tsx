@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Camera } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
@@ -57,6 +58,7 @@ export default function RemoteSupportPanel({
   canDelete,
 }: RemoteSupportPanelProps) {
   const sendCommand = useSendCommand();
+  const queryClient = useQueryClient();
   const { data: artifacts, isLoading: artifactsLoading } = useDeviceArtifacts(deviceId);
   const { data: listings, isLoading: listingsLoading } = useDeviceFileListings(deviceId);
   const downloadArtifact = useDownloadArtifact();
@@ -90,6 +92,10 @@ export default function RemoteSupportPanel({
   ) => {
     try {
       await sendCommand.mutateAsync({ deviceId, command: { type, parameters } });
+      // Запись артефакта (PENDING) создаётся на сервере при отправке команды — обновляем
+      // список сразу, не дожидаясь SSE-события: панель не должна требовать F5.
+      void queryClient.invalidateQueries({ queryKey: ['artifacts'] });
+      void queryClient.invalidateQueries({ queryKey: ['file-listings'] });
       toast.success(successText);
     } catch (err) {
       // Сервер отвечает осмысленно: 409 — версия Android, 403 — запрет политики или роль,
@@ -112,6 +118,7 @@ export default function RemoteSupportPanel({
         deviceId,
         command: { type: 'PULL_FILE', parameters: { path: entry.path } },
       });
+      void queryClient.invalidateQueries({ queryKey: ['artifacts'] });
       toast.success(`Запрошена выгрузка файла ${entry.name ?? ''}`.trim());
     } catch (err) {
       toast.error(getApiErrorMessage(err, 'Не удалось запросить файл'));
@@ -138,7 +145,7 @@ export default function RemoteSupportPanel({
   };
 
   return (
-    <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100 h-full">
+    <div className="bg-surface p-6 rounded-xl shadow-sm border border-border h-full">
       <h3 className="text-base font-semibold text-gray-800 mb-4 flex items-center">
         <Camera className="h-4 w-4 mr-2 text-indigo-600 dark:text-indigo-300" />
         Удалённая поддержка

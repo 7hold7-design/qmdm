@@ -90,7 +90,7 @@ function TrackToggle({ checked, onChange, label, disabled = false }: TrackToggle
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
-        className="rounded border-gray-300 text-indigo-600 dark:text-indigo-300 focus:ring-indigo-500 disabled:opacity-50"
+        className="rounded border-border-strong text-indigo-600 dark:text-indigo-300 focus:ring-indigo-500 disabled:opacity-50"
       />
       <span>{label}</span>
     </label>
@@ -327,7 +327,7 @@ export default function DeviceTrackPanel({
             value={profile}
             disabled={!snapActive}
             onChange={(e) => setProfileOverride(e.target.value as TrackProfile)}
-            className="rounded-lg border border-gray-200 px-2 py-0.5 text-xs focus:border-indigo-500
+            className="rounded-lg border border-border px-2 py-0.5 text-xs focus:border-indigo-500
                        focus:ring-indigo-500 disabled:opacity-50"
           >
             <option value="driving">Авто</option>
@@ -360,7 +360,7 @@ export default function DeviceTrackPanel({
         </div>
       ) : null}
 
-      <div className="rounded-lg overflow-hidden border border-gray-100">
+      <div className="rounded-lg overflow-hidden border border-border">
         <Suspense fallback={<div className="h-80 w-full rounded-lg bg-gray-50 animate-pulse" />}>
           <LocationMap
             points={points}

@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useId, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
 import { useDevices, useDeleteDevice } from '../api/devices'
+import { useAuth } from '../contexts/auth'
 import { useGroups, useBulkAssignGroup } from '../api/groups'
 import { formatDistanceToNow } from 'date-fns'
 import { ru } from 'date-fns/locale'
@@ -12,6 +13,7 @@ import {
 import type { ComplianceStatus, Device, DeviceInfo, DetailedInfo } from '../types'
 import DeviceInfoModal from './DeviceInfoModal';
 import { useTick } from '../hooks/useTick';
+import { useModalDialog } from '../hooks/useModalDialog';
 import { parseServerDate } from '../utils/date';
 import { getEffectiveStatus } from '../utils/deviceStatus';
 import { flattenGroupTree, groupPathLabel } from '../utils/groupTree';
@@ -137,11 +139,26 @@ export default function DevicesTable({
     };
   }, [menuOpenFor]);
   const [infoModalOpen, setInfoModalOpen] = useState(false);
+  const { user } = useAuth();
+  /**
+   * Право записи (`device:write`) — считается как в `DeviceDetail`: без него кнопка
+   * «Записать в конфигурацию» не показывается (сервер проверяет право независимо от UI).
+   */
+  const canWrite = Boolean(
+    user?.roles?.some((role) => role === 'ROLE_ADMIN' || role === 'ROLE_OPERATOR'),
+  );
+
   const [selectedDevice, setSelectedDevice] = useState<Device | null>(null);
   const [selectedInfo, setSelectedInfo] = useState<DeviceInfo | null>(null);
   const [selectedDetailed, setSelectedDetailed] = useState<DetailedInfo[] | null>(null);
   const [editDevice, setEditDevice] = useState<Device | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Device | null>(null);
+
+  // Подтверждение удаления устройства — нативный `<dialog>` (техдолг №28).
+  // «Светлый откат» выключен: случайный клик по фону не должен удалять устройство
+  // (04-security-mdm.md §3), фокус ставится на безопасное действие («Отмена»).
+  const deleteTitleId = useId();
+  const deleteDialogRef = useModalDialog(() => setDeleteTarget(null), deleteTarget !== null);
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
@@ -323,7 +340,7 @@ export default function DevicesTable({
         role="region"
         aria-label="Таблица устройств"
       >
-        <table className="min-w-full divide-y divide-gray-200">
+        <table className="min-w-full divide-y divide-border">
           <thead className="bg-gray-50">
             <tr>
               <th className="px-3 py-3 w-10">
@@ -346,7 +363,7 @@ export default function DevicesTable({
               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Действия</th>
             </tr>
           </thead>
-          <tbody className="bg-surface divide-y divide-gray-200">
+          <tbody className="bg-surface divide-y divide-border">
             {devices.map((device: Device) => {
               const st = getStatusPresentation(device);
               const StatusIcon = st.icon;
@@ -460,7 +477,7 @@ export default function DevicesTable({
           />
           <div
             style={{ top: menuAnchor.top, right: menuAnchor.right }}
-            className="fixed z-50 w-56 max-w-[calc(100vw-1rem)] bg-surface rounded-lg shadow-xl border border-gray-200 py-1 ring-1 ring-black ring-opacity-5"
+            className="fixed z-50 w-56 max-w-[calc(100vw-1rem)] bg-surface rounded-lg shadow-xl border border-border py-1 ring-1 ring-black ring-opacity-5"
           >
             {onShowQr && (
               <button
@@ -505,7 +522,7 @@ export default function DevicesTable({
               <Pencil className="w-4 h-4 mr-3 text-emerald-600 dark:text-emerald-300" />
               Редактировать
             </button>
-            <div className="border-t border-gray-100 my-1" />
+            <div className="border-t border-border my-1" />
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -538,45 +555,52 @@ export default function DevicesTable({
         deviceInfo={selectedInfo ?? undefined}
         detailedInfo={selectedDetailed}
         deviceName={selectedDevice?.name || selectedDevice?.deviceId}
+        configurationId={selectedDevice?.configurationId}
+        canWrite={canWrite}
       />
 
       {deleteTarget && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-surface rounded-2xl shadow-2xl w-full max-w-sm p-6">
-            <div className="flex items-start gap-3 mb-4">
-              <div className="p-2 bg-red-50 dark:bg-red-500/10 rounded-lg flex-shrink-0">
-                <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-300" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-lg font-semibold text-gray-900">Удалить устройство?</h3>
-                <p className="text-sm text-gray-600 mt-1">
-                  Устройство <strong>{deleteTarget.name || deleteTarget.deviceId}</strong> будет удалено
-                  безвозвратно. Команды этого устройства также будут удалены.
-                </p>
-                <p className="text-xs text-gray-400 mt-2">
-                  ID: <code>{deleteTarget.deviceId}</code>
-                </p>
-              </div>
+        <dialog
+          ref={deleteDialogRef}
+          className="modal-dialog is-card max-w-sm p-6"
+          aria-labelledby={deleteTitleId}
+        >
+          <div className="flex items-start gap-3 mb-4">
+            <div className="p-2 bg-red-50 dark:bg-red-500/10 rounded-lg flex-shrink-0">
+              <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-300" />
             </div>
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => setDeleteTarget(null)}
-                disabled={deleteMut.isPending}
-                className="px-4 py-2 text-gray-700 hover:bg-gray-100 rounded-lg disabled:opacity-50"
-              >
-                Отмена
-              </button>
-              <button
-                onClick={handleDelete}
-                disabled={deleteMut.isPending}
-                className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50 inline-flex items-center"
-              >
-                <Trash2 className="w-4 h-4 mr-1.5" />
-                {deleteMut.isPending ? 'Удаление…' : 'Удалить'}
-              </button>
+            <div className="min-w-0">
+              <h3 id={deleteTitleId} className="text-lg font-semibold text-gray-900">Удалить устройство?</h3>
+              <p className="text-sm text-gray-600 mt-1">
+                Устройство <strong>{deleteTarget.name || deleteTarget.deviceId}</strong> будет удалено
+                безвозвратно. Команды этого устройства также будут удалены.
+              </p>
+              <p className="text-xs text-gray-400 mt-2">
+                ID: <code>{deleteTarget.deviceId}</code>
+              </p>
             </div>
           </div>
-        </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDeleteTarget(null)}
+              disabled={deleteMut.isPending}
+              className="px-4 py-2 text-gray-700 hover:bg-gray-100 rounded-lg disabled:opacity-50"
+              autoFocus
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={deleteMut.isPending}
+              className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50 inline-flex items-center"
+            >
+              <Trash2 className="w-4 h-4 mr-1.5" />
+              {deleteMut.isPending ? 'Удаление…' : 'Удалить'}
+            </button>
+          </div>
+        </dialog>
       )}
     </>
   );

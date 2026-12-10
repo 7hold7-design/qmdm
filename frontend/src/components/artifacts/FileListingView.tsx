@@ -49,8 +49,8 @@ export default function FileListingView({
   })();
 
   return (
-    <div className="border border-gray-100 rounded-lg overflow-hidden">
-      <div className="flex items-center justify-between px-3 py-2 bg-gray-50 border-b border-gray-100">
+    <div className="border border-border rounded-lg overflow-hidden">
+      <div className="flex items-center justify-between px-3 py-2 bg-gray-50 border-b border-border">
         <div className="flex items-center min-w-0">
           {parentPath ? (
             <button
@@ -93,7 +93,7 @@ export default function FileListingView({
             </thead>
             <tbody className="text-gray-700">
               {entries.map((entry, index) => (
-                <tr key={entry.path ?? `row-${index}`} className="border-t border-gray-50">
+                <tr key={entry.path ?? `row-${index}`} className="border-t border-border">
                   <td className="px-3 py-1.5">
                     <button
                       type="button"

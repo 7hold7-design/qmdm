@@ -45,7 +45,7 @@ export function ScreenshotButton({
         disabled={busy || !supported || !allowed}
         title={reason}
         className="w-full flex items-center justify-center px-4 py-2.5 bg-gray-50 text-gray-700
-                   rounded-lg hover:bg-gray-100 border border-gray-200 text-sm font-medium
+                   rounded-lg hover:bg-gray-100 border border-border text-sm font-medium
                    disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {busy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Camera className="h-4 w-4 mr-2" />}
@@ -81,7 +81,7 @@ export function PathRequestForm({
   onSubmit,
 }: PathRequestFormProps) {
   return (
-    <div className="border-t border-gray-100 mt-3 pt-3">
+    <div className="border-t border-border mt-3 pt-3">
       <label className={LABEL_CLS}>
         <FolderOpen className="h-3.5 w-3.5 inline mr-1 text-gray-400" />
         Каталог на устройстве
@@ -108,7 +108,7 @@ export function PathRequestForm({
         onClick={onSubmit}
         disabled={busy || !pathLooksValid}
         className="mt-2 w-full flex items-center justify-center px-4 py-2.5 bg-gray-50 text-gray-700
-                   rounded-lg hover:bg-gray-100 border border-gray-200 text-sm font-medium
+                   rounded-lg hover:bg-gray-100 border border-border text-sm font-medium
                    disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {busy ? (
@@ -158,7 +158,7 @@ export function ListingSection({
           <select
             value={listing?.id ?? ''}
             onChange={(e) => onSelectListing(Number(e.target.value))}
-            className="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-surface text-gray-600"
+            className="text-xs border border-border rounded-lg px-2 py-1 bg-surface text-gray-600"
             title="Снимки каталогов приходят по запросу — можно посмотреть предыдущие"
           >
             {listings.map((item) => (

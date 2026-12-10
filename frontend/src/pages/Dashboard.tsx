@@ -1,10 +1,19 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo } from 'react';
 import { Link } from 'react-router';
 import { useDashboardStats } from '../api/stats';
 import MqttStatusBanner from '../components/ui/MqttStatusBanner';
+import ServersPanel from '../components/dashboard/ServersPanel';
+import Collapsible from '../components/ui/Collapsible';
 import { useDevices } from '../api/devices';
-import { ActivityChart } from '../components/charts/ActivityChart';
-import { StatusChart } from '../components/charts/StatusChart';
+// Графики грузим лениво: `recharts` (~420 КБ) не должен блокировать отрисовку
+// остальной страницы (KPI-карточки, «Недавно на связи»). Пока чанк грузится —
+// скелет-заглушка того же размера (без сдвига вёрстки).
+const ActivityChart = lazy(() =>
+  import('../components/charts/ActivityChart').then((m) => ({ default: m.ActivityChart }))
+);
+const StatusChart = lazy(() =>
+  import('../components/charts/StatusChart').then((m) => ({ default: m.StatusChart }))
+);
 import {
   Smartphone,
   Activity,
@@ -12,11 +21,11 @@ import {
   Clock,
   Battery,
   HardDrive,
-  RefreshCw,
   Lock,
   Layers,
   Wifi,
   WifiOff,
+  Server,
 } from 'lucide-react';
 import LoadingSpinner from '../components/ui/LoadingSpinner';
 import ErrorMessage from '../components/ui/ErrorMessage';
@@ -25,16 +34,10 @@ import { formatRelativeTime } from '../utils/format';
 
 export default function Dashboard() {
   const { data: stats, isLoading, error, refetch } = useDashboardStats();
-  const { data: devices = [], refetch: refetchDevices } = useDevices();
-  const [refreshing, setRefreshing] = useState(false);
+  const { data: devices = [] } = useDevices();
 
   /** Реальные агрегаты по списку устройств (онлайн/офлайн, заряд, память, свежесть связи). */
   const metrics = useMemo(() => buildDashboardMetrics(devices), [devices]);
-
-  const handleRefresh = () => {
-    setRefreshing(true);
-    Promise.all([refetch(), refetchDevices()]).finally(() => setRefreshing(false));
-  };
 
   if (isLoading) {
     return <LoadingSpinner size="lg" />;
@@ -79,14 +82,6 @@ export default function Dashboard() {
               </span>
               <span>Онлайн: {metrics.online} / {totalDevices}</span>
             </div>
-            <button
-              onClick={handleRefresh}
-              disabled={refreshing}
-              className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm hover:shadow-md"
-            >
-              <RefreshCw className={`w-4 h-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
-              {refreshing ? 'Обновление...' : 'Обновить'}
-            </button>
           </div>
         </div>
       </div>
@@ -98,7 +93,7 @@ export default function Dashboard() {
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
         {/* Total Devices */}
-        <div className="bg-surface rounded-xl shadow-sm hover:shadow-md transition-all p-6 border border-gray-100">
+        <div className="bg-surface rounded-xl shadow-sm hover:shadow-md transition-all p-6 border border-border">
           <div className="flex justify-between items-start">
             <div>
               <p className="text-sm font-medium text-gray-500 mb-1">Всего устройств</p>
@@ -118,7 +113,7 @@ export default function Dashboard() {
         </div>
 
         {/* Active Devices */}
-        <div className="bg-surface rounded-xl shadow-sm hover:shadow-md transition-all p-6 border border-gray-100">
+        <div className="bg-surface rounded-xl shadow-sm hover:shadow-md transition-all p-6 border border-border">
           <div className="flex justify-between items-start">
             <div>
               <p className="text-sm font-medium text-gray-500 mb-1">Активные</p>
@@ -142,7 +137,7 @@ export default function Dashboard() {
         </div>
 
         {/* Pending Devices */}
-        <div className="bg-surface rounded-xl shadow-sm hover:shadow-md transition-all p-6 border border-gray-100">
+        <div className="bg-surface rounded-xl shadow-sm hover:shadow-md transition-all p-6 border border-border">
           <div className="flex justify-between items-start">
             <div>
               <p className="text-sm font-medium text-gray-500 mb-1">В ожидании</p>
@@ -161,7 +156,7 @@ export default function Dashboard() {
         </div>
 
         {/* Problem Devices */}
-        <div className="bg-surface rounded-xl shadow-sm hover:shadow-md transition-all p-6 border border-gray-100">
+        <div className="bg-surface rounded-xl shadow-sm hover:shadow-md transition-all p-6 border border-border">
           <div className="flex justify-between items-start">
             <div>
               <p className="text-sm font-medium text-gray-500 mb-1">Проблемные</p>
@@ -181,6 +176,18 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+
+      {/* ИНФРАСТРУКТУРА (состояние серверов): CPU/RAM/диск хоста backend, JVM, зависимости.
+          Сворачиваемая секция (гайд `content-first-noise-reduction`) с сохранением выбора. */}
+      <Collapsible
+        title="Инфраструктура"
+        icon={Server}
+        persistKey="dashboard-infra"
+        className="mb-6"
+        defaultOpen
+      >
+        <ServersPanel />
+      </Collapsible>
 
       {/* System Health Cards — реальные агрегаты по данным устройств */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
@@ -267,7 +274,7 @@ export default function Dashboard() {
 
       {/* Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-        <div className="bg-surface rounded-xl shadow-sm border border-gray-100 p-6">
+        <div className="bg-surface rounded-xl shadow-sm border border-border p-6">
           <div className="flex justify-between items-center mb-4">
             <div>
               <h3 className="text-lg font-semibold text-gray-800">Свежесть связи устройств</h3>
@@ -275,11 +282,13 @@ export default function Dashboard() {
             </div>
           </div>
           <div className="flex items-center justify-center">
-            <ActivityChart data={metrics.activityBuckets} />
+            <Suspense fallback={<div className="h-[250px] w-[500px] max-w-full rounded-lg bg-gray-50 animate-pulse" />}>
+              <ActivityChart data={metrics.activityBuckets} />
+            </Suspense>
           </div>
         </div>
 
-        <div className="bg-surface rounded-xl shadow-sm border border-gray-100 p-6">
+        <div className="bg-surface rounded-xl shadow-sm border border-border p-6">
           <div className="flex justify-between items-center mb-4">
             <h3 className="text-lg font-semibold text-gray-800">Распределение по статусам</h3>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -292,13 +301,15 @@ export default function Dashboard() {
             </div>
           </div>
           <div className="flex items-center justify-center">
-            <StatusChart data={pieData} />
+            <Suspense fallback={<div className="h-[250px] w-[500px] max-w-full rounded-lg bg-gray-50 animate-pulse" />}>
+              <StatusChart data={pieData} />
+            </Suspense>
           </div>
         </div>
       </div>
 
       {/* Recent Devices — реальные устройства по свежести связи */}
-      <div className="bg-surface rounded-xl shadow-sm border border-gray-100 p-6">
+      <div className="bg-surface rounded-xl shadow-sm border border-border p-6">
         <div className="flex justify-between items-center mb-4">
           <div>
             <h3 className="text-lg font-semibold text-gray-800">Недавно на связи</h3>

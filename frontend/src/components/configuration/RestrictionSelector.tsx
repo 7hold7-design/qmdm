@@ -142,7 +142,7 @@ export function RestrictionSelector({ value, onChange }: RestrictionSelectorProp
         const items = RESTRICTIONS.filter((r) => r.group === group);
         if (items.length === 0) return null;
         return (
-          <fieldset key={group} className="border border-gray-200 rounded-lg p-4">
+          <fieldset key={group} className="border border-border rounded-lg p-4">
             <legend className="px-1 text-sm font-semibold text-gray-700">{GROUP_LABELS[group]}</legend>
             <div className="space-y-1">
               {items.map((r) => {
@@ -191,7 +191,7 @@ export function RestrictionSelector({ value, onChange }: RestrictionSelectorProp
           value={extraText}
           onChange={(e) => handleExtraChange(e.target.value)}
           placeholder="Например: no_fun"
-          className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
+          className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
         />
         <p className="text-xs text-gray-500 mt-1">
           Ключи ограничений (<code>UserManager.DISALLOW_*</code>), которых нет в каталоге, через

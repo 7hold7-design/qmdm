@@ -21,7 +21,7 @@ export default function UsersTable({
 }: UsersTableProps) {
   if (users.length === 0) {
     return (
-      <div className="text-center py-12 bg-surface rounded-xl border border-gray-100">
+      <div className="text-center py-12 bg-surface rounded-xl border border-border">
         <Users className="w-12 h-12 mx-auto mb-3 text-gray-300" />
         <p className="text-gray-500">Пользователи не найдены</p>
       </div>
@@ -29,9 +29,9 @@ export default function UsersTable({
   }
 
   return (
-    <div className="bg-surface rounded-xl border border-gray-100 overflow-hidden">
+    <div className="bg-surface rounded-xl border border-border overflow-hidden">
       <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-gray-100">
+        <table className="min-w-full divide-y divide-border">
           <thead className="bg-gray-50">
             <tr>
               <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Пользователь</th>
@@ -40,7 +40,7 @@ export default function UsersTable({
               <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase">Действия</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-50">
+          <tbody className="divide-y divide-border">
             {users.map((u) => (
               <tr key={u.id} className="hover:bg-gray-50/50">
                 <td className="px-4 py-3">

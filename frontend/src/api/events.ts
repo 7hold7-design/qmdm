@@ -30,6 +30,11 @@ export type ServerEventType =
    */
   | 'artifact.created'
   /**
+   * Устройство прислало снимок каталога (`LIST_FILES`) — панель обновляет раздел
+   * «Содержимое каталога» без ручного F5. Аудитория — ADMIN/OPERATOR.
+   */
+  | 'file.listing'
+  /**
    * Смена состояния сессии удалённого управления (`meta.status` =
    * `requested|active|closed|failed`). Аудитория — ADMIN/OPERATOR: это факт сессии,
    * а не кадры (сами кадры в поток событий не попадают).
@@ -151,9 +156,46 @@ export const useServerEvents = (options?: { enabled?: boolean }): LiveStatus => 
         case 'push.created':
           queryClient.invalidateQueries({ queryKey: ['push-history'] });
           break;
-        case 'audit.created':
+        case 'audit.created': {
           queryClient.invalidateQueries({ queryKey: ['audit-log'] });
+          queryClient.invalidateQueries({ queryKey: ['audit'] });
+          // Сигнал приходит и на «ручные» изменения, у которых нет отдельного доменного
+          // события: каталог приложений, сертификаты, настройки панели, конфигурации,
+          // группы, пользователи, геозоны, лицензия. Обновляем их без перезагрузки
+          // страницы. Внимание: `audit.created` доставляется только роли ADMIN
+          // (`DomainEvent.visibleTo`); остальным — глобальный `refetchOnWindowFocus`.
+          switch (String(event.meta?.entityType ?? '')) {
+            case 'APPLICATION':
+            case 'APPLICATION_VERSION':
+              queryClient.invalidateQueries({ queryKey: ['applications'] });
+              break;
+            case 'CERTIFICATE':
+              queryClient.invalidateQueries({ queryKey: ['certificates'] });
+              break;
+            case 'SETTING':
+              queryClient.invalidateQueries({ queryKey: ['app-settings'] });
+              queryClient.invalidateQueries({ queryKey: ['mqtt-status'] });
+              break;
+            case 'CONFIGURATION':
+              queryClient.invalidateQueries({ queryKey: ['configurations'] });
+              break;
+            case 'GROUP':
+              queryClient.invalidateQueries({ queryKey: ['groups'] });
+              break;
+            case 'USER':
+              queryClient.invalidateQueries({ queryKey: ['panel-users'] });
+              break;
+            case 'GEOFENCE':
+              queryClient.invalidateQueries({ queryKey: ['geofences'] });
+              break;
+            case 'LICENSE':
+              queryClient.invalidateQueries({ queryKey: ['license'] });
+              break;
+            default:
+              break;
+          }
           break;
+        }
         case 'alert.created':
           // Событие видно всем ролям (оповещение — общий инцидент парка),
           // инвалидируем и журнал, и бейдж неподтверждённых.
@@ -166,6 +208,11 @@ export const useServerEvents = (options?: { enabled?: boolean }): LiveStatus => 
           queryClient.invalidateQueries({ queryKey: ['artifacts'] });
           queryClient.invalidateQueries({ queryKey: ['file-listings'] });
           queryClient.invalidateQueries({ queryKey: ['audit'] });
+          break;
+        case 'file.listing':
+          // Устройство прислало снимок каталога (LIST_FILES). Без этого раздела
+          // «Содержимое каталога» обновлялся только по F5.
+          queryClient.invalidateQueries({ queryKey: ['file-listings'] });
           break;
         case 'remote.session':
           // Сессия перешла в другое состояние (`requested` → `active` → `closed`/`failed`).

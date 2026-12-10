@@ -78,7 +78,7 @@ export default function TrackMatchingSettingsForm({
           checked={enabled}
           disabled={!canEdit}
           onChange={(e) => setEnabled(e.target.checked)}
-          className="mt-0.5 rounded border-gray-300 text-indigo-600 dark:text-indigo-300 focus:ring-indigo-500"
+          className="mt-0.5 rounded border-border-strong text-indigo-600 dark:text-indigo-300 focus:ring-indigo-500"
         />
         <span>
           <span className="text-sm font-medium text-gray-800">Разрешить привязку к дорогам</span>

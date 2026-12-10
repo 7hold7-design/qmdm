@@ -47,6 +47,14 @@ export interface RemoteStreamControls {
   state: RemoteStreamState;
   /** Отправляет строку протокола устройству. Возвращает `false`, если соединения нет. */
   sendInput: (message: string) => boolean;
+  /**
+   * Текущий кадр как `Blob` (сырой JPEG) — для сохранения снимка экрана.
+   * `null`, если кадр ещё не получен или соединение закрыто.
+   *
+   * Возвращаем сам `Blob`, а не `blob:`-адрес: адрес отзывается при следующем кадре
+   * (~3 раза в секунду), и скачивание «по адресу» могло бы оборваться.
+   */
+  captureFrame: () => Blob | null;
 }
 
 export function useRemoteStream({
@@ -65,6 +73,8 @@ export function useRemoteStream({
   const socketRef = useRef<WebSocket | null>(null);
   /** Предыдущий `blob:`-адрес: его нужно отзывать, иначе утечка памяти на каждый кадр. */
   const previousUrlRef = useRef<string | null>(null);
+  /** Последний полученный кадр (Blob) — источник для «Снимок экрана». */
+  const latestBlobRef = useRef<Blob | null>(null);
   /** Колбэк в ref: он обычно inline, и без этого эффект пересоздавался бы на каждый рендер. */
   const onClosedRef = useRef(onClosed);
   useEffect(() => {
@@ -131,6 +141,9 @@ export function useRemoteStream({
 
       socket.onmessage = (event: MessageEvent<Blob | string>) => {
         if (disposed || typeof event.data === 'string') return;
+        // Запоминаем сам кадр: `blob:`-адрес ниже будет отозван на следующем кадре,
+        // а сохранённый снимок должен пережить этот момент.
+        latestBlobRef.current = event.data;
         const frameUrl = URL.createObjectURL(event.data);
         replaceFrameUrl(frameUrl);
         setState((prev) => ({
@@ -172,6 +185,7 @@ export function useRemoteStream({
           // Соединение могло уже закрыться — это не помеха.
         }
       }
+      latestBlobRef.current = null;
       replaceFrameUrl(null);
       setState((prev) => ({ ...prev, status: 'idle', frameUrl: null }));
     };
@@ -194,5 +208,7 @@ export function useRemoteStream({
     [canInject],
   );
 
-  return { state, sendInput };
+  const captureFrame = useCallback((): Blob | null => latestBlobRef.current, []);
+
+  return { state, sendInput, captureFrame };
 }

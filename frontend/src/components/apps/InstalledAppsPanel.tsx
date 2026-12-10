@@ -182,7 +182,7 @@ export default function InstalledAppsPanel({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Поиск по имени или пакету"
-              className="flex-1 min-w-[12rem] rounded-lg border border-gray-300 px-3 py-2 text-sm"
+              className="flex-1 min-w-[12rem] rounded-lg border border-border-strong px-3 py-2 text-sm"
             />
             <span className="text-xs text-gray-500">
               {filtered.length} из {entries.length}
@@ -202,7 +202,7 @@ export default function InstalledAppsPanel({
               role="region"
               aria-label="Установленные приложения устройства"
               tabIndex={0}
-              className="overflow-x-auto border border-gray-100 rounded-lg"
+              className="overflow-x-auto border border-border rounded-lg"
             >
               <table className="min-w-full text-sm">
                 <thead className="bg-gray-50">
@@ -217,7 +217,7 @@ export default function InstalledAppsPanel({
                 </thead>
                 <tbody>
                   {filtered.map((app) => (
-                    <tr key={app.pkg} className="border-t border-gray-100">
+                    <tr key={app.pkg} className="border-t border-border">
                       <td className="px-3 py-2">
                         <input
                           type="checkbox"
@@ -258,7 +258,7 @@ export default function InstalledAppsPanel({
                 <select
                   value={targetConfigId}
                   onChange={(e) => setPickedConfigId(e.target.value)}
-                  className="rounded-lg border border-gray-300 px-3 py-2 text-sm bg-surface"
+                  className="rounded-lg border border-border-strong px-3 py-2 text-sm bg-surface"
                 >
                   <option value="">— выберите —</option>
                   {(configurations ?? []).map((c) => (

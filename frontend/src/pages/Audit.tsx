@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RefreshCw, ShieldAlert, Search, Filter, X } from 'lucide-react';
+import { ShieldAlert, Search, Filter, X } from 'lucide-react';
 import { format } from 'date-fns';
 import { useAuditLog } from '../api/audit';
 import { useConfigurations } from '../api/configurations';
@@ -15,6 +15,7 @@ import {
   isDangerousAction,
 } from '../utils/audit';
 import { useTick } from '../hooks/useTick';
+import Collapsible from '../components/ui/Collapsible';
 
 const ACTION_LABELS: Record<string, string> = {
   CREATE: 'Создание',
@@ -73,7 +74,7 @@ export default function Audit() {
   const [page, setPage] = useState(0);
   const [applied, setApplied] = useState({ username: '', action: '', entityType: '' });
 
-  const { data, isLoading, isFetching, refetch } = useAuditLog({
+  const { data, isLoading } = useAuditLog({
     username: applied.username || undefined,
     action: applied.action || undefined,
     entityType: applied.entityType || undefined,
@@ -118,17 +119,10 @@ export default function Audit() {
             Действия администраторов: кто, что и когда изменил (доступно только ADMIN).
           </p>
         </div>
-        <button
-          onClick={() => refetch()}
-          className="p-2.5 hover:bg-gray-100 rounded-lg transition-colors text-gray-500 hover:text-indigo-600 dark:text-indigo-300 border border-gray-200"
-          title="Обновить"
-        >
-          <RefreshCw className={`h-5 w-5 ${isFetching ? 'animate-spin' : ''}`} />
-        </button>
       </div>
 
-      {/* Фильтры */}
-      <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100 mb-6">
+      {/* Фильтры (сворачивается) */}
+      <Collapsible title="Фильтры" icon={Filter} persistKey="audit-filters" className="mb-6" defaultOpen>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Пользователь</label>
@@ -136,7 +130,7 @@ export default function Audit() {
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
+              className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
               placeholder="username"
             />
           </div>
@@ -145,7 +139,7 @@ export default function Audit() {
             <select
               value={action}
               onChange={(e) => setAction(e.target.value)}
-              className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
+              className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
             >
               <option value="">Все</option>
               {Object.entries(ACTION_LABELS).map(([k, v]) => (
@@ -158,7 +152,7 @@ export default function Audit() {
             <select
               value={entityType}
               onChange={(e) => setEntityType(e.target.value)}
-              className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
+              className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
             >
               <option value="">Все</option>
               {ENTITY_TYPES.map((t) => (
@@ -175,16 +169,16 @@ export default function Audit() {
             </button>
             <button
               onClick={clearFilters}
-              className="p-2.5 border border-gray-200 rounded-lg text-gray-500 hover:bg-gray-50"
+              className="p-2.5 border border-border rounded-lg text-gray-500 hover:bg-gray-50"
               title="Сбросить"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
         </div>
-      </div>
+      </Collapsible>
 
-      <div className="bg-surface rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+      <div className="bg-surface rounded-xl shadow-sm border border-border overflow-hidden">
         {isLoading ? (
           <div className="p-12 text-center text-gray-500">Загрузка...</div>
         ) : items.length === 0 ? (
@@ -194,7 +188,7 @@ export default function Audit() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-100">
+            <table className="min-w-full divide-y divide-border">
               <thead className="bg-gray-50">
                 <tr>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Время</th>
@@ -205,7 +199,7 @@ export default function Audit() {
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Детали</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-50">
+              <tbody className="divide-y divide-border">
                 {items.map((row) => {
                   const d = parseServerDate(row.createdAt);
                   const cls = ACTION_CLS[row.action] ?? 'bg-gray-50 text-gray-700 ring-gray-600/20';
@@ -263,7 +257,7 @@ export default function Audit() {
         )}
 
         {items.length > 0 && (
-          <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100">
+          <div className="flex items-center justify-between px-4 py-3 border-t border-border">
             <p className="text-sm text-gray-500">
               Всего записей: {totalItems}. Страница {page + 1} из {Math.max(1, totalPages)}
             </p>
@@ -272,7 +266,7 @@ export default function Audit() {
                 type="button"
                 onClick={() => setPage((p) => Math.max(0, p - 1))}
                 disabled={page === 0}
-                className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg disabled:opacity-40 hover:bg-gray-50"
+                className="px-3 py-1.5 text-sm border border-border rounded-lg disabled:opacity-40 hover:bg-gray-50"
               >
                 Назад
               </button>
@@ -280,7 +274,7 @@ export default function Audit() {
                 type="button"
                 onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
                 disabled={page >= totalPages - 1}
-                className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg disabled:opacity-40 hover:bg-gray-50"
+                className="px-3 py-1.5 text-sm border border-border rounded-lg disabled:opacity-40 hover:bg-gray-50"
               >
                 Вперёд
               </button>

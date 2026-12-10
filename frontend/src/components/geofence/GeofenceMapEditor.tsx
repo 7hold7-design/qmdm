@@ -337,7 +337,7 @@ export default function GeofenceMapEditor({
   return (
     <div
       ref={containerRef}
-      className="h-80 w-full rounded-lg border border-gray-100"
+      className="h-80 w-full rounded-lg border border-border"
       role="application"
       aria-label="Карта геозоны"
     />

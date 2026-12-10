@@ -51,7 +51,7 @@ export default function ArtifactRow({
   const isScreenshot = artifact.kind === 'SCREENSHOT';
 
   return (
-    <div className="border border-gray-100 rounded-lg p-3">
+    <div className="border border-border rounded-lg p-3">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start min-w-0">
           {isScreenshot ? (
@@ -97,7 +97,7 @@ export default function ArtifactRow({
             type="button"
             onClick={onDownload}
             disabled={downloading}
-            className="inline-flex items-center px-2.5 py-1 text-xs border border-gray-200 rounded-lg
+            className="inline-flex items-center px-2.5 py-1 text-xs border border-border rounded-lg
                        text-gray-700 hover:bg-gray-50 disabled:opacity-50"
           >
             {downloading ? (
@@ -125,7 +125,7 @@ export default function ArtifactRow({
                 <button
                   type="button"
                   onClick={onCancelDelete}
-                  className="px-2.5 py-1 border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50"
+                  className="px-2.5 py-1 border border-border rounded-lg text-gray-600 hover:bg-gray-50"
                 >
                   Отмена
                 </button>

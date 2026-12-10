@@ -1,12 +1,27 @@
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useConfigurations, useDeleteConfiguration } from '../api/configurations';
-import { Plus, Edit, Trash2, Settings, Package } from 'lucide-react';
+import { Plus, Edit, Trash2, Settings, Package, Search, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export default function Configurations() {
   const navigate = useNavigate();
   const { data: configurations, isLoading, error } = useConfigurations();
   const deleteMutation = useDeleteConfiguration();
+
+  /** Строка поиска по названию/описанию конфигурации. */
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
+  const filtered = useMemo(
+    () =>
+      (configurations ?? []).filter(
+        (c) =>
+          !query ||
+          c.name.toLowerCase().includes(query) ||
+          (c.description ?? '').toLowerCase().includes(query),
+      ),
+    [configurations, query],
+  );
 
   const handleDelete = async (id: string) => {
     if (window.confirm('Вы уверены, что хотите удалить эту конфигурацию?')) {
@@ -57,7 +72,33 @@ export default function Configurations() {
       </div>
 
       {/* Таблица */}
-      <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+      <div className="bg-surface p-6 rounded-xl shadow-sm border border-border overflow-hidden">
+        {/* Поиск по названию/описанию (гайд `forms`: управление поиском — в landmark role="search"). */}
+        <div role="search" className="mb-4 max-w-md">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" aria-hidden="true" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Поиск по названию или описанию…"
+              aria-label="Поиск конфигураций"
+              autoComplete="off"
+              spellCheck={false}
+              className="w-full pl-10 pr-9 py-2 border border-border-strong rounded-lg bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Очистить поиск"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-gray-100 text-gray-400"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
         
         {(!configurations || configurations.length === 0) ? (
           /* Красивое пустое состояние */
@@ -74,6 +115,22 @@ export default function Configurations() {
               Создать первую конфигурацию →
             </button>
           </div>
+        ) : filtered.length === 0 ? (
+          /* Ничего не найдено по введённому запросу */
+          <div className="py-16 text-center">
+            <div className="mx-auto w-12 h-12 bg-gray-100 rounded-xl flex items-center justify-center mb-4">
+              <Search className="w-6 h-6 text-gray-400" />
+            </div>
+            <h3 className="text-sm font-semibold text-gray-800 mb-1">Ничего не найдено</h3>
+            <p className="text-sm text-gray-500 mb-4">Попробуйте изменить запрос.</p>
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              className="text-indigo-600 dark:text-indigo-300 hover:text-indigo-800 dark:text-indigo-300 font-medium text-sm transition-colors"
+            >
+              Сбросить поиск →
+            </button>
+          </div>
         ) : (
           /* `.table-scroll` — горизонтальная прокрутка внутри контейнера: страница
              не переполняется на узком экране (WCAG 1.4.10, гайд `responsive-table`). */
@@ -83,7 +140,7 @@ export default function Configurations() {
             role="region"
             aria-label="Таблица конфигураций"
           >
-            <table className="min-w-full divide-y divide-gray-200">
+            <table className="min-w-full divide-y divide-border">
               <thead className="bg-gray-50">
                 <tr>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
@@ -100,8 +157,8 @@ export default function Configurations() {
                   </th>
                 </tr>
               </thead>
-              <tbody className="bg-surface divide-y divide-gray-200">
-                {configurations.map((config) => (
+              <tbody className="bg-surface divide-y divide-border">
+                {filtered.map((config) => (
                   <tr 
                     key={config.id} 
                     className="group hover:bg-gray-50/50 transition-colors duration-150"

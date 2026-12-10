@@ -133,7 +133,7 @@ export default function Devices() {
         <div className="flex items-center gap-2">
           <button
             onClick={() => setImportOpen(true)}
-            className="bg-surface border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg px-4 py-2.5 font-medium transition-colors flex items-center justify-center whitespace-nowrap"
+            className="bg-surface border border-border-strong hover:bg-gray-50 text-gray-700 rounded-lg px-4 py-2.5 font-medium transition-colors flex items-center justify-center whitespace-nowrap"
           >
             <Upload className="w-5 h-5 mr-2" />
             Импорт
@@ -158,7 +158,7 @@ export default function Devices() {
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Поиск по названию, ID, модели…"
-            className="w-full pl-10 pr-9 py-2 border border-gray-200 rounded-lg bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+            className="w-full pl-10 pr-9 py-2 border border-border rounded-lg bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
           />
           {searchInput && (
             <button
@@ -177,7 +177,7 @@ export default function Devices() {
           <select
             value={currentGroupId}
             onChange={(e) => setParam('groupId', e.target.value)}
-            className="px-3 py-2 border border-gray-200 rounded-lg bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+            className="px-3 py-2 border border-border rounded-lg bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
           >
             <option value="">Все группы</option>
             <option value="__none__">— Без группы —</option>
@@ -195,7 +195,7 @@ export default function Devices() {
                 type="checkbox"
                 checked={includeDescendants}
                 onChange={(e) => setIncludeDescendants(e.target.checked)}
-                className="rounded border-gray-300"
+                className="rounded border-border-strong"
               />
               включая подгруппы
             </label>
@@ -208,7 +208,7 @@ export default function Devices() {
           <select
             value={currentConfigurationId}
             onChange={(e) => setParam('configurationId', e.target.value)}
-            className="px-3 py-2 border border-gray-200 rounded-lg bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+            className="px-3 py-2 border border-border rounded-lg bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
           >
             <option value="">Все конфигурации</option>
             <option value="__none__">— Без конфигурации —</option>
@@ -224,7 +224,7 @@ export default function Devices() {
           <select
             value={currentCompliance}
             onChange={(e) => setComplianceParam(e.target.value)}
-            className="px-3 py-2 border border-gray-200 rounded-lg bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+            className="px-3 py-2 border border-border rounded-lg bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
           >
             <option value="">Любое соответствие</option>
             <option value="VIOLATION">Нарушения</option>
@@ -299,7 +299,7 @@ export default function Devices() {
       {/* Карточка-обёртка без собственного `overflow`: прокрутку таблицы делает
           DevicesTable внутри (`.table-scroll`) — иначе горизонтальный скролл ломал бы
           и саму карточку, и её тень. */}
-      <div className="bg-surface p-4 sm:p-6 rounded-xl shadow-sm border border-gray-100">
+      <div className="bg-surface p-4 sm:p-6 rounded-xl shadow-sm border border-border">
         <DevicesTable
           groupId={currentGroupId}
           configurationId={currentConfigurationId}

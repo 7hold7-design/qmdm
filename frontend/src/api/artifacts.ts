@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from './client';
+import { filenameFromDisposition } from '../utils/downloadFilename';
 import type { ArtifactSettings, DeviceArtifact, DeviceFileListing } from '../types';
 
 /**
@@ -63,8 +64,10 @@ export const useDeleteArtifact = () => {
  * Скачивание содержимого артефакта.
  *
  * Ответ отдаётся стримом с `Content-Disposition: attachment`, поэтому берём его как blob
- * и сохраняем файл в браузере (тот же приём, что в отчётах). Имя из заголовка сервера
- * уже очищено (без кавычек и переводов строк), но подстраховываемся запасным вариантом.
+ * и сохраняем файл в браузере (тот же приём, что в отчётах). Имя берём из заголовка
+ * сервера — оно читаемое (вид артефакта + устройство + время, см. `ArtifactFilenamePolicy`).
+ * Разбор заголовка — в `filenameFromDisposition`: там учтено, что Spring шлёт и
+ * `filename="=?UTF-8?Q?…?="`, и `filename*=UTF-8''…` (нужен второй).
  */
 export const useDownloadArtifact = () => {
   return useMutation({
@@ -73,10 +76,10 @@ export const useDownloadArtifact = () => {
         responseType: 'blob',
       });
 
-      const disposition = res.headers['content-disposition'] as string | undefined;
-      let filename = artifact.originalName?.trim() || `artifact-${artifact.id}`;
-      const match = disposition?.match(/filename\*?=(?:UTF-8'')?([^;]+)/i);
-      if (match) filename = decodeURIComponent(match[1].trim().replace(/^"|"$/g, ''));
+      const filename =
+        filenameFromDisposition(res.headers['content-disposition'] as string | undefined) ||
+        artifact.originalName?.trim() ||
+        `artifact-${artifact.id}`;
 
       const blob = new Blob([res.data], {
         type: artifact.mime || 'application/octet-stream',

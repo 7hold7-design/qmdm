@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 //import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -6,30 +7,38 @@ import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from './contexts/AuthContext';
 import { useAuth } from './contexts/auth';
 import { MainLayout } from './layouts/MainLayout';
-import Login from './pages/Login';
-import Dashboard from './pages/Dashboard';
-import Analytics from './pages/Analytics';
-import Devices from './pages/Devices';
-import DeviceDetail from './pages/DeviceDetail';
+import { PageLoader } from './components/ui/PageLoader';
+// Страницы загружаются лениво (`React.lazy`): в начальный бандл попадает только
+// оболочка (провайдеры + экран входа), остальное подгружается по маршруту.
+// Это уменьшает размер стартовых чанков и ускоряет первую отрисовку.
 // index.css подключён в main.tsx — здесь повторять импорт не нужно (см. §P5 плана).
-import Configurations from './pages/Configurations';
-import ConfigurationForm from './pages/ConfigurationForm';
-import Applications from './pages/Applications';
-import DeviceLogs from './pages/DeviceLogs';
-import PushMessages from './pages/PushMessages';
-import Groups from './pages/admin/Groups';
-import UsersPage from './pages/admin/Users';
-import CertificatesPage from './pages/admin/Certificates';
-import Audit from './pages/Audit';
-import Reports from './pages/Reports';
-import SettingsPage from './pages/Settings';
-import Geofences from './pages/Geofences';
-import Alerts from './pages/Alerts';
+const Login = lazy(() => import('./pages/Login'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Analytics = lazy(() => import('./pages/Analytics'));
+const Devices = lazy(() => import('./pages/Devices'));
+const DeviceDetail = lazy(() => import('./pages/DeviceDetail'));
+const Configurations = lazy(() => import('./pages/Configurations'));
+const ConfigurationForm = lazy(() => import('./pages/ConfigurationForm'));
+const Applications = lazy(() => import('./pages/Applications'));
+const DeviceLogs = lazy(() => import('./pages/DeviceLogs'));
+const PushMessages = lazy(() => import('./pages/PushMessages'));
+const Groups = lazy(() => import('./pages/admin/Groups'));
+const UsersPage = lazy(() => import('./pages/admin/Users'));
+const CertificatesPage = lazy(() => import('./pages/admin/Certificates'));
+const Audit = lazy(() => import('./pages/Audit'));
+const Reports = lazy(() => import('./pages/Reports'));
+const SettingsPage = lazy(() => import('./pages/Settings'));
+const Geofences = lazy(() => import('./pages/Geofences'));
+const Alerts = lazy(() => import('./pages/Alerts'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 1000 * 60 * 5,
+      // Живое обновление делает SSE (`useServerEvents`), но возврат на вкладку должен
+      // актуализировать устаревшие данные — в том числе на страницах, у которых нет
+      // собственного доменного события (каталог приложений, сертификаты, настройки).
+      refetchOnWindowFocus: true,
       retry: 1,
     },
   },
@@ -58,6 +67,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
 function AppRoutes() {
   return (
+    <Suspense fallback={<PageLoader />}>
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/" element={
@@ -169,7 +179,7 @@ function AppRoutes() {
 
 
 </Routes>
-
+    </Suspense>
   );
 }
 

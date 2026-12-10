@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import {
   useApplications,
   useCreateApplication,
@@ -9,13 +9,15 @@ import {
   useDeleteApplicationVersion,
 } from '../api/applications';
 import { useConfigurations } from '../api/configurations';
-import { Plus, Edit, Trash2, Link, Eye, Layers } from 'lucide-react';
+import { Plus, Edit, Trash2, Link, Eye, Layers, Search } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { uploadApkInfo } from '../api/files';
 import { apiClient } from '../api/client';
 import type { ApplicationVersion, ApplicationArchType } from '../types';
 import type { Application } from '../api/applications';
 import { getApiErrorMessage } from '../utils/apiError';
+import { useModalDialog } from '../hooks/useModalDialog';
+import Collapsible from '../components/ui/Collapsible';
 
 interface ActionsMapEntry {
   action: string;
@@ -52,7 +54,7 @@ const InputField = ({ label, type = 'text', value, onChange, placeholder, requir
       required={required}
       disabled={disabled}
       title={title}
-      className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 transition-all disabled:bg-gray-100"
+      className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 transition-all disabled:bg-gray-100"
     />
   </div>
 );
@@ -95,6 +97,13 @@ export default function Applications() {
   });
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isAttachModalOpen, setIsAttachModalOpen] = useState(false);
+
+  // Обе модалки страницы — нативные `<dialog>` (техдолг №28). «Светлый откат» сохранён
+  // (клик по фону закрывает окно), как было у прежних оверлеев.
+  const appFormTitleId = useId();
+  const appFormDialogRef = useModalDialog(() => setIsModalOpen(false), isModalOpen, true);
+  const attachTitleId = useId();
+  const attachDialogRef = useModalDialog(() => setIsAttachModalOpen(false), isAttachModalOpen, true);
   const [editingApp, setEditingApp] = useState<Application | null>(null);
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
   const [versionAppId, setVersionAppId] = useState<string | null>(null);
@@ -270,23 +279,28 @@ export default function Applications() {
         </button>
       </div>
 
-      <div className="bg-surface rounded-xl shadow-sm border border-gray-100 p-6">
-        <div className="mb-4 flex flex-wrap gap-4 items-center justify-between">
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={showSystem} onChange={(e) => setShowSystem(e.target.checked)} className="rounded border-gray-300 text-indigo-600 dark:text-indigo-300" />
-            <span className="text-sm">Показать системные</span>
-          </label>
-          <input
-            type="text"
-            placeholder="Поиск..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 px-4 py-2 text-sm w-64"
-          />
-        </div>
+      <div className="bg-surface rounded-xl shadow-sm border border-border p-6">
+        <Collapsible embedded title="Поиск и фильтры" icon={Search} persistKey="apps-toolbar" className="mb-4" defaultOpen>
+          <div className="flex flex-wrap gap-4 items-center justify-between">
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={showSystem} onChange={(e) => setShowSystem(e.target.checked)} className="rounded border-border-strong text-indigo-600 dark:text-indigo-300" />
+              <span className="text-sm">Показать системные</span>
+            </label>
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Поиск..."
+              aria-label="Поиск приложений"
+              autoComplete="off"
+              spellCheck={false}
+              className="rounded-lg border border-border-strong bg-surface shadow-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 px-4 py-2 text-sm w-64"
+            />
+          </div>
+        </Collapsible>
 
         <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200">
+          <table className="min-w-full divide-y divide-border">
             <thead className="bg-gray-50">
               <tr>
                 <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">ID пакета</th>
@@ -297,7 +311,7 @@ export default function Applications() {
                 <th className="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider">Действия</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-200">
+            <tbody className="divide-y divide-border">
               {filteredApps?.map(app => (
                 <tr key={app.id} className="hover:bg-gray-50 transition-colors">
                   <td className="px-6 py-4 text-sm text-gray-900">{app.packageName}</td>
@@ -349,9 +363,14 @@ export default function Applications() {
 
       {/* ============ Модальное окно добавления/редактирования ============ */}
       {isModalOpen && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setIsModalOpen(false)}>
-          <div className="bg-surface rounded-xl p-6 w-full max-w-2xl max-h-[90vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
-            <h2 className="text-xl font-bold mb-4">{editingApp ? 'Редактирование приложения' : 'Новое приложение'}</h2>
+        <dialog
+          ref={appFormDialogRef}
+          className="modal-dialog max-w-2xl w-full"
+          aria-labelledby={appFormTitleId}
+          closedby="any"
+        >
+          <div className="bg-surface rounded-xl p-6 max-h-[90vh] overflow-auto">
+            <h2 id={appFormTitleId} className="text-xl font-bold mb-4">{editingApp ? 'Редактирование приложения' : 'Новое приложение'}</h2>
             <form onSubmit={handleSubmit} className="space-y-4">
               <InputField label="ID пакета *" value={formData.packageName} onChange={(v: string) => setFormData({...formData, packageName: v})} required placeholder="Например, com.android.camera" title="ID пакета определяется автоматически при загрузке файла. Указывайте ID пакета вручную только для системных приложений." />
               <InputField label="Название *" value={formData.name} onChange={(v: string) => setFormData({...formData, name: v})} required placeholder="Например, Камера (Android)" title="Под этим названием вы будете видеть приложение в списке." />
@@ -359,7 +378,7 @@ export default function Applications() {
               <InputField label="Код версии" type="number" value={formData.versionCode} onChange={(v: string) => setFormData({...formData, versionCode: parseInt(v) || 0})} />
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Нативный код (для самой первой версии)</label>
-                <select value={formData.archType} onChange={(e) => setFormData({...formData, archType: e.target.value as 'universal' | 'arm64' | 'armeabi'})} className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 px-4 py-2.5">
+                <select value={formData.archType} onChange={(e) => setFormData({...formData, archType: e.target.value as 'universal' | 'arm64' | 'armeabi'})} className="block w-full rounded-lg border border-border-strong bg-surface shadow-sm focus:border-indigo-500 px-4 py-2.5">
                   <option value="universal">Универсальный APK</option>
                   <option value="arm64">ARM64 (arm64-v8a)</option>
                   <option value="armeabi">ARM (armeabi-v7a)</option>
@@ -434,7 +453,7 @@ export default function Applications() {
               </div>
             </form>
           </div>
-        </div>
+        </dialog>
       )}
 
       {/* ============ Модальное окно версий ============ */}
@@ -448,9 +467,14 @@ export default function Applications() {
 
       {/* ============ Модальное окно привязки к конфигурациям ============ */}
       {isAttachModalOpen && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setIsAttachModalOpen(false)}>
-          <div className="bg-surface rounded-xl p-6 w-full max-w-2xl max-h-[90vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
-            <h2 className="text-xl font-bold mb-4">Привязать приложение к конфигурациям</h2>
+        <dialog
+          ref={attachDialogRef}
+          className="modal-dialog max-w-2xl w-full"
+          aria-labelledby={attachTitleId}
+          closedby="any"
+        >
+          <div className="bg-surface rounded-xl p-6 max-h-[90vh] overflow-auto">
+            <h2 id={attachTitleId} className="text-xl font-bold mb-4">Привязать приложение к конфигурациям</h2>
             <div className="space-y-4">
               {configurations?.map(cfg => {
                 const current = attachActions[cfg.id];
@@ -490,7 +514,7 @@ export default function Applications() {
                                 versionId: e.target.value ? Number(e.target.value) : null,
                               },
                             }))}
-                            className="rounded-md border-gray-300 border px-2 py-1 text-xs bg-surface"
+                            className="rounded-md border-border-strong border px-2 py-1 text-xs bg-surface"
                           >
                             <option value="">Авто (последняя под arch)</option>
                             {versionsForAttach?.map(v => (
@@ -511,7 +535,7 @@ export default function Applications() {
               <button onClick={handleAttach} className="px-4 py-2 bg-indigo-600 text-white rounded-lg">Сохранить</button>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );
@@ -533,6 +557,11 @@ function VersionModal({
   const { data: versions, isLoading } = useApplicationVersions(appId);
   const createVersion = useCreateApplicationVersion();
   const deleteVersion = useDeleteApplicationVersion();
+
+  // Окно версий приложения — нативный `<dialog>` (техдолг №28). «Светлый откат»
+  // сохранён: клик по фону закрывал окно и у прежнего оверлея (`onClick={onClose}`).
+  const titleId = useId();
+  const dialogRef = useModalDialog<HTMLDialogElement>(onClose, true, true);
 
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -582,15 +611,14 @@ function VersionModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
-      onClick={onClose}
+    <dialog
+      ref={dialogRef}
+      className="modal-dialog max-w-3xl w-full"
+      aria-labelledby={titleId}
+      closedby="any"
     >
-      <div
-        className="bg-surface rounded-xl p-6 w-full max-w-3xl max-h-[90vh] overflow-auto"
-        onClick={e => e.stopPropagation()}
-      >
-        <h2 className="text-xl font-bold mb-4">Версии приложения «{appName}»</h2>
+      <div className="bg-surface rounded-xl p-6 max-h-[90vh] overflow-auto">
+        <h2 id={titleId} className="text-xl font-bold mb-4">Версии приложения «{appName}»</h2>
 
         {/* ==================== Загрузка новой версии ==================== */}
         <div className="border rounded-lg p-4 mb-6 bg-gray-50 space-y-4">
@@ -623,7 +651,7 @@ function VersionModal({
                 onChange={e =>
                   setDraft(p => ({ ...p, archType: e.target.value as ApplicationArchType }))
                 }
-                className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5 bg-surface"
+                className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5 bg-surface"
               >
                 <option value="universal">Universal</option>
                 <option value="arm64">ARM64 (arm64-v8a)</option>
@@ -693,7 +721,7 @@ function VersionModal({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full table-fixed divide-y divide-gray-200">
+            <table className="w-full table-fixed divide-y divide-border">
               <thead className="bg-gray-50">
                 <tr>
                   <th className="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase w-[12%]">
@@ -717,7 +745,7 @@ function VersionModal({
                   <th className="px-3 py-3 text-right text-xs font-semibold text-gray-600 uppercase w-[8%]"></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-200">
+              <tbody className="divide-y divide-border">
                 {versions.map(v => (
                   <tr key={v.id} className="hover:bg-gray-50">
                     <td className="px-3 py-3 text-sm truncate" title={v.version || ''}>
@@ -773,6 +801,6 @@ function VersionModal({
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

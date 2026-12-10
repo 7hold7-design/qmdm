@@ -77,7 +77,7 @@ export default function RemoteControlPanel({
       : null;
 
   return (
-    <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100 h-full">
+    <div className="bg-surface p-6 rounded-xl shadow-sm border border-border h-full">
       <h3 className="text-base font-semibold text-gray-800 mb-1 flex items-center">
         <MonitorSmartphone className="h-4 w-4 mr-2 text-indigo-600 dark:text-indigo-300" />
         Удалённое управление

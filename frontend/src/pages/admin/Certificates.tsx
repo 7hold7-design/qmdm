@@ -111,19 +111,19 @@ const CertificatesTable = ({ certificates, isLoading, onDelete }: CertificatesTa
   }
   if (!certificates || certificates.length === 0) {
     return (
-      <div className="text-center py-12 text-gray-500 bg-surface rounded-xl border border-gray-100">
+      <div className="text-center py-12 text-gray-500 bg-surface rounded-xl border border-border">
         Сертификаты ещё не загружены.
       </div>
     );
   }
   return (
     <div
-      className="table-scroll bg-surface rounded-xl shadow-sm border border-gray-100"
+      className="table-scroll bg-surface rounded-xl shadow-sm border border-border"
       tabIndex={0}
       role="region"
       aria-label="Список сертификатов"
     >
-      <table className="min-w-full divide-y divide-gray-200">
+      <table className="min-w-full divide-y divide-border">
         <thead className="bg-gray-50">
           <tr>
             <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Имя</th>
@@ -133,7 +133,7 @@ const CertificatesTable = ({ certificates, isLoading, onDelete }: CertificatesTa
             <th className="px-4 py-3" />
           </tr>
         </thead>
-        <tbody className="divide-y divide-gray-200">
+        <tbody className="divide-y divide-border">
           {certificates.map((c) => (
             <tr key={c.id} className="hover:bg-gray-50">
               <td className="px-4 py-3 text-sm font-medium text-gray-900">
@@ -186,20 +186,20 @@ const UploadCertificateDialog = ({ name, pem, saving, onNameChange, onPemChange,
           value={name}
           onChange={(e) => onNameChange(e.target.value)}
           placeholder="например, Corporate Root CA"
-          className="w-full px-3 py-2 border border-gray-200 rounded-lg mb-4 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
+          className="w-full px-3 py-2 border border-border rounded-lg mb-4 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
         />
         <label className="block text-sm font-medium text-gray-700 mb-1">Сертификат (PEM)</label>
         <textarea
           value={pem}
           onChange={(e) => onPemChange(e.target.value)}
           rows={8}
-          className="w-full px-3 py-2 border border-gray-200 rounded-lg font-mono text-xs focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
+          className="w-full px-3 py-2 border border-border rounded-lg font-mono text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
         />
         <p className="text-xs text-gray-500 mt-1">
           Только публичный сертификат. Приватный ключ (PRIVATE KEY) будет отвергнут.
         </p>
         <div className="flex justify-end gap-2 mt-4">
-          <button type="button" onClick={onClose} className="px-4 py-2 text-sm rounded-lg border border-gray-200 hover:bg-gray-50">
+          <button type="button" onClick={onClose} className="px-4 py-2 text-sm rounded-lg border border-border hover:bg-gray-50">
             Отмена
           </button>
           <button type="submit" disabled={saving} className="px-4 py-2 text-sm rounded-lg gradient-primary text-white disabled:opacity-50">
@@ -231,7 +231,7 @@ const ConfirmDeleteCertificateDialog = ({ name, deleting, onClose, onConfirm }: 
           конфигураций. Действие фиксируется в журнале аудита.
         </p>
         <div className="flex justify-end gap-2">
-          <button autoFocus onClick={onClose} className="px-4 py-2 text-sm rounded-lg border border-gray-200 hover:bg-gray-50">
+          <button autoFocus onClick={onClose} className="px-4 py-2 text-sm rounded-lg border border-border hover:bg-gray-50">
             Отмена
           </button>
           <button onClick={onConfirm} disabled={deleting} className="px-4 py-2 text-sm rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-50">

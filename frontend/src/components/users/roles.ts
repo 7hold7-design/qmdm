@@ -38,8 +38,8 @@ export const MIN_PASSWORD_LENGTH = 8;
 
 /** Общие классы полей ввода для форм пользователя. */
 export const USER_FIELD_CLS =
-  'w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500';
+  'w-full px-3 py-2 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500';
 
 /** Класс чекбокса (единый вид для ролей и флага «активна»). */
 export const USER_CHECKBOX_CLS =
-  'rounded border-gray-300 text-primary-600 focus:ring-primary-500';
+  'rounded border-border-strong text-primary-600 focus:ring-indigo-500';

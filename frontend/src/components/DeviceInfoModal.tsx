@@ -1,6 +1,7 @@
 import { useId, useMemo } from 'react';
 import {
   X, Smartphone, Cpu, Battery, Wifi, MapPin, Activity, Signal, Clock, FileSpreadsheet, FileText,
+  Settings, AlertTriangle,
 } from 'lucide-react';
 import type {
   DeviceInfo,
@@ -15,6 +16,9 @@ import { buildInfoRows } from '../utils/buildInfoRows';
 import { exportToCsv, makeExportFilename } from '../utils/exportCsv';
 import { exportToPdf } from '../utils/exportPdf';
 import { useModalDialog } from '../hooks/useModalDialog';
+import { useConfiguration } from '../api/configurations';
+import { useApplyReportedSetting } from '../api/appSettings';
+import { compareReportedSettings } from '../utils/appSettingsDiff';
 
 interface DeviceInfoModalProps {
   isOpen: boolean;
@@ -22,12 +26,16 @@ interface DeviceInfoModalProps {
   deviceInfo?: DeviceInfo;
   detailedInfo?: DetailedInfo[] | string | null;
   deviceName?: string;
+  /** Конфигурация устройства — нужна для сравнения сообщённых значений (техдолг №45.2). */
+  configurationId?: string;
+  /** Право записи (`device:write`): без него кнопка «Записать в конфигурацию» не показывается. */
+  canWrite?: boolean;
 }
 
 const InfoRow = ({
   label, value,
 }: { label: string; value?: string | number | boolean | null }) => (
-  <div className="flex justify-between py-2 border-b border-gray-100">
+  <div className="flex justify-between py-2 border-b border-border">
     <span className="text-sm font-medium text-gray-500">{label}</span>
     <span className="text-sm text-gray-900 break-all text-right">{value ?? '—'}</span>
   </div>
@@ -79,7 +87,28 @@ function PermissionsRows({ permissions }: { permissions?: number[] }) {
   );
 }
 // ---------- Секции DeviceInfo (старый /public/sync/info) ----------
-function LegacyInfoSections({ info, deviceName }: { info: DeviceInfo; deviceName?: string }) {
+function LegacyInfoSections({
+  info,
+  deviceName,
+  configurationId,
+  canWrite,
+}: {
+  info: DeviceInfo;
+  deviceName?: string;
+  configurationId?: string;
+  canWrite?: boolean;
+}) {
+  // Сравнение сообщённых значений с конфигурацией устройства (техдолг №45.2, вариант C).
+  // Конфигурация приходит из кэша React Query — отдельный запрос уходит только тогда, когда
+  // у устройства есть конфигурация (внутри хука `enabled`), и только при открытом окне.
+  const { data: configuration } = useConfiguration(configurationId ?? '');
+  const applyReported = useApplyReportedSetting(info.deviceId ?? '', configurationId);
+  const reportedComparisons = useMemo(
+    () => compareReportedSettings(info.applicationSettings, configuration?.applicationSettings),
+    [info.applicationSettings, configuration],
+  );
+  const applyError = applyReported.error instanceof Error ? applyReported.error.message : null;
+
   return (
     <>
       <div>
@@ -152,7 +181,7 @@ function LegacyInfoSections({ info, deviceName }: { info: DeviceInfo; deviceName
               </thead>
               <tbody>
                 {info.applications.map((app, idx) => (
-                  <tr key={idx} className="border-t border-gray-200">
+                  <tr key={idx} className="border-t border-border">
                     <td className="py-1">{app.name || '—'}</td>
                     <td className="py-1">{app.pkg || '—'}</td>
                     <td className="py-1">{app.version || app.versionCode || '—'}</td>
@@ -160,6 +189,99 @@ function LegacyInfoSections({ info, deviceName }: { info: DeviceInfo; deviceName
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {reportedComparisons.length > 0 && (
+        <div>
+          <h3 className="text-md font-semibold text-gray-800 mb-3 flex items-center">
+            <Settings className="w-4 h-4 mr-2" /> Настройки приложений (с устройства)
+          </h3>
+          <div className="bg-gray-50 rounded-lg p-4">
+            <p className="text-xs text-gray-500 mb-2">
+              Значения, которые устройство сообщило в последнем отчёте (обратная запись).
+              «Записать в конфигурацию» переносит значение устройства в общую конфигурацию —
+              это затронет <strong>все</strong> устройства этой конфигурации.
+            </p>
+            {applyError && (
+              <p className="text-xs text-red-600 dark:text-red-400 mb-2" role="alert">
+                Не удалось применить значение: {applyError}
+              </p>
+            )}
+            {/* Прокручиваемый контейнер таблицы: гайд `responsive-table` требует
+                `role="region"` + доступное имя + `tabIndex`, а класс `.table-scroll`
+                (см. index.css) даёт горизонтальную прокрутку на узких экранах. */}
+            <div
+              className="table-scroll max-h-60 overflow-y-auto"
+              tabIndex={0}
+              role="region"
+              aria-label="Настройки приложений (с устройства)"
+            >
+              <table className="min-w-full text-sm">
+                <thead className="text-gray-500">
+                  <tr className="sticky top-0 bg-gray-50 text-left">
+                    <th className="text-left py-1">Приложение</th>
+                    <th className="text-left py-1">Настройка</th>
+                    <th className="text-left py-1">На устройстве</th>
+                    <th className="text-left py-1">В конфигурации</th>
+                    <th className="text-left py-1">Обновлено</th>
+                    {canWrite && <th className="text-left py-1">Действие</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {reportedComparisons.map((row) => (
+                    <tr
+                      key={`${row.packageId}.${row.name}`}
+                      className="border-t border-border align-top"
+                    >
+                      <td className="py-1 font-mono text-xs">{row.packageId || '—'}</td>
+                      <td className="py-1 font-mono text-xs">{row.name || '—'}</td>
+                      <td className="py-1 break-all">{row.reportedValue !== '' ? row.reportedValue : '—'}</td>
+                      <td className="py-1 break-all">
+                        {row.configValue === null || row.configValue === '' ? '—' : row.configValue}
+                        <span className="block text-xs">
+                          {row.state === 'match' && (
+                            <span className="text-emerald-600 dark:text-emerald-400">совпадает</span>
+                          )}
+                          {row.state === 'differs' && (
+                            <span className="text-amber-600 dark:text-amber-400">
+                              <AlertTriangle className="w-3 h-3 inline mr-1" />
+                              отличается от конфигурации
+                            </span>
+                          )}
+                          {row.state === 'device_only' && (
+                            <span className="text-gray-500">нет в конфигурации</span>
+                          )}
+                        </span>
+                      </td>
+                      <td className="py-1 whitespace-nowrap">
+                        {row.lastUpdate ? new Date(row.lastUpdate).toLocaleString() : '—'}
+                      </td>
+                      {canWrite && (
+                        <td className="py-1 whitespace-nowrap">
+                          {row.state === 'match' ? (
+                            <span className="text-xs text-gray-400">не требуется</span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={applyReported.isPending}
+                              onClick={() =>
+                                applyReported.mutate({ packageId: row.packageId, name: row.name })
+                              }
+                              aria-label={`Записать значение настройки ${row.packageId}.${row.name} в конфигурацию`}
+                              className="text-indigo-600 dark:text-indigo-300 hover:text-indigo-700 text-sm font-medium disabled:opacity-50"
+                            >
+                              Записать в конфигурацию
+                            </button>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -325,7 +447,7 @@ function DetailedInfoBlock({ info, index }: { info: DetailedInfo; index?: number
 
 // ---------- Корневой компонент ----------
 export default function DeviceInfoModal({
-  isOpen, onClose, deviceInfo, detailedInfo, deviceName,
+  isOpen, onClose, deviceInfo, detailedInfo, deviceName, configurationId, canWrite,
 }: DeviceInfoModalProps) {
   const titleId = useId();
   // Окно просмотра телеметрии — светлый откат сохранён, как было у прежнего
@@ -368,7 +490,7 @@ export default function DeviceInfoModal({
       closedby="any"
     >
       <div className="bg-surface max-h-[calc(100dvh-2rem)] flex flex-col">
-        <div className="sticky top-0 bg-surface border-b border-gray-200 px-4 py-4 flex flex-wrap justify-between items-center gap-2 z-10 sm:px-6">
+        <div className="sticky top-0 bg-surface border-b border-border px-4 py-4 flex flex-wrap justify-between items-center gap-2 z-10 sm:px-6">
           <h2 id={titleId} className="text-lg font-bold text-gray-900 min-w-0 sm:text-xl">
             Детальная информация устройства
             {deviceName ? ` — ${deviceName}` : ''}
@@ -377,7 +499,7 @@ export default function DeviceInfoModal({
             <button
               onClick={handleExportCsv}
               disabled={!canExport}
-              className="inline-flex items-center px-3 py-1.5 text-sm font-medium text-gray-700 bg-surface border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="inline-flex items-center px-3 py-1.5 text-sm font-medium text-gray-700 bg-surface border border-border rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
               title="Экспорт в CSV"
             >
               <FileSpreadsheet className="w-4 h-4 mr-1.5 text-green-600 dark:text-green-300" />
@@ -387,7 +509,7 @@ export default function DeviceInfoModal({
             <button
               onClick={handleExportPdf}
               disabled={!canExport}
-              className="inline-flex items-center px-3 py-1.5 text-sm font-medium text-gray-700 bg-surface border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="inline-flex items-center px-3 py-1.5 text-sm font-medium text-gray-700 bg-surface border border-border rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
               title="Экспорт в PDF"
             >
               <FileText className="w-4 h-4 mr-1.5 text-red-600 dark:text-red-300" />
@@ -411,14 +533,19 @@ export default function DeviceInfoModal({
 
           {hasLegacy && (
             <div className="space-y-6">
-              <LegacyInfoSections info={deviceInfo!} deviceName={deviceName} />
+              <LegacyInfoSections
+                info={deviceInfo!}
+                deviceName={deviceName}
+                configurationId={configurationId}
+                canWrite={canWrite}
+              />
             </div>
           )}
 
           {hasDetailed && (
             <div className="space-y-8">
               <h2 className="text-lg font-bold text-gray-800 border-t pt-4">
-                Данные плагина deviceinfo
+                Дополнительная информация
               </h2>
               {items.map((info, idx) => (
                 <DetailedInfoBlock

@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
 import { apiClient } from './client';
+import { filenameFromDisposition } from '../utils/downloadFilename';
 import type { ReportKind } from '../types';
 
 export interface ReportParams {
@@ -27,10 +28,9 @@ export const useDownloadReport = () => {
         responseType: 'blob',
       });
 
-      const disposition = res.headers['content-disposition'] as string | undefined;
-      let filename = `${kind}.csv`;
-      const match = disposition?.match(/filename=([^;]+)/i);
-      if (match) filename = match[1].trim().replace(/^"|"$/g, '');
+      const filename =
+        filenameFromDisposition(res.headers['content-disposition'] as string | undefined) ||
+        `${kind}.csv`;
 
       const blob = new Blob([res.data], { type: 'text/csv;charset=utf-8' });
       const url = URL.createObjectURL(blob);

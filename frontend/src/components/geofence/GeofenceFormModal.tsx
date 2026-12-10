@@ -106,7 +106,7 @@ export default function GeofenceFormModal({
       aria-labelledby={titleId}
     >
       <div className="bg-surface rounded-2xl shadow-2xl max-h-[calc(100dvh-2rem)] flex flex-col">
-        <div className="flex items-center justify-between p-5 border-b border-gray-100 flex-shrink-0">
+        <div className="flex items-center justify-between p-5 border-b border-border flex-shrink-0">
           <h2 id={titleId} className="text-lg font-semibold text-gray-900">
             {editing ? 'Изменить геозону' : 'Новая геозона'}
           </h2>
@@ -150,7 +150,7 @@ export default function GeofenceFormModal({
             </div>
           </div>
 
-          <Suspense fallback={<div className="h-80 w-full rounded-lg bg-gray-50 border border-gray-100 animate-pulse" />}>
+          <Suspense fallback={<div className="h-80 w-full rounded-lg bg-gray-50 border border-border animate-pulse" />}>
             <GeofenceMapEditor
               kind={kind}
               centerLat={value.centerLat ?? null}
@@ -328,7 +328,7 @@ interface PolygonFieldsProps {
 /** Вершины полигона: добавляются кликом по карте, здесь видны и удаляются. */
 function PolygonFields({ points, onRemove }: PolygonFieldsProps) {
   return (
-    <div className="border border-gray-100 rounded-lg overflow-hidden">
+    <div className="border border-border rounded-lg overflow-hidden">
       <div className="flex items-center justify-between px-3 py-2 bg-gray-50">
         <p className="text-xs font-medium text-gray-600">
           Вершины: {points.length} (минимум 3, максимум 100)
@@ -343,7 +343,7 @@ function PolygonFields({ points, onRemove }: PolygonFieldsProps) {
           Вершин пока нет — щёлкните по карте, чтобы задать контур зоны.
         </p>
       ) : (
-        <ul className="divide-y divide-gray-50 max-h-40 overflow-y-auto">
+        <ul className="divide-y divide-border max-h-40 overflow-y-auto">
           {points.map((p, i) => (
             <li key={`${p.lat},${p.lon},${i}`} className="flex items-center px-3 py-1.5">
               <span className="text-xs text-gray-500 w-8">{i + 1}</span>

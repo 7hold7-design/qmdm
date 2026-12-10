@@ -2,12 +2,14 @@ import { useMemo, useState } from 'react';
 //import { useSearchParams } from 'react-router-dom';
 import { useSearchParams } from 'react-router';
 import { format } from 'date-fns';
-import { Search, RefreshCw, Trash2, X, Filter } from 'lucide-react';
+import { Search, Trash2, X, Filter } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useDeviceLogs, usePurgeDeviceLogs, type DeviceLogEntry } from '../api/deviceLogs';
 import { useDevices } from '../api/devices';
 import { onEnterSubmit } from '../utils/keyboard';
 import { toServerLocalIso } from '../utils/date';
+import { useModalDialog } from '../hooks/useModalDialog';
+import Collapsible from '../components/ui/Collapsible';
 
 const levelConfig: Record<number, { name: string; cls: string }> = {
   5: { name: 'VERBOSE', cls: 'bg-gray-100 text-gray-500 ring-gray-500/10' },
@@ -54,6 +56,11 @@ export default function DeviceLogs() {
   const [form, setForm] = useState<Form>(() => pickFromParams(searchParams));
   const [selectedLog, setSelectedLog] = useState<DeviceLogEntry | null>(null);
 
+  // Просмотр полного сообщения лога — нативный `<dialog>` (техдолг №28). «Светлый откат»
+  // сохранён: клик по фону закрывает окно (как было у прежнего оверлея) — `closedby="any"`
+  // + fallback в хуке для браузеров без поддержки атрибута.
+  const logDialogRef = useModalDialog(() => setSelectedLog(null), selectedLog !== null, true);
+
   const page = parseInt(searchParams.get('page') || '0', 10);
   const size = parseInt(searchParams.get('size') || '50', 10);
   const sort = searchParams.get('sort') || 'timestamp,desc';
@@ -77,7 +84,7 @@ export default function DeviceLogs() {
   };
 }, [searchParams, page, size, sort]);
 
-  const { data, isLoading, isFetching, refetch } = useDeviceLogs(filter);
+  const { data, isLoading, refetch } = useDeviceLogs(filter);
 
   const applyFilters = () => {
     const next = new URLSearchParams();
@@ -134,14 +141,8 @@ export default function DeviceLogs() {
           <p className="mt-2 text-sm text-gray-600">Логи, отправленные клиентами с устройств</p>
         </div>
         <div className="flex gap-2">
-          <button
-            onClick={() => refetch()}
-            disabled={isFetching}
-            className="inline-flex items-center px-4 py-2.5 bg-surface border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50 disabled:opacity-50 shadow-sm"
-          >
-            <RefreshCw className={`w-4 h-4 mr-2 ${isFetching ? 'animate-spin' : ''}`} />
-            Обновить
-          </button>
+          {/* Отдельной кнопки «Обновить» нет намеренно: журнал обновляет Live
+              (SSE `log.created`), плюс глобальная кнопка в шапке. */}
           <button
             onClick={handlePurge}
             className="inline-flex items-center px-4 py-2.5 bg-surface border border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-300 rounded-lg font-medium hover:bg-red-50 dark:bg-red-500/10 shadow-sm"
@@ -152,18 +153,15 @@ export default function DeviceLogs() {
         </div>
       </div>
 
-      {/* Фильтры */}
-      <div className="bg-surface rounded-xl shadow-sm border border-gray-100 p-6 mb-6">
-        <div className="flex items-center text-sm font-semibold text-gray-700 mb-4">
-          <Filter className="w-4 h-4 mr-2 text-indigo-600 dark:text-indigo-300" /> Фильтры
-        </div>
+      {/* Фильтры (сворачивается) */}
+      <Collapsible title="Фильтры" icon={Filter} persistKey="device-logs-filters" className="mb-6" defaultOpen>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Устройство</label>
             <select
               value={form.deviceNumber}
               onChange={(e) => setForm({ ...form, deviceNumber: e.target.value })}
-              className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5 bg-surface"
+              className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5 bg-surface"
             >
               <option value="">Все устройства</option>
               {devices?.map(d => (
@@ -179,7 +177,7 @@ export default function DeviceLogs() {
   <select
     value={form.level}
     onChange={(e) => setForm({ ...form, level: e.target.value })}
-    className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5 bg-surface"
+    className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5 bg-surface"
   >
     <option value="">Все уровни</option>
     <option value="5">VERBOSE</option>
@@ -197,7 +195,7 @@ export default function DeviceLogs() {
               value={form.packageId}
               onChange={(e) => setForm({ ...form, packageId: e.target.value })}
               placeholder="com.example.app"
-              className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5"
+              className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5"
             />
           </div>
 
@@ -207,7 +205,7 @@ export default function DeviceLogs() {
               type="datetime-local"
               value={form.fromTs}
               onChange={(e) => setForm({ ...form, fromTs: e.target.value })}
-              className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5"
+              className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5"
             />
           </div>
 
@@ -217,7 +215,7 @@ export default function DeviceLogs() {
               type="datetime-local"
               value={form.toTs}
               onChange={(e) => setForm({ ...form, toTs: e.target.value })}
-              className="block w-full rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5"
+              className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5"
             />
           </div>
 
@@ -231,7 +229,7 @@ export default function DeviceLogs() {
                 onChange={(e) => setForm({ ...form, search: e.target.value })}
                 onKeyDown={(e) => onEnterSubmit(e, applyFilters)}
                 placeholder="Подстрока в сообщении..."
-                className="block w-full pl-9 rounded-lg border border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5"
+                className="block w-full pl-9 rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5"
               />
             </div>
           </div>
@@ -239,7 +237,7 @@ export default function DeviceLogs() {
         <div className="flex justify-end gap-2 mt-4">
           <button
             onClick={clearFilters}
-            className="px-4 py-2 bg-surface border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50 text-sm"
+            className="px-4 py-2 bg-surface border border-border-strong text-gray-700 rounded-lg font-medium hover:bg-gray-50 text-sm"
           >
             Сбросить
           </button>
@@ -250,10 +248,10 @@ export default function DeviceLogs() {
             Применить
           </button>
         </div>
-      </div>
+      </Collapsible>
 
       {/* Таблица */}
-      <div className="bg-surface rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+      <div className="bg-surface rounded-xl shadow-sm border border-border overflow-hidden">
         {isLoading ? (
           <div className="flex justify-center items-center py-20">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
@@ -265,7 +263,7 @@ export default function DeviceLogs() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200">
+            <table className="min-w-full divide-y divide-border">
               <thead className="bg-gray-50">
                 <tr>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-44">Время</th>
@@ -275,7 +273,7 @@ export default function DeviceLogs() {
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Сообщение</th>
                 </tr>
               </thead>
-              <tbody className="bg-surface divide-y divide-gray-100">
+              <tbody className="bg-surface divide-y divide-border">
                 {data.content.map((row) => (
                   <tr
                     key={row.id}
@@ -304,7 +302,7 @@ export default function DeviceLogs() {
 
         {/* Пагинация */}
         {data && data.totalElements > 0 && (
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-6 py-4 border-t border-gray-100">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-6 py-4 border-t border-border">
             <div className="text-sm text-gray-500">
               Всего: <span className="font-medium text-gray-800">{data.totalElements}</span>
               {' '}• Страница <span className="font-medium text-gray-800">{data.number + 1}</span> из {Math.max(1, data.totalPages)}
@@ -313,29 +311,29 @@ export default function DeviceLogs() {
               <select
                 value={size}
                 onChange={(e) => changeSize(parseInt(e.target.value, 10))}
-                className="rounded-lg border border-gray-300 text-sm px-2 py-1.5 bg-surface"
+                className="rounded-lg border border-border-strong text-sm px-2 py-1.5 bg-surface"
               >
                 {[25, 50, 100, 200].map(n => <option key={n} value={n}>{n} / стр.</option>)}
               </select>
               <button
                 onClick={() => changePage(0)}
                 disabled={page === 0}
-                className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg disabled:opacity-40 hover:bg-gray-50"
+                className="px-3 py-1.5 text-sm border border-border-strong rounded-lg disabled:opacity-40 hover:bg-gray-50"
               >«</button>
               <button
                 onClick={() => changePage(page - 1)}
                 disabled={page === 0}
-                className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg disabled:opacity-40 hover:bg-gray-50"
+                className="px-3 py-1.5 text-sm border border-border-strong rounded-lg disabled:opacity-40 hover:bg-gray-50"
               >Назад</button>
               <button
                 onClick={() => changePage(page + 1)}
                 disabled={page + 1 >= data.totalPages}
-                className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg disabled:opacity-40 hover:bg-gray-50"
+                className="px-3 py-1.5 text-sm border border-border-strong rounded-lg disabled:opacity-40 hover:bg-gray-50"
               >Вперёд</button>
               <button
                 onClick={() => changePage(data.totalPages - 1)}
                 disabled={page + 1 >= data.totalPages}
-                className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg disabled:opacity-40 hover:bg-gray-50"
+                className="px-3 py-1.5 text-sm border border-border-strong rounded-lg disabled:opacity-40 hover:bg-gray-50"
               >»</button>
             </div>
           </div>
@@ -344,15 +342,14 @@ export default function DeviceLogs() {
 
       {/* Модалка полного сообщения */}
       {selectedLog && (
-        <div
-          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
-          onClick={() => setSelectedLog(null)}
+        <dialog
+          ref={logDialogRef}
+          className="modal-dialog max-w-3xl w-full"
+          aria-label="Полное сообщение лога"
+          closedby="any"
         >
-          <div
-            className="bg-surface rounded-xl shadow-xl w-full max-w-3xl max-h-[85vh] overflow-hidden flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex justify-between items-center px-6 py-4 border-b border-gray-100">
+          <div className="bg-surface rounded-xl shadow-xl max-h-[85vh] overflow-hidden flex flex-col">
+            <div className="flex justify-between items-center px-6 py-4 border-b border-border">
               <div className="flex items-center gap-3">
                 {getLevelBadge(selectedLog.logLevel)}
                 <span className="text-sm text-gray-500 font-mono">{formatTs(selectedLog.timestamp)}</span>
@@ -384,7 +381,7 @@ export default function DeviceLogs() {
               </div>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );

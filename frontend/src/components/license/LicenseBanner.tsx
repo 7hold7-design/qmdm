@@ -3,11 +3,12 @@ import { useLicenseStatus } from '../../api/license';
 import type { LicenseStatus } from '../../types';
 
 /**
- * Ненавязчивый баннер состояния лицензии (QMDM, офлайн-модель).
+ * Компактный индикатор состояния лицензии (QMDM, офлайн-модель) для шапки панели.
  *
- * Показывается в шапке панели, когда лицензия истекает/истекла/недействительна или превышен
- * лимит абонентов. Это **индикатор**, а не защита: реальное ограничение выполняет сервер
- * (`LicenseGuard`), баннер лишь объясняет администратору, почему часть действий недоступна.
+ * Показывается прямо в верхней панели (на месте прежнего поля поиска), когда лицензия
+ * истекает/истекла/недействительна или превышен лимит абонентов; длинный текст обрезается,
+ * полный доступен в подсказке (`title`). Это **индикатор**, а не защита: реальное ограничение
+ * выполняет сервер (`LicenseGuard`), плашка лишь объясняет, почему часть действий недоступна.
  */
 function bannerText(s: LicenseStatus): string | null {
   if (s.blocking) {
@@ -44,12 +45,13 @@ export default function LicenseBanner() {
   return (
     <div
       role={critical ? 'alert' : 'status'}
-      className={`mx-4 sm:mx-6 lg:mx-8 mt-4 flex items-start gap-3 rounded-xl border px-4 py-3 text-sm ${cls}`}
+      title={text}
+      className={`inline-flex max-w-full min-w-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium ${cls}`}
     >
       {critical
-        ? <ShieldAlert className="h-5 w-5 shrink-0 mt-0.5" aria-hidden />
-        : <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" aria-hidden />}
-      <span>{text}</span>
+        ? <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden />
+        : <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />}
+      <span className="truncate">{text}</span>
     </div>
   );
 }

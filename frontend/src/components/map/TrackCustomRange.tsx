@@ -49,19 +49,19 @@ export default function TrackCustomRange({
           type="datetime-local"
           value={from}
           onChange={(e) => setFrom(e.target.value)}
-          className="rounded-lg border border-gray-300 px-2 py-1 text-xs focus:border-indigo-500 focus:ring-indigo-500"
+          className="rounded-lg border border-border-strong px-2 py-1 text-xs focus:border-indigo-500 focus:ring-indigo-500"
         />
         <span>—</span>
         <input
           type="datetime-local"
           value={to}
           onChange={(e) => setTo(e.target.value)}
-          className="rounded-lg border border-gray-300 px-2 py-1 text-xs focus:border-indigo-500 focus:ring-indigo-500"
+          className="rounded-lg border border-border-strong px-2 py-1 text-xs focus:border-indigo-500 focus:ring-indigo-500"
         />
         <button
           type="button"
           onClick={apply}
-          className="px-2.5 py-1 text-xs rounded-lg bg-gray-50 text-gray-700 border border-gray-200 hover:bg-gray-100"
+          className="px-2.5 py-1 text-xs rounded-lg bg-gray-50 text-gray-700 border border-border hover:bg-gray-100"
         >
           Показать
         </button>

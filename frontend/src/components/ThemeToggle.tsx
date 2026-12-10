@@ -21,7 +21,7 @@ export function ThemeToggle() {
     <div
       role="group"
       aria-label="Тема оформления"
-      className="flex items-center rounded-lg border border-gray-200 bg-gray-50 p-0.5"
+      className="flex items-center rounded-lg border border-border bg-gray-50 p-0.5"
     >
       {OPTIONS.map(({ value, label, Icon }) => {
         const active = preference === value;

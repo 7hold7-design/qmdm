@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiClient } from './client'
-import type { DashboardStats, TimeseriesRange, TimeseriesResponse } from '../types'
+import type { DashboardStats, ServersStatus, TimeseriesRange, TimeseriesResponse } from '../types'
 
 export const useDashboardStats = () => {
   return useQuery({
@@ -35,5 +35,24 @@ export const useTimeseries = (range: TimeseriesRange) => {
     refetchInterval: 5 * 60_000,
     refetchIntervalInBackground: false,
     retry: 2,
+  })
+}
+
+/**
+ * Состояние серверов контура (аддендум к статистике): хост CPU/RAM/диск, JVM, зависимости.
+ *
+ * Период 30 c — «железо» меняется не мгновенно, а «шторм» опросов не нужен. Источник — локальные
+ * метрики backend (без Prometheus). Секретов в ответе нет (числа и статусы).
+ */
+export const useServersStatus = () => {
+  return useQuery({
+    queryKey: ['servers-status'],
+    queryFn: async () => {
+      const { data } = await apiClient.get<ServersStatus>('/api/stats/servers')
+      return data
+    },
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    retry: 1,
   })
 }

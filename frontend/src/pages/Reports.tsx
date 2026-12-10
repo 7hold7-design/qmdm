@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { FileDown, FileSpreadsheet, Loader2, History, ServerCog, ShieldCheck } from 'lucide-react';
+import { FileDown, FileSpreadsheet, Loader2, History, ServerCog, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useDownloadReport } from '../api/reports';
 import { getApiErrorMessage } from '../utils/apiError';
 import { toServerLocalIso } from '../utils/date';
 import { useAuth } from '../contexts/auth';
+import Collapsible from '../components/ui/Collapsible';
 
 interface ReportCard {
   kind: 'inventory' | 'commands' | 'logs-summary' | 'audit' | 'compliance';
@@ -114,9 +115,8 @@ export default function Reports() {
         </p>
       </div>
 
-      {/* Фильтры */}
-      <div className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100 mb-8">
-        <h3 className="text-base font-semibold text-gray-800 mb-4">Параметры выгрузки</h3>
+      {/* Параметры выгрузки (сворачивается) */}
+      <Collapsible title="Параметры выгрузки" icon={SlidersHorizontal} persistKey="reports-params" className="mb-8" defaultOpen>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">С (дата/время)</label>
@@ -124,7 +124,7 @@ export default function Reports() {
               type="datetime-local"
               value={from}
               onChange={(e) => setFrom(e.target.value)}
-              className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
+              className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
             />
           </div>
           <div>
@@ -133,7 +133,7 @@ export default function Reports() {
               type="datetime-local"
               value={to}
               onChange={(e) => setTo(e.target.value)}
-              className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
+              className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
             />
           </div>
           <div>
@@ -145,11 +145,11 @@ export default function Reports() {
               value={deviceNumber}
               onChange={(e) => setDeviceNumber(e.target.value)}
               placeholder="deviceId"
-              className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
+              className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
             />
           </div>
         </div>
-      </div>
+      </Collapsible>
 
       {/* Карточки отчётов */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -159,7 +159,7 @@ export default function Reports() {
           return (
             <div
               key={report.kind}
-              className="bg-surface p-6 rounded-xl shadow-sm border border-gray-100 flex flex-col"
+              className="bg-surface p-6 rounded-xl shadow-sm border border-border flex flex-col"
             >
               <div className="flex items-start space-x-3 mb-4">
                 <div className="p-2.5 bg-indigo-50 dark:bg-indigo-500/10 rounded-lg">

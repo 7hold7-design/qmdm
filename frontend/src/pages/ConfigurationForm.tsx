@@ -17,7 +17,9 @@ import type {
 } from '../types';
 import { KNOWN_APP_SETTINGS } from '../types';
 import { RestrictionSelector } from '../components/configuration/RestrictionSelector';
+import { BluetoothAllowlistEditor } from '../components/configuration/BluetoothAllowlistEditor';
 import { CertificateSelector } from '../components/configuration/CertificateSelector';
+import ApplicationPickerModal from '../components/configuration/ApplicationPickerModal';
 import {
   FormCard,
   Toggle,
@@ -34,7 +36,7 @@ import {
   Smartphone,
   SlidersHorizontal,
   Package,
-  Database,
+  PackagePlus,
   Trash2,
   type LucideIcon,
 } from 'lucide-react';
@@ -62,7 +64,7 @@ const numberToOrientation = (num?: number): string => {
  * Вкладки адресуются **ключом**, а не индексом: раньше переход из валидации
  * (`setActiveTab(3)`) был привязан к позиции вкладки и ломался при перестановке.
  */
-type ConfigTabId = 'general' | 'security' | 'network' | 'kiosk' | 'device' | 'apps' | 'data';
+type ConfigTabId = 'general' | 'security' | 'network' | 'kiosk' | 'device' | 'apps';
 
 interface ConfigTab {
   id: ConfigTabId;
@@ -77,7 +79,6 @@ const CONFIG_TABS: ConfigTab[] = [
   { id: 'kiosk', name: 'Киоск и оформление', icon: Smartphone },
   { id: 'device', name: 'Экран и обновления', icon: SlidersHorizontal },
   { id: 'apps', name: 'Приложения и файлы', icon: Package },
-  { id: 'data', name: 'Данные и журналы', icon: Database },
 ];
 
 /** Якоря внутри категории «Безопасность и доступ» (раздел длинный — 8 карточек). */
@@ -91,6 +92,27 @@ const SECURITY_SECTIONS: { id: string; label: string }[] = [
   { id: 'sec-compliance', label: 'Соответствие' },
   { id: 'sec-server', label: 'Смена сервера' },
 ];
+
+/**
+ * Режимы, при которых Android применяет «Минимальную длину пароля»: сеттер
+ * `setPasswordMinimumLength` требует `passwordQuality >= NUMERIC`. Клиент выставляет NUMERIC
+ * для «Простой» (вместе с длиной 6), ALPHANUMERIC для «Средний» и COMPLEX для «Сложный».
+ * При «Нет»/«Присутствовать» (UNSPECIFIED/SOMETHING) длина не применяется — поле в UI
+ * отключается, чтобы это не выглядело как рабочий (проверено на устройстве: `dumpsys device_policy`).
+ */
+const PASSWORD_MODES_WITH_MIN_LENGTH: readonly string[] = ['simple', 'medium', 'strong'];
+
+/**
+ * Приводит режим пароля к значениям панели. Исторические конфигурации могли хранить
+ * алиасы клиента (`easy`/`moderate`) — без нормализации селект показал бы «Нет», а в
+ * состоянии осталось бы прежнее значение (визуальная ложь при сохранении).
+ */
+function normalizePasswordMode(value: string | null | undefined): string {
+  const mode = (value ?? '').trim().toLowerCase();
+  if (mode === 'easy') return 'simple';
+  if (mode === 'moderate') return 'medium';
+  return mode === '' ? 'none' : mode;
+}
 
 /**
  * Значения поля `title` (заголовок рабочего стола) — ровно те строки, которые
@@ -227,12 +249,18 @@ function ConfigurationFormInner({ id }: { id?: string }) {
     .filter(o => o.pkg);
 
   const [activeTab, setActiveTab] = useState<ConfigTabId>('general');
+  // Живой поиск по приложениям конфигурации (по названию или пакету).
+  const [appFilter, setAppFilter] = useState('');
+  // Диалог выбора приложений из каталога сервера («загруженные» приложения).
+  const [appPickerOpen, setAppPickerOpen] = useState(false);
   const { data: certificates } = useCertificates();
 
   // id для `<h1>` (форма ссылается на него через `aria-labelledby`) и для
   // заголовка диалога правила логирования.
   const titleId = useId();
   const ruleDialogTitleId = useId();
+  // id для «пилюли» разрешений в строке поиска приложений (связка label↔select по `for`/`id`).
+  const permissionsSelectId = useId();
 
   // Диалог правила логирования — нативный `<dialog>` (`showModal()`): focus-trap,
   // Esc, inert-фон и возврат фокуса даёт браузер (техдолг №28 закрыт). Хук
@@ -295,8 +323,9 @@ function ConfigurationFormInner({ id }: { id?: string }) {
     wifiPassword: '',
     wifiSecurity: 'NONE',
     qrCodeKey: '',
-    configureViaMobile: false,
     restrictions: '',
+    bluetoothAllowedDevices: '',
+    bluetoothEnforceAllowlist: false,
     newServerUrl: '',
     applicationSettings: [] as ConfigurationApplicationSetting[],
     files: [] as ConfigurationFileResponse[],
@@ -347,6 +376,10 @@ function ConfigurationFormInner({ id }: { id?: string }) {
   formData.applications.forEach((app, idx) => {
     versionsMap[app.id] = versionQueries[idx]?.data || [];
   });
+
+  // Минимальная длина пароля применяется Android только при качестве ≥ NUMERIC,
+  // то есть начиная с режима «Средний» (см. PASSWORD_MODES_WITH_MIN_LENGTH).
+  const minLengthAvailable = PASSWORD_MODES_WITH_MIN_LENGTH.includes(formData.passwordMode);
 
   // Загрузка конфигурации в форму при получении данных — guard в рендере вместо
   // эффекта (react-hooks/set-state-in-effect). Повторно применяем только когда
@@ -415,7 +448,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
       scheduleAppUpdate: existingConfig.scheduleAppUpdate ?? false,
       appUpdateFrom: existingConfig.appUpdateFrom || '',
       appUpdateTo: existingConfig.appUpdateTo || '',
-      passwordMode: existingConfig.passwordMode || 'none',
+      passwordMode: normalizePasswordMode(existingConfig.passwordMode),
       showWifi: existingConfig.showWifi ?? false,
       runDefaultLauncher: existingConfig.runDefaultLauncher ?? false,
       disableScreenshots: existingConfig.disableScreenshots ?? false,
@@ -454,8 +487,9 @@ function ConfigurationFormInner({ id }: { id?: string }) {
       wifiPassword: existingConfig.wifiPassword || '',
       wifiSecurity: existingConfig.wifiSecurity || 'NONE',
       qrCodeKey: existingConfig.qrCodeKey || '',
-      configureViaMobile: existingConfig.configureViaMobile ?? false,
       restrictions: existingConfig.restrictions || '',
+      bluetoothAllowedDevices: existingConfig.bluetoothAllowedDevices || '',
+      bluetoothEnforceAllowlist: existingConfig.bluetoothEnforceAllowlist ?? false,
       newServerUrl: existingConfig.newServerUrl || '',
       applicationSettings: existingConfig.applicationSettings || [],
       loggingRules: (existingConfig.loggingRules as LoggingRule[] | undefined) ?? [],
@@ -507,23 +541,70 @@ function ConfigurationFormInner({ id }: { id?: string }) {
   const removeApplication = (appId: string) =>
     setFormData(prev => ({ ...prev, applications: prev.applications.filter(app => app.id !== appId) }));
 
+  /**
+   * Добавляет приложения из каталога сервера в форму конфигурации.
+   *
+   * Привязка не отправляется сразу: `applications` — полная замена списка при сохранении
+   * конфигурации, поэтому запись в состояние формы и есть «добавление». Дубликаты
+   * отсекаются (модалка уже исключает уже добавленные, но проверка защищает от гонки).
+   */
+  const addApplicationsFromCatalog = (apps: Application[]) => {
+    if (apps.length === 0) return;
+    const taken = new Set(formData.applications.map(a => String(a.id)));
+    let order = formData.applications.reduce((max, a) => Math.max(max, a.sortOrder ?? 0), 0);
+    const added: FormApplication[] = apps
+      .filter(a => !taken.has(String(a.id)))
+      .map(a => {
+        order += 10;
+        return {
+          id: String(a.id),
+          name: nameOf(a) || pkgOf(a),
+          showIcon: true,
+          remove: false,
+          sortOrder: order,
+          keycode: 0,
+          bottom: false,
+          longtap: false,
+          versionId: null,
+        };
+      });
+    if (added.length === 0) return;
+    setFormData(prev => ({ ...prev, applications: [...prev.applications, ...added] }));
+    setAppFilter('');
+    toast.success(`Добавлено приложений: ${added.length}. Не забудьте сохранить конфигурацию.`);
+  };
+
   const updateApplication = (appId: string, field: keyof FormApplication, value: FormApplication[keyof FormApplication]) =>
     setFormData(prev => ({
       ...prev,
       applications: prev.applications.map(app => app.id === appId ? ({ ...app, [field]: value } as FormApplication) : app),
     }));
 
+  // Пакет приложения по его id — чтобы поиск находил и по пакету, а не только по имени.
+  const pkgById = new Map(allApplications.map((a) => [String(a.id), pkgOf(a)]));
+  const appFilterNorm = appFilter.trim().toLowerCase();
+  const visibleApplications = appFilterNorm
+    ? formData.applications.filter((app) => {
+        const name = (app.name ?? '').toLowerCase();
+        const pkg = (pkgById.get(String(app.id)) ?? '').toLowerCase();
+        return name.includes(appFilterNorm) || pkg.includes(appFilterNorm);
+      })
+    : formData.applications;
+
   const handleFileUpload = async (file: File, index?: number) => {
     try {
       const { url, checksum } = await uploadFile(file);
-      const fileNameFromUrl = url.substring(url.lastIndexOf('/') + 1);
+      // Понятное имя для «Пути на устройстве» — из имени загружаемого файла, а НЕ из URL:
+      // в URL стоит серверное UUID-имя (SafeFileNamePolicy — защита от path traversal), оно
+      // нечитаемо. Браузер отдаёт имя файла без путей; вырезаем управляющие символы.
+      const deviceName = Array.from(file.name).filter((c) => c >= ' ').join('').trim() || 'file';
       if (index !== undefined) {
         const updated = [...formData.files];
         updated[index].externalUrl = url;
         updated[index].checksum = checksum;
         updated[index].lastUpdate = Date.now();
         if (!updated[index].devicePath) {
-          updated[index].devicePath = '/' + fileNameFromUrl;
+          updated[index].devicePath = '/' + deviceName;
         }
         setFormData(prev => ({ ...prev, files: updated }));
       } else {
@@ -533,7 +614,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
             ...prev.files,
             {
               id: 0,
-              devicePath: '/' + fileNameFromUrl,
+              devicePath: '/' + deviceName,
               filePath: '',
               externalUrl: url,
               remove: false,
@@ -777,6 +858,8 @@ function ConfigurationFormInner({ id }: { id?: string }) {
       >
         {/* ==================== 1. Общее ==================== */}
         {activeTab === 'general' && (
+          <>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <FormCard title="Профиль">
             <div className="space-y-5 max-w-2xl">
               <InputField
@@ -794,7 +877,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   value={formData.description}
                   onChange={(e) => handleChange('description', e.target.value)}
                   rows={3}
-                  className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
+                  className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
                 />
               </div>
               <div>
@@ -825,7 +908,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   onChange={(e) => handleChange('password', e.target.value)}
                   disabled={hasPassword && !changePassword}
                   placeholder={hasPassword ? 'Пароль установлен' : 'Установите пароль'}
-                  className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 transition-all disabled:bg-gray-100"
+                  className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 transition-all disabled:bg-gray-100"
                 />
                 {hasPassword && !changePassword && (
                   <p className="text-xs text-gray-500 mt-1">
@@ -835,6 +918,127 @@ function ConfigurationFormInner({ id }: { id?: string }) {
               </div>
             </div>
           </FormCard>
+            <FormCard title="Детальная информация">
+              <div className="space-y-5 max-w-2xl">
+                <Toggle
+                  checked={formData.detailedInfoEnabled}
+                  onChange={(v: boolean) => handleChange('detailedInfoEnabled', v)}
+                  label="Собирать данные об устройстве"
+                  controls={formData.detailedInfoEnabled ? 'detailed-info-body' : undefined}
+                />
+                {formData.detailedInfoEnabled && (
+                  <div id="detailed-info-body" className="space-y-5">
+                    <SelectField
+                      label="Интервал сбора данных"
+                      value={String(formData.detailedInfoIntervalMins)}
+                      onChange={(v: string) => handleChange('detailedInfoIntervalMins', parseInt(v))}
+                      options={[
+                        { value: '15',   label: '15 минут' },
+                        { value: '30',   label: '30 минут' },
+                        { value: '60',   label: '1 час' },
+                        { value: '120',  label: '2 часа' },
+                        { value: '360',  label: '6 часов' },
+                        { value: '720',  label: '12 часов' },
+                        { value: '1440', label: '24 часа' },
+                      ]}
+                    />
+                    <InputField
+                      label="Время хранения данных (дни)"
+                      type="number"
+                      value={formData.detailedInfoRetentionDays}
+                      onChange={(v: string) => handleChange('detailedInfoRetentionDays', Math.max(1, parseInt(v) || 1))}
+                      placeholder="7"
+                      hint="Данные старше указанного срока автоматически удаляются с сервера. Рекомендуется 7–30 дней."
+                    />
+                    <InputField
+                      label="Хранение логов устройства (дни)"
+                      type="number"
+                      value={formData.logRetentionDays}
+                      onChange={(v: string) => handleChange('logRetentionDays', Math.max(0, parseInt(v) || 0))}
+                      placeholder="30"
+                      hint="Удалённые логи старше указанного срока удаляются с сервера автоматически (ночью). 0 — не удалять автоматически. По умолчанию 30 дней."
+                    />
+                  </div>
+                )}
+              </div>
+            </FormCard>
+          </div>
+            <FormCard title="Настройка логирования">
+              <div className="mb-6">
+                <button
+                  type="button"
+                  onClick={openAddRule}
+                  className="bg-surface border border-border-strong hover:bg-gray-50 text-gray-700 rounded-lg px-6 py-2.5 font-medium transition-colors shadow-sm flex items-center space-x-2"
+                >
+                  <span>+</span><span>Добавить правило</span>
+                </button>
+              </div>
+              <div
+                className="table-scroll rounded-lg border border-border"
+                tabIndex={0}
+                role="region"
+                aria-label="Правила логирования"
+              >
+                <table className="min-w-full divide-y divide-border">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Наименование правила</th>
+                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-24">Активно</th>
+                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-32">Уровень</th>
+                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Фильтр</th>
+                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Приложение</th>
+                      <th className="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider w-40">Действия</th>
+                    </tr>
+                  </thead>
+                  <tbody className="bg-surface divide-y divide-border">
+                    {formData.loggingRules.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="px-6 py-10 text-center text-gray-500">Нет добавленных правил</td>
+                      </tr>
+                    ) : (
+                      formData.loggingRules.map((rule, idx) => {
+                        const app = allApplications.find(a => a.packageName === rule.packageId);
+                        const appDisplay = rule.packageId
+                          ? (app ? `${app.name} (${rule.packageId})` : rule.packageId)
+                          : null;
+                        return (
+                          <tr key={idx} className="hover:bg-gray-50 transition-colors">
+                            <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{rule.name}</td>
+                            <td className="px-6 py-4 whitespace-nowrap">
+                              <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${rule.active ? 'bg-green-100 dark:bg-green-500/15 text-green-800 dark:text-green-300' : 'bg-gray-100 text-gray-600'}`}>
+                                {rule.active ? 'Да' : 'Нет'}
+                              </span>
+                            </td>
+                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{levelName(rule.logLevel)}</td>
+                            <td className="px-6 py-4 text-sm text-gray-700 max-w-xs truncate" title={rule.filter}>{rule.filter || '—'}</td>
+                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
+                              {appDisplay ? <code className="text-xs text-gray-700">{appDisplay}</code> : <span className="text-gray-400">Все приложения</span>}
+                            </td>
+                            <td className="px-6 py-4 whitespace-nowrap text-right text-sm space-x-3">
+                              <button
+                                type="button"
+                                onClick={() => openEditRule(idx)}
+                                className="text-indigo-600 dark:text-indigo-300 hover:text-indigo-800 dark:text-indigo-300 font-medium"
+                              >
+                                Редактировать
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeRule(idx)}
+                                className="text-red-500 dark:text-red-400 hover:text-red-700 dark:text-red-300 font-medium"
+                              >
+                                Удалить
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </FormCard>
+          </>
         )}
         {/* ==================== 2. Безопасность и доступ ==================== */}
         {activeTab === 'security' && (
@@ -846,7 +1050,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                 <a
                   key={s.id}
                   href={`#${s.id}`}
-                  className="px-3 py-1.5 text-xs font-medium rounded-full bg-surface border border-gray-200 text-gray-700 hover:border-indigo-300 hover:text-indigo-700 dark:text-indigo-300 transition-colors"
+                  className="px-3 py-1.5 text-xs font-medium rounded-full bg-surface border border-border text-gray-700 hover:border-indigo-300 hover:text-indigo-700 dark:text-indigo-300 transition-colors"
                 >
                   {s.label}
                 </a>
@@ -855,7 +1059,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <FormCard id="sec-hardening" title="Защита устройства и доступ">
-                <div className="space-y-2 divide-y divide-gray-100">
+                <div className="space-y-2 divide-y divide-border">
                   <Toggle
                     checked={formData.lockStatusBar}
                     onChange={(v: boolean) => handleChange('lockStatusBar', v)}
@@ -872,73 +1076,98 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                     label="Запретить запуск приложений вне списка"
                     hint="Устройство будет возвращать на лаунчер при открытии приложения, которого нет в «Приложениях» конфигурации. Работает вне режима киоска (в киоске список уже ограничен). Использует accessibility-сервис MDM — он включается автоматически."
                   />
-                  <div className="pt-3">
-                    <SelectField
-                      label="Требования к паролю"
-                      value={formData.passwordMode}
-                      onChange={(v: string) => handleChange('passwordMode', v)}
-                      hint="Политика экранного пароля устройства (Device Owner)."
-                      options={[
-                        { value: 'none', label: 'Нет' },
-                        { value: 'present', label: 'Пароль должен присутствовать' },
-                        { value: 'simple', label: 'Простой (6 символов+)' },
-                        { value: 'medium', label: 'Средний (8+, буквы и цифры)' },
-                        { value: 'strong', label: 'Сложный (8+, разный регистр, цифры, знаки)' },
-                      ]}
-                    />
-                  </div>
                 </div>
               </FormCard>
 
               <FormCard id="sec-password" title="Пароль и блокировка экрана">
                 <div className="space-y-4">
-                  <Toggle
-                    checked={formData.requireEncryption}
-                    onChange={(v: boolean) => handleChange('requireEncryption', v)}
-                    label="Требовать шифрование хранилища"
-                    hint="На Android 7+ хранилище уже зашифровано — требование проверяется, а не включается (статус приходит в отчёте устройства)."
+                  <fieldset className="rounded-lg border border-border p-4">
+                    <legend className="px-2 text-sm font-semibold text-gray-700">Требования к паролю</legend>
+                    <div className="space-y-4">
+                      <SelectField
+                        label="Режим"
+                        value={formData.passwordMode}
+                        onChange={(v: string) => handleChange('passwordMode', v)}
+                        hint="Задаёт состав пароля (Device Owner): что вообще допустимо — только наличие, цифры, буквы и цифры или ещё и разный регистр со знаками."
+                        options={[
+                          { value: 'none', label: 'Нет' },
+                          { value: 'present', label: 'Пароль должен присутствовать' },
+                          { value: 'simple', label: 'Простой (6 символов+)' },
+                          { value: 'medium', label: 'Средний (8+, буквы и цифры)' },
+                          { value: 'strong', label: 'Сложный (8+, разный регистр, цифры, знаки)' },
+                        ]}
+                      />
+                      <InputField
+                        label="Мин. длина пароля/PIN"
+                        type="number"
+                        value={formData.passwordMinLength ?? ''}
+                        onChange={(v: string) =>
+                          handleChange('passwordMinLength', v.trim() === '' ? null : Math.max(1, parseInt(v) || 1))
+                        }
+                        placeholder="например, 6"
+                        disabled={!minLengthAvailable}
+                        hint={
+                          minLengthAvailable
+                            ? 'Уточняет режим: переопределяет длину, заданную выбранным режимом.'
+                            : 'Недоступно при этом режиме: Android применяет минимальную длину для «Простой», «Средний» и «Сложный» (нужно качество пароля не ниже NUMERIC).'
+                        }
+                      />
+                    </div>
+                  </fieldset>
+                  <InputField
+                    label="Срок действия пароля (дни)"
+                    type="number"
+                    value={formData.passwordExpirationDays ?? ''}
+                    onChange={(v: string) =>
+                      handleChange('passwordExpirationDays', v.trim() === '' ? null : Math.max(1, parseInt(v) || 1))
+                    }
+                    placeholder="например, 90"
                   />
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <InputField
-                      label="Мин. длина пароля/PIN"
-                      type="number"
-                      value={formData.passwordMinLength ?? ''}
-                      onChange={(v: string) =>
-                        handleChange('passwordMinLength', v.trim() === '' ? null : Math.max(1, parseInt(v) || 1))
-                      }
-                      placeholder="например, 6"
-                    />
-                    <InputField
-                      label="Срок действия пароля (дни)"
-                      type="number"
-                      value={formData.passwordExpirationDays ?? ''}
-                      onChange={(v: string) =>
-                        handleChange('passwordExpirationDays', v.trim() === '' ? null : Math.max(1, parseInt(v) || 1))
-                      }
-                      placeholder="например, 90"
-                    />
-                    <InputField
-                      label="Тайм-аут блокировки экрана (сек)"
-                      type="number"
-                      value={formData.keyguardTimeoutSecs ?? ''}
-                      onChange={(v: string) =>
-                        handleChange('keyguardTimeoutSecs', v.trim() === '' ? null : Math.max(1, parseInt(v) || 1))
-                      }
-                      placeholder="например, 300"
-                    />
-                  </div>
-                  <p className="text-xs text-gray-500">Пустое поле = требование не проверяется.</p>
+                  <p className="text-xs text-gray-500">
+                    Пустое поле = требование не проверяется: сохранённое ранее значение снимается с устройства.
+                  </p>
+                  <fieldset className="rounded-lg border border-border p-4">
+                    <legend className="px-2 text-sm font-semibold text-gray-700">Тайм-ауты</legend>
+                    <div className="space-y-4">
+                      <InputField
+                        label="Тайм-аут блокировки экрана (сек)"
+                        type="number"
+                        value={formData.keyguardTimeoutSecs ?? ''}
+                        onChange={(v: string) =>
+                          handleChange('keyguardTimeoutSecs', v.trim() === '' ? null : Math.max(1, parseInt(v) || 1))
+                        }
+                        placeholder="например, 300"
+                        hint="Пустое поле = ограничение снимается с устройства."
+                      />
+                      <Toggle
+                        checked={formData.manageTimeout}
+                        onChange={(v: boolean) => handleChange('manageTimeout', v)}
+                        label="Управление таймаутом экрана"
+                        hint="Запрещает пользователю менять «Время до отключения экрана»; само значение — ниже."
+                        controls={formData.manageTimeout ? 'timeout-body' : undefined}
+                      />
+                      {formData.manageTimeout && (
+                        <div id="timeout-body">
+                          <InputField
+                            label="Таймаут экрана (с)"
+                            type="number"
+                            value={formData.timeout}
+                            onChange={(v: string) => handleChange('timeout', parseInt(v))}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </fieldset>
                 </div>
               </FormCard>
+
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <FormCard id="sec-restrictions" title="Ограничения устройства (Android)" className="lg:col-span-2">
                 <p className="text-xs text-gray-500 mb-4">
                   Политики устройства (<code>UserManager.DISALLOW_*</code>). Применяются клиентом
-                  на устройствах этой конфигурации. «Блокировка USB диска» разделена на две
-                  политики — «Запретить физические носители (SD/USB)» и «Запретить передачу файлов
-                  по USB» (группа «Устройство и сброс»). Значения вне каталога можно задать в режиме
+                  на устройствах этой конфигурации. Значения вне каталога можно задать в режиме
                   «Дополнительно» (сервер принимает корректный формат ключа).
                 </p>
                 <RestrictionSelector
@@ -952,7 +1181,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   <Toggle
                     checked={formData.vpnEnabled}
                     onChange={(v: boolean) => handleChange('vpnEnabled', v)}
-                    label="Настроить VPN (always-on)"
+                    label="Включить VPN (always-on)"
                     controls={formData.vpnEnabled ? 'sec-vpn-body' : undefined}
                   />
                   {formData.vpnEnabled && (
@@ -1034,7 +1263,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   <Toggle
                     checked={formData.complianceEnabled}
                     onChange={(v: boolean) => handleChange('complianceEnabled', v)}
-                    label="Оценивать соответствие устройств политике"
+                    label="Включить оценку соответствия"
                     controls={formData.complianceEnabled ? 'sec-compliance-body' : undefined}
                     hint="Статус считается на существующих данных парка (версия Android, снимки подробной информации, время последней связи) — без изменений на клиенте."
                   />
@@ -1090,6 +1319,11 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                           onChange={(v: boolean) => handleChange('complianceForbidUsbStorage', v)}
                           label="Запрещать USB-накопители"
                         />
+                        <Toggle
+                          checked={formData.requireEncryption}
+                          onChange={(v: boolean) => handleChange('requireEncryption', v)}
+                          label="Требовать шифрование хранилища"
+                        />
                       </div>
                       <p className="text-xs text-gray-500">
                         Пустое числовое поле = требование не проверяется. Устройства получат статус
@@ -1122,11 +1356,6 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                       подготовлен.
                     </div>
                   )}
-                  <Toggle
-                    checked={formData.configureViaMobile}
-                    onChange={(v: boolean) => handleChange('configureViaMobile', v)}
-                    label="Настраивать через мобильную сеть"
-                  />
                   <InputField
                     label="Другие записи QR-кода"
                     value={formData.qrCodeKey}
@@ -1200,6 +1429,49 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   «Любой» — политика не применяется; «Вкл»/«Выкл» — состояние принудительно
                   включается или выключается на устройстве.
                 </p>
+                <div className="border-t border-border pt-5 space-y-4">
+                  <Toggle
+                    checked={formData.bluetoothEnforceAllowlist}
+                    onChange={(v: boolean) => handleChange('bluetoothEnforceAllowlist', v)}
+                    label="Разрешать Bluetooth только с устройствами из списка"
+                    hint="На устройстве включается предсопряжение разрешённых устройств и запрет изменения настроек Bluetooth. Действует при включённом Bluetooth и правах Device Owner."
+                  />
+                  {formData.bluetoothEnforceAllowlist && (
+                    <BluetoothAllowlistEditor
+                      value={formData.bluetoothAllowedDevices}
+                      onChange={(v: string) => handleChange('bluetoothAllowedDevices', v)}
+                    />
+                  )}
+                </div>
+
+              </div>
+            </FormCard>
+
+            <FormCard title="Push">
+              <div className="space-y-5 max-w-2xl">
+                <SelectField
+                  label="Способ доставки"
+                  value={formData.pushOptions}
+                  onChange={(v: string) => handleChange('pushOptions', v)}
+                  hint="MQTT доставляет команды в спящем режиме; HTTP-опрос работает без постоянного соединения."
+                  options={[
+                    { value: 'mqttAlarm', label: 'MQTT (доставка в спящем режиме)' },
+                    { value: 'polling', label: 'Опрос URL по HTTP' },
+                  ]}
+                />
+                <SelectField
+                  label="Время Keep-Alive"
+                  value={formData.keepaliveTime}
+                  onChange={(v: string) => handleChange('keepaliveTime', parseInt(v))}
+                  options={[
+                    { value: '60', label: '1 минута' },
+                    { value: '120', label: '2 минуты' },
+                    { value: '180', label: '3 минуты' },
+                    { value: '300', label: '5 минут' },
+                    { value: '600', label: '10 минут' },
+                    { value: '900', label: '15 минут' },
+                  ]}
+                />
               </div>
             </FormCard>
 
@@ -1222,7 +1494,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                 />
 
                 {formData.apnSettings.map((apn, index) => (
-                  <fieldset key={index} className="rounded-lg border border-gray-200 bg-gray-50 p-4">
+                  <fieldset key={index} className="rounded-lg border border-border bg-gray-50 p-4">
                     <legend className="px-2 text-sm font-semibold text-gray-800">
                       Точка доступа {index + 1}
                       {apn.entryName ? `: ${apn.entryName}` : ''}
@@ -1370,7 +1642,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                           hint="Применяется на Android 13+ (API 33)."
                         />
                       </div>
-                      <fieldset className="rounded-lg border border-gray-200 bg-surface p-3">
+                      <fieldset className="rounded-lg border border-border bg-surface p-3">
                         <legend className="px-2 text-xs font-semibold text-gray-700">Типы APN</legend>
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                           {APN_TYPE_FLAGS.map((flag) => (
@@ -1380,7 +1652,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                             >
                               <input
                                 type="checkbox"
-                                className="rounded border-gray-300 text-indigo-600 dark:text-indigo-300 focus:ring-indigo-500"
+                                className="rounded border-border-strong text-indigo-600 dark:text-indigo-300 focus:ring-indigo-500"
                                 checked={((apn.apnTypes ?? 0) & flag.bit) !== 0}
                                 onChange={(e) => toggleApnType(index, flag.bit, e.target.checked)}
                               />
@@ -1430,11 +1702,11 @@ function ConfigurationFormInner({ id }: { id?: string }) {
         {activeTab === 'kiosk' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <FormCard title="Режим киоска">
-              <div className="space-y-2 divide-y divide-gray-100">
+              <div className="space-y-2 divide-y divide-border">
                 <Toggle
                   checked={formData.kioskMode}
                   onChange={(v: boolean) => handleChange('kioskMode', v)}
-                  label="Режим киоска"
+                  label="Включить режим киоска"
                   controls={formData.kioskMode ? 'kiosk-body' : undefined}
                 />
                 {formData.kioskMode && (
@@ -1452,7 +1724,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                         }
                         onChange={(e) => handleChange('mainApp', e.target.value === '__custom__' ? '' : e.target.value)}
                         disabled={applicationsLoading && appOptions.length === 0}
-                        className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
+                        className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
                       >
                         <option value="">
                           {applicationsLoading && appOptions.length === 0
@@ -1484,7 +1756,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                         className={`mt-2 block w-full rounded-lg shadow-sm sm:text-sm border px-4 py-2.5 ${
                           formData.mainApp && !PACKAGE_ID_RE.test(formData.mainApp.trim())
                             ? 'border-red-400 focus:border-red-500 focus:ring-red-500'
-                            : 'border-gray-300 focus:border-indigo-500 focus:ring-indigo-500'
+                            : 'border-border-strong focus:border-indigo-500 focus:ring-indigo-500'
                         }`}
                       />
                       <p className="text-xs text-gray-500 mt-1">
@@ -1506,6 +1778,25 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                     <Toggle checked={formData.kioskExit} onChange={(v: boolean) => handleChange('kioskExit', v)} label="Кнопка выхода из киоска" />
                   </div>
                 )}
+                {/* «Запускать с другим лаунчером» (`runDefaultLauncher`): устройство оставляет
+                    свой системный лаунчер вместо лаунчера MDM. По просьбе владельца перенесено
+                    из карточки «Обновления и время» в «Режим киоска» (2026-12-09). Настройка
+                    видима всегда (не зависит от включённого режима киоска). */}
+                <Toggle
+                  checked={formData.runDefaultLauncher}
+                  onChange={(v: boolean) => handleChange('runDefaultLauncher', v)}
+                  label="Запускать с другим лаунчером"
+                  hint="Включено — устройство оставляет свой системный лаунчер (лаунчер MDM не назначается домашним). Выключено — домашним (Home) становится лаунчер MDM."
+                />
+                {/* «Показывать приложения после автозапуска» (`autostartForeground`): задаёт, что
+                    показать на экране после автозапуска приложений с «Запуском при загрузке».
+                    Перенесено из «Обновления и время» к парной настройке лаунчера (2026-12-09). */}
+                <Toggle
+                  checked={formData.autostartForeground}
+                  onChange={(v: boolean) => handleChange('autostartForeground', v)}
+                  label="Показывать приложения после автозапуска"
+                  hint="После загрузки устройства приложения с «Запуском при загрузке» останутся на экране. Если выключено — устройство вернётся на лаунчер MDM, а приложения продолжат работать в фоне."
+                />
               </div>
             </FormCard>
             <FormCard title="Оформление">
@@ -1566,7 +1857,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                       autoCorrect="off"
                       autoCapitalize="none"
                       spellCheck={false}
-                      className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
+                      className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
                     />
                     <button
                       type="button"
@@ -1604,7 +1895,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                       autoCorrect="off"
                       autoCapitalize="none"
                       spellCheck={false}
-                      className="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
+                      className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
                     />
                     <button
                       type="button"
@@ -1656,16 +1947,6 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   hint="Значение, которое клиент подставляет в заголовок (custom1–custom3 — поля профиля устройства)."
                   options={withCurrentOption(TITLE_OPTIONS, formData.title)}
                 />
-                <SelectField
-                  label="Ориентация"
-                  value={formData.orientation}
-                  onChange={(v: string) => handleChange('orientation', v)}
-                  options={[
-                    { value: 'UNSPECIFIED', label: 'Не фиксировать' },
-                    { value: 'PORTRAIT', label: 'Портретная' },
-                    { value: 'LANDSCAPE', label: 'Альбомная' },
-                  ]}
-                />
               </div>
             </FormCard>
           </div>
@@ -1701,22 +1982,19 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                     />
                   </div>
                 )}
-                <Toggle
-                  checked={formData.manageTimeout}
-                  onChange={(v: boolean) => handleChange('manageTimeout', v)}
-                  label="Управление таймаутом экрана"
-                  controls={formData.manageTimeout ? 'timeout-body' : undefined}
+                <SelectField
+                  label="Ориентация"
+                  value={formData.orientation}
+                  onChange={(v: string) => handleChange('orientation', v)}
+                  options={[
+                    { value: 'UNSPECIFIED', label: 'Не фиксировать' },
+                    { value: 'PORTRAIT', label: 'Портретная' },
+                    { value: 'LANDSCAPE', label: 'Альбомная' },
+                  ]}
                 />
-                {formData.manageTimeout && (
-                  <div id="timeout-body">
-                    <InputField
-                      label="Таймаут (с)"
-                      type="number"
-                      value={formData.timeout}
-                      onChange={(v: string) => handleChange('timeout', parseInt(v))}
-                    />
-                  </div>
-                )}
+                <p className="text-xs text-gray-500">
+                  Таймауты экрана и блокировки задаются вместе — «Безопасность и доступ» → «Пароль и блокировка экрана».
+                </p>
                 <Toggle
                   checked={formData.lockVolume}
                   onChange={(v: boolean) => handleChange('lockVolume', v)}
@@ -1820,16 +2098,6 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                     />
                   </div>
                 )}
-                <Toggle
-                  checked={formData.runDefaultLauncher}
-                  onChange={(v: boolean) => handleChange('runDefaultLauncher', v)}
-                  label="Запускать с другим лаунчером"
-                />
-                <Toggle
-                  checked={formData.autostartForeground}
-                  onChange={(v: boolean) => handleChange('autostartForeground', v)}
-                  label="Показывать приложения после автозапуска"
-                />
               </div>
             </FormCard>
           </div>
@@ -1838,42 +2106,85 @@ function ConfigurationFormInner({ id }: { id?: string }) {
         {activeTab === 'apps' && (
           <div className="grid grid-cols-1 gap-6">
             <FormCard title="Приложения конфигурации">
-              <div className="mb-6 flex gap-3">
+              <div className="mb-6 flex flex-wrap items-center gap-3">
                 <input
                   type="search"
                   placeholder="Поиск по названию или пакету..."
                   aria-label="Поиск приложений"
                   autoComplete="off"
-                  // Поиск пока не реализован (TODO), но Enter здесь НЕ должен
-                  // отправлять всю форму: гасим нативную отправку (гайд `forms` §7).
+                  value={appFilter}
+                  onChange={(e) => setAppFilter(e.target.value)}
+                  // Enter здесь НЕ должен отправлять всю форму: гасим нативную
+                  // отправку (гайд `ime-safe-enter-submit`). Фильтрация — «живая».
                   onKeyDown={(e) => onEnterSubmit(e, () => undefined)}
-                  className="flex-1 rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
+                  className="min-w-[14rem] flex-1 rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
                 />
+                {appFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setAppFilter('')}
+                    className="border border-border-strong text-gray-700 rounded-lg px-4 py-2.5 font-medium transition-colors hover:bg-gray-50"
+                  >
+                    Сбросить
+                  </button>
+                )}
+
+                {/* Разрешения для других приложений — рядом с поиском приложений.
+                    Поле вынесено из карточки «Push» (карточка переехала
+                    во вкладку «Сеть и связь»). Гайд `forms` §2: подпись видима, стоит
+                    в DOM до контрола и связана явно (`for` + `id`); `aria-label` не
+                    используется. Фокус подсвечивает всю «пилюлю» через `focus-within`,
+                    поэтому `outline` самого `select` погашен не «в пустоту» (§4:
+                    «Never disable focus outlines without providing a high-contrast
+                    alternative»). */}
+                <div className="flex shrink-0 items-center gap-2 rounded-lg border border-border-strong bg-surface px-3 py-2.5 shadow-sm transition-colors focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20">
+                  <label htmlFor={permissionsSelectId} className="whitespace-nowrap text-sm text-gray-600">
+                    Разрешения для других приложений
+                  </label>
+                  <select
+                    id={permissionsSelectId}
+                    value={formData.appPermissions}
+                    onChange={(e) => handleChange('appPermissions', e.target.value)}
+                    className="rounded bg-transparent text-sm focus:outline-none"
+                  >
+                    <option value="auto_all">Авто: все разрешения</option>
+                    <option value="auto_ask_location">Авто: все, запрашивать локацию</option>
+                    <option value="auto_deny_location">Авто: все, отклонять локацию</option>
+                    <option value="ask_user">Спрашивать пользователя</option>
+                  </select>
+                </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    /* TODO: поиск */
-                  }}
-                  className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg px-6 py-2.5 font-medium transition-colors shadow-sm"
+                  onClick={() => setAppPickerOpen(true)}
+                  disabled={applicationsLoading}
+                  className="inline-flex items-center gap-2 rounded-lg px-4 py-2.5 font-medium transition-colors bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60"
                 >
-                  Найти
+                  <PackagePlus className="h-4 w-4" />
+                  Добавить из каталога
                 </button>
               </div>
 
               {formData.applications.length === 0 ? (
-                <div className="px-6 py-10 text-center text-gray-500 border rounded-lg border-gray-200">
-                  Нет добавленных приложений
+                <div className="px-6 py-10 text-center text-gray-500 border rounded-lg border-border">
+                  <p>Нет добавленных приложений</p>
+                  <p className="text-xs mt-1">
+                    Добавьте приложение из каталога сервера — кнопка «Добавить из каталога» выше.
+                  </p>
+                </div>
+              ) : visibleApplications.length === 0 ? (
+                <div className="px-6 py-10 text-center text-gray-500 border rounded-lg border-border">
+                  Ничего не найдено по запросу «{appFilter}»
                 </div>
               ) : (
                 <>
                   {/* ================= ТАБЛИЦА ДЛЯ ПК (от md) ================= */}
                   <div
-                    className="table-scroll hidden md:block rounded-lg border border-gray-200"
+                    className="table-scroll hidden md:block rounded-lg border border-border"
                     tabIndex={0}
                     role="region"
                     aria-label="Приложения конфигурации"
                   >
-                    <table className="w-full table-fixed divide-y divide-gray-200">
+                    <table className="w-full table-fixed divide-y divide-border">
                       <thead className="bg-gray-50">
                         <tr>
                           <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[18%]">Приложение</th>
@@ -1887,8 +2198,8 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                           <th className="px-2 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider w-[7%]"></th>
                         </tr>
                       </thead>
-                      <tbody className="bg-surface divide-y divide-gray-200">
-                        {formData.applications.map((app) => (
+                      <tbody className="bg-surface divide-y divide-border">
+                        {visibleApplications.map((app) => (
                           <tr key={app.id} className="hover:bg-gray-50 transition-colors">
                             <td className="px-2 py-4 text-sm font-medium text-gray-900 truncate" title={app.name}>
                               {app.name}
@@ -1898,7 +2209,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                 aria-label={`Действие для ${app.name}`}
                                 value={app.remove ? 'remove' : 'install'}
                                 onChange={(e) => updateApplication(app.id, 'remove', e.target.value === 'remove')}
-                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface"
+                                className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface"
                               >
                                 <option value="install">Установить</option>
                                 <option value="remove">Удалить</option>
@@ -1909,7 +2220,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                 aria-label={`Ярлык для ${app.name}`}
                                 value={app.showIcon ? 'show' : 'hide'}
                                 onChange={(e) => updateApplication(app.id, 'showIcon', e.target.value === 'show')}
-                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface"
+                                className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface"
                               >
                                 <option value="show">Да</option>
                                 <option value="hide">Нет</option>
@@ -1920,7 +2231,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                 aria-label={`Версия для ${app.name}`}
                                 value={app.versionId ?? ''}
                                 onChange={(e) => updateApplication(app.id, 'versionId', e.target.value ? Number(e.target.value) : null)}
-                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface"
+                                className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface"
                                 title="Авто: последняя версия под архитектуру устройства"
                               >
                                 <option value="">Авто</option>
@@ -1937,7 +2248,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                 aria-label={`Порядок для ${app.name}`}
                                 value={app.sortOrder}
                                 onChange={(e) => updateApplication(app.id, 'sortOrder', parseInt(e.target.value) || 0)}
-                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 text-center"
+                                className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 text-center"
                               />
                             </td>
                             <td className="px-2 py-4">
@@ -1946,7 +2257,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                 aria-label={`Код кнопки для ${app.name}`}
                                 value={app.keycode}
                                 onChange={(e) => updateApplication(app.id, 'keycode', parseInt(e.target.value) || 0)}
-                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 text-center"
+                                className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 text-center"
                               />
                             </td>
                             <td className="px-2 py-4">
@@ -1954,7 +2265,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                 aria-label={`Нижняя строка для ${app.name}`}
                                 value={app.bottom ? 'true' : 'false'}
                                 onChange={(e) => updateApplication(app.id, 'bottom', e.target.value === 'true')}
-                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface text-center"
+                                className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface text-center"
                               >
                                 <option value="true">Да</option>
                                 <option value="false">Нет</option>
@@ -1965,7 +2276,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                 aria-label={`Долгое нажатие для ${app.name}`}
                                 value={app.longtap ? 'true' : 'false'}
                                 onChange={(e) => updateApplication(app.id, 'longtap', e.target.value === 'true')}
-                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface text-center"
+                                className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface text-center"
                               >
                                 <option value="true">Да</option>
                                 <option value="false">Нет</option>
@@ -1989,8 +2300,8 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   </div>
                   {/* ================= КАРТОЧКИ ДЛЯ МОБИЛЬНЫХ (до md) ================= */}
                   <div className="block md:hidden space-y-4">
-                    {formData.applications.map((app) => (
-                      <div key={app.id} className="bg-surface border border-gray-200 rounded-lg p-4 space-y-3">
+                    {visibleApplications.map((app) => (
+                      <div key={app.id} className="bg-surface border border-border rounded-lg p-4 space-y-3">
                         <div className="flex justify-between items-start">
                           <span className="font-medium text-gray-900 break-all">{app.name}</span>
                           <button
@@ -2010,7 +2321,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                               id={`m-action-${app.id}`}
                               value={app.remove ? 'remove' : 'install'}
                               onChange={(e) => updateApplication(app.id, 'remove', e.target.value === 'remove')}
-                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
+                              className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
                             >
                               <option value="install">Установить</option>
                               <option value="remove">Удалить</option>
@@ -2022,7 +2333,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                               id={`m-icon-${app.id}`}
                               value={app.showIcon ? 'show' : 'hide'}
                               onChange={(e) => updateApplication(app.id, 'showIcon', e.target.value === 'show')}
-                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
+                              className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
                             >
                               <option value="show">Показывать</option>
                               <option value="hide">Скрыть</option>
@@ -2034,7 +2345,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                               id={`m-ver-${app.id}`}
                               value={app.versionId ?? ''}
                               onChange={(e) => updateApplication(app.id, 'versionId', e.target.value ? Number(e.target.value) : null)}
-                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
+                              className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
                             >
                               <option value="">Авто</option>
                               {(versionsMap[app.id] || []).map(v => (
@@ -2051,7 +2362,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                               type="number"
                               value={app.sortOrder}
                               onChange={(e) => updateApplication(app.id, 'sortOrder', parseInt(e.target.value) || 0)}
-                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 text-center"
+                              className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 text-center"
                             />
                           </div>
                           <div>
@@ -2061,7 +2372,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                               type="number"
                               value={app.keycode}
                               onChange={(e) => updateApplication(app.id, 'keycode', parseInt(e.target.value) || 0)}
-                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 text-center"
+                              className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 text-center"
                             />
                           </div>
                           <div>
@@ -2070,7 +2381,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                               id={`m-bottom-${app.id}`}
                               value={app.bottom ? 'true' : 'false'}
                               onChange={(e) => updateApplication(app.id, 'bottom', e.target.value === 'true')}
-                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
+                              className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
                             >
                               <option value="true">Да</option>
                               <option value="false">Нет</option>
@@ -2082,7 +2393,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                               id={`m-long-${app.id}`}
                               value={app.longtap ? 'true' : 'false'}
                               onChange={(e) => updateApplication(app.id, 'longtap', e.target.value === 'true')}
-                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
+                              className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
                             >
                               <option value="true">Да</option>
                               <option value="false">Нет</option>
@@ -2096,81 +2407,49 @@ function ConfigurationFormInner({ id }: { id?: string }) {
               )}
             </FormCard>
 
-            <FormCard title="Разрешения и Push">
-              <div className="space-y-5 max-w-2xl">
-                <SelectField
-                  label="Разрешения для других приложений"
-                  value={formData.appPermissions}
-                  onChange={(v: string) => handleChange('appPermissions', v)}
-                  options={[
-                    { value: 'auto_all', label: 'Авто: все разрешения' },
-                    { value: 'auto_ask_location', label: 'Авто: все, запрашивать локацию' },
-                    { value: 'auto_deny_location', label: 'Авто: все, отклонять локацию' },
-                    { value: 'ask_user', label: 'Спрашивать пользователя' },
-                  ]}
-                />
-                <SelectField
-                  label="Push-уведомления"
-                  value={formData.pushOptions}
-                  onChange={(v: string) => handleChange('pushOptions', v)}
-                  hint="MQTT доставляет команды в спящем режиме; HTTP-опрос работает без постоянного соединения."
-                  options={[
-                    { value: 'mqttAlarm', label: 'MQTT (доставка в спящем режиме)' },
-                    { value: 'polling', label: 'Опрос URL по HTTP' },
-                  ]}
-                />
-                <SelectField
-                  label="Время Keep-Alive"
-                  value={formData.keepaliveTime}
-                  onChange={(v: string) => handleChange('keepaliveTime', parseInt(v))}
-                  options={[
-                    { value: '60', label: '1 минута' },
-                    { value: '120', label: '2 минуты' },
-                    { value: '180', label: '3 минуты' },
-                    { value: '300', label: '5 минут' },
-                    { value: '600', label: '10 минут' },
-                    { value: '900', label: '15 минут' },
-                  ]}
-                />
-              </div>
-            </FormCard>
             <FormCard title="Настройки приложений">
               <p className="text-sm text-gray-500 mb-4">
                 Параметры, которые лаунчер и сторонние приложения читают на устройстве по ключу{' '}
                 <code className="mx-1 px-1.5 py-0.5 bg-gray-100 rounded text-xs">&lt;packageId&gt;.&lt;имя&gt;</code>.
                 Например, <code className="px-1.5 py-0.5 bg-gray-100 rounded text-xs">location_update_time</code>{' '}
                 включает сбор геолокации и задаёт интервал в секундах.
+                Отмеченные галочкой «Только чтение» настройки приложение на устройстве изменить
+                не может (значение задаёт только панель) — это{' '}
+                <code className="px-1.5 py-0.5 bg-gray-100 rounded text-xs">readOnly</code> конфигурации.
+                Фактические значения, сообщённые устройством, видны в карточке устройства
+                («Информация об устройстве» → «Настройки приложений (с устройства)»).
               </p>
 
               <div className="mb-6">
                 <button
                   type="button"
                   onClick={addAppSetting}
-                  className="bg-surface border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg px-6 py-2.5 font-medium transition-colors shadow-sm flex items-center space-x-2"
+                  className="bg-surface border border-border-strong hover:bg-gray-50 text-gray-700 rounded-lg px-6 py-2.5 font-medium transition-colors shadow-sm flex items-center space-x-2"
                 >
                   <span>+</span><span>Добавить настройку</span>
                 </button>
               </div>
 
               <div
-                className="table-scroll rounded-lg border border-gray-200"
+                className="table-scroll rounded-lg border border-border"
                 tabIndex={0}
                 role="region"
                 aria-label="Настройки приложений"
               >
-                <table className="min-w-full divide-y divide-gray-200">
+                <table className="min-w-full divide-y divide-border">
                   <thead className="bg-gray-50">
                     <tr>
                       <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Настройка</th>
                       <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Приложение (packageId)</th>
                       <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Значение</th>
+                      <th className="px-6 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider w-36">Только чтение</th>
                       <th className="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider w-32">Удалить</th>
                     </tr>
                   </thead>
-                  <tbody className="bg-surface divide-y divide-gray-200">
+                  <tbody className="bg-surface divide-y divide-border">
                     {formData.applicationSettings.length === 0 ? (
                       <tr>
-                        <td colSpan={4} className="px-6 py-10 text-center text-gray-500">Нет добавленных настроек</td>
+                        <td colSpan={5} className="px-6 py-10 text-center text-gray-500">Нет добавленных настроек</td>
                       </tr>
                     ) : (
                       formData.applicationSettings.map((setting, idx) => {
@@ -2194,7 +2473,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                     updateAppSetting(idx, 'settingValue', picked.defaultValue);
                                   }
                                 }}
-                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
+                                className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
                               >
                                 {KNOWN_APP_SETTINGS.map(k => (
                                   <option key={k.name} value={k.name}>{k.label}</option>
@@ -2212,7 +2491,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                   autoCorrect="off"
                                   autoCapitalize="none"
                                   spellCheck={false}
-                                  className="mt-2 w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-2 py-1.5 font-mono"
+                                  className="mt-2 w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-2 py-1.5 font-mono"
                                 />
                               )}
                               {meta && <p className="text-xs text-gray-400 mt-1">{meta.hint}</p>}
@@ -2231,7 +2510,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                 autoCorrect="off"
                                 autoCapitalize="none"
                                 spellCheck={false}
-                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 font-mono"
+                                className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 font-mono"
                               />
                               {setting.packageId === MDM_LAUNCHER_PKG && (
                                 <p className="text-xs text-gray-400 mt-1">MDM-лаунчер (по умолчанию)</p>
@@ -2245,13 +2524,22 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                 value={setting.settingValue}
                                 onChange={(e) => updateAppSetting(idx, 'settingValue', e.target.value)}
                                 placeholder="значение"
-                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5"
+                                className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5"
                               />
                               {isNumeric && (
                                 <p className="text-xs text-gray-400 mt-1">
                                   {setting.settingName === 'location_update_time' ? 'секунды' : 'миллисекунды'}
                                 </p>
                               )}
+                            </td>
+                            <td className="px-6 py-4 text-center">
+                              <input
+                                type="checkbox"
+                                aria-label="Только чтение: приложение на устройстве не может изменить значение"
+                                checked={setting.readOnly === true}
+                                onChange={(e) => updateAppSetting(idx, 'readOnly', e.target.checked)}
+                                className="h-4 w-4 rounded border-border-strong text-indigo-600 focus:ring-indigo-500"
+                              />
                             </td>
                             <td className="px-6 py-4 text-right">
                               <button
@@ -2275,18 +2563,18 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                 <button
                   type="button"
                   onClick={addFile}
-                  className="bg-surface border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg px-6 py-2.5 font-medium transition-colors shadow-sm flex items-center space-x-2"
+                  className="bg-surface border border-border-strong hover:bg-gray-50 text-gray-700 rounded-lg px-6 py-2.5 font-medium transition-colors shadow-sm flex items-center space-x-2"
                 >
                   <span>+</span><span>Добавить файл</span>
                 </button>
               </div>
               <div
-                className="table-scroll rounded-lg border border-gray-200"
+                className="table-scroll rounded-lg border border-border"
                 tabIndex={0}
                 role="region"
                 aria-label="Файлы на устройстве"
               >
-                <table className="min-w-full divide-y divide-gray-200">
+                <table className="min-w-full divide-y divide-border">
                   <thead className="bg-gray-50">
                     <tr>
                       <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">URL / Файл</th>
@@ -2294,7 +2582,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                       <th className="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider">Удалить</th>
                     </tr>
                   </thead>
-                  <tbody className="bg-surface divide-y divide-gray-200">
+                  <tbody className="bg-surface divide-y divide-border">
                     {formData.files.length === 0 ? (
                       <tr>
                         <td colSpan={3} className="px-6 py-10 text-center text-gray-500">Нет добавленных файлов</td>
@@ -2311,7 +2599,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                 onChange={(e) => updateFile(idx, 'externalUrl', e.target.value)}
                                 placeholder="URL файла"
                                 autoComplete="off"
-                                className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-3 py-1.5"
+                                className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-3 py-1.5"
                               />
                               <button
                                 type="button"
@@ -2341,7 +2629,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                               autoCorrect="off"
                               autoCapitalize="none"
                               spellCheck={false}
-                              className="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-3 py-1.5"
+                              className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-3 py-1.5"
                             />
                           </td>
                           <td className="px-6 py-4 align-top text-right">
@@ -2373,136 +2661,12 @@ function ConfigurationFormInner({ id }: { id?: string }) {
             </FormCard>
           </div>
         )}
-        {/* ==================== 7. Данные и журналы ==================== */}
-        {activeTab === 'data' && (
-          <div className="grid grid-cols-1 gap-6">
-            <FormCard title="Детальная информация">
-              <div className="space-y-5 max-w-2xl">
-                <Toggle
-                  checked={formData.detailedInfoEnabled}
-                  onChange={(v: boolean) => handleChange('detailedInfoEnabled', v)}
-                  label="Передавать детальную информацию"
-                  controls={formData.detailedInfoEnabled ? 'detailed-info-body' : undefined}
-                />
-                {formData.detailedInfoEnabled && (
-                  <div id="detailed-info-body" className="space-y-5">
-                    <SelectField
-                      label="Интервал сбора данных"
-                      value={String(formData.detailedInfoIntervalMins)}
-                      onChange={(v: string) => handleChange('detailedInfoIntervalMins', parseInt(v))}
-                      options={[
-                        { value: '15',   label: '15 минут' },
-                        { value: '30',   label: '30 минут' },
-                        { value: '60',   label: '1 час' },
-                        { value: '120',  label: '2 часа' },
-                        { value: '360',  label: '6 часов' },
-                        { value: '720',  label: '12 часов' },
-                        { value: '1440', label: '24 часа' },
-                      ]}
-                    />
-                    <InputField
-                      label="Время хранения данных (дни)"
-                      type="number"
-                      value={formData.detailedInfoRetentionDays}
-                      onChange={(v: string) => handleChange('detailedInfoRetentionDays', Math.max(1, parseInt(v) || 1))}
-                      placeholder="7"
-                      hint="Данные старше указанного срока автоматически удаляются с сервера. Рекомендуется 7–30 дней."
-                    />
-                    <InputField
-                      label="Хранение логов устройства (дни)"
-                      type="number"
-                      value={formData.logRetentionDays}
-                      onChange={(v: string) => handleChange('logRetentionDays', Math.max(0, parseInt(v) || 0))}
-                      placeholder="30"
-                      hint="Удалённые логи старше указанного срока удаляются с сервера автоматически (ночью). 0 — не удалять автоматически. По умолчанию 30 дней."
-                    />
-                  </div>
-                )}
-              </div>
-            </FormCard>
-            <FormCard title="Настройка логирования">
-              <div className="mb-6">
-                <button
-                  type="button"
-                  onClick={openAddRule}
-                  className="bg-surface border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg px-6 py-2.5 font-medium transition-colors shadow-sm flex items-center space-x-2"
-                >
-                  <span>+</span><span>Добавить правило</span>
-                </button>
-              </div>
-              <div
-                className="table-scroll rounded-lg border border-gray-200"
-                tabIndex={0}
-                role="region"
-                aria-label="Правила логирования"
-              >
-                <table className="min-w-full divide-y divide-gray-200">
-                  <thead className="bg-gray-50">
-                    <tr>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Наименование правила</th>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-24">Активно</th>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-32">Уровень</th>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Фильтр</th>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Приложение</th>
-                      <th className="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider w-40">Действия</th>
-                    </tr>
-                  </thead>
-                  <tbody className="bg-surface divide-y divide-gray-200">
-                    {formData.loggingRules.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="px-6 py-10 text-center text-gray-500">Нет добавленных правил</td>
-                      </tr>
-                    ) : (
-                      formData.loggingRules.map((rule, idx) => {
-                        const app = allApplications.find(a => a.packageName === rule.packageId);
-                        const appDisplay = rule.packageId
-                          ? (app ? `${app.name} (${rule.packageId})` : rule.packageId)
-                          : null;
-                        return (
-                          <tr key={idx} className="hover:bg-gray-50 transition-colors">
-                            <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{rule.name}</td>
-                            <td className="px-6 py-4 whitespace-nowrap">
-                              <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${rule.active ? 'bg-green-100 dark:bg-green-500/15 text-green-800 dark:text-green-300' : 'bg-gray-100 text-gray-600'}`}>
-                                {rule.active ? 'Да' : 'Нет'}
-                              </span>
-                            </td>
-                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{levelName(rule.logLevel)}</td>
-                            <td className="px-6 py-4 text-sm text-gray-700 max-w-xs truncate" title={rule.filter}>{rule.filter || '—'}</td>
-                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-                              {appDisplay ? <code className="text-xs text-gray-700">{appDisplay}</code> : <span className="text-gray-400">Все приложения</span>}
-                            </td>
-                            <td className="px-6 py-4 whitespace-nowrap text-right text-sm space-x-3">
-                              <button
-                                type="button"
-                                onClick={() => openEditRule(idx)}
-                                className="text-indigo-600 dark:text-indigo-300 hover:text-indigo-800 dark:text-indigo-300 font-medium"
-                              >
-                                Редактировать
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => removeRule(idx)}
-                                className="text-red-500 dark:text-red-400 hover:text-red-700 dark:text-red-300 font-medium"
-                              >
-                                Удалить
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </FormCard>
-          </div>
-        )}
-        <div className="fixed bottom-0 left-0 right-0 bg-surface/80 backdrop-blur-xl border-t border-gray-200 py-4 z-50">
+        <div className="fixed bottom-0 left-0 right-0 bg-surface/80 backdrop-blur-xl border-t border-border py-4 z-50">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex justify-end space-x-4">
             <button
               type="button"
               onClick={() => navigate('/configurations')}
-              className="px-6 py-2.5 bg-surface border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50 transition-colors shadow-sm"
+              className="px-6 py-2.5 bg-surface border border-border-strong text-gray-700 rounded-lg font-medium hover:bg-gray-50 transition-colors shadow-sm"
             >
               Отмена
             </button>
@@ -2515,6 +2679,16 @@ function ConfigurationFormInner({ id }: { id?: string }) {
           </div>
         </div>
       </form>
+
+      {/* Диалог выбора приложений из каталога сервера («загруженные») — нативный <dialog>. */}
+      {appPickerOpen && (
+        <ApplicationPickerModal
+          applications={allApplications}
+          attachedIds={new Set(formData.applications.map((app) => String(app.id)))}
+          onAdd={addApplicationsFromCatalog}
+          onClose={() => setAppPickerOpen(false)}
+        />
+      )}
 
       {/* Модалка правила логирования — нативный <dialog> (showModal):
           focus-trap, Esc, inert-фон и возврат фокуса даёт браузер
@@ -2560,7 +2734,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   id="rule-package"
                   value={appOptions.some(o => o.pkg === ruleDraft.packageId) ? ruleDraft.packageId : ''}
                   onChange={(e) => setRuleDraft({ ...ruleDraft, packageId: e.target.value || undefined })}
-                  className="w-full sm:flex-1 min-w-0 rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
+                  className="w-full sm:flex-1 min-w-0 rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface"
                   disabled={applicationsLoading && appOptions.length === 0}
                 >
                   <option value="">
@@ -2587,7 +2761,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   className={`w-full sm:w-56 min-w-0 rounded-lg shadow-sm sm:text-sm border px-4 py-2.5 ${
                     ruleDraft.packageId && !PACKAGE_ID_RE.test(ruleDraft.packageId)
                       ? 'border-red-400 focus:border-red-500 focus:ring-red-500'
-                      : 'border-gray-300 focus:border-indigo-500 focus:ring-indigo-500'
+                      : 'border-border-strong focus:border-indigo-500 focus:ring-indigo-500'
                   }`}
                 />
               </div>
@@ -2600,7 +2774,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
             <button
               type="button"
               onClick={() => setRuleModalOpen(false)}
-              className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
+              className="px-4 py-2 border border-border-strong text-gray-700 rounded-lg hover:bg-gray-50"
             >
               Отмена
             </button>

@@ -1,10 +1,11 @@
-import { ShieldAlert } from 'lucide-react';
+import { ShieldAlert, MapPin, Route, Bell, FolderDown, Archive, KeyRound, Target } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useMapSettings, useUpdateMapSettings } from '../api/settings';
 import { useAlertSettings, useUpdateAlertSettings } from '../api/alertSettings';
 import { useArtifactSettings, useUpdateArtifactSettings } from '../api/artifacts';
 import { useRetentionSettings, useUpdateRetentionSettings } from '../api/retentionSettings';
 import { useTrackMatchingSettings, useUpdateTrackMatchingSettings } from '../api/trackMatchingSettings';
+import { useLocationSettings, useUpdateLocationSettings } from '../api/locationSettings';
 import { getApiErrorMessage } from '../utils/apiError';
 import { useAuth } from '../contexts/auth';
 import MapSettingsForm from '../components/settings/MapSettingsForm';
@@ -13,9 +14,12 @@ import ArtifactSettingsForm from '../components/settings/ArtifactSettingsForm';
 import RetentionSettingsForm from '../components/settings/RetentionSettingsForm';
 import LicenseStatusCard from '../components/settings/LicenseStatusCard';
 import TrackMatchingSettingsForm from '../components/settings/TrackMatchingSettingsForm';
+import LocationSettingsForm from '../components/settings/LocationSettingsForm';
+import Collapsible from '../components/ui/Collapsible';
 import type {
   AlertSettings,
   ArtifactSettings,
+  LocationSettings,
   MapSettings,
   RetentionSettings,
   TrackMatchingSettings,
@@ -49,6 +53,18 @@ export default function SettingsPage() {
 
   const { data: matchingData, isLoading: matchingLoading, isError: matchingError } = useTrackMatchingSettings();
   const updateMatchingMut = useUpdateTrackMatchingSettings();
+
+  const { data: locationData, isLoading: locationLoading, isError: locationError } = useLocationSettings();
+  const updateLocationMut = useUpdateLocationSettings();
+
+  const handleSaveLocation = async (next: LocationSettings) => {
+    try {
+      await updateLocationMut.mutateAsync(next);
+      toast.success('Настройки геолокации сохранены');
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Не удалось сохранить настройки геолокации'));
+    }
+  };
 
   const handleSaveMatching = async (next: TrackMatchingSettings) => {
     try {
@@ -104,14 +120,11 @@ export default function SettingsPage() {
         </p>
       </div>
 
-      <section className="bg-surface rounded-2xl shadow-sm border border-gray-100 p-6">
-        <header className="mb-4">
-          <h2 className="text-lg font-semibold text-gray-900">Карта геолокации</h2>
-          <p className="mt-1 text-sm text-gray-600">
-            Источник растровых тайлов для карты трека устройства. Значение хранится в базе
-            и применяется ко всем картам панели сразу.
-          </p>
-        </header>
+      <Collapsible title="Карта геолокации" icon={MapPin} persistKey="settings-map" defaultOpen>
+        <p className="text-sm text-gray-600 mb-4">
+          Источник растровых тайлов для карты трека устройства. Значение хранится в базе
+          и применяется ко всем картам панели сразу.
+        </p>
 
         {isLoading ? (
           <div className="py-8 text-center text-gray-500">Загрузка...</div>
@@ -138,17 +151,14 @@ export default function SettingsPage() {
           Если источник недоступен из сети панели, карта покажет серый слой — данные трека
           в таблице ниже остаются корректными.
         </p>
-      </section>
+      </Collapsible>
 
-      <section className="bg-surface rounded-2xl shadow-sm border border-gray-100 p-6 mt-6">
-        <header className="mb-4">
-          <h2 className="text-lg font-semibold text-gray-900">Привязка трека к дорогам</h2>
-          <p className="mt-1 text-sm text-gray-600">
-            «Притягивание» линии трека к дорожной сети, чтобы маршрут читался глазами.
-            Это представление, а не данные: координаты в БД не меняются, а привязка может
-            ошибаться (дворы, парковки, пешеходные зоны). Выключена по умолчанию.
-          </p>
-        </header>
+      <Collapsible title="Привязка трека к дорогам" icon={Route} persistKey="settings-track-matching" className="mt-6" defaultOpen>
+        <p className="text-sm text-gray-600 mb-4">
+          «Притягивание» линии трека к дорожной сети, чтобы маршрут читался глазами.
+          Это представление, а не данные: координаты в БД не меняются, а привязка может
+          ошибаться (дворы, парковки, пешеходные зоны). Выключена по умолчанию.
+        </p>
 
         {matchingLoading ? (
           <div className="py-8 text-center text-gray-500">Загрузка...</div>
@@ -169,16 +179,40 @@ export default function SettingsPage() {
             onSubmit={handleSaveMatching}
           />
         )}
-      </section>
+      </Collapsible>
 
-      <section className="bg-surface rounded-2xl shadow-sm border border-gray-100 p-6 mt-6">
-        <header className="mb-4">
-          <h2 className="text-lg font-semibold text-gray-900">Оповещения и геозоны</h2>
-          <p className="mt-1 text-sm text-gray-600">
-            Каналы доставки оповещений о пересечении границ геозон и срок их хранения.
-            Сами зоны задаются в разделе «Геозоны».
-          </p>
-        </header>
+      <Collapsible title="Геолокация и трек" icon={Target} persistKey="settings-locations" className="mt-6" defaultOpen>
+        <p className="text-sm text-gray-600 mb-4">
+          Фильтрация геолокации: порог скорости для отображения трека на карте и порог точности
+          фикса на устройстве (грубые сетевые точки не отправляются). Применяется без пересборки.
+        </p>
+
+        {locationLoading ? (
+          <div className="py-8 text-center text-gray-500">Загрузка...</div>
+        ) : locationError || !locationData ? (
+          <div className="flex items-start space-x-2 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg p-3">
+            <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-300 mt-0.5 flex-shrink-0" />
+            <p className="text-xs text-amber-800 dark:text-amber-300">
+              Не удалось загрузить настройки геолокации. Действуют значения по умолчанию
+              (скорость 55 м/с, точность 100 м).
+            </p>
+          </div>
+        ) : (
+          <LocationSettingsForm
+            key={`${locationData.maxPlausibleSpeedMps}|${locationData.maxAccuracyM}`}
+            value={locationData}
+            saving={updateLocationMut.isPending}
+            canEdit={isAdmin}
+            onSubmit={handleSaveLocation}
+          />
+        )}
+      </Collapsible>
+
+      <Collapsible title="Оповещения и геозоны" icon={Bell} persistKey="settings-alerts" className="mt-6" defaultOpen>
+        <p className="text-sm text-gray-600 mb-4">
+          Каналы доставки оповещений о пересечении границ геозон и срок их хранения.
+          Сами зоны задаются в разделе «Геозоны».
+        </p>
 
         {alertLoading ? (
           <div className="py-8 text-center text-gray-500">Загрузка...</div>
@@ -199,16 +233,13 @@ export default function SettingsPage() {
             onSubmit={handleSaveAlerts}
           />
         )}
-      </section>
+      </Collapsible>
 
-      <section className="bg-surface rounded-2xl shadow-sm border border-gray-100 p-6 mt-6">
-        <header className="mb-4">
-          <h2 className="text-lg font-semibold text-gray-900">Удалённая поддержка</h2>
-          <p className="mt-1 text-sm text-gray-600">
-            Хранение артефактов (снимков экрана и выгруженных файлов) и предел размера одного
-            файла. Запросы отправляются из карточки устройства.
-          </p>
-        </header>
+      <Collapsible title="Удалённая поддержка" icon={FolderDown} persistKey="settings-artifacts" className="mt-6" defaultOpen>
+        <p className="text-sm text-gray-600 mb-4">
+          Хранение артефактов (снимков экрана и выгруженных файлов) и предел размера одного
+          файла. Запросы отправляются из карточки устройства.
+        </p>
 
         {artifactLoading ? (
           <div className="py-8 text-center text-gray-500">Загрузка...</div>
@@ -234,17 +265,14 @@ export default function SettingsPage() {
           Каталог хранения артефактов задаётся на сервере переменной окружения и через панель
           не меняется: артефакты лежат отдельно от публично раздаваемых файлов.
         </p>
-      </section>
+      </Collapsible>
 
-      <section className="bg-surface rounded-2xl shadow-sm border border-gray-100 p-6 mt-6">
-        <header className="mb-4">
-          <h2 className="text-lg font-semibold text-gray-900">Хранение данных</h2>
-          <p className="mt-1 text-sm text-gray-600">
-            Сроки хранения телеметрии и журналов (ротация). Значение 0 — не удалять
-            автоматически. Для логов и подробной информации срок по умолчанию переопределяется
-            настройками конкретной конфигурации.
-          </p>
-        </header>
+      <Collapsible title="Хранение данных" icon={Archive} persistKey="settings-retention" className="mt-6" defaultOpen>
+        <p className="text-sm text-gray-600 mb-4">
+          Сроки хранения телеметрии и журналов (ротация). Значение 0 — не удалять
+          автоматически. Для логов и подробной информации срок по умолчанию переопределяется
+          настройками конкретной конфигурации.
+        </p>
 
         {retentionLoading ? (
           <div className="py-8 text-center text-gray-500">Загрузка...</div>
@@ -269,20 +297,17 @@ export default function SettingsPage() {
           Ротация выполняется ночными задачами (03:30–05:55). Удаление телеметрии и журналов
           фиксируется в аудите; факт очистки самого журнала аудита также записывается.
         </p>
-      </section>
+      </Collapsible>
 
-      <section className="bg-surface rounded-2xl shadow-sm border border-gray-100 p-6 mt-6">
-        <header className="mb-4">
-          <h2 className="text-lg font-semibold text-gray-900">Лицензия</h2>
-          <p className="mt-1 text-sm text-gray-600">
-            Лицензирование работает офлайн: файл лицензии подписан ключом вендора и проверяется
-            локально. Здесь виден статус; файл кладётся средствами развёртывания, после чего —
-            «Перечитать». При недействительной или истёкшей лицензии управление блокируется
-            (доступны просмотр и сброс устройств к заводским настройкам).
-          </p>
-        </header>
+      <Collapsible title="Лицензия" icon={KeyRound} persistKey="settings-license" className="mt-6" defaultOpen>
+        <p className="text-sm text-gray-600 mb-4">
+          Лицензирование работает офлайн: файл лицензии подписан ключом вендора и проверяется
+          локально. Здесь виден статус; файл кладётся средствами развёртывания, после чего —
+          «Перечитать». При недействительной или истёкшей лицензии управление блокируется
+          (доступны просмотр и сброс устройств к заводским настройкам).
+        </p>
         <LicenseStatusCard canManage={isAdmin} />
-      </section>
+      </Collapsible>
     </div>
   );
 }

@@ -79,14 +79,14 @@ export default function GeofenceActionsEditor({
   const hasDangerous = actions.some((a) => isDangerousAction(a));
 
   return (
-    <section className="rounded-lg border border-gray-200 p-4 space-y-3">
+    <section className="rounded-lg border border-border p-4 space-y-3">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold text-gray-800">Действия при входе/выходе</h3>
         <button
           type="button"
           onClick={add}
           disabled={actions.length >= MAX_ACTIONS}
-          className="inline-flex items-center px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-200
+          className="inline-flex items-center px-3 py-1.5 text-xs font-medium rounded-lg border border-border
                      text-gray-700 hover:bg-gray-50 disabled:opacity-40"
         >
           <Plus className="h-3.5 w-3.5 mr-1" /> Добавить
@@ -152,7 +152,7 @@ interface ActionRowProps {
 function ActionRow({ action, configurations, onChange, onRemove }: ActionRowProps) {
   const dangerous = isDangerousAction(action);
   return (
-    <li className="rounded-lg border border-gray-200 p-3 space-y-2 bg-gray-50/50">
+    <li className="rounded-lg border border-border p-3 space-y-2 bg-gray-50/50">
       <div className="flex items-center gap-2">
         <select
           value={action.trigger}

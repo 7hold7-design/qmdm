@@ -113,6 +113,7 @@ export default function RemoteSessionDialog({
           sessionId={session.id}
           enabled={!sessionEnded}
           canInject={canInject}
+          deviceId={deviceId}
           onStreamClosed={() => setStreamEndReason('поток прерван')}
         />
 

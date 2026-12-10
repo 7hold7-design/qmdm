@@ -9,6 +9,13 @@ import type { ManagedCertificate } from '../../types';
  * (§1) требует группировать связанные контролы, а легенда даёт скринридеру
  * название группы.
  *
+ * Легенда **визуально скрыта** (`sr-only`): она дублировала бы заголовок
+ * карточки «Доверенные CA-сертификаты», а UA-стиль `fieldset`/`legend` ставил
+ * вокруг списка «вторую» рамку с той же надписью. Классы `border-0 p-0 m-0
+ * min-w-0` гасят служебные стили `fieldset` (в preflight Tailwind правил для
+ * него нет) — рамку, отступы и `min-width: min-content`, из-за которого
+ * длинный `subject` мог бы растянуть карточку.
+ *
  * Содержимое PEM панели не отдаётся (только метаданные) — секретов здесь нет.
  */
 export interface CertificateSelectorProps {
@@ -20,8 +27,8 @@ export interface CertificateSelectorProps {
 export function CertificateSelector({ certificates, selectedIds, onChange }: CertificateSelectorProps) {
   const groupId = useId();
   return (
-    <fieldset className="border-t pt-4 mt-4">
-      <legend className="text-sm font-medium text-gray-900 mb-2">Доверенные CA-сертификаты</legend>
+    <fieldset className="border-0 p-0 m-0 min-w-0">
+      <legend className="sr-only">Доверенные CA-сертификаты</legend>
       {!certificates || certificates.length === 0 ? (
         <p className="text-xs text-gray-500">
           Сертификаты не загружены. Добавить их можно в разделе{' '}

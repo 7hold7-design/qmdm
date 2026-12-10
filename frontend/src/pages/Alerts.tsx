@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { RefreshCw, ShieldAlert, CheckCircle2, MapPinned, ExternalLink } from 'lucide-react';
+import { ShieldAlert, CheckCircle2, MapPinned, ExternalLink, Filter } from 'lucide-react';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import { useAlerts, useAcknowledgeAlert } from '../api/alerts';
@@ -12,6 +12,7 @@ import { getApiErrorMessage } from '../utils/apiError';
 import { parseServerDate } from '../utils/date';
 import type { Alert, AlertFilter } from '../types';
 import { SEVERITY_CLS, SEVERITY_LABELS, TYPE_LABELS, ACK_OPTIONS, parseAck } from '../components/alerts/alertLabels';
+import Collapsible from '../components/ui/Collapsible';
 
 const PAGE_SIZE = 50;
 
@@ -20,8 +21,8 @@ const TH_CLS = 'px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercas
 
 /** Класс поля фильтра-селектора. */
 const FILTER_FIELD_CLS =
-  'px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none ' +
-  'focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500';
+  'px-3 py-2 border border-border rounded-lg text-sm focus:outline-none ' +
+  'focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500';
 
 const EMPTY_FILTER: AlertFilter = {
   type: '',
@@ -86,7 +87,7 @@ export default function Alerts() {
     () => ({ ...applied, page, size: PAGE_SIZE }),
     [applied, page]
   );
-  const { data, isLoading, isFetching, refetch } = useAlerts(filter);
+  const { data, isLoading } = useAlerts(filter);
 
   const items: Alert[] = data?.content ?? [];
   const totalPages = data?.totalPages ?? 1;
@@ -128,7 +129,7 @@ export default function Alerts() {
         </div>
         <Link
           to="/geofences"
-          className="inline-flex items-center px-4 py-2 border border-gray-200 rounded-lg text-sm
+          className="inline-flex items-center px-4 py-2 border border-border rounded-lg text-sm
                      text-gray-700 hover:bg-gray-50"
         >
           <MapPinned className="w-4 h-4 mr-1.5" />
@@ -136,8 +137,9 @@ export default function Alerts() {
         </Link>
       </div>
 
-      <div className="bg-surface rounded-2xl shadow-sm border border-gray-100">
-        <div className="flex flex-wrap items-end gap-3 p-4 border-b border-gray-100">
+      <div className="bg-surface rounded-2xl shadow-sm border border-border">
+        <Collapsible embedded title="Фильтры" icon={Filter} persistKey="alerts-filters" className="p-4 border-b border-border" defaultOpen>
+        <div className="flex flex-wrap items-end gap-3">
           <FilterSelect
             label="Тип"
             value={form.type ?? ''}
@@ -196,20 +198,14 @@ export default function Alerts() {
           <button
             type="button"
             onClick={clearFilters}
-            className="px-3 py-2 text-sm border border-gray-200 rounded-lg hover:bg-gray-50"
+            className="px-3 py-2 text-sm border border-border rounded-lg hover:bg-gray-50"
           >
             Сбросить
           </button>
-          <button
-            type="button"
-            onClick={() => void refetch()}
-            disabled={isFetching}
-            className="inline-flex items-center px-3 py-2 text-sm border border-gray-200 rounded-lg hover:bg-gray-50"
-          >
-            <RefreshCw className={`w-4 h-4 mr-1.5 ${isFetching ? 'animate-spin' : ''}`} />
-            Обновить
-          </button>
+          {/* Кнопки «Обновить» нет: оповещения приходят событием `alert.created`
+              (+ страховочный polling в `useAlerts`). */}
         </div>
+        </Collapsible>
 
         {isLoading ? (
           <div className="py-12 text-center text-gray-500">Загрузка...</div>
@@ -221,7 +217,7 @@ export default function Alerts() {
         ) : (
           <div className="overflow-x-auto">
             <table className="min-w-full">
-              <thead className="bg-gray-50 border-b border-gray-100">
+              <thead className="bg-gray-50 border-b border-border">
                 <tr>
                   <th className={TH_CLS}>Время</th>
                   <th className={TH_CLS}>Событие</th>
@@ -232,7 +228,7 @@ export default function Alerts() {
                   <th className={TH_CLS}>Состояние</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-50">
+              <tbody className="divide-y divide-border">
                 {items.map((row) => {
                   const created = parseServerDate(row.createdAt);
                   const severityCls =
@@ -302,7 +298,7 @@ export default function Alerts() {
         )}
 
         {items.length > 0 && (
-          <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100">
+          <div className="flex items-center justify-between px-4 py-3 border-t border-border">
             <p className="text-sm text-gray-500">
               Всего записей: {totalItems}. Страница {page + 1} из {Math.max(1, totalPages)}
             </p>
@@ -311,7 +307,7 @@ export default function Alerts() {
                 type="button"
                 onClick={() => setPage((p) => Math.max(0, p - 1))}
                 disabled={page === 0}
-                className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg disabled:opacity-40 hover:bg-gray-50"
+                className="px-3 py-1.5 text-sm border border-border rounded-lg disabled:opacity-40 hover:bg-gray-50"
               >
                 Назад
               </button>
@@ -319,7 +315,7 @@ export default function Alerts() {
                 type="button"
                 onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
                 disabled={page >= totalPages - 1}
-                className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg disabled:opacity-40 hover:bg-gray-50"
+                className="px-3 py-1.5 text-sm border border-border rounded-lg disabled:opacity-40 hover:bg-gray-50"
               >
                 Вперёд
               </button>
@@ -400,7 +396,7 @@ function AckCell({ alert, canWrite, pending, onAcknowledge }: AckCellProps) {
       type="button"
       onClick={() => void onAcknowledge(alert)}
       disabled={pending}
-      className="px-2.5 py-1 text-xs border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-50"
+      className="px-2.5 py-1 text-xs border border-border rounded-lg hover:bg-gray-50 disabled:opacity-50"
     >
       Подтвердить
     </button>

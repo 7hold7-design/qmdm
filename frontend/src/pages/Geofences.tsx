@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type React from 'react';
 import { Link } from 'react-router';
-import { Plus, Search, Edit2, Trash2, MapPinned, RefreshCw, BellRing } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, MapPinned, BellRing } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
   useGeofences,
@@ -11,6 +11,7 @@ import {
 } from '../api/geofences';
 import { useUnacknowledgedAlertCount } from '../api/alerts';
 import GeofenceFormModal from '../components/geofence/GeofenceFormModal';
+import { useModalDialog } from '../hooks/useModalDialog';
 import { getApiErrorMessage } from '../utils/apiError';
 import { useAuth } from '../contexts/auth';
 import type { Geofence, GeofenceKind } from '../types';
@@ -79,7 +80,12 @@ export default function Geofences() {
   const [form, setForm] = useState<Geofence>(EMPTY_FORM);
   const [deleteTarget, setDeleteTarget] = useState<Geofence | null>(null);
 
-  const { data: zones, isLoading, isFetching, refetch } = useGeofences();
+  // Подтверждение удаления геозоны — нативный `<dialog>` (техдолг №28): «светлый откат»
+  // выключен (случайный клик по фону не должен удалять зону), фокус — на «Отмена».
+  const deleteTitleId = useId();
+  const deleteDialogRef = useModalDialog(() => setDeleteTarget(null), deleteTarget !== null);
+
+  const { data: zones, isLoading } = useGeofences();
   const { data: unacknowledged } = useUnacknowledgedAlertCount();
   const createMut = useCreateGeofence();
   const updateMut = useUpdateGeofence();
@@ -153,7 +159,7 @@ export default function Geofences() {
         </div>
         <Link
           to="/alerts"
-          className="inline-flex items-center px-4 py-2 border border-gray-200 rounded-lg text-sm
+          className="inline-flex items-center px-4 py-2 border border-border rounded-lg text-sm
                      text-gray-700 hover:bg-gray-50"
         >
           <BellRing className="w-4 h-4 mr-1.5" />
@@ -167,8 +173,8 @@ export default function Geofences() {
         </Link>
       </div>
 
-      <div className="bg-surface rounded-2xl shadow-sm border border-gray-100">
-        <div className="flex flex-wrap items-center gap-3 p-4 border-b border-gray-100">
+      <div className="bg-surface rounded-2xl shadow-sm border border-border">
+        <div className="flex flex-wrap items-center gap-3 p-4 border-b border-border">
           <div className="relative flex-1 min-w-[12rem]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
             <input
@@ -176,19 +182,12 @@ export default function Geofences() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Поиск по названию или описанию"
-              className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-lg focus:outline-none
-                         focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 text-sm"
+              className="w-full pl-10 pr-4 py-2 border border-border rounded-lg focus:outline-none
+                         focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-sm"
             />
           </div>
-          <button
-            type="button"
-            onClick={() => void refetch()}
-            className="inline-flex items-center px-3 py-2 text-sm border border-gray-200 rounded-lg hover:bg-gray-50"
-            disabled={isFetching}
-          >
-            <RefreshCw className={`w-4 h-4 mr-1.5 ${isFetching ? 'animate-spin' : ''}`} />
-            Обновить
-          </button>
+          {/* Кнопки «Обновить» нет: список обновляет Live (SSE `alert.created`/`audit.created`),
+              плюс глобальная кнопка в шапке. */}
           {canWrite && (
             <button
               type="button"
@@ -219,7 +218,7 @@ export default function Geofences() {
             aria-label="Таблица геозон"
           >
             <table className="min-w-full">
-              <thead className="bg-gray-50 border-b border-gray-100">
+              <thead className="bg-gray-50 border-b border-border">
                 <tr>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Название</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Тип</th>
@@ -230,7 +229,7 @@ export default function Geofences() {
                   <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase">Действия</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-50">
+              <tbody className="divide-y divide-border">
                 {filtered.map((z) => (
                   <tr key={z.id} className="hover:bg-gray-50/50">
                     <td className="px-4 py-3">
@@ -314,34 +313,39 @@ export default function Geofences() {
       )}
 
       {deleteTarget && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-surface rounded-2xl shadow-2xl w-full max-w-sm p-6">
-            <h2 className="text-lg font-semibold text-gray-900 mb-2">Удалить геозону?</h2>
-            <p className="text-sm text-gray-600 mb-4">
-              Зона <strong>{deleteTarget.name}</strong> будет удалена. Сервер прекратит
-              формировать оповещения по ней.
-            </p>
-            <p className="text-xs text-gray-500 mb-4">
-              Журнал уже созданных оповещений сохранится — история событий безопасности
-              не удаляется.
-            </p>
-            <div className="flex justify-end space-x-2">
-              <button
-                onClick={() => setDeleteTarget(null)}
-                className="px-4 py-2 text-gray-700 hover:bg-gray-100 rounded-lg"
-              >
-                Отмена
-              </button>
-              <button
-                onClick={handleDelete}
-                disabled={deleteMut.isPending}
-                className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50"
-              >
-                Удалить
-              </button>
-            </div>
+        <dialog
+          ref={deleteDialogRef}
+          className="modal-dialog is-card max-w-sm p-6"
+          aria-labelledby={deleteTitleId}
+        >
+          <h2 id={deleteTitleId} className="text-lg font-semibold text-gray-900 mb-2">Удалить геозону?</h2>
+          <p className="text-sm text-gray-600 mb-4">
+            Зона <strong>{deleteTarget.name}</strong> будет удалена. Сервер прекратит
+            формировать оповещения по ней.
+          </p>
+          <p className="text-xs text-gray-500 mb-4">
+            Журнал уже созданных оповещений сохранится — история событий безопасности
+            не удаляется.
+          </p>
+          <div className="flex justify-end space-x-2">
+            <button
+              type="button"
+              onClick={() => setDeleteTarget(null)}
+              className="px-4 py-2 text-gray-700 hover:bg-gray-100 rounded-lg"
+              autoFocus
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={deleteMut.isPending}
+              className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50"
+            >
+              Удалить
+            </button>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );

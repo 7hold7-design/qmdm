@@ -7,7 +7,7 @@ import { groupPathLabel, parentCandidates } from '../../utils/groupTree';
 
 const COLOR_OPTIONS = ['#3b82f6', '#ef4444', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#64748b'];
 const INPUT_CLS =
-  'w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500';
+  'w-full px-3 py-2 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500';
 
 interface GroupFormDialogProps {
   /** Создание узла или редактирование реквизитов. */
@@ -62,7 +62,7 @@ export default function GroupFormDialog({
   return (
     <dialog ref={dialogRef} className="modal-dialog is-card max-w-lg" aria-labelledby={titleId}>
       <div className="bg-surface rounded-2xl shadow-2xl">
-        <div className="flex items-center justify-between p-5 border-b border-gray-100">
+        <div className="flex items-center justify-between p-5 border-b border-border">
           <h2 id={titleId} className="text-lg font-semibold text-gray-900">
             {mode === 'create' ? (parent ? 'Новая подгруппа' : 'Новая компания') : 'Изменить узел'}
           </h2>
