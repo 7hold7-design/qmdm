@@ -122,7 +122,9 @@ class GeofenceMonitorServiceTest {
                 .thenReturn(Optional.of(state(z.getId(), d.getDeviceId(), true)));
 
         double farLat = ZONE_LAT + 0.02; // ≈ 2.2 км — за пределами 500 м
-        int created = service.evaluateDevice(d.getDeviceId(), farLat, ZONE_LON, 2000L);
+        // Дебаунс: переход фиксируется двумя подряд точками на новой стороне.
+        service.evaluateDevice(d.getDeviceId(), farLat, ZONE_LON, 2000L);
+        int created = service.evaluateDevice(d.getDeviceId(), farLat, ZONE_LON, 2001L);
 
         assertEquals(1, created);
         ArgumentCaptor<Alert> captor = ArgumentCaptor.forClass(Alert.class);
@@ -143,7 +145,8 @@ class GeofenceMonitorServiceTest {
         when(stateRepository.findByGeofenceIdAndDeviceId(z.getId(), d.getDeviceId()))
                 .thenReturn(Optional.of(state(z.getId(), d.getDeviceId(), false)));
 
-        int created = service.evaluateDevice(d.getDeviceId(), ZONE_LAT, ZONE_LON, 3000L);
+        service.evaluateDevice(d.getDeviceId(), ZONE_LAT, ZONE_LON, 3000L);
+        int created = service.evaluateDevice(d.getDeviceId(), ZONE_LAT, ZONE_LON, 3001L);
 
         assertEquals(1, created);
         ArgumentCaptor<Alert> captor = ArgumentCaptor.forClass(Alert.class);
@@ -238,7 +241,8 @@ class GeofenceMonitorServiceTest {
         when(stateRepository.findByGeofenceIdAndDeviceId("zone-2", d.getDeviceId()))
                 .thenReturn(Optional.of(state("zone-2", d.getDeviceId(), true)));
 
-        int created = service.evaluateDevice(d.getDeviceId(), ZONE_LAT + 0.03, ZONE_LON, 6000L);
+        service.evaluateDevice(d.getDeviceId(), ZONE_LAT + 0.03, ZONE_LON, 6000L);
+        int created = service.evaluateDevice(d.getDeviceId(), ZONE_LAT + 0.03, ZONE_LON, 6001L);
 
         assertEquals(2, created);
         verify(alertService, times(2)).create(any(Alert.class));
@@ -254,11 +258,13 @@ class GeofenceMonitorServiceTest {
                 .thenReturn(Optional.of(state(z.getId(), d.getDeviceId(), false)));
 
         service.evaluateDevice(d.getDeviceId(), ZONE_LAT, ZONE_LON, 7000L);
+        service.evaluateDevice(d.getDeviceId(), ZONE_LAT, ZONE_LON, 7001L);
 
         ArgumentCaptor<GeofenceDeviceState> captor = ArgumentCaptor.forClass(GeofenceDeviceState.class);
-        verify(stateRepository).save(captor.capture());
-        assertTrue(Boolean.TRUE.equals(captor.getValue().getInside()));
-        assertEquals(7000L, captor.getValue().getLastTs());
+        verify(stateRepository, org.mockito.Mockito.atLeastOnce()).save(captor.capture());
+        GeofenceDeviceState last = captor.getAllValues().get(captor.getAllValues().size() - 1);
+        assertTrue(Boolean.TRUE.equals(last.getInside()));
+        assertEquals(7001L, last.getLastTs());
     }
 
     @Test
@@ -287,6 +293,39 @@ class GeofenceMonitorServiceTest {
 
         assertEquals(0, created);
         // Выключенные зоны недоступны джобу вовсе — он не должен их даже запрашивать.
+        verify(alertService, never()).create(any(Alert.class));
+    }
+
+    @Test
+    @DisplayName("Дебаунс: одиночный выброс не даёт оповещения; переход — после 2 подряд точек")
+    void transitionRequiresTwoConsecutivePoints() {
+        Device d = device();
+        Geofence z = zone(500);
+        givenDeviceAndZone(d, z);
+        when(stateRepository.findByGeofenceIdAndDeviceId(z.getId(), d.getDeviceId()))
+                .thenReturn(Optional.of(state(z.getId(), d.getDeviceId(), true))); // были внутри
+
+        double farLat = ZONE_LAT + 0.02; // снаружи
+        // 1-я точка снаружи — кандидат, но не подтверждение (выброс) → без оповещения.
+        assertEquals(0, service.evaluateDevice(d.getDeviceId(), farLat, ZONE_LON, 100L));
+        // 2-я подряд снаружи → переход подтверждён → GEOFENCE_EXIT.
+        assertEquals(1, service.evaluateDevice(d.getDeviceId(), farLat, ZONE_LON, 101L));
+        verify(alertService).create(any(Alert.class));
+    }
+
+    @Test
+    @DisplayName("Дебаунс: возврат на прежнюю сторону сбрасывает счётчик кандидата")
+    void returningToCommittedSideResetsCandidate() {
+        Device d = device();
+        Geofence z = zone(500);
+        givenDeviceAndZone(d, z);
+        when(stateRepository.findByGeofenceIdAndDeviceId(z.getId(), d.getDeviceId()))
+                .thenReturn(Optional.of(state(z.getId(), d.getDeviceId(), true))); // были внутри
+
+        double farLat = ZONE_LAT + 0.02; // снаружи (кандидат)
+        assertEquals(0, service.evaluateDevice(d.getDeviceId(), farLat, ZONE_LON, 100L));   // candidate=1
+        assertEquals(0, service.evaluateDevice(d.getDeviceId(), ZONE_LAT, ZONE_LON, 101L)); // прежняя сторона → reset
+        assertEquals(0, service.evaluateDevice(d.getDeviceId(), farLat, ZONE_LON, 102L));   // candidate=1 снова
         verify(alertService, never()).create(any(Alert.class));
     }
 }

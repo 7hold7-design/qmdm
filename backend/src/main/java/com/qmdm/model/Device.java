@@ -136,4 +136,12 @@ public class Device {
   /** Когда получен последний отчёт о состоянии безопасности. */
   @Column(name = "security_reported_at")
   private LocalDateTime securityReportedAt;
+
+  /**
+   * MAC фактически сопряжённых Bluetooth-устройств из отчёта (Bluetooth allowlist, V43), CSV.
+   * Используется compliance ({@code BLUETOOTH_UNEXPECTED_DEVICE}): сравнение с allowlist
+   * конфигурации. MAC — не секрет, но идентификатор периферии (в логи не выводить сверх нужного).
+   */
+  @Column(name = "security_bonded_bluetooth")
+  private String securityBondedBluetooth;
 }

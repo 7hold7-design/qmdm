@@ -44,6 +44,12 @@ public class LicenseProperties {
     /** Период повторной проверки подписи (мс). */
     private long recheckIntervalMs = 3_600_000L;
 
+    /**
+     * Максимальный размер файла лицензии, принимаемого через панель (байты).
+     * Лицензия — небольшой JSON (единицы КБ); лимит защищает от «залива» хранилища.
+     */
+    private long maxUploadBytes = 262_144L;
+
     /** Режим строгого применения (hard). */
     public boolean isHardEnforcement() {
         return enforcement == null || !"soft".equalsIgnoreCase(enforcement.trim());

@@ -35,7 +35,6 @@ public interface ServerConfigMapper {
             expression = "java(com.qmdm.mapper.MapperSupport.iconSizeOrDefault(config.getIconSize()))")
     @Mapping(target = "systemUpdateType",
             expression = "java(com.qmdm.mapper.MapperSupport.intOrZero(config.getSystemUpdateType()))")
-    @Mapping(target = "scheduleAppUpdate", constant = "false")
     @Mapping(target = "newNumber", ignore = true)
 
     // --- нормализуемые Boolean (null -> false) ---
@@ -101,5 +100,11 @@ public interface ServerConfigMapper {
     @Mapping(target = "apnSettings", ignore = true)
     @Mapping(target = "apnOverrideEnabled",
             expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getApnOverrideEnabled()))")
+    // Порог точности фикса — глобальная настройка (app_settings), ставится в DeviceService.
+    @Mapping(target = "maxLocationAccuracyM", ignore = true)
+    // Настройки сэмплинга геолокации — тоже глобальные (app_settings), ставятся в DeviceService.
+    @Mapping(target = "locationIntervalSec", ignore = true)
+    @Mapping(target = "locationMinDistanceM", ignore = true)
+    @Mapping(target = "gpsOnly", ignore = true)
     ServerConfig toServerConfig(Configuration config);
 }

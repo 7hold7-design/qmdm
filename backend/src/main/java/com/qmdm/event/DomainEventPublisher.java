@@ -108,6 +108,19 @@ public class DomainEventPublisher {
     }
 
     /**
+     * Устройство прислало снимок каталога (ответ на {@code LIST_FILES}).
+     *
+     * <p>Без этого события панель не узнавала о результате: раздел «Содержимое каталога»
+     * обновлялся только по F5. Метаданных нет — путь и имена файлов панель добирает обычным
+     * REST (`/api/devices/{id}/file-listings`), где работает {@code @PreAuthorize}.
+     * Видят ADMIN/OPERATOR — список файлов относится к удалённой поддержке.
+     */
+    public void fileListingSaved(String deviceId) {
+        publish(new DomainEvent(DomainEvent.FILE_LISTING, null, deviceId, null,
+                Set.of(DomainEvent.ROLE_ADMIN, DomainEvent.ROLE_OPERATOR)));
+    }
+
+    /**
      * Изменилось состояние сессии удалённого управления (G10).
      *
      * <p>Метаданные — только {@code status}: ни кадров, ни введённого текста, ни

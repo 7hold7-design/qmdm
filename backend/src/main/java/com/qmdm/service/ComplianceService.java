@@ -225,10 +225,30 @@ public class ComplianceService {
         // usbStorageBlocked: конфигурация реально запрещает USB («Блокировка USB диска»).
         // null — блокировка не применяется/неизвестна → требование считать невыполненным.
         Boolean usbStorageBlocked = null;
+        Boolean bluetoothAllowlistEnforced = null;
+        List<String> allowedBluetoothDevices = null;
         if (device.getConfigurationId() != null) {
-            usbStorageBlocked = configurationRepository.findById(device.getConfigurationId())
-                    .map(c -> Boolean.TRUE.equals(c.getUsbStorage()))
+            Configuration config = configurationRepository.findById(device.getConfigurationId())
                     .orElse(null);
+            if (config != null) {
+                usbStorageBlocked = Boolean.TRUE.equals(config.getUsbStorage());
+                bluetoothAllowlistEnforced = Boolean.TRUE.equals(config.getBluetoothEnforceAllowlist());
+                allowedBluetoothDevices =
+                        com.qmdm.service.restriction.BluetoothAllowlist.macs(config.getBluetoothAllowedDevices());
+            }
+        }
+
+        // Сопряжённые Bluetooth-устройства (V43): CSV из отчёта → список для сверки с allowlist.
+        List<String> bondedBluetooth = null;
+        if (device.getSecurityBondedBluetooth() != null
+                && !device.getSecurityBondedBluetooth().isBlank()) {
+            bondedBluetooth = new java.util.ArrayList<>();
+            for (String mac : device.getSecurityBondedBluetooth().split(",")) {
+                String v = mac.trim();
+                if (!v.isEmpty()) {
+                    bondedBluetooth.add(v);
+                }
+            }
         }
 
         return new ComplianceEvaluator.DeviceState(
@@ -243,7 +263,10 @@ public class ComplianceService {
                 device.getSecurityVpnActive(),
                 device.getSecurityCaCount(),
                 requiredCaCountForDevice(device),
-                device.getSecurityReportedAt() != null);
+                device.getSecurityReportedAt() != null,
+                bluetoothAllowlistEnforced,
+                allowedBluetoothDevices,
+                bondedBluetooth);
     }
 
     /**

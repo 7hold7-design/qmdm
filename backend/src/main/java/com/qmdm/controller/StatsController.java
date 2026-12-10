@@ -2,7 +2,9 @@ package com.qmdm.controller;
 
 import com.qmdm.dto.DashboardStatsDTO;
 import com.qmdm.dto.stats.MqttStatusDto;
+import com.qmdm.dto.stats.ServersStatusDto;
 import com.qmdm.dto.stats.TimeseriesResponseDto;
+import com.qmdm.service.ServerHealthService;
 import com.qmdm.service.StatsService;
 import com.qmdm.service.TimeseriesService;
 import lombok.RequiredArgsConstructor;
@@ -29,6 +31,7 @@ public class StatsController {
     private final StatsService statsService;
     private final TimeseriesService timeseriesService;
     private final com.qmdm.mqtt.MqttHealthService mqttHealthService;
+    private final ServerHealthService serverHealthService;
     
     @GetMapping("/dashboard")
     @PreAuthorize("hasAuthority('stats:read')")
@@ -62,6 +65,19 @@ public class StatsController {
     @PreAuthorize("hasAuthority('stats:read')")
     public ResponseEntity<MqttStatusDto> getMqttStatus() {
         return ResponseEntity.ok(toDto(mqttHealthService.snapshot()));
+    }
+
+    /**
+     * Состояние серверов контура (аддендум к статистике): нагрузка хоста backend (CPU/RAM/диск/load),
+     * JVM (heap/потоки) и доступность зависимостей (БД, Redis, RabbitMQ, MQTT).
+     *
+     * <p>Аддитивный маршрут контура панели; секретов в ответе нет (числа и статусы). Источник —
+     * локальные метрики JVM/OS (без Prometheus), см. {@link ServerHealthService}.
+     */
+    @GetMapping("/servers")
+    @PreAuthorize("hasAuthority('stats:read')")
+    public ResponseEntity<ServersStatusDto> getServersStatus() {
+        return ResponseEntity.ok(serverHealthService.snapshot());
     }
 
     /** Маппинг снимка состояния MQTT в DTO панели (контракт, а не бизнес-логика). */

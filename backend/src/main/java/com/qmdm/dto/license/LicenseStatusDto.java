@@ -55,6 +55,12 @@ public class LicenseStatusDto {
     /** Отпечаток установки (для выпуска лицензии вендором). */
     private String instanceFingerprint;
 
+    /**
+     * Источник лицензии: {@code PANEL} (загружена через панель), {@code FILE} (файл из env),
+     * {@code INLINE} (inline-строка из env), {@code NONE} (лицензия не найдена).
+     */
+    private String licenseSource;
+
     /** Краткое человекочитаемое пояснение (без секретов). */
     private String message;
 }

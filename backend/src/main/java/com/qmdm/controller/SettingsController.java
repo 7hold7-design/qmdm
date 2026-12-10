@@ -1,12 +1,14 @@
 package com.qmdm.controller;
 
 import com.qmdm.dto.settings.AlertSettingsDto;
+import com.qmdm.dto.settings.LocationSettingsDto;
 import com.qmdm.dto.settings.MapSettingsDto;
 import com.qmdm.dto.settings.TrackMatchingSettingsDto;
 import com.qmdm.service.AlertSettingsService;
 import com.qmdm.service.AppSettingsService;
 import com.qmdm.service.ArtifactSettingsService;
 import com.qmdm.service.AuditService;
+import com.qmdm.service.LocationSettingsService;
 import com.qmdm.service.RetentionSettingsService;
 import com.qmdm.service.TrackMatchingSettingsService;
 import jakarta.validation.Valid;
@@ -41,6 +43,7 @@ public class SettingsController {
     private final ArtifactSettingsService artifactSettingsService;
     private final RetentionSettingsService retentionSettingsService;
     private final TrackMatchingSettingsService trackMatchingSettingsService;
+    private final LocationSettingsService locationSettingsService;
     private final AuditService auditService;
 
     /** Настройки карты геолокации (шаблон тайлов, зум, атрибуция). */
@@ -153,6 +156,25 @@ public class SettingsController {
         TrackMatchingSettingsDto saved = trackMatchingSettingsService.update(request);
         auditService.record(AuditService.ACTION_UPDATE, AuditService.ENTITY_SETTING, null,
                 trackMatchingSettingsService.describe(saved));
+        return saved;
+    }
+
+    /**
+     * Настройки геолокации/трека: порог скоростного фильтра трека и порог точности фикса для
+     * устройства. Чтение — все роли; запись — только ADMIN (с аудитом).
+     */
+    @GetMapping("/locations")
+    @PreAuthorize("hasAnyRole('ADMIN', 'OPERATOR', 'VIEWER')")
+    public LocationSettingsDto getLocationSettings() {
+        return locationSettingsService.getSettings();
+    }
+
+    @PutMapping("/locations")
+    @PreAuthorize("hasRole('ADMIN')")
+    public LocationSettingsDto updateLocationSettings(@Valid @RequestBody LocationSettingsDto request) {
+        LocationSettingsDto saved = locationSettingsService.update(request);
+        auditService.record(AuditService.ACTION_UPDATE, AuditService.ENTITY_SETTING, null,
+                locationSettingsService.describe(saved));
         return saved;
     }
 }

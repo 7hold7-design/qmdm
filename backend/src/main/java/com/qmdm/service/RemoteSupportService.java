@@ -1,5 +1,6 @@
 package com.qmdm.service;
 
+import com.qmdm.event.DomainEventPublisher;
 import com.qmdm.model.Command;
 import com.qmdm.model.Configuration;
 import com.qmdm.model.Device;
@@ -72,6 +73,11 @@ public class RemoteSupportService {
     private final DeviceRepository deviceRepository;
     private final ConfigurationRepository configurationRepository;
     private final DeviceArtifactRepository artifactRepository;
+    /**
+     * Событие панели: новый артефакт должен появиться в «Полученных артефактах» сразу
+     * (статус «ожидает устройство»), а не после ручного F5.
+     */
+    private final DomainEventPublisher eventPublisher;
 
     /**
      * Готовит запрос удалённой поддержки: проверяет допустимость и создаёт запись артефакта.
@@ -130,6 +136,10 @@ public class RemoteSupportService {
 
         log.info("Remote support request prepared: artifactId={} deviceId={} type={}",
                 artifact.getId(), deviceId, type);
+        // Событие панели: запись создана при отправке команды, и администратор должен
+        // увидеть её сразу («ожидает устройство»), а не после F5. Дальнейшие фазы
+        // (declared/ready/failed) приходят от устройства через ArtifactService.
+        eventPublisher.artifactCreated(artifact.getId(), deviceId, kind, "requested");
         return artifact.getId();
     }
 

@@ -41,6 +41,8 @@ public class DeviceFileService {
 
     private final DeviceFileListingRepository listingRepository;
     private final DeviceRepository deviceRepository;
+    /** Живое обновление: панель должна увидеть «Содержимое каталога» без F5. */
+    private final com.qmdm.event.DomainEventPublisher eventPublisher;
 
     /**
      * Сохраняет присланный устройством снимок каталога.
@@ -83,6 +85,9 @@ public class DeviceFileService {
 
         log.info("File listing saved: deviceId={} path={} entries={} (received {})",
                 number, listing.getPath(), cleaned.size(), raw.size());
+        // Событие «сигнал»: панель инвалидирует список снимков каталогов. Без него раздел
+        // «Содержимое каталога» обновлялся бы только по F5.
+        eventPublisher.fileListingSaved(number);
         return cleaned.size();
     }
 

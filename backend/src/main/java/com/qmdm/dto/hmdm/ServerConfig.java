@@ -64,6 +64,10 @@ public class ServerConfig {
     private Boolean kioskLockButtons;
     private Boolean kioskScreenOn;
     private String restrictions;
+    /** Bluetooth allowlist (V43): строки "<метка>|<MAC>" (одна на строку). */
+    private String bluetoothAllowedDevices;
+    /** Bluetooth allowlist (V43): TRUE — сопряжение только с разрешёнными устройствами. */
+    private Boolean bluetoothEnforceAllowlist;
     private String description;
     private String custom1;
     private String custom2;
@@ -97,6 +101,21 @@ public class ServerConfig {
 
     /** Включён ли override APN этой конфигурации (Device Owner, API 28+). */
     private Boolean apnOverrideEnabled;
+
+    /**
+     * Порог точности фикса геолокации на устройстве, метры ({@code 0} — не фильтровать).
+     * Клиент не ставит в очередь и не отправляет точки грубее порога (грубые сетевые фиксы).
+     */
+    private Integer maxLocationAccuracyM;
+
+    /** Интервал запроса фиксов у провайдеров на устройстве, секунды. */
+    private Integer locationIntervalSec;
+
+    /** Минимальное смещение между фиксами на устройстве, метры ({@code 0} — без ограничения). */
+    private Integer locationMinDistanceM;
+
+    /** Использовать только GPS-провайдер (для киосков без интернета). */
+    private Boolean gpsOnly;
 
     private List<Application> applications = new LinkedList<>();
     private List<ApplicationSetting> applicationSettings = new LinkedList<>();

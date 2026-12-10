@@ -2,6 +2,7 @@ package com.qmdm.service;
 
 import com.qmdm.dto.artifact.FileEntryDto;
 import com.qmdm.dto.artifact.FileListingRequest;
+import com.qmdm.event.DomainEventPublisher;
 import com.qmdm.model.Device;
 import com.qmdm.model.DeviceFileListing;
 import com.qmdm.repository.DeviceFileListingRepository;
@@ -45,12 +46,13 @@ class DeviceFileServiceTest {
 
     @Mock private DeviceFileListingRepository listingRepository;
     @Mock private DeviceRepository deviceRepository;
+    @Mock private DomainEventPublisher eventPublisher;
 
     private DeviceFileService service;
 
     @BeforeEach
     void setUp() {
-        service = new DeviceFileService(listingRepository, deviceRepository);
+        service = new DeviceFileService(listingRepository, deviceRepository, eventPublisher);
         lenient().when(listingRepository.save(any(DeviceFileListing.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
     }
@@ -194,5 +196,30 @@ class DeviceFileServiceTest {
                 ArgumentCaptor.forClass(DeviceFileListing.class);
         verify(listingRepository).save(captor.capture());
         assertNull(captor.getValue().getEntries().get(0).getSize());
+    }
+
+    @Test
+    @DisplayName("Сохранённый снимок каталога публикует событие file.listing (панель без F5)")
+    void publishesEventOnSave() {
+        when(deviceRepository.findByDeviceId("dev1")).thenReturn(Optional.of(new Device()));
+
+        service.saveFromDevice("dev1", request(List.of(entry("a.txt", "/sdcard/a.txt")), "/sdcard"));
+
+        verify(eventPublisher).fileListingSaved("dev1");
+    }
+
+    @Test
+    @DisplayName("Отклонённый снимок каталога событие не публикует (панель не дёргается зря)")
+    void doesNotPublishOnRejection() {
+        when(deviceRepository.findByDeviceId("dev1")).thenReturn(Optional.of(new Device()));
+        List<FileEntryDto> tooMany = new ArrayList<>();
+        for (int i = 0; i <= FileListingRequest.MAX_ENTRIES; i++) {
+            tooMany.add(entry("f" + i + ".txt", "/sdcard/f" + i + ".txt"));
+        }
+
+        assertThrows(ResponseStatusException.class,
+                () -> service.saveFromDevice("dev1", request(tooMany, "/sdcard")));
+
+        verify(eventPublisher, never()).fileListingSaved(any());
     }
 }

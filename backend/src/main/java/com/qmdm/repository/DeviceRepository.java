@@ -18,6 +18,17 @@ public interface DeviceRepository extends JpaRepository<Device, String>, JpaSpec
 
     Optional<Device> findByDeviceId(String deviceId);
 
+    /**
+     * Отметка «устройство обратилось к серверу» — для <b>любого</b> запроса контура {@code /rest/**}
+     * (см. {@code DeviceActivityInterceptor}). Массовый UPDATE: не поднимает сущность и не тянет её
+     * события — активность нужно лишь зафиксировать.
+     *
+     * @return число изменённых строк (0 — устройства нет; это не ошибка)
+     */
+    @Modifying
+    @Query("UPDATE Device d SET d.lastSeen = :ts WHERE d.deviceId = :deviceId")
+    int touchLastSeen(@Param("deviceId") String deviceId, @Param("ts") LocalDateTime ts);
+
     List<Device> findByStatus(Device.DeviceStatus status);
 
     List<Device> findAllByConfigurationId(String configurationId);

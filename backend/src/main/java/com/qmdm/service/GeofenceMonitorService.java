@@ -52,11 +52,12 @@ public class GeofenceMonitorService {
     private final GeofenceActionExecutor actionExecutor;
 
     /**
-     * Сколько подряд идущих точек должно подтвердить новую сторону, прежде чем применять
-     * ДЕЙСТВИЯ (для алертов — сразу, одна точка). Защита от дрейфа GPS на границе зоны,
-     * из-за которого необратимое действие могло бы сработать «на шуме».
+     * Сколько подряд идущих точек на новой стороне подтверждают ПЕРЕХОД границы зоны
+     * (и оповещение, и действие). Защита от дрейфа GPS: одиночный выброс (грубый фикс)
+     * не меняет состояние и не оповещает. Раньше алерт срабатывал по ОДНОЙ точке — именно
+     * это давало ложные ENTER/EXIT (разбор инцидента NITec — §0.0.137).
      */
-    static final int ACTION_CONFIRM_POINTS = 2;
+    static final int CONFIRM_POINTS = 2;
 
     /**
      * Cooldown между действиями по паре (зона, устройство). Даже при подтверждённых
@@ -144,8 +145,10 @@ public class GeofenceMonitorService {
     }
 
     /**
-     * Сравнивает положение с сохранённым; при переходе создаёт оповещение и (для зон
-     * с действиями) применяет действия после подтверждения N точками и cooldown.
+     * Сравнивает положение с сохранённым. Переход границы фиксируется только после
+     * {@link #CONFIRM_POINTS} подряд идущих точек на новой стороне (дебаунс) — одиночный
+     * выброс GPS не меняет состояние и не оповещает. На подтверждённом переходе создаётся
+     * оповещение и (для зон с действиями) применяется действие с cooldown.
      *
      * @return {@code true}, если оповещение создано
      */
@@ -162,55 +165,54 @@ public class GeofenceMonitorService {
                 stateRepository.findByGeofenceIdAndDeviceId(zone.getId(), device.getDeviceId());
 
         if (previous.isEmpty()) {
-            // Первый замер по зоне: запоминаем положение, но не оповещаем (см. javadoc класса).
-            stateRepository.save(toState(device, zone, inside, ts, 1, null));
+            // Первый замер по зоне: фиксируем положение, но не оповещаем (см. javadoc класса).
+            stateRepository.save(toState(device, zone, inside, ts, 0, null));
             return false;
         }
 
         GeofenceDeviceState state = previous.get();
-        boolean wasInside = Boolean.TRUE.equals(state.getInside());
+        boolean committed = Boolean.TRUE.equals(state.getInside());
         // У существовавших до V34 зон колонка actions = NULL → трактуем как «действий нет».
-        List<GeofenceAction> zoneActions =
-                zone.getActions() == null ? List.of() : zone.getActions();
+        List<GeofenceAction> zoneActions = zone.getActions() == null ? List.of() : zone.getActions();
         boolean hasActions = !zoneActions.isEmpty();
 
-        if (wasInside == inside) {
-            // Сторона не изменилась. Счётчик подтверждений нужен ТОЛЬКО зонам с действиями.
-            if (!hasActions) return false;
-
-            int confirmCount = incrementCount(state);
-            LocalDateTime lastActionAt = state.getLastActionAt();
-            String trigger = inside ? GeofenceAction.TRIGGER_ENTER : GeofenceAction.TRIGGER_EXIT;
-
-            // Действие применяется РОВНО при достижении N подтверждений (переход уже зафиксирован
-            // ранее первой точкой) — это защита от дрейфа GPS на границе.
-            if (confirmCount == ACTION_CONFIRM_POINTS
-                    && !GeofenceActionPolicy.applicable(zoneActions, trigger).isEmpty()) {
-                boolean cooldownOk = lastActionAt == null
-                        || Duration.between(lastActionAt, LocalDateTime.now()).compareTo(ACTION_COOLDOWN) >= 0;
-                if (cooldownOk) {
-                    // Записи (команда, флаги устройства) делаются здесь — в этой же транзакции,
-                    // а публикация push уходит после коммита (см. GeofenceActionExecutor.planActions).
-                    actionExecutor.planActions(zone, device.getDeviceId(), trigger);
-                    lastActionAt = LocalDateTime.now();
-                } else {
-                    log.debug("Geofence {} action suppressed by cooldown for device {}",
-                            zone.getId(), device.getDeviceId());
-                }
-            }
-            stateRepository.save(toState(device, zone, inside, ts, confirmCount, lastActionAt));
+        if (inside == committed) {
+            // Сторона не изменилась — сбрасываем счётчик «кандидата» (наблюдений на новой стороне).
+            stateRepository.save(toState(device, zone, committed, ts, 0, state.getLastActionAt()));
             return false;
         }
 
-        // Переход: оповещение — сразу (одна точка), это лишь уведомление.
+        // Наблюдение на стороне, противоположной зафиксированной — кандидат на переход.
+        int candidate = incrementCount(state);
+        if (candidate < CONFIRM_POINTS) {
+            // Ещё не подтверждено: одна точка может быть выбросом (дрейф GPS) — не оповещаем.
+            stateRepository.save(toState(device, zone, committed, ts, candidate, state.getLastActionAt()));
+            return false;
+        }
+
+        // Переход подтверждён N подряд точками на новой стороне: оповещение + (для зон с
+        // действиями) применение действия с cooldown. Действие — в этой же транзакции; push
+        // уходит после коммита (см. GeofenceActionExecutor.planActions).
         GeofenceTransition transition = inside
                 ? GeofenceTransition.enter(zone, device.getDeviceId(), lat, lon, ts)
                 : GeofenceTransition.exit(zone, device.getDeviceId(), lat, lon, ts);
         alertService.create(transition.alert());
 
-        // Действие на этом замере НЕ применяем: ждём подтверждения N точками (см. выше).
-        // Счётчик начинается с 1 (первая точка новой стороны).
-        stateRepository.save(toState(device, zone, inside, ts, 1, state.getLastActionAt()));
+        LocalDateTime lastActionAt = state.getLastActionAt();
+        if (hasActions) {
+            String trigger = inside ? GeofenceAction.TRIGGER_ENTER : GeofenceAction.TRIGGER_EXIT;
+            boolean cooldownOk = lastActionAt == null
+                    || Duration.between(lastActionAt, LocalDateTime.now()).compareTo(ACTION_COOLDOWN) >= 0;
+            if (cooldownOk && !GeofenceActionPolicy.applicable(zoneActions, trigger).isEmpty()) {
+                actionExecutor.planActions(zone, device.getDeviceId(), trigger);
+                lastActionAt = LocalDateTime.now();
+            } else {
+                log.debug("Geofence {} action suppressed for device {} (cooldown or none applicable)",
+                        zone.getId(), device.getDeviceId());
+            }
+        }
+
+        stateRepository.save(toState(device, zone, inside, ts, 0, lastActionAt));
         return true;
     }
 

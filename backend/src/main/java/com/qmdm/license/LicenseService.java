@@ -44,6 +44,14 @@ public class LicenseService {
     /** Максимальное наблюдённое время (эпоха, мс) — защита от отката часов. */
     public static final String KEY_LAST_SEEN = "license.last.seen.at";
 
+    /**
+     * Ключ в {@code app_settings}: лицензия, загруженная через панель (JSON как есть).
+     *
+     * <p>Хранится в БД, чтобы администратору <b>не требовалось указывать путь на сборке</b>
+     * ({@code QMDM_LICENSE_FILE}). Приоритет источников: БД → inline-строка (env) → файл (env).
+     */
+    public static final String KEY_CONTENT = "license.content";
+
     /** Кэш статуса (мс): фильтр вызывает {@link #isBlocking()} на каждом запросе. */
     private static final long STATUS_TTL_MS = 5_000L;
 
@@ -61,6 +69,8 @@ public class LicenseService {
     private volatile CachedVerification verificationCache;
     private volatile LicenseStatusDto statusCache;
     private volatile long statusCachedAt;
+    /** Источник последней загруженной лицензии: {@code PANEL|INLINE|FILE|NONE}. */
+    private volatile String lastSource = "NONE";
 
     public LicenseService(LicenseProperties properties,
                           LicenseVerifier verifier,
@@ -94,6 +104,72 @@ public class LicenseService {
     public LicenseStatusDto refresh() {
         reload();
         statusCache = null;
+        return getStatus();
+    }
+
+    /**
+     * Принимает лицензию, загруженную через панель, и делает её источником по умолчанию
+     * (БД {@code app_settings}, ключ {@link #KEY_CONTENT}).
+     *
+     * <p><b>Валидация (недоверенный ввод, {@code 04-security-mdm.md} §2).</b> Содержимое
+     * разбирается как конверт лицензии и проходит <b>полную</b> криптографическую проверку
+     * <b>до</b> сохранения: неверный формат, подпись или отпечаток установки →
+     * {@code 400}, файл <b>не сохраняется</b> (иначе битый файл «сломал» бы действующую
+     * лицензию и заблокировал контур). Лицензия с корректной подписью, но вне срока действия
+     * (истёкшая/ещё не начавшаяся) принимается — это осознанный выбор администратора.
+     *
+     * @throws ResponseStatusException 400 при непригодном содержимом
+     */
+    public LicenseStatusDto storeUploadedLicense(String rawJson) {
+        String raw = rawJson == null ? "" : rawJson.trim();
+        if (raw.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Файл лицензии пуст");
+        }
+        long max = Math.max(properties.getMaxUploadBytes(), 1024L);
+        if (raw.length() > max) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Файл лицензии превышает допустимый размер");
+        }
+
+        LicenseEnvelope envelope;
+        try {
+            envelope = objectMapper.readValue(raw, LicenseEnvelope.class);
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Лицензия повреждена или имеет неверный формат");
+        }
+        if (envelope == null || envelope.getClaims() == null
+                || envelope.getV() != LicenseEnvelope.FORMAT_VERSION) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Лицензия повреждена или имеет неверный формат");
+        }
+
+        LicenseVerification verification = verifier.verify(envelope, safeInstanceId());
+        LicenseOutcome outcome = verification.outcome();
+        if (outcome == LicenseOutcome.MALFORMED
+                || outcome == LicenseOutcome.UNSUPPORTED_FORMAT
+                || outcome == LicenseOutcome.INVALID_SIGNATURE
+                || outcome == LicenseOutcome.FINGERPRINT_MISMATCH) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, verification.message());
+        }
+
+        saveSetting(KEY_CONTENT, raw,
+                "Лицензия QMDM, загруженная через панель (подписанный JSON; проверяется публичным ключом)");
+        statusCache = null;
+        reload();
+        statusCache = null;
+        log.info("License uploaded via panel: licenseId={}, customer={}",
+                envelope.getClaims().getLicenseId(), envelope.getClaims().getCustomer());
+        return getStatus();
+    }
+
+    /** Удаляет лицензию, загруженную через панель (возврат к env-источникам: inline → файл). */
+    public LicenseStatusDto clearUploadedLicense() {
+        appSettingRepository.findById(KEY_CONTENT).ifPresent(appSettingRepository::delete);
+        statusCache = null;
+        reload();
+        statusCache = null;
+        log.info("Panel-managed license cleared; falling back to env source");
         return getStatus();
     }
 
@@ -163,6 +239,7 @@ public class LicenseService {
         dto.setLimit(limit);
         dto.setOverLimit(overLimit);
         dto.setInstanceFingerprint(safeInstanceId());
+        dto.setLicenseSource(lastSource);
         dto.setFeatures(List.of());
         dto.setMessage(messageFor(state));
 
@@ -224,7 +301,9 @@ public class LicenseService {
 
     /** Перечитывает лицензию из источника и проверяет подпись. */
     private synchronized void reload() {
-        String raw = loadRaw();
+        LoadedLicense loaded = load();
+        lastSource = loaded.source();
+        String raw = loaded.content();
         LicenseVerification verification;
         if (raw == null || raw.isBlank()) {
             verification = null;
@@ -240,16 +319,26 @@ public class LicenseService {
         }
         verificationCache = new CachedVerification(verification, System.currentTimeMillis());
         if (verification != null) {
-            log.info("License loaded: outcome={}, message={}", verification.outcome(), verification.message());
+            log.info("License loaded: source={}, outcome={}, message={}",
+                    lastSource, verification.outcome(), verification.message());
         }
     }
 
-    /** Сырое содержимое лицензии: сначала inline (base64), затем файл. */
-    private String loadRaw() {
+    /**
+     * Источник лицензии по приоритету: <b>загруженная через панель (БД)</b> → inline (env)
+     * → файл (env). Возвращает содержимое и метку источника (для панели).
+     */
+    private LoadedLicense load() {
+        String fromDb = loadFromDb();
+        if (fromDb != null && !fromDb.isBlank()) {
+            return new LoadedLicense(fromDb, "PANEL");
+        }
         String inline = properties.getInline();
         if (inline != null && !inline.isBlank()) {
             try {
-                return new String(Base64.getDecoder().decode(inline.trim()), StandardCharsets.UTF_8);
+                return new LoadedLicense(
+                        new String(Base64.getDecoder().decode(inline.trim()), StandardCharsets.UTF_8),
+                        "INLINE");
             } catch (Exception e) {
                 log.warn("Failed to decode inline license: {}", e.getMessage());
             }
@@ -259,14 +348,27 @@ public class LicenseService {
             try {
                 Path path = Paths.get(file.trim());
                 if (Files.exists(path)) {
-                    return Files.readString(path, StandardCharsets.UTF_8);
+                    return new LoadedLicense(Files.readString(path, StandardCharsets.UTF_8), "FILE");
                 }
                 log.warn("License file not found: {}", path);
             } catch (Exception e) {
                 log.warn("Failed to read license file: {}", e.getMessage());
             }
         }
-        return null;
+        return new LoadedLicense(null, "NONE");
+    }
+
+    /** Лицензия, загруженная через панель, из {@code app_settings}. */
+    private String loadFromDb() {
+        try {
+            return appSettingRepository.findById(KEY_CONTENT)
+                    .map(AppSetting::getValue)
+                    .filter(v -> v != null && !v.isBlank())
+                    .orElse(null);
+        } catch (Exception e) {
+            log.warn("Failed to read panel-managed license: {}", e.getMessage());
+            return null;
+        }
     }
 
     /** Текущее время с защитой от отката: {@code max(now, lastSeen)}. */
@@ -290,6 +392,19 @@ public class LicenseService {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** Запись несекретной настройки в {@code app_settings} (upsert по ключу). */
+    private void saveSetting(String key, String value, String description) {
+        AppSetting setting = appSettingRepository.findById(key).orElseGet(() -> {
+            AppSetting created = new AppSetting();
+            created.setKey(key);
+            return created;
+        });
+        setting.setValue(value);
+        setting.setDescription(description);
+        setting.setUpdatedAt(OffsetDateTime.now());
+        appSettingRepository.save(setting);
     }
 
     private void writeLastSeen(long value) {
@@ -336,5 +451,9 @@ public class LicenseService {
     }
 
     private record CachedVerification(LicenseVerification verification, long loadedAt) {
+    }
+
+    /** Сырое содержимое лицензии и метка источника ({@code PANEL|INLINE|FILE|NONE}). */
+    private record LoadedLicense(String content, String source) {
     }
 }

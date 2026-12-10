@@ -1,5 +1,6 @@
 package com.qmdm.service;
 
+import com.qmdm.event.DomainEventPublisher;
 import com.qmdm.model.Command;
 import com.qmdm.model.Configuration;
 import com.qmdm.model.Device;
@@ -51,13 +52,14 @@ class RemoteSupportServiceTest {
     @Mock private DeviceRepository deviceRepository;
     @Mock private ConfigurationRepository configurationRepository;
     @Mock private DeviceArtifactRepository artifactRepository;
+    @Mock private DomainEventPublisher eventPublisher;
 
     private RemoteSupportService service;
 
     @BeforeEach
     void setUp() {
         service = new RemoteSupportService(deviceRepository, configurationRepository,
-                artifactRepository);
+                artifactRepository, eventPublisher);
         // Имитируем GENERATED-идентификатор БД: без него возвращаемое значение «заявки»
         // осталось бы null и проверки не отражали бы реальное поведение.
         lenient().when(artifactRepository.save(any(DeviceArtifact.class))).thenAnswer(inv -> {
@@ -147,6 +149,10 @@ class RemoteSupportServiceTest {
         assertEquals(DeviceArtifact.KIND_SCREENSHOT, saved.getKind());
         assertEquals(DeviceArtifact.STATUS_PENDING, saved.getStatus());
         assertEquals("operator1", saved.getCreatedBy());
+        // Событие панели публикуется при создании записи — иначе «Полученные артефакты»
+        // обновлялись бы только по F5 (см. дефект 2026-12-05).
+        verify(eventPublisher).artifactCreated(artifactId, "dev1",
+                DeviceArtifact.KIND_SCREENSHOT, "requested");
     }
 
     // ==================== Пути к файлам ====================
@@ -269,6 +275,7 @@ class RemoteSupportServiceTest {
         // PENDING, который никто не закроет (ответ идёт в device_file_listings).
         assertNull(artifactId);
         verify(artifactRepository, never()).save(any());
+        verify(eventPublisher, never()).artifactCreated(any(), any(), any(), any());
     }
 
     @Test

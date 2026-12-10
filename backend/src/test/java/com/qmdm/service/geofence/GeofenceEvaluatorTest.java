@@ -184,4 +184,5 @@ class GeofenceEvaluatorTest {
         assertEquals(0.0,
                 GeofenceEvaluator.distanceMeters(ALMATY_LAT, ALMATY_LON, ALMATY_LAT, ALMATY_LON), 0.001);
     }
+
 }

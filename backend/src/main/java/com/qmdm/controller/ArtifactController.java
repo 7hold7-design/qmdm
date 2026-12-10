@@ -6,6 +6,7 @@ import com.qmdm.model.DeviceArtifact;
 import com.qmdm.service.ArtifactService;
 import com.qmdm.service.AuditService;
 import com.qmdm.service.DeviceFileService;
+import com.qmdm.util.ArtifactFilenamePolicy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.InputStreamResource;
@@ -72,7 +73,8 @@ public class ArtifactController {
      *
      * <p>Отдаётся стримом. Заголовки: {@code no-store} (приватные данные не кэшировать),
      * {@code nosniff} (браузер не должен «догадываться» о типе) и {@code attachment}
-     * с безопасным именем файла. Имя из БД очищено при сохранении, но фильтруется
+     * с <b>читаемым</b> именем файла — вид артефакта + имя устройства + время
+     * ({@link ArtifactFilenamePolicy}). Имя из БД очищено при сохранении, но фильтруется
      * повторно: значение пришло с устройства, а заголовок — чувствительная точка
      * (защита от инъекции заголовка, {@code 04-security-mdm.md} §2.4).
      */
@@ -88,7 +90,7 @@ public class ArtifactController {
         headers.setCacheControl("no-store");
         headers.add("X-Content-Type-Options", "nosniff");
         headers.setContentDisposition(ContentDisposition.attachment()
-                .filename(safeFilename(artifact), StandardCharsets.UTF_8)
+                .filename(downloadFilename(artifact), StandardCharsets.UTF_8)
                 .build());
         if (artifact.getSizeBytes() != null) {
             headers.setContentLength(artifact.getSizeBytes());
@@ -119,17 +121,16 @@ public class ArtifactController {
     }
 
     /**
-     * Безопасное имя файла для {@code Content-Disposition}: без кавычек, переводов строк
-     * и разделителей пути.
+     * Читаемое имя файла для {@code Content-Disposition}: вид артефакта + имя устройства +
+     * время получения. Формат — чистая политика {@link ArtifactFilenamePolicy}, имя
+     * устройства отдаёт сервис (контроллер не обращается к БД напрямую).
      */
-    private static String safeFilename(DeviceArtifact artifact) {
-        String base = artifact.getOriginalName();
-        if (base == null || base.isBlank()) {
-            base = DeviceArtifact.KIND_SCREENSHOT.equals(artifact.getKind())
-                    ? "screenshot.png" : "artifact.bin";
-        }
-        String cleaned = base.replaceAll("[^A-Za-z0-9._-]", "_");
-        if (cleaned.isBlank()) cleaned = "artifact.bin";
-        return cleaned.length() > 120 ? cleaned.substring(0, 120) : cleaned;
+    private String downloadFilename(DeviceArtifact artifact) {
+        return ArtifactFilenamePolicy.build(
+                artifact.getKind(),
+                artifact.getOriginalName(),
+                artifact.getMime(),
+                artifactService.deviceDisplayName(artifact.getDeviceId()),
+                artifact.getUploadedAt() != null ? artifact.getUploadedAt() : artifact.getCreatedAt());
     }
 }

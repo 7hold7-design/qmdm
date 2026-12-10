@@ -35,7 +35,16 @@ public class FileUploadController {
     @Value("${qmdm.files.upload-dir:uploads}")
     private String uploadDir;
 
-    @Value("${qmdm.files.base-url:http://localhost:8080/files}")
+    /**
+     * Базовый URL раздачи файлов (например, {@code https://qmdm.qrity.kz/files}).
+     *
+     * <p>Значение обязано приходить из конфигурации ({@code application.yml}:
+     * {@code ${FILE_BASE_URL:${SERVER_URL}/files}}). Inline-дефолт
+     * {@code http://localhost:8080/files} убран: он «работал» только случайно (yml всегда
+     * задавал значение), но вводил в заблуждение при чтении кода — при отсутствии
+     * свойства лучше упасть на старте, чем писать в БД нерабочие ссылки.
+     */
+    @Value("${qmdm.files.base-url}")
     private String baseUrl;
 
     private final FileService fileService;

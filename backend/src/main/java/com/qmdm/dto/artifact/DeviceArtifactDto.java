@@ -47,7 +47,7 @@ public class DeviceArtifactDto {
     /** Причина сбоя (если статус {@code FAILED}). */
     private String errorMessage;
 
-    /** Готов ли артефакт к скачиванию (флаг вместо проверки статуса на клиенте). */
+    /** Готов ли артефакт к скачиванию: статус {@code READY} И файл реально есть в хранилище. */
     private Boolean downloadable;
 
     /** Внутренний путь панели для получения содержимого; {@code null}, если файла нет. */
@@ -57,7 +57,13 @@ public class DeviceArtifactDto {
 
     private LocalDateTime uploadedAt;
 
-    public static DeviceArtifactDto fromEntity(DeviceArtifact entity) {
+    /**
+     * @param contentAvailable реально ли содержимое есть в хранилище. Панель не должна предлагать
+     *                         скачивание файла, которого нет: запись может остаться {@code READY}
+     *                         (например, файл/том потеряны), и кнопка «Скачать» вела бы на 404.
+     *                         Для внутренних нужд (аудит) достаточно {@code false} — флаг там не используется.
+     */
+    public static DeviceArtifactDto fromEntity(DeviceArtifact entity, boolean contentAvailable) {
         DeviceArtifactDto dto = new DeviceArtifactDto();
         dto.setId(entity.getId());
         dto.setDeviceId(entity.getDeviceId());
@@ -71,9 +77,11 @@ public class DeviceArtifactDto {
         dto.setErrorMessage(entity.getErrorMessage());
         dto.setCreatedAt(entity.getCreatedAt());
         dto.setUploadedAt(entity.getUploadedAt());
-        dto.setDownloadable(DeviceArtifact.STATUS_READY.equals(entity.getStatus())
-                && entity.getStorageKey() != null);
-        dto.setDownloadUrl(dto.getDownloadable() ? "/api/artifacts/" + entity.getId() + "/content" : null);
+        boolean ready = DeviceArtifact.STATUS_READY.equals(entity.getStatus())
+                && entity.getStorageKey() != null;
+        boolean downloadable = ready && contentAvailable;
+        dto.setDownloadable(downloadable);
+        dto.setDownloadUrl(downloadable ? "/api/artifacts/" + entity.getId() + "/content" : null);
         return dto;
     }
 }

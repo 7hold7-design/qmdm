@@ -16,6 +16,7 @@ import com.qmdm.mapper.RemoteFileMapper;
 import com.qmdm.mapper.ServerConfigMapper;
 import com.qmdm.mqtt.MqttPublisher;
 import com.qmdm.repository.*;
+import com.qmdm.service.deviceinfo.DeviceReportedSettingsPolicy;
 import com.qmdm.service.group.GroupTreePolicy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -61,6 +62,8 @@ public class DeviceService {
 
     /** Бизнес-метрики (G7): enrollment/команды/push — для дашборда Grafana. */
     private final MdmMetrics metrics;
+    /** Настройки геолокации/трека: порог точности фикса для устройства. */
+    private final LocationSettingsService locationSettingsService;
     /** Оценка соответствия политике (B1.1) — переоценка при поступлении данных. */
     private final ComplianceService complianceService;
     /** Публикация событий для real-time панели (SSE), см. {@code event/}. */
@@ -92,6 +95,23 @@ public class DeviceService {
                 "enrollmentToken", device.getEnrollmentToken(),
                 "serverTime", System.currentTimeMillis()
         );
+    }
+
+    /**
+     * Отметить активность устройства: {@code lastSeen} обновляется при <b>любом</b> обращении к
+     * серверу (локации, логи, опрос команд, отчёты, артефакты — см. {@code DeviceActivityInterceptor}),
+     * а не только при device/detailed info. Тогда «последняя активность» в панели отражает реальные
+     * обращения устройства (локации идут ~1/мин), и порог «Онлайн» работает корректно.
+     *
+     * @param deviceId идентификатор устройства из пути ({@code number}); {@code null}/пустой — no-op
+     * @return число обновлённых записей (0 — устройство неизвестно; это не ошибка)
+     */
+    @Transactional
+    public int touchLastSeen(String deviceId) {
+        if (deviceId == null || deviceId.isBlank()) {
+            return 0;
+        }
+        return deviceRepository.touchLastSeen(deviceId, LocalDateTime.now());
     }
 
     public DetailedInfoConfig getDetailedInfoConfigForDevice(String deviceNumber) {
@@ -670,6 +690,14 @@ public class DeviceService {
                 .collect(Collectors.toList());
         serverConfig.setApnSettings(apnsForResponse);
 
+        // Порог точности фикса (панель «Настройки → Геолокация и трек»): устройство не отправляет
+        // точки грубее порога (грубые сетевые фиксы «прыгают» на километры). 0 — не фильтровать.
+        serverConfig.setMaxLocationAccuracyM(locationSettingsService.getMaxAccuracyM());
+        // Сэмплинг геолокации и режим «только GPS» — те же настройки (app_settings), уходят устройству.
+        serverConfig.setLocationIntervalSec(locationSettingsService.getLocationIntervalSec());
+        serverConfig.setLocationMinDistanceM(locationSettingsService.getLocationMinDistanceM());
+        serverConfig.setGpsOnly(locationSettingsService.isGpsOnly());
+
         // G7: метрика enrollment — устройство, известное серверу, получило конфигурацию.
         metrics.enrollment();
 
@@ -715,6 +743,11 @@ public class DeviceService {
 
         device.setStatus(Device.DeviceStatus.ACTIVE);
         device.setLastSeen(LocalDateTime.now());
+
+        // Значения «Настроек приложений» от устройства — недоверенный ввод: нормализуем и
+        // ограничиваем до сериализации (снимок попадает в devices.info, затем — в панель).
+        deviceInfo.setApplicationSettings(DeviceReportedSettingsPolicy.sanitize(
+                deviceInfo.getApplicationSettings(), System.currentTimeMillis()));
 
         try {
             ObjectMapper mapper = new ObjectMapper();

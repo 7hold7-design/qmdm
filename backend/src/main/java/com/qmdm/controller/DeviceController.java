@@ -6,6 +6,8 @@ import com.qmdm.dto.DeviceDTO;
 import com.qmdm.dto.CommandDTO;
 import com.qmdm.dto.CommandResult;
 import com.qmdm.dto.ConfigurationResponse;
+import com.qmdm.dto.ConfigurationApplicationSettingResponse;
+import com.qmdm.dto.ApplyReportedSettingRequest;
 import com.qmdm.dto.BulkGroupRequest;
 import com.qmdm.dto.DeviceRequest;
 import com.qmdm.dto.location.DeviceLocationDto;
@@ -21,6 +23,7 @@ import com.qmdm.service.DeviceService;
 import com.qmdm.service.ConfigurationService;
 import com.qmdm.service.GroupService;
 import com.qmdm.service.LocationService;
+import com.qmdm.service.deviceinfo.DeviceAppSettingsService;
 import com.qmdm.service.RemoteSupportService;
 import com.qmdm.event.DomainEventPublisher;
 
@@ -40,6 +43,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import jakarta.persistence.criteria.Predicate;
+import jakarta.validation.Valid;
 
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -64,6 +68,8 @@ public class DeviceController {
     private final LocationService locationService;
     private final com.qmdm.service.AuditService auditService;
     private final com.qmdm.service.RemoteSupportService remoteSupportService;
+    /** Применение значения «Настройки приложения», сообщённого устройством, в конфигурацию (№45.2). */
+    private final DeviceAppSettingsService deviceAppSettingsService;
     private final ObjectMapper objectMapper;
     /** Событие «устройство изменилось» для живого обновления панели (SSE). */
     private final DomainEventPublisher eventPublisher;
@@ -375,6 +381,27 @@ public class DeviceController {
         deviceRepository.save(device);
         eventPublisher.deviceUpdated(deviceId);
         return ResponseEntity.ok().build();
+    }
+
+    /**
+     * Применяет значение «Настройки приложения», сообщённое устройством, в конфигурацию устройства
+     * (техдолг №45.2, вариант C: только явное действие администратора, значение — из снимка `devices.info`).
+     *
+     * <p>Предупреждение для UI: значение попадает в общую конфигурацию, то есть затронет **все** её устройства.
+     */
+    @PostMapping("/{deviceId}/app-settings/apply")
+    @PreAuthorize("hasAuthority('device:write')")
+    public ResponseEntity<ConfigurationApplicationSettingResponse> applyReportedAppSetting(
+            @PathVariable String deviceId,
+            @Valid @RequestBody ApplyReportedSettingRequest request) {
+        ConfigurationApplicationSettingResponse response = deviceAppSettingsService
+                .applyReportedValue(deviceId, request.getPackageId(), request.getName());
+        auditService.record(com.qmdm.service.AuditService.ACTION_UPDATE,
+                com.qmdm.service.AuditService.ENTITY_CONFIGURATION, deviceId,
+                Map.of("packageId", request.getPackageId(),
+                        "name", request.getName(),
+                        "appliedFrom", "device"));
+        return ResponseEntity.ok(response);
     }
 
     // ============================================================

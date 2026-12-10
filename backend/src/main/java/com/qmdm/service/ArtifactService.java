@@ -292,7 +292,39 @@ public class ArtifactService {
     @Transactional(readOnly = true)
     public List<DeviceArtifactDto> listByDevice(String deviceId) {
         return artifactRepository.findByDeviceIdOrderByCreatedAtDesc(deviceId)
-                .stream().map(DeviceArtifactDto::fromEntity).toList();
+                .stream().map(this::toDto).toList();
+    }
+
+    /**
+     * DTO артефакта с фактической проверкой наличия файла в хранилище.
+     *
+     * <p><b>Зачем проверять именно файл.</b> Запись может быть {@code READY} и иметь
+     * {@code storageKey}, но файла на диске уже нет (например, потерян том при переносе
+     * сервера). Тогда панель не должна предлагать «Скачать»: кнопка вела бы на 404 вместо
+     * понятного состояния ({@code 04-security-mdm.md} §2).
+     */
+    private DeviceArtifactDto toDto(DeviceArtifact artifact) {
+        boolean present = artifact.getStorageKey() != null
+                && storage.exists(artifact.getStorageKey());
+        return DeviceArtifactDto.fromEntity(artifact, present);
+    }
+
+    /**
+     * Имя устройства для читаемого имени скачиваемого файла (fallback — {@code deviceId}).
+     *
+     * <p>Контроллер не ходит в БД напрямую (правило слоёв), поэтому название устройства
+     * отдаёт сервис. Значение — пользовательский (недоверенный) ввод и в заголовке
+     * дополнительно фильтруется {@link com.qmdm.util.ArtifactFilenamePolicy}.
+     */
+    @Transactional(readOnly = true)
+    public String deviceDisplayName(String deviceId) {
+        if (deviceId == null || deviceId.isBlank()) {
+            return "";
+        }
+        return deviceRepository.findByDeviceId(deviceId)
+                .map(Device::getName)
+                .filter(name -> name != null && !name.isBlank())
+                .orElse(deviceId);
     }
 
     /**
@@ -341,7 +373,8 @@ public class ArtifactService {
         DeviceArtifact artifact = artifactRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Артефакт не найден"));
-        DeviceArtifactDto dto = DeviceArtifactDto.fromEntity(artifact);
+        // DTO только для аудита (id/deviceId/kind): наличие файла здесь не проверяем.
+        DeviceArtifactDto dto = DeviceArtifactDto.fromEntity(artifact, false);
         deleteArtifact(artifact);
         return dto;
     }

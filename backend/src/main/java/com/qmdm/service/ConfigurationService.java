@@ -12,6 +12,7 @@ import com.qmdm.mapper.ConfigurationApplicationSettingMapper;
 import com.qmdm.mapper.ConfigurationFileMapper;
 import com.qmdm.mapper.ConfigurationMapper;
 import com.qmdm.mapper.LoggingRuleMapper;
+import com.qmdm.service.restriction.BluetoothAllowlist;
 import com.qmdm.service.restriction.RestrictionCatalog;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -213,6 +214,9 @@ public class ConfigurationService {
         // Значение сохраняем для обратной совместимости: старые APK читают usbStorage и
         // применяют оба ограничения парой; compliance берёт из него usbStorageBlocked.
         config.setUsbStorage(RestrictionCatalog.blocksUsbStorage(normalizedRestrictions));
+        // Bluetooth allowlist (V43): список разрешённых устройств + флаг режима.
+        config.setBluetoothAllowedDevices(sanitizeBluetoothAllowlist(request.getBluetoothAllowedDevices()));
+        config.setBluetoothEnforceAllowlist(Boolean.TRUE.equals(request.getBluetoothEnforceAllowlist()));
         config.setCustom1(request.getCustom1());
         config.setCustom2(request.getCustom2());
         config.setCustom3(request.getCustom3());
@@ -347,6 +351,22 @@ public class ConfigurationService {
         return RestrictionCatalog.normalize(raw);
     }
 
+    /**
+     * Нормализует Bluetooth allowlist ({@code bluetoothAllowedDevices}).
+     *
+     * <p>Недоверенный ввод ({@code 04-security-mdm.md} §2): по этим MAC клиент вызывает
+     * {@code createBond()}. Формат строгий — метка + MAC; невалидные строки отбрасываются
+     * (иначе сопряжение молча не сработало бы). Значения не логируются, только количество.
+     * Пустой результат — {@code null}.
+     */
+    private String sanitizeBluetoothAllowlist(String raw) {
+        int rejected = BluetoothAllowlist.rejectedCount(raw);
+        if (rejected > 0) {
+            log.warn("Dropped {} Bluetooth allowlist entr(ies) with invalid MAC format", rejected);
+        }
+        return BluetoothAllowlist.normalize(raw);
+    }
+
     @Transactional
     private void updateRelations(Configuration config, ConfigurationRequest request) {
         // 1. Приложения
@@ -402,6 +422,15 @@ public class ConfigurationService {
 
             if (!toSave.isEmpty()) {
                 configurationApplicationRepository.saveAll(toSave);
+            }
+
+            // Полная замена списка приложений: привязки, которых нет в запросе, снимаются.
+            // Без этого удаление приложения из «Приложений конфигурации» не отвязывало его —
+            // строка оставалась в БД, и приложение возвращалось в список после сохранения.
+            // Остальные коллекции (files/actions/loggingRules/applicationSettings) делают
+            // полную замену через deleteByConfigurationId; здесь тем же смыслом.
+            if (!existingMap.isEmpty()) {
+                configurationApplicationRepository.deleteAll(existingMap.values());
             }
         }
 

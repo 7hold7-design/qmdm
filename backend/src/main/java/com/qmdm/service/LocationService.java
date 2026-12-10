@@ -9,6 +9,10 @@ import com.qmdm.repository.DeviceLocationRepository;
 import com.qmdm.repository.DeviceRepository;
 import com.qmdm.dto.location.DeviceLocationDto;
 import com.qmdm.dto.location.SnappedTrackDto;
+import com.qmdm.service.location.TrackSpeedFilter;
+import com.qmdm.service.location.TrackSpikeFilter;
+import com.qmdm.service.location.TrackMedianOutlierFilter;
+import com.qmdm.service.location.TrackAccuracyFilter;
 import com.qmdm.service.matching.MapMatchingService;
 import com.qmdm.service.matching.MatchedTrack;
 import lombok.RequiredArgsConstructor;
@@ -107,6 +111,9 @@ public class LocationService {
     private final TrackMatchingSettingsService trackMatchingSettings;
     /** Кэш привязанных треков: движок не должен вызываться на каждое открытие карточки. */
     private final SnappedTrackCache snappedTrackCache = new SnappedTrackCache();
+
+    /** Настройки геолокации/трека (пороги) — из панели (`app_settings`), без пересборки. */
+    private final LocationSettingsService locationSettingsService;
 
     /**
      * Сохраняет точки геолокации, пришедшие от устройства.
@@ -316,8 +323,22 @@ public class LocationService {
         long total = locationRepository.countByDeviceIdAndTsBetween(deviceId, fromMs, toMs);
         if (total == 0) return List.of();
         int fetch = (int) Math.min(total, MAX_TRACK_SAMPLES);
-        return locationRepository.findByDeviceIdAndTsBetweenOrderByTsAsc(
+        List<DeviceLocation> rows = locationRepository.findByDeviceIdAndTsBetweenOrderByTsAsc(
                 deviceId, fromMs, toMs, PageRequest.of(0, fetch));
+        // Скоростной фильтр: убираем точки-«телепорты» из отображения (см. TrackSpeedFilter).
+        // Порог — из настроек панели (app_settings), 0 = фильтр отключён.
+        List<DeviceLocation> withoutTeleports =
+                TrackSpeedFilter.dropImplausibleSpeeds(rows, locationSettingsService.getMaxPlausibleSpeedMps());
+        // Фильтр одиночных «выбросов» (языки GPS) — тоже только для отображения (см. TrackSpikeFilter).
+        List<DeviceLocation> withoutSpikes = TrackSpikeFilter.dropIsolatedSpikes(withoutTeleports,
+                locationSettingsService.getTrackSpikeMinDeviationM());
+        // Робастный фильтр «самосогласованных» выбросов по локальной медианной базе (см. TrackMedianOutlierFilter).
+        List<DeviceLocation> withoutOutliers = TrackMedianOutlierFilter.dropByLocalBaseline(withoutSpikes,
+                locationSettingsService.getTrackMedianOutlierM());
+        // Фильтр грубых фиксов по точности (accuracy) — только для отображения (см. TrackAccuracyFilter).
+        // Убирает «языки» от неточных фиксов, которые не ловят скоростной/spike/медианный фильтры.
+        return TrackAccuracyFilter.dropCoarseFixes(withoutOutliers,
+                locationSettingsService.getTrackMaxAccuracyM());
     }
 
     /**

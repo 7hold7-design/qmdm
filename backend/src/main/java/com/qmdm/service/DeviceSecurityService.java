@@ -12,6 +12,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * Отчёт устройства о состоянии безопасности (G9).
@@ -39,6 +43,13 @@ public class DeviceSecurityService {
 
     private static final int MAX_VPN_PACKAGE_LENGTH = 255;
 
+    /** Предел числа сопряжённых Bluetooth-устройств в отчёте (защита от «залива»). */
+    private static final int MAX_BONDED_BLUETOOTH = 128;
+
+    /** Формат MAC (совпадает с {@code BluetoothAllowlist}). */
+    private static final Pattern MAC_PATTERN =
+            Pattern.compile("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$");
+
     private final DeviceRepository deviceRepository;
     private final DomainEventPublisher eventPublisher;
     /** Переоценка соответствия: статус безопасности мог изменить вердикт. */
@@ -60,6 +71,7 @@ public class DeviceSecurityService {
         device.setSecurityVpnActive(Boolean.TRUE.equals(report.getVpnActive()));
         device.setSecurityVpnPackage(truncate(report.getVpnPackage(), MAX_VPN_PACKAGE_LENGTH));
         device.setSecurityCaCount(report.getCaCount() == null ? 0 : Math.max(0, report.getCaCount()));
+        device.setSecurityBondedBluetooth(normalizeBonded(report.getBondedBluetoothDevices()));
         device.setSecurityReportedAt(LocalDateTime.now());
         deviceRepository.save(device);
 
@@ -67,10 +79,37 @@ public class DeviceSecurityService {
         complianceService.evaluateAndSave(device);
         eventPublisher.deviceUpdated(device.getDeviceId());
 
-        log.info("Security report saved: device={} encryption={} vpnActive={} caCount={}",
+        log.info("Security report saved: device={} encryption={} vpnActive={} caCount={} bondedBt={}",
                 deviceNumber, device.getSecurityEncryptionStatus(),
-                device.getSecurityVpnActive(), device.getSecurityCaCount());
+                device.getSecurityVpnActive(), device.getSecurityCaCount(),
+                device.getSecurityBondedBluetooth() == null ? 0
+                        : device.getSecurityBondedBluetooth().split(",").length);
         return true;
+    }
+
+    /**
+     * Нормализует MAC сопряжённых Bluetooth-устройств из отчёта (недоверенный ввод):
+     * обрезка, верхний регистр, отсев невалидного формата, дедупликация, лимит.
+     * {@code null}, если ничего валидного не осталось. В лог значения не пишутся.
+     */
+    private String normalizeBonded(List<String> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return null;
+        }
+        LinkedHashSet<String> set = new LinkedHashSet<>();
+        for (String m : raw) {
+            if (m == null) {
+                continue;
+            }
+            String v = m.trim().toUpperCase(Locale.ROOT);
+            if (MAC_PATTERN.matcher(v).matches()) {
+                set.add(v);
+                if (set.size() >= MAX_BONDED_BLUETOOTH) {
+                    break;
+                }
+            }
+        }
+        return set.isEmpty() ? null : String.join(",", set);
     }
 
     /** Приводит статус шифрования к допустимому набору (недоверенный ввод). */

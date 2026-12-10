@@ -204,6 +204,26 @@ public class Configuration {
 
     private String restrictions;
 
+    // ================= Bluetooth allowlist (миграция V43) =================
+    //
+    // Подключение только к разрешённым Bluetooth-устройствам. Публичного per-device
+    // whitelist в Android нет, поэтому политика двухслойная (предсопряжение + запрет
+    // конфигурирования). Значения уходят устройству в конфигурации (/rest/**).
+
+    /**
+     * Список разрешённых Bluetooth-устройств: строки {@code <метка>|<MAC>} (одна на строку).
+     * Нормализуется {@code ConfigurationService} (формат MAC, дедупликация, лимит). Пусто = не задано.
+     */
+    @Column(name = "bluetooth_allowed_devices")
+    private String bluetoothAllowedDevices;
+
+    /**
+     * Включён ли режим allowlist. По умолчанию выключен — поведение уже развёрнутых
+     * устройств не меняется. Пустой список при включённом режиме = «сопрягать нельзя ничего».
+     */
+    @Column(name = "bluetooth_enforce_allowlist")
+    private Boolean bluetoothEnforceAllowlist = false;
+
     // Кастомные поля
     private String custom1;
     private String custom2;

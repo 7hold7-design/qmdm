@@ -67,6 +67,9 @@ public class ConfigurationResponse {
     private Boolean kioskLockButtons;
     private Boolean kioskScreenOn;
     private String restrictions;
+    // Bluetooth allowlist (V43): строки "<метка>|<MAC>" + флаг режима.
+    private String bluetoothAllowedDevices;
+    private Boolean bluetoothEnforceAllowlist;
     private String custom1;
     private String custom2;
     private String custom3;

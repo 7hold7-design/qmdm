@@ -209,6 +209,9 @@ qmdm:
     grace-days: ${QMDM_LICENSE_GRACE_DAYS:7}
     expiring-days: ${QMDM_LICENSE_EXPIRING_DAYS:30}
     recheck-interval-ms: ${QMDM_LICENSE_RECHECK_MS:3600000}
+    # Максимальный размер файла лицензии при загрузке через панель (байты).
+    # Путь на сборке (QMDM_LICENSE_FILE) больше не обязателен: лицензию можно загрузить в панели.
+    max-upload-bytes: ${QMDM_LICENSE_MAX_UPLOAD_BYTES:262144}
 
   device:
     heartbeat-interval: 60

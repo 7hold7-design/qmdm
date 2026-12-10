@@ -76,6 +76,18 @@ public class ConfigurationRequest {
     private Boolean kioskLockButtons;
     private Boolean kioskScreenOn;
     private String restrictions;
+
+    // ================= Bluetooth allowlist (миграция V43) =================
+    /**
+     * Разрешённые Bluetooth-устройства: строки {@code <метка>|<MAC>} (одна на строку).
+     * Нормализуется на сервере (формат MAC, дедупликация, лимит).
+     */
+    @Size(max = 8192, message = "bluetoothAllowedDevices: не более 8192 символов")
+    private String bluetoothAllowedDevices;
+
+    /** Включён ли режим allowlist (запрет сопряжения с чужими устройствами). */
+    private Boolean bluetoothEnforceAllowlist;
+
     private String custom1;
     private String custom2;
     private String custom3;

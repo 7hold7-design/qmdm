@@ -34,4 +34,11 @@ public class DeviceSecurityReport {
 
     /** Хеши (SHA-256) установленных CA — для сверки с привязанными к конфигурации. */
     private List<String> installedCaSha256;
+
+    /**
+     * MAC фактически сопряжённых Bluetooth-устройств (Bluetooth allowlist, V43).
+     * Сравнивается с allowlist конфигурации → compliance {@code BLUETOOTH_UNEXPECTED_DEVICE}.
+     * Формат — {@code AA:BB:CC:DD:EE:FF}; недоверенный ввод, нормализуется {@code DeviceSecurityService}.
+     */
+    private List<String> bondedBluetoothDevices;
 }

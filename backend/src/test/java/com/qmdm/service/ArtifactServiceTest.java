@@ -2,6 +2,7 @@ package com.qmdm.service;
 
 import com.qmdm.dto.artifact.ArtifactDeclareRequest;
 import com.qmdm.dto.artifact.ArtifactDeclareResponse;
+import com.qmdm.dto.artifact.DeviceArtifactDto;
 import com.qmdm.event.DomainEventPublisher;
 import com.qmdm.model.Device;
 import com.qmdm.model.DeviceArtifact;
@@ -20,6 +21,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -345,5 +347,38 @@ class ArtifactServiceTest {
 
         assertEquals(DeviceArtifact.STATUS_READY, artifact.getStatus());
         verify(artifactRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("listByDevice: файла нет в хранилище → downloadable=false и без downloadUrl (панель не зовёт 404)")
+    void listMarksMissingContentAsNotDownloadable() {
+        DeviceArtifact missing = new DeviceArtifact();
+        missing.setId(5L);
+        missing.setDeviceId("dev1");
+        missing.setKind(DeviceArtifact.KIND_SCREENSHOT);
+        missing.setStatus(DeviceArtifact.STATUS_READY);
+        missing.setStorageKey("gone-key");
+
+        DeviceArtifact present = new DeviceArtifact();
+        present.setId(6L);
+        present.setDeviceId("dev1");
+        present.setKind(DeviceArtifact.KIND_SCREENSHOT);
+        present.setStatus(DeviceArtifact.STATUS_READY);
+        present.setStorageKey("present-key");
+
+        when(artifactRepository.findByDeviceIdOrderByCreatedAtDesc("dev1"))
+                .thenReturn(List.of(missing, present));
+        when(storage.exists("gone-key")).thenReturn(false);
+        when(storage.exists("present-key")).thenReturn(true);
+
+        List<DeviceArtifactDto> dtos = service.listByDevice("dev1");
+
+        assertEquals(2, dtos.size());
+        // Запись «READY», но файла нет → скачивание не предлагается (иначе 404 в браузере).
+        assertEquals(Boolean.FALSE, dtos.get(0).getDownloadable());
+        assertNull(dtos.get(0).getDownloadUrl());
+        // Файл на месте → скачивание доступно, ссылка корректная.
+        assertEquals(Boolean.TRUE, dtos.get(1).getDownloadable());
+        assertEquals("/api/artifacts/6/content", dtos.get(1).getDownloadUrl());
     }
 }

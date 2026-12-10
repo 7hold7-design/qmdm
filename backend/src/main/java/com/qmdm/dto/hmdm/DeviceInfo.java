@@ -42,6 +42,9 @@ public class DeviceInfo {
     private String custom2;
     private String custom3;
 
+    /** Фактические значения «Настроек приложений» на устройстве (обратная запись, техдолг №45). */
+    private List<ApplicationSetting> applicationSettings = new LinkedList<>();
+
     @Data
     public static class Location {
         private Long ts;

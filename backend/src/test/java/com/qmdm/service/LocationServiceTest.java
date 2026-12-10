@@ -68,6 +68,8 @@ class LocationServiceTest {
     /** Метрики привязки: сервис вызывает их после каждого запроса к движку. */
     @Mock
     private MdmMetrics metrics;
+    @Mock
+    private LocationSettingsService locationSettingsService;
 
     @InjectMocks
     private LocationService service;

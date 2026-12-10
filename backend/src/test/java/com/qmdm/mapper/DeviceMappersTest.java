@@ -69,7 +69,7 @@ class DeviceMappersTest {
     }
 
     @Test
-    @DisplayName("ServerConfigMapper: дефолты iconSize='140' и systemUpdateType=0")
+    @DisplayName("ServerConfigMapper: дефолты iconSize='140', systemUpdateType=0 и трансляция scheduleAppUpdate")
     void defaultsForIconSizeAndUpdateType() {
         Configuration config = new Configuration();
         config.setId("cfg-3");
@@ -78,14 +78,19 @@ class DeviceMappersTest {
 
         assertEquals("140", sc.getIconSize());
         assertEquals(0, sc.getSystemUpdateType());
-        assertFalse(sc.getScheduleAppUpdate());
+        // Расписание обновлений приложений ТРАНСЛИРУЕТСЯ из конфигурации: раньше mapper жёстко
+        // ставил false, и тумблер «Обновлять приложения по расписанию» не влиял на устройство
+        // (клиент включал расписание по одному лишь наличию окна).
+        assertNull(sc.getScheduleAppUpdate());
         assertNull(sc.getNewNumber());
 
         config.setIconSize("200");
         config.setSystemUpdateType(2);
+        config.setScheduleAppUpdate(true);
         ServerConfig sc2 = ServerConfigMapper.INSTANCE.toServerConfig(config);
         assertEquals("200", sc2.getIconSize());
         assertEquals(2, sc2.getSystemUpdateType());
+        assertTrue(sc2.getScheduleAppUpdate());
     }
 
     @Test

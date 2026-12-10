@@ -8,7 +8,10 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * Оценка соответствия устройства требованиям политики (B1.1).
@@ -64,6 +67,9 @@ public final class ComplianceEvaluator {
     /** Установлено меньше CA-сертификатов, чем привязано к конфигурации (G9). */
     public static final String VIOLATION_CERT_MISSING = "CERT_MISSING";
 
+    /** К устройству сопряжено Bluetooth-устройство вне allowlist конфигурации (V43). */
+    public static final String VIOLATION_BLUETOOTH_UNEXPECTED_DEVICE = "BLUETOOTH_UNEXPECTED_DEVICE";
+
     private ComplianceEvaluator() {
         // Утилитарный класс — только статические методы.
     }
@@ -106,7 +112,13 @@ public final class ComplianceEvaluator {
             Boolean vpnActive,
             Integer installedCaCount,
             Integer requiredCaCount,
-            boolean hasSecurityReport
+            boolean hasSecurityReport,
+            /** Включён ли режим Bluetooth allowlist ({@code null}/{@code false} — не проверяется). */
+            Boolean bluetoothAllowlistEnforced,
+            /** Разрешённые MAC (из allowlist конфигурации); пусто = строгий режим «ничего нельзя». */
+            List<String> allowedBluetoothDevices,
+            /** Фактически сопряжённые MAC из отчёта устройства; {@code null} — нет данных. */
+            List<String> bondedBluetoothDevices
     ) {
         /**
          * Совместимый конструктор «без данных безопасности»: используется там, где
@@ -116,7 +128,22 @@ public final class ComplianceEvaluator {
                            Boolean bluetoothEnabled, Boolean usbStorageBlocked,
                            Integer batteryLevel, LocalDateTime lastSeen) {
             this(apiLevel, gpsEnabled, wifiEnabled, bluetoothEnabled, usbStorageBlocked,
-                    batteryLevel, lastSeen, null, null, null, null, false);
+                    batteryLevel, lastSeen, null, null, null, null, false, null, null, null);
+        }
+
+        /**
+         * Совместимый конструктор «без данных Bluetooth allowlist» (V43): сохранён прежний
+         * набор из 12 полей (G9), новые поля allowlist — {@code null} (проверка не применяется).
+         */
+        public DeviceState(Integer apiLevel, Boolean gpsEnabled, Boolean wifiEnabled,
+                           Boolean bluetoothEnabled, Boolean usbStorageBlocked,
+                           Integer batteryLevel, LocalDateTime lastSeen,
+                           String encryptionStatus, Boolean vpnActive,
+                           Integer installedCaCount, Integer requiredCaCount,
+                           boolean hasSecurityReport) {
+            this(apiLevel, gpsEnabled, wifiEnabled, bluetoothEnabled, usbStorageBlocked,
+                    batteryLevel, lastSeen, encryptionStatus, vpnActive,
+                    installedCaCount, requiredCaCount, hasSecurityReport, null, null, null);
         }
     }
 
@@ -218,6 +245,33 @@ public final class ComplianceEvaluator {
             int installed = state.installedCaCount() == null ? 0 : state.installedCaCount();
             if (installed < state.requiredCaCount()) {
                 violations.add(VIOLATION_CERT_MISSING);
+            }
+        }
+
+        // --- Bluetooth allowlist: сопряжено устройство вне списка (V43) ---
+        // Требование действует, если администратор включил режим allowlist для конфигурации.
+        // Нет отчёта устройства о безопасности → оценить нельзя (UNKNOWN), а не ложное нарушение.
+        // Пустой allowlist при включённом режиме = строгий режим: «ничего сопрягать нельзя».
+        if (Boolean.TRUE.equals(state.bluetoothAllowlistEnforced())) {
+            if (!state.hasSecurityReport()) {
+                return new ComplianceResult(STATUS_UNKNOWN, List.of(), now);
+            }
+            Set<String> allowed = new LinkedHashSet<>();
+            if (state.allowedBluetoothDevices() != null) {
+                for (String m : state.allowedBluetoothDevices()) {
+                    if (m != null && !m.trim().isEmpty()) {
+                        allowed.add(m.trim().toUpperCase(Locale.ROOT));
+                    }
+                }
+            }
+            List<String> bonded = state.bondedBluetoothDevices() == null
+                    ? List.of() : state.bondedBluetoothDevices();
+            for (String mac : bonded) {
+                String v = mac == null ? "" : mac.trim().toUpperCase(Locale.ROOT);
+                if (!v.isEmpty() && !allowed.contains(v)) {
+                    violations.add(VIOLATION_BLUETOOTH_UNEXPECTED_DEVICE);
+                    break; // достаточно одного факта для нарушения
+                }
             }
         }
 
