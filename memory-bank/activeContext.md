@@ -129,6 +129,22 @@ BUILD SUCCESSFUL, frontend `typecheck:all` — 0 ошибок, android — lint/
   Device Owner сохранён, киоск (`LauncherAlias`) восстановлен, **очереди логов слились (10→0, 2→0, 1→0, 10→0 — 5 батчей, 0 отказов)**,
   локации поднялись. Негативных строк (`Reboot failed` / `Failed to upload` / FATAL) нет.
 
+**Техдолг №21 — MQTT после перезагрузки: ✅ ЗАКРЫТО И ЗАМЕРЕНО (2026-12-10, `RF8N90KMN9J`).** Канал встаёт за **15,5 с** вместо 19 минут.
+Причины были три и все — в клиенте (`PushNotificationMqttWrapper`): (1) неудачная попытка в Direct Boot (`UnknownHostException`: DNS ещё
+не готов) **не повторялась** — в locked-режиме WorkManager недоступен, и ветка лишь писала «Postponing…» и выходила; (2) попытка,
+стартовавшая в locked-режиме, «висела» в флаге `connectInProgress` и **отбрасывала** подключение уже после разблокировки
+(`MQTT connect already in progress … ignoring duplicate request`), после чего (3) сторож снимал её через 180 с и ставил повтор сразу
+на **900 с**. Исправление: чистое правило `util/MqttRetryPolicy` (+8 JVM-тестов) — лестница 15/30/60/120/300 с, пока канал в этом
+процессе не поднимался, 900 с только в штатном режиме; признак «попытка негодна» снимает попытку, стартовавшую до разблокировки.
+Правки обёртки: `scheduleInProcessRetry` (реальный повтор в locked-режиме через `Handler`), номер попытки (`attemptSeq`) отсекает
+callback'и снятой попытки, счётчик сбоев подряд + `everConnectedInProcess`.
+Прогон (владелец отправил `reboot` из панели): `12:34:13.415 Postponing MQTT reconnection (…) in-process retry in 30 sec` →
+`12:34:28.034 MQTT previous connect attempt stale (9862 ms, locked=true), resetting` → `12:34:28.348 connect success!` + subscribe ⇒
+подъём клиента 12:34:12.8 → канал 12:34:28.3 = **15,5 с** (от разблокировки — 6,4 с). Проверки: 0 `already in progress`,
+0 `connection timeout`, 0 `Scheduling … 900 sec`, 0 FATAL, Device Owner сохранён, очереди логов слиты (10→0),
+`ResumedActivity=…LauncherAlias`. Сборка `BUILD SUCCESSFUL`, тесты **222/222** (+8), APK 3 061 608 Б (R8), `install -r` → Success.
+Файлы: `util/MqttRetryPolicy.java`, `util/MqttRetryPolicyTest.java`, `util/PushNotificationMqttWrapper.java`.
+
 
 **Техдолг закрыт (2026-12-10): линт-гейт клиента починен, `lint-baseline.xml` сокращена, 1 реальный дефект устранён.**
 

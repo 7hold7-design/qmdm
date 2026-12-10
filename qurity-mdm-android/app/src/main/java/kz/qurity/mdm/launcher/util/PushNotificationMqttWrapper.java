@@ -80,8 +80,17 @@ public class PushNotificationMqttWrapper {
     private long lastMqttFailureWarnAt = 0L;
     private int suppressedMqttFailures = 0;
 
+    // Состояние переподключения (см. MqttRetryPolicy). Без него после перезагрузки push-канал
+    // восстанавливался только через ~19 минут: неудачная попытка в Direct Boot не повторялась,
+    // «зависшая» попытка в locked-режиме отбрасывала подключение уже после разблокировки,
+    // а повтор после 180-секундного таймаута ставился сразу на 900 с (замер RF8N90KMN9J, 2026-12-10).
+    private boolean everConnectedInProcess = false;
+    private int consecutiveConnectFailures = 0;
+    private volatile int attemptSeq = 0;
+    private boolean attemptStartedWhileLocked = false;
+    private Runnable pendingLockedRetry;
+
     private static final String WORKER_TAG_MQTT_RECONNECT = "kz.qurity.mdm.launcher.WORK_TAG_MQTT_RECONNECT";
-    private static final int MQTT_RECONNECT_INTERVAL_SEC = 900;
 
     // Быстрый повтор при локальном «залипшем» состоянии MqttService (32110 =
     // REASON_CODE_CONNECT_IN_PROGRESS): это НЕ сбой сети, ждать 15 минут незачем.
@@ -99,6 +108,8 @@ public class PushNotificationMqttWrapper {
     // иначе флаг connectInProgress блокировал бы новые подключения вплоть до сторожа.
     // Так бывает при старте в Direct Boot (locked): resolve DNS не завершается, а после
     // разблокировки устройству нужно подключиться немедленно (наблюдалось на RF8N90KMN9J).
+    // Признак негодности вынесен в правило MqttRetryPolicy.isAttemptStale(): попытка,
+    // стартовавшая в locked-режиме, снимается сразу после разблокировки, а не ждёт эти 90 с.
     private static final long MQTT_CONNECT_STALE_MS = 90000;
 
     // Идёт ли прямо сейчас попытка подключения. Защита от одновременных connect()
@@ -129,17 +140,25 @@ public class PushNotificationMqttWrapper {
                         final String deviceId, final Runnable onSuccess, final Runnable onFailure) {
         if (connectInProgress) {
             long age = System.currentTimeMillis() - connectStartedAtMs;
-            if (age < MQTT_CONNECT_STALE_MS) {
+            if (!MqttRetryPolicy.isAttemptStale(connectStartedAtMs, System.currentTimeMillis(),
+                    attemptStartedWhileLocked, StorageHelper.isUserUnlocked(context), MQTT_CONNECT_STALE_MS)) {
                 // Параллельный connect() привёл бы к REASON_CODE_CONNECT_IN_PROGRESS (32110)
                 // и «залипанию» соединения в MqttService — повтор игнорируем.
                 RemoteLogger.log(context, Const.LOG_DEBUG,
                         "MQTT connect already in progress (" + age + " ms), ignoring duplicate request");
                 return;
             }
-            // Прошлая попытка не завершилась вообще (например, старт в Direct Boot: resolve DNS
-            // не вернулся). Не блокируем новое подключение — сбрасываем и продолжаем.
+            // Попытка негодна по двум причинам: (1) она вообще не дала ответа — например, старт
+            // в Direct Boot, где resolve DNS не вернулся; (2) она стартовала в locked-режиме, а
+            // устройство уже разблокировано — в Direct Boot сеть недоступна, такая попытка
+            // заведомо не завершится и НЕ должна блокировать подключение (иначе после перезагрузки
+            // канал ждал 900-секундный повтор; дефект измерен 2026-12-10).
             RemoteLogger.log(context, Const.LOG_INFO,
-                    "MQTT previous connect attempt stale (" + age + " ms), resetting");
+                    "MQTT previous connect attempt stale (" + age + " ms, locked=" + attemptStartedWhileLocked
+                            + "), resetting");
+            // Снимаем сторож прежней попытки: иначе он сработал бы позже и сбросил уже
+            // установленное новое соединение.
+            connectHangupMonitorHandler.removeCallbacksAndMessages(null);
             releaseClient();
             connectInProgress = false;
         }
@@ -272,9 +291,17 @@ public class PushNotificationMqttWrapper {
             needProcessConnectExtended = false;
             connectInProgress = true;
             connectStartedAtMs = System.currentTimeMillis();
+            attemptStartedWhileLocked = !StorageHelper.isUserUnlocked(context);
+            // Номер попытки: поздние callback'и снятой попытки не должны трогать новый клиент
+            // (иначе сторож старой попытки сбрасывал бы уже установленное соединение).
+            final int myAttempt = ++attemptSeq;
 
             // If connection hangs up, consider it as failure and continue the flow
             connectHangupMonitorHandler.postDelayed(() -> {
+                if (myAttempt != attemptSeq) {
+                    // Попытка снята (устарела) — её сторож больше не хозяин клиента.
+                    return;
+                }
                 connectInProgress = false;
                 logMqttFailure(context, "connection timeout after " + (MQTT_CONNECT_TIMEOUT_MS / 1000) + " s");
                 // Полный сброс (а не только disconnect()): снимает «залипшее» соединение из
@@ -289,6 +316,10 @@ public class PushNotificationMqttWrapper {
             client.connect(connectOptions, null, new IMqttActionListener() {
                 @Override
                 public void onSuccess(IMqttToken asyncActionToken) {
+                    if (myAttempt != attemptSeq) {
+                        // Ответ пришёл от снятой попытки — клиент уже принадлежит новой.
+                        return;
+                    }
                     // We believe that if connect is successful, subscribe() won't hang up
                     connectHangupMonitorHandler.removeCallbacksAndMessages(null);
                     connectInProgress = false;
@@ -297,6 +328,10 @@ public class PushNotificationMqttWrapper {
 
                 @Override
                 public void onFailure(IMqttToken asyncActionToken, Throwable e) {
+                    if (myAttempt != attemptSeq) {
+                        // Сбой снятой попытки: не планируем повтор и не трогаем новый клиент.
+                        return;
+                    }
                     e.printStackTrace();
                     connectHangupMonitorHandler.removeCallbacksAndMessages(null);
                     connectInProgress = false;
@@ -358,6 +393,9 @@ public class PushNotificationMqttWrapper {
      * журнал устройства одинаковыми строками (панель показывала тысячи предупреждений).
      */
     private void logMqttFailure(Context context, String reason) {
+        // Счётчик сбоев подряд питает правило повтора (см. MqttRetryPolicy): пока соединения
+        // в этом процессе не было, повторяем быстро (15..300 с), а не через 900 с.
+        consecutiveConnectFailures++;
         long now = System.currentTimeMillis();
         if (MqttFailureLogPolicy.shouldWarn(mqttWasConnected, lastMqttFailureWarnAt, now)) {
             String suffix = suppressedMqttFailures > 0
@@ -431,6 +469,9 @@ public class PushNotificationMqttWrapper {
             // Подключение состоялось — следующий сбой снова значим (сообщаем на WARN).
             mqttWasConnected = true;
             suppressedMqttFailures = 0;
+            // Канал поднялся: возвращаемся к «штатному» интервалу повторов (см. MqttRetryPolicy).
+            everConnectedInProcess = true;
+            consecutiveConnectFailures = 0;
             if (onSuccess != null) {
                 RemoteLogger.log(context, Const.LOG_DEBUG, "MQTT connection established");
                 handler.post(onSuccess);
@@ -515,6 +556,13 @@ public class PushNotificationMqttWrapper {
     }
 
     private void cancelReconnectionAfterFailure(Context context) {
+        // Новая попытка подключения (или явный disconnect) отменяет и «внутренний» повтор,
+        // запланированный для locked-режима.
+        Runnable pending = pendingLockedRetry;
+        if (pending != null) {
+            handler.removeCallbacks(pending);
+            pendingLockedRetry = null;
+        }
         // Direct Boot: WorkManager недоступен до разблокировки (его состояние — в CE-хранилище).
         if (!StorageHelper.isUserUnlocked(context)) {
             return;
@@ -524,22 +572,27 @@ public class PushNotificationMqttWrapper {
 
     private void scheduleReconnectionAfterFailure(Context context, String host, int port,
                                                   String pushType, int keepaliveTime, final String deviceId) {
-        scheduleReconnectionAfterFailure(context, host, port, pushType, keepaliveTime, deviceId,
-                MQTT_RECONNECT_INTERVAL_SEC);
+        // -1 ⇒ интервал выбирает правило (см. MqttRetryPolicy): пока соединения в этом процессе
+        // не было — короткая лестница, иначе штатные 900 с.
+        scheduleReconnectionAfterFailure(context, host, port, pushType, keepaliveTime, deviceId, -1);
     }
 
     private void scheduleReconnectionAfterFailure(Context context, String host, int port,
                                                   String pushType, int keepaliveTime, final String deviceId,
                                                   int delaySec) {
-        // Direct Boot: не планируем переподключение через WorkManager до разблокировки.
-        // MQTT-клиент с automaticReconnect=true сам восстановит соединение, а штатная
-        // переподписка произойдёт после USER_UNLOCKED (см. UserUnlockedReceiver).
+        int delay = delaySec > 0 ? delaySec : MqttRetryPolicy.retryDelaySec(everConnectedInProcess, consecutiveConnectFailures);
+        // Direct Boot: WorkManager недоступен до разблокировки (его состояние — в CE-хранилище),
+        // но «ничего не делать» нельзя: иначе неудача в locked-режиме оставляла push-канал мёртвым
+        // до разблокировки (замер 2026-12-10: 19 минут без push). Служба в locked-режиме жива,
+        // поэтому повторяем в процессе.
         if (!StorageHelper.isUserUnlocked(context)) {
             RemoteLogger.log(context, Const.LOG_INFO,
-                    "Postponing MQTT reconnection scheduling until user unlock");
+                    "Postponing MQTT reconnection (WorkManager unavailable in Direct Boot); in-process retry in "
+                            + delay + " sec");
+            scheduleInProcessRetry(context, host, port, pushType, keepaliveTime, deviceId, delay);
             return;
         }
-        RemoteLogger.log(context, Const.LOG_INFO, "Scheduling MQTT reconnection in " + delaySec + " sec");
+        RemoteLogger.log(context, Const.LOG_INFO, "Scheduling MQTT reconnection in " + delay + " sec");
         Data data = new Data.Builder()
                 .putString("host", host)
                 .putInt("port", port)
@@ -555,6 +608,34 @@ public class PushNotificationMqttWrapper {
                         .build();
         WorkManager.getInstance(context.getApplicationContext()).enqueueUniqueWork(WORKER_TAG_MQTT_RECONNECT,
                 ExistingWorkPolicy.REPLACE, queryRequest);
+    }
+
+    /**
+     * Повтор подключения «в процессе» — для locked-режима, где WorkManager недоступен
+     * (его состояние лежит в CE-хранилище).
+     *
+     * <p>Планируется только один такой повтор, и любая новая попытка подключения (или явный
+     * {@link #disconnect(Context)}) его отменяет через
+     * {@link #cancelReconnectionAfterFailure(Context)}. Механизм — обычный {@code Handler}
+     * главного потока, тот же, что используется для callback'ов подключения (процесс лаунчера
+     * в locked-режиме жив: он показывает экран ожидания разблокировки).
+     */
+    private void scheduleInProcessRetry(final Context context, final String host, final int port,
+                                        final String pushType, final int keepaliveTime, final String deviceId,
+                                        int delaySec) {
+        Runnable previous = pendingLockedRetry;
+        if (previous != null) {
+            handler.removeCallbacks(previous);
+        }
+        final Context appContext = context.getApplicationContext();
+        pendingLockedRetry = new Runnable() {
+            @Override
+            public void run() {
+                pendingLockedRetry = null;
+                connect(appContext, host, port, pushType, keepaliveTime, deviceId, null, null);
+            }
+        };
+        handler.postDelayed(pendingLockedRetry, delaySec * 1000L);
     }
 
     public static class ReconnectAfterFailureWorker extends Worker {
