@@ -28,6 +28,7 @@ SUCCESSFUL, APK **2 989 КБ**; frontend `typecheck:all`/`lint` — 0 ошибо
 `asklocation|denylocation|askall` (`null` = «выдать всё»); значение шло «как есть» → стратегия всегда
 вырождалась в «выдать всё». Фикс: `com.qmdm.util.AppPermissionStrategy` + встраивание в `ServerConfigMapper`
 (+7 тестов; backend 633/633; `typecheck:all`/`eslint` — 0). Контракт — `03-api-contracts.md` §4.3.
+**✅ Выкачено на прод (2026-12-10):** `qmdm-backend` пересобран (**healthy**), прод-исходники дополнены (`AppPermissionStrategy` + `ServerConfigMapper`); сквозная проверка по проводу: `ask_user` → `"appPermissions":"askall"` (конфигурация возвращена в исходное).
 **Техдолг/факт:** камера/микрофон (и геолокация) — «сенсорные» разрешения Android 12+; DO выдаёт их только при
 `canAdminGrantSensorsPermissions=true`, которое задаётся **на provisioning** (не в конфигурации). На `RF8N90KMN9J`
 флаг `false` → нужен factory reset + пере-провижининг (решение владельца). Разово конкретному приложению:

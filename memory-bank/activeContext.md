@@ -54,6 +54,10 @@ _(Ранний ошибочный прогон на `192.168.2.100` — там l
 и `/rest/**` **не меняются**. Панель: тип `AppPermissionStrategy` в `types/index.ts` + типизированный список опций.
 Проверено: backend `test` — **633/633**, сгенерированный `ServerConfigMapperImpl` вызывает `toDeviceValue`,
 `npm run typecheck:all` — 0, `eslint` — 0. Контракт — `03-api-contracts.md` §4.3; клиент — `01-android-client.md` §2.25.
+**✅ Выкачено на прод (`10.79.1.182`/`qmdm.qrity.kz`, 2026-12-10):** backend пересобран — в прод-исходники добавлены
+`AppPermissionStrategy` (+тест) и встроен `@Mapping(appPermissions)` в `ServerConfigMapper` (`qmdm-backend` → **healthy**,
+safety-тег `qmdm-backend:pre_appperm_<stamp>`); **сквозная проверка по проводу** (путь `/rest/public/sync/configuration`):
+панель `ask_user` → устройству `"appPermissions":"askall"`; значение конфигурации возвращено в исходное (`auto_all`).
 **Отдельная причина (НЕ в конфигурации):** камера/микрофон **и геолокация** — «сенсорные» разрешения Android 12+;
 DO выдаёт их только при `canAdminGrantSensorsPermissions=true`, а это задаётся **на provisioning**
 (`adb dpm set-device-owner` → `true`; fully-managed → `!EXTRA_PROVISIONING_SENSORS_PERMISSION_GRANT_OPT_OUT`).
