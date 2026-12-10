@@ -29,6 +29,15 @@ SUCCESSFUL, APK **2 989 КБ**; frontend `typecheck:all`/`lint` — 0 ошибо
 вырождалась в «выдать всё». Фикс: `com.qmdm.util.AppPermissionStrategy` + встраивание в `ServerConfigMapper`
 (+7 тестов; backend 633/633; `typecheck:all`/`eslint` — 0). Контракт — `03-api-contracts.md` §4.3.
 **✅ Выкачено на прод (2026-12-10):** `qmdm-backend` пересобран (**healthy**), прод-исходники дополнены (`AppPermissionStrategy` + `ServerConfigMapper`); сквозная проверка по проводу: `ask_user` → `"appPermissions":"askall"` (конфигурация возвращена в исходное).
+**Split-пакеты APKS/XAPK/APKM — ✅ реализовано, выкачено и проверено (2026-12-10).** Панель принимает `.apk/.apks/.xapk/.apkm`;
+backend разбирает контейнер (метаданные и signature checksum — из base-APK; Zip-Slip-фильтр + лимиты ZIP-бомбы),
+`upload-apk-info` расширен аддитивно (`bundle/splitCount/archType`); клиент ставит base+splits **одной** сессией
+`PackageInstaller` (`util/SplitApkUtils` + чистая `util/SplitApkPolicy`, base → `base.apk`), `XapkUtils` удалён
+(попутно закрыт Zip Slip). Тесты: backend 12/12, клиент 9/9 (+lint/assemble), панель `typecheck:all`/`eslint` — 0.
+**Пилот `RF8N90KMN9J`** (реальный split-набор `com.google.android.tts`, 4 части, собранные с устройства; три контейнера —
+эвристика / `meta.sai_v2.json`+обфускация / `.xapk`): каждый → `Installing split package … (4 parts)` →
+`Installation session committed` → `App installed successfully`; система: `onPackageReplaced`, `lastUpdateTime` обновлён;
+**0 FATAL**; стенд убран. План — `memory-bank/plan-apk-bundles.md`.
 **Техдолг/факт:** камера/микрофон (и геолокация) — «сенсорные» разрешения Android 12+; DO выдаёт их только при
 `canAdminGrantSensorsPermissions=true`, которое задаётся **на provisioning** (не в конфигурации). На `RF8N90KMN9J`
 флаг `false` → нужен factory reset + пере-провижининг (решение владельца). Разово конкретному приложению:

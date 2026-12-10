@@ -65,6 +65,44 @@ DO выдаёт их только при `canAdminGrantSensorsPermissions=true`,
 `adb shell dpm set-device-owner kz.qurity.mdm.launcher/kz.qurity.mdm.launcher.AdminReceiver` **отклонён**
 («Can't set … as device owner» — у устройства уже есть DO) → нужен **factory reset + пере-провижининг** (решение владельца).
 
+**Поддержка split-пакетов приложений APKS / XAPK / APKM — ✅ РЕАЛИЗОВАНО, ВЫКАЧЕНО И ПРОВЕРЕНО НА УСТРОЙСТВЕ (2026-12-10).**
+До этого QMDM принимал **только одиночный `.apk`**: панель не давала выбрать другой файл (`accept=".apk"`),
+backend не мог разобрать ZIP-контейнер, а клиент распаковывал **лишь `.xapk`** (`.apks`/`.apkm` уходили
+в ветку одиночного APK и не устанавливались — в split-наборе нет base). Теперь поддержаны три формата:
+**APKS** (bundletool/AAB), **XAPK** (APKPure), **APKM** (APKMirror).
+- **Backend:** `util/SplitApkBundle` (чистый: формат, выбор base по `manifest.json`/`meta.sai_v2.json`,
+  эвристики, Zip-Slip-фильтр, лимиты ZIP-бомбы) + `service/ApkInspectionService` (вскрытие контейнера,
+  метаданные и signature checksum из **base-APK**, temp-файл всегда удаляется). `upload-apk-info` расширен
+  **аддитивно**: `bundle`, `splitCount`, `archType` (форма маршрута не менялась, `api-surface.txt` без диффа).
+  Контейнер определяется **по содержимому** (файл не парсится как APK), поэтому переименованное расширение не мешает.
+- **Панель:** `accept=".apk,.apks,.xapk,.apkm"` (2 места), предзаполнение `archType` из ответа (`isArchType`-guard,
+  без `any`), `toast` о числе частей; архитип-селект расширен до всех 5 значений; файловые input-ы связаны с
+  label через `htmlFor`/`id` (требование гайда `forms`).
+- **Клиент:** `util/SplitApkPolicy` (чистая логика: расширения, split-эвристика, base из манифеста,
+  `isSafeEntryName`, `splitWriteName`) + `util/SplitApkUtils` (безопасная распаковка + **одна** сессия
+  `PackageInstaller` `MODE_FULL_INSTALL`, base пишется как `base.apk`, split-ы — под своими split-id).
+  `XapkUtils` удалён; `InstallUtils` ветвится по `isBundleFileName`. **Закрыт Zip Slip** (прежний `XapkUtils`
+  писал по `entry.getName()` без проверки — произвольная запись файла, `04-security-mdm.md` §2.4).
+  Без Device Owner split-пакет не ставится (`ACTION_VIEW` не годится) — управляемая деградация (WARN + ошибка).
+- **Тесты:** backend `SplitApkBundleTest` **12/12** (найден и исправлен реальный дефект: `isSplitEntryName`
+  сравнивал имя **с** расширением — `base-master.apk` распознавался как split); клиент `SplitApkPolicyTest`
+  **9/9** (`lintMasterRelease` + `assembleMasterRelease` — BUILD SUCCESSFUL, APK 3 064 385 б);
+  панель `typecheck:all` + `eslint` — 0 ошибок (попутно устранён рассинхрон: состояние формы сужало
+  `archType` до 3 значений вместо `ApplicationArchType`).
+- **Пилот на `RF8N90KMN9J` (реальный split-набор `com.google.android.tts`, 4 части, собранные с устройства):**
+  собраны три контейнера — `.apks` (эвристика, без манифеста), `.apkm` (`meta.sai_v2.json` + обфусцированные
+  `0.apk..3.apk`), `.xapk` (копия `.apkm`); каждый залит в `uploads/apk`, привязан к конфигурации устройства
+  и установлен. Во всех трёх случаях в логе устройства:
+  `Installing split package com.google.android.tts (4 parts)` → `Installation session committed` →
+  `App installed successfully` → `Install complete`; система подтвердила `onPackageReplaced: com.google.android.tts`,
+  `lastUpdateTime` пакета обновился (**23:39:22**). **0 FATAL**. Стенд убран (строки БД и файлы удалены),
+  устройство вернулось в норму (`checkAndUpdateApplications(): list size=0`).
+- **Выкатка:** прод (`10.79.1.182`) — бэкап `/home/qmdm/apks_backup_<stamp>` + теги `qmdm-{backend,frontend}:pre_apks_<stamp>`,
+  пересборка обоих образов; **`qmdm-backend` Up (healthy)**, `qmdm-frontend` Up. Прод-исходники были побайтово
+  синхронизированы с предыдущей ревизией → файлы скопированы целиком (без патчей).
+- Спец — `memory-bank/plan-apk-bundles.md`; правила — `01-android-client.md` §2.27, `03-api-contracts.md` §4.5.
+
+
 
 **ВЫКАТКА «ДИЗАЙНА ПО УМОЛЧАНИЮ» (V44 + панель) — ✅ ВЫКАЧЕНО И ПРОВЕРЕНО (2026-12-10).**
 «Использовать дизайн по умолчанию» = чёрный фон `#000000` / белый текст `#ffffff`.
