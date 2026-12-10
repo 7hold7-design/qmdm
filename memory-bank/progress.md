@@ -7,6 +7,9 @@
 без выкатки задачу не закрывает; порядок и оговорка — `.clinerules/00-project-rules.md` §3, п. 8.
 
 
+**Favicon панели (`favicon.ico` 64×64) — ✅ добавлен и выкачен (2026-12-10).** Из `frontend/src/assets/Qurity_without_fon.png` → `frontend/public/favicon.ico` (PNG-in-ICO, `System.Drawing`) + `<link rel="icon">` в `index.html`; на проде `/favicon.ico` → 200 `image/x-icon` (md5 совпадает с локальным). Коммит `1042e4b`.
+
+
 **Экран «всегда включён» при зарядке (`kioskScreenOn`) — ✅ реализовано, ВЫКАЧЕНО НА ПРОД (`10.79.1.182`/`qmdm.qrity.kz`) и прогон на `RF8N90KMN9J` пройден (ВКЛ→7, ВЫКЛ→0, 0 FATAL), 2026-12-10.**
 Оживлено **существующее** поле контракта `kioskScreenOn` (объявлено на backend/в БД с миграции `V4`, но
 клиент и панель его **не использовали** — `03-api-contracts.md` §3.1). Клиент: поле `ServerConfig.kioskScreenOn`,

@@ -10,6 +10,16 @@
 `.clinerules/00-project-rules.md` §3, п. 8.
 
 
+**Favicon панели — добавлен (2026-12-10).** Из `frontend/src/assets/Qurity_without_fon.png` (600×600)
+сгенерирован `frontend/public/favicon.ico` **64×64** (PNG-in-ICO, alpha) через .NET `System.Drawing`
+(Pillow в окружении нет); в `frontend/index.html` добавлен `<link rel="icon" href="/favicon.ico" type="image/x-icon" />`.
+Vite отдаёт `public/` по корню → `/favicon.ico`. **Выкачено на прод** (`10.79.1.182`/`qmdm.qrity.kz`):
+`GET /favicon.ico` → `200 image/x-icon`, 4440 байт, md5 совпадает с локальным; `qmdm-frontend` Up.
+(Прод-`index.html` — `root:root`, патч применён `sudo -n cp`; бэкап + тег `pre_favicon_<stamp>`.)
+
+**Коммиты (2026-12-10):** `bd3cfe9` fix(appPermissions) · `a76e7db` feat(mdm): kioskScreenOn + правило «выкатывать на прод» · `1042e4b` feat(frontend): favicon.ico.
+
+
 **Экран «всегда включён» при зарядке (`kioskScreenOn`) — реализовано (2026-12-10).**
 Оживлено **долго дремавшее поле контракта** `kioskScreenOn`: backend и БД были готовы (колонка
 `kiosk_screen_on` с миграции `V4`, `ConfigurationRequest/Response`, `dto/hmdm/ServerConfig`,
