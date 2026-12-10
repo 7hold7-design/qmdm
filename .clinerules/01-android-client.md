@@ -856,6 +856,32 @@ Retrofit **2.9.0** этих правил ещё не содержит; они п
     `PushNotificationMqttWrapper.scheduleInProcessRetry` (отложенный `Runnable` в `Handler` главного
     потока; отменяется новой попыткой подключения и `disconnect()`). Проверять **прогоном на
     устройстве**: перезагрузка → время до `connect success!` (норма — секунды, не минуты).
+25. **Выдача камеры/микрофона и геолокации Device Owner'ом — только при `canAdminGrantSensorsPermissions` (Android 12+).**
+    Камера/микрофон **и геолокация** (плюс `ACTIVITY_RECOGNITION`, `BODY_SENSORS`) — «сенсорные» разрешения
+    (AOSP `SENSOR_PERMISSIONS`). `setPermissionGrantState(..., GRANTED)` для них платформа **отвергает**,
+    если у DO флаг `false`: клиентский `Utils.autoGrantRequestedPermissions` («Разрешения для других приложений»)
+    выдать их не может, какими бы ни были настройки конфигурации. Флаг задаётся **на provisioning**, не в
+    конфигурации: `adb shell dpm set-device-owner …` → `true`; fully-managed (QR/zero-touch) →
+    `!EXTRA_PROVISIONING_SENSORS_PERMISSION_GRANT_OPT_OUT` (дефолт — `true`; extra только «опт-аут»).
+    Публичного сеттера «включить потом» нет — лечится **пере-провижинингом** (factory reset — решение владельца).
+    Проверка: `adb shell dumpsys device_policy` → `Admin can grant sensors permission: {0=…}`.
+    **Словарь стратегии** согласован на сервере: панель `auto_all|auto_ask_location|auto_deny_location|ask_user`
+    → клиент `asklocation|denylocation|askall` (`com.qmdm.util.AppPermissionStrategy`; `03-api-contracts.md` §4.3).
+26. **Держать экран включённым, пока на зарядке (`kioskScreenOn`) — системная настройка под Device Owner.**
+    Флаг конфигурации `kioskScreenOn` (панель: «Держать экран включённым» в карточке «Режим киоска») клиент
+    применяет через `Settings.Global.STAY_ON_WHILE_PLUGGED_IN` (`Utils.setStayOnWhilePluggedIn`; значение
+    собирает чистая `util/ScreenOnPolicy` — `"7"` = сеть+USB+беспроводная, `"0"` = снять). Обязательно:
+    - **только Device Owner** (`DevicePolicyManager.setGlobalSetting`); иначе метод выходит без действий;
+    - **обратимость:** при выключенном флаге настройка **явно снимается** (`"0"`) — как `applySafeBootPolicy`,
+      иначе политика «залипла» бы на устройстве;
+    - **отказ не выпускать наружу:** ключ может отсутствовать в allowlist на отдельной сборке →
+      `SecurityException` ловится, пишется `WARN` в `RemoteLogger`, приложение не падает;
+    - применение — в `Utils.applyEarlyNonInteractivePolicies` (неинтерактивная политика состояния, рядом
+      с `setScreenTimeoutPolicy`). Разбор — `memory-bank/plan-screen-on.md`.
+
+
+
+
 
 
 

@@ -327,6 +327,11 @@ export interface Configuration {
   kioskSystemInfo?: boolean;
   kioskKeyguard?: boolean;
   kioskLockButtons?: boolean;
+  /**
+   * Держать экран включённым, пока устройство подключено к питанию
+   * (`Settings.Global.STAY_ON_WHILE_PLUGGED_IN`). Применяется клиентом под Device Owner.
+   */
+  kioskScreenOn?: boolean;
   kioskExit?: boolean;
   wifiSsid?: string;
   wifiPassword?: string;

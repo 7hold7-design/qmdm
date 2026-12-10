@@ -3,6 +3,34 @@
 > Отвечает на вопрос: «что уже работает, что в процессе, что осталось».
 > Обновляется по мере продвижения. Читается после `activeContext.md`.
 
+**Правило владельца (2026-12-10): после любых изменений — выкатывать на прод.** Изменение в исходниках
+без выкатки задачу не закрывает; порядок и оговорка — `.clinerules/00-project-rules.md` §3, п. 8.
+
+
+**Экран «всегда включён» при зарядке (`kioskScreenOn`) — ✅ реализовано, ВЫКАЧЕНО НА ПРОД (`10.79.1.182`/`qmdm.qrity.kz`) и прогон на `RF8N90KMN9J` пройден (ВКЛ→7, ВЫКЛ→0, 0 FATAL), 2026-12-10.**
+Оживлено **существующее** поле контракта `kioskScreenOn` (объявлено на backend/в БД с миграции `V4`, но
+клиент и панель его **не использовали** — `03-api-contracts.md` §3.1). Клиент: поле `ServerConfig.kioskScreenOn`,
+чистая политика `util/ScreenOnPolicy` (`"7"`/`"0"`), `Utils.setStayOnWhilePluggedIn` под Device Owner
+(`Settings.Global.STAY_ON_WHILE_PLUGGED_IN`) — обратимо (выкл. → `"0"`) и с управляемой деградацией
+(`SecurityException` → `WARN`). Панель: тип `kioskScreenOn` + тумблер в карточке «Режим киоска». Backend и
+миграции **без изменений**. Проверено: Android `compile`+`testMasterReleaseUnitTest` — BUILD SUCCESSFUL
+(`ScreenOnPolicyTest` **3/3**, всего 0 failures), `lintMasterRelease`+`assembleMasterRelease` (R8/shrink) — BUILD
+SUCCESSFUL, APK **2 989 КБ**; frontend `typecheck:all`/`lint` — 0 ошибок. **Остаётся прогон на `RF8N90KMN9J`**
+(включить флаг → `adb shell settings get global stay_on_while_plugged_in` = `7`; выключить → `0`).
+План — `memory-bank/plan-screen-on.md`.
+
+
+**`appPermissions`: рассинхрон словарей панель↔клиент — ✅ исправлено (2026-12-10).**
+Панель хранит `auto_all|auto_ask_location|auto_deny_location|ask_user`, клиент понимает
+`asklocation|denylocation|askall` (`null` = «выдать всё»); значение шло «как есть» → стратегия всегда
+вырождалась в «выдать всё». Фикс: `com.qmdm.util.AppPermissionStrategy` + встраивание в `ServerConfigMapper`
+(+7 тестов; backend 633/633; `typecheck:all`/`eslint` — 0). Контракт — `03-api-contracts.md` §4.3.
+**Техдолг/факт:** камера/микрофон (и геолокация) — «сенсорные» разрешения Android 12+; DO выдаёт их только при
+`canAdminGrantSensorsPermissions=true`, которое задаётся **на provisioning** (не в конфигурации). На `RF8N90KMN9J`
+флаг `false` → нужен factory reset + пере-провижининг (решение владельца). Разово конкретному приложению:
+`adb shell pm grant <pkg> android.permission.CAMERA` (и `RECORD_AUDIO`).
+
+
 **Выкатка «дизайна по умолчанию» (V44 + панель) — ✅ выкачено и проверено (2026-12-10).** Фон по умолчанию `#000000`, текст `#ffffff`.
 **Ошибка выкатки (найдена и исправлена):** V44 обращалась к колонке `usedefaultdesign` (имя Java-поля) вместо фактической `use_default_design_settings`
 (`Configuration.java` → `@Column`) → Flyway упал (`column "usedefaultdesign" does not exist`), backend ушёл в crash-loop → **откат** на образ

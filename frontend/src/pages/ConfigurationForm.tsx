@@ -330,6 +330,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
     kioskSystemInfo: false,
     kioskKeyguard: false,
     kioskLockButtons: false,
+    kioskScreenOn: false,
     kioskExit: false,
     showWifi: false,
     wifiSsid: '',
@@ -495,6 +496,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
       kioskSystemInfo: existingConfig.kioskSystemInfo ?? false,
       kioskKeyguard: existingConfig.kioskKeyguard ?? false,
       kioskLockButtons: existingConfig.kioskLockButtons ?? false,
+      kioskScreenOn: existingConfig.kioskScreenOn ?? false,
       kioskExit: existingConfig.kioskExit ?? false,
       wifiSsid: existingConfig.wifiSsid || '',
       wifiPassword: existingConfig.wifiPassword || '',
@@ -1791,6 +1793,14 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                     <Toggle checked={formData.kioskExit} onChange={(v: boolean) => handleChange('kioskExit', v)} label="Кнопка выхода из киоска" />
                   </div>
                 )}
+                {/* «Держать экран включённым» (`kioskScreenOn`): показываем ВСЕГДА (вне блока киоска),
+                    как и «Запускать с другим лаунчером» — настройка действует и без режима киоска. */}
+                <Toggle
+                  checked={formData.kioskScreenOn}
+                  onChange={(v: boolean) => handleChange('kioskScreenOn', v)}
+                  label="Держать экран включённым"
+                  hint="Пока устройство подключено к питанию (сеть/USB/беспроводная зарядка), экран не гаснет. Применяется клиентом под Device Owner."
+                />
                 {/* «Запускать с другим лаунчером» (`runDefaultLauncher`): устройство оставляет
                     свой системный лаунчер вместо лаунчера MDM. По просьбе владельца перенесено
                     из карточки «Обновления и время» в «Режим киоска» (2026-12-09). Настройка

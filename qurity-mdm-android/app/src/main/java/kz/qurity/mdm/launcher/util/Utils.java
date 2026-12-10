@@ -527,6 +527,41 @@ public class Utils {
         }
     }
 
+    /**
+     * Применяет политику «экран всегда включён, пока устройство на зарядке»
+     * ({@code Settings.Global.STAY_ON_WHILE_PLUGGED_IN}, флаг конфигурации {@code kioskScreenOn}).
+     *
+     * <p><b>Только Device Owner.</b> Значение — битовая маска источников питания (см.
+     * {@link ScreenOnPolicy}); при {@code enabled=false} настройка <b>явно снимается</b> ({@code "0"}),
+     * иначе политика «залипла» бы на устройстве после выключения тумблера в панели — тот же приём,
+     * что в {@link #applySafeBootPolicy}.
+     *
+     * <p><b>Отказ не выпускается наружу.</b> Ключ может отсутствовать в Device-Owner-allowlist на
+     * отдельной сборке — тогда {@code setGlobalSetting} бросает {@code SecurityException}; ловим,
+     * пишем {@code WARN} и возвращаем {@code false} (управляемая деградация, без падения).
+     */
+    public static boolean setStayOnWhilePluggedIn(boolean enabled, Context context) {
+        if (!isDeviceOwner(context)) {
+            return false;
+        }
+        DevicePolicyManager devicePolicyManager = (DevicePolicyManager) context.getSystemService(
+                Context.DEVICE_POLICY_SERVICE);
+        ComponentName adminComponentName = LegacyUtils.getAdminComponentName(context);
+        if (devicePolicyManager == null || adminComponentName == null) {
+            return false;
+        }
+        try {
+            devicePolicyManager.setGlobalSetting(adminComponentName,
+                    Settings.Global.STAY_ON_WHILE_PLUGGED_IN,
+                    ScreenOnPolicy.stayOnWhilePluggedInValue(enabled));
+            return true;
+        } catch (Exception e) {
+            RemoteLogger.log(context, Const.LOG_WARN,
+                    "Failed to set STAY_ON_WHILE_PLUGGED_IN: " + e.getMessage());
+            return false;
+        }
+    }
+
     public static boolean setBrightnessPolicy(Boolean auto, Integer brightness, Context context) {
         if (!isDeviceOwner(context)) {
             return false;
@@ -1360,6 +1395,10 @@ public class Utils {
         if (config.getManageTimeout() != null) {
             Utils.setScreenTimeoutPolicy(config.getManageTimeout(), config.getTimeout(), context);
         }
+
+        // Держать экран включённым, пока устройство на зарядке (kioskScreenOn).
+        // Политика обратима: при выключенном флаге настройка явно снимается (внутри метода).
+        Utils.setStayOnWhilePluggedIn(config.isKioskScreenOn(), context);
 
         if (config.getManageVolume() != null && config.getManageVolume() && config.getVolume() != null) {
             Utils.lockVolume(false, context);

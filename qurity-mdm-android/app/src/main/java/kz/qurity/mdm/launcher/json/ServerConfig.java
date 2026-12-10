@@ -93,6 +93,11 @@ public class ServerConfig {
     private Boolean kioskSystemInfo;
     private Boolean kioskKeyguard;
     private Boolean kioskLockButtons;
+    /**
+     * Держать экран включённым, пока устройство на зарядке
+     * ({@code Settings.Global.STAY_ON_WHILE_PLUGGED_IN}). Применяется только под Device Owner.
+     */
+    private Boolean kioskScreenOn;
     private String restrictions;
     /** Bluetooth allowlist (V43): строки "<метка>|<MAC>" (одна на строку). */
     private String bluetoothAllowedDevices;
@@ -747,6 +752,19 @@ public class ServerConfig {
 
     public void setKioskLockButtons(Boolean kioskLockButtons) {
         this.kioskLockButtons = kioskLockButtons;
+    }
+
+    public Boolean getKioskScreenOn() {
+        return kioskScreenOn;
+    }
+
+    /** Держать экран включённым, пока устройство на зарядке (по умолчанию {@code false}). */
+    public boolean isKioskScreenOn() {
+        return kioskScreenOn != null && kioskScreenOn;
+    }
+
+    public void setKioskScreenOn(Boolean kioskScreenOn) {
+        this.kioskScreenOn = kioskScreenOn;
     }
 
     public Boolean getRunDefaultLauncher() {

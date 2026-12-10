@@ -2,6 +2,56 @@
 
 > Живой документ. **Обновляется при каждой смене задачи.**
 > Отвечает на вопросы: что делаем прямо сейчас, какие решения приняты, что дальше.
+
+**ПРАВИЛО ВЛАДЕЛЬЦА (зафиксировано 2026-12-10): любое изменение — сразу выкатывать на прод.**
+Задача **не считается выполненной**, пока изменение не выкачено на боевой контур (`hmdm.qrity.kz`);
+«изменение только в исходниках» задачу **не закрывает**. Порядок выкатки, бэкап/теги `pre_*`, пост-проверка
+и оговорка «нет доступа к контуру → выдать точные команды и **явно отметить, что выкатка НЕ выполнена**» —
+`.clinerules/00-project-rules.md` §3, п. 8.
+
+
+**Экран «всегда включён» при зарядке (`kioskScreenOn`) — реализовано (2026-12-10).**
+Оживлено **долго дремавшее поле контракта** `kioskScreenOn`: backend и БД были готовы (колонка
+`kiosk_screen_on` с миграции `V4`, `ConfigurationRequest/Response`, `dto/hmdm/ServerConfig`,
+`ServerConfigMapper`), но **клиент и панель его не использовали** (`.clinerules/03-api-contracts.md` §3.1:
+«клиентом не используются»). Сделано: (1) **Android-клиент** — поле в `launcher/json/ServerConfig`
+(+`isKioskScreenOn()`), чистая политика `util/ScreenOnPolicy` (`"7"` = сеть+USB+беспроводная / `"0"` = снять,
++JVM-тесты), `Utils.setStayOnWhilePluggedIn` под Device Owner в `applyEarlyNonInteractivePolicies`
+(`dpm.setGlobalSetting(Settings.Global.STAY_ON_WHILE_PLUGGED_IN)`) с **обратимостью** (выкл. флаг → `"0"`) и
+управляемой деградацией (`SecurityException` → `WARN`, без падения); (2) **панель** — тип `kioskScreenOn` +
+тумблер «Держать экран включённым» в карточке «Режим киоска». Backend/миграции не менялись, форма маршрутов
+не затрагивается. Спец — `memory-bank/plan-screen-on.md`; контракт — `03-api-contracts.md` §4.3;
+правило клиента — `01-android-client.md` §2.26. Проверено: Android `compileMasterReleaseJavaWithJavac` +
+`testMasterReleaseUnitTest` — BUILD SUCCESSFUL (`ScreenOnPolicyTest` 3/3, 0 failures), frontend
+`typecheck:all`/`lint` — 0 ошибок, release lint+R8 assemble — см. запись ниже.
+**✅ ВЫКАЧЕНО НА ПРОД (`10.79.1.182` / `qmdm.qrity.kz`) И ПИЛОТ ПРОЙДЕН (2026-12-10).** Панель
+пересобрана: бандл `assets/ConfigurationForm-*.js` содержит `kioskScreenOn` и «Держать экран»,
+`qmdm-frontend` Up (80/443). Устройство `RF8N90KMN9J` (`test3` → config `test_geozone`): флаг ВКЛ →
+`adb shell settings get global stay_on_while_plugged_in` = **7**, ВЫКЛ → **0**, **0 FATAL**.
+Safety-тег `qmdm-frontend:pre_screenon_<stamp>`, бэкап `/home/qmdm/screenon_backup_<stamp>`.
+Выкатка сделана **точечным патчем** прод-файлов (прод-репо не совпадал с локальным), backend не менялся.
+_(Ранний ошибочный прогон на `192.168.2.100` — там legacy HMDM (tomcat9), не наша панель; изменения откачены.)_
+
+
+**`appPermissions` — исправлен рассинхрон словарей панель ↔ клиент (2026-12-10).**
+Панель (`/api/**`, `ConfigurationForm.tsx`) хранит/отдаёт `auto_all | auto_ask_location | auto_deny_location | ask_user`,
+а Android-клиент (`/rest/**`, `ServerConfig`) понимает `asklocation | denylocation | askall` (а «выдать всё» кодирует
+**`null`** — документированный дефолт). Значение шло «как есть» → ни одна ветка
+`Utils.autoGrantRequestedPermissions` не совпадала → стратегия **всегда** вырождалась в «выдать всё»: опции
+«Спрашивать пользователя» и «запрашивать/отклонять локацию» **не действовали**.
+**Фикс:** чистая политика `com.qmdm.util.AppPermissionStrategy.toDeviceValue(...)` (+**7** тестов), встроена в
+`ServerConfigMapper` (MapStruct) — единственная точка сборки контура устройства; форма маршрутов и коды `/api/**`
+и `/rest/**` **не меняются**. Панель: тип `AppPermissionStrategy` в `types/index.ts` + типизированный список опций.
+Проверено: backend `test` — **633/633**, сгенерированный `ServerConfigMapperImpl` вызывает `toDeviceValue`,
+`npm run typecheck:all` — 0, `eslint` — 0. Контракт — `03-api-contracts.md` §4.3; клиент — `01-android-client.md` §2.25.
+**Отдельная причина (НЕ в конфигурации):** камера/микрофон **и геолокация** — «сенсорные» разрешения Android 12+;
+DO выдаёт их только при `canAdminGrantSensorsPermissions=true`, а это задаётся **на provisioning**
+(`adb dpm set-device-owner` → `true`; fully-managed → `!EXTRA_PROVISIONING_SENSORS_PERMISSION_GRANT_OPT_OUT`).
+На `RF8N90KMN9J` флаг **`false`** (проверено `dumpsys device_policy`), поэтому камера/микрофон не выдаются;
+`adb shell dpm set-device-owner kz.qurity.mdm.launcher/kz.qurity.mdm.launcher.AdminReceiver` **отклонён**
+(«Can't set … as device owner» — у устройства уже есть DO) → нужен **factory reset + пере-провижининг** (решение владельца).
+
+
 **ВЫКАТКА «ДИЗАЙНА ПО УМОЛЧАНИЮ» (V44 + панель) — ✅ ВЫКАЧЕНО И ПРОВЕРЕНО (2026-12-10).**
 «Использовать дизайн по умолчанию» = чёрный фон `#000000` / белый текст `#ffffff`.
 **Ошибка выкатки (найдена и исправлена в тот же день):** миграция V44 обращалась к колонке `usedefaultdesign`

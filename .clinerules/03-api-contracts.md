@@ -657,6 +657,24 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 `detailedInfoRetentionDays`, **`apnOverrideEnabled`**, **`blockUnlistedApps`**,
 **`bluetoothAllowedDevices`** (V43: строки `<метка>|<MAC>`), **`bluetoothEnforceAllowlist`** (V43).
 
+> **`appPermissions` — два словаря (исправлено 2026-12-10).** Панель (`/api/**`) хранит и
+> отдаёт значения своего выпадающего списка «Разрешения для других приложений»:
+> `auto_all` | `auto_ask_location` | `auto_deny_location` | `ask_user`. Клиент
+> (`/rest/**`, `ServerConfig`) понимает **другой** словарь: `asklocation` | `denylocation` |
+> `askall`, а «выдать всё» кодирует **отсутствием** значения (`null`, документированный дефолт).
+> Перевод выполняет backend на единственной точке сборки контура устройства —
+> `com.qmdm.util.AppPermissionStrategy` (вызывается из `ServerConfigMapper`):
+> `auto_all → null` («выдать всё»), `auto_ask_location → asklocation`,
+> `auto_deny_location → denylocation`, `ask_user → askall`; значения, уже приведённые к словарю
+> устройства (старая панель / импорт), проходят **как есть**. **Причина фикса:** раньше значение
+> шло «как есть», ни одна ветка клиента (`Utils.autoGrantRequestedPermissions`) не совпадала, и
+> стратегия **всегда** вырождалась в «выдать всё» — «Спрашивать пользователя» и
+> «запрашивать/отклонять локацию» не действовали. Форма маршрутов не меняется (правка полей DTO).
+> **Отдельно:** камера/микрофон (и геолокация — это «сенсорные» разрешения Android 12+) не
+> выдаются, если у Device Owner не поднят `canAdminGrantSensorsPermissions` (решается на
+> provisioning, не в конфигурации) — см. `01-android-client.md`.
+
+
 > **Требования к паролю — значения `passwordMode` и G9-поля (уточнено 2026-12-08).**
 > `passwordMode` принимает значения панели `none | present | simple | medium | strong`; клиент
 > понимает и исторические алиасы `easy` (=simple) / `moderate` (=medium). `none` (и пустая строка)
@@ -680,8 +698,13 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 > наличию окна — снятие тумблера в панели не отключало расписание (окно оставалось в БД).
 > `systemUpdateType = 0` («По умолчанию») — **снятие** ранее заданной политики (`setSystemUpdatePolicy` с `null`);
 > раньше вызов пропускался, и прежняя политика оставалась на устройстве.
-> `downloadUpdates` / `displayStatus` / `kioskScreenOn` присутствуют в контракте устройства, но **клиентом не
+> `downloadUpdates` / `displayStatus` присутствуют в контракте устройства, но **клиентом не
 > используются** (полей нет в `launcher/json/ServerConfig`) и в панели не выведены — наследие HMDM.
+> **`kioskScreenOn` — реализовано (2026-12-10).** Флаг «Держать экран включённым» в карточке
+> «Режим киоска». Клиент применяет системную настройку `Settings.Global.STAY_ON_WHILE_PLUGGED_IN`
+> под Device Owner (`Utils.setStayOnWhilePluggedIn` → `ScreenOnPolicy`, значение `7` = любой источник
+> питания / `0` = снять); при выключенном флаге настройка **явно снимается** (`"0"`) — политика
+> обратима. Device ID/поля не меняются, форма маршрутов не затрагивается. Разбор — `memory-bank/plan-screen-on.md`.
 
 
 > **Запрет запуска приложений вне списка (V40, миграция `V40__configuration_block_unlisted_apps.sql`).**
