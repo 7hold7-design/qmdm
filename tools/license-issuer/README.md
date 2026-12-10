@@ -42,13 +42,25 @@ java tools\license-issuer\LicenseIssuer.java `
 
 ## 3. Развёртывание лицензии у клиента
 
+**Способ 1 (рекомендуемый, 2026-12-07): загрузка через панель.**
+
+- Выпустить `license.json` (раздел 2).
+- В панели QMDM: «Настройки → Лицензия → **Загрузить лицензию**» → выбрать файл.
+  Содержимое проверяется (подпись/отпечаток) **до** сохранения и хранится в `app_settings`;
+  путь на сборке задавать **не нужно**. Кнопка «Удалить из панели» возвращает к источнику из окружения.
+
+**Способ 2 (опциональный): файл + переменные окружения.**
+
 - Файл `license.json` положить на volume (напр. `/app/license/license.json`).
 - Задать переменные окружения backend:
-  - `QMDM_LICENSE_FILE=/app/license/license.json`
+  - `QMDM_LICENSE_FILE=/app/license/license.json` (необязателен, если лицензия загружена в панели)
   - `QMDM_LICENSE_PUBLIC_KEY=<содержимое public.pem>`
   - (опц.) `QMDM_LICENSE_INSTANCE_FILE=/app/license/instance.id`
   - `QMDM_LICENSE_ENFORCEMENT=hard` (по умолчанию)
+  - (опц.) `QMDM_LICENSE_MAX_UPLOAD_BYTES=262144` — лимит размера загрузки через панель.
 - В панели: «Настройки → Лицензия» → «Перечитать файл».
+
+> **Приоритет источников:** загрузка через панель (БД `license.content`) → `QMDM_LICENSE` (inline) → `QMDM_LICENSE_FILE` (файл).
 
 ## 4. Локальная разработка без лицензии
 

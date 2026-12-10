@@ -143,3 +143,13 @@ docker compose --profile matching-prepare run --rm osrm-prepare
 4. **`--max-matching-size`** (`osrm-routed`) ограничивает число координат в одном
    запросе `match/v1`; поднято до 500, а backend делит длинный трек на чанки.
 5. Датасет нужно **обновлять** (дороги меняются): повторная сборка из свежего `.pbf`.
+
+## Прод-контур (2026-12-06): движок на картографическом сервере
+
+На боевом контуре OSRM **вынесен из compose QMDM** на картографический сервер
+**`maps.qrity.kz` (`10.79.1.196`)** — рядом с тайлами/геокодингом. Профили `car`/`foot`
+работают там портами **5001/5002**; backend обращается к ним по сети (адреса — в
+`/home/qmdm/QMDM/docker-compose.override.yml` прод-сервера: `QMDM_OSRM_CAR_URL`/
+`QMDM_OSRM_FOOT_URL`). Поэтому профиль `matching` в этом compose для прода **не поднимается**;
+он остаётся для локального стенда. Полный разбор и команды — `/home/osm/osrm/README.md`
+на карт-сервере; статус — `memory-bank/techContext.md` §3.1a и `activeContext.md` §0.0.125.
