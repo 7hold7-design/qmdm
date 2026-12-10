@@ -2942,11 +2942,11 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
                     // Корректно логируем и устанавливаем дефолтный цвет (например, черный),
                     // чтобы интерфейс не остался нечитаемым в случае ошибки в HEX-коде
                     e.printStackTrace();
-                    binding.activityMainTitle.setTextColor(Color.BLACK);
+                    binding.activityMainTitle.setTextColor(Color.WHITE);
                 }
             } else {
                 // Опционально: задаем дефолтный цвет, если с сервера пришла пустая строка
-                binding.activityMainTitle.setTextColor(Color.BLACK);
+                binding.activityMainTitle.setTextColor(Color.WHITE);
             }
 
             binding.activityMainTitle.setVisibility(View.VISIBLE);

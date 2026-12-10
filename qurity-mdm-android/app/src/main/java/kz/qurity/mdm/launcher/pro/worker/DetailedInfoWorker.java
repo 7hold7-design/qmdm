@@ -69,6 +69,7 @@ import kz.qurity.mdm.launcher.server.ServerService;
 import kz.qurity.mdm.launcher.server.ServerServiceKeeper;
 import kz.qurity.mdm.launcher.ui.MainActivity;
 import kz.qurity.mdm.launcher.util.DeviceInfoProvider;
+import kz.qurity.mdm.launcher.util.LocalIpPolicy;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
 import kz.qurity.mdm.launcher.util.ResponseUtils;
 import kz.qurity.mdm.launcher.util.StorageHelper;
@@ -463,6 +464,10 @@ public class DetailedInfoWorker extends Worker {
         }
         SubscriptionManager from = SubscriptionManager.from(this.context);
         int defaultDataSubscriptionId = SubscriptionManager.getDefaultDataSubscriptionId();
+        // Локальный IP мобильного соединения (см. LocalIpPolicy): панель показывает его в блоке
+        // «Мобильная связь». Если активна не сотовая сеть — не подставляем, иначе администратор
+        // увидит Wi-Fi-адрес в мобильной строке.
+        String localMobileIp = resolveLocalMobileIp();
         List<SubscriptionInfo> activeSubscriptionInfoList = from.getActiveSubscriptionInfoList();
         if (activeSubscriptionInfoList != null) {
             ArrayList arrayList = new ArrayList();
@@ -484,6 +489,10 @@ public class DetailedInfoWorker extends Worker {
                 }
                 if (next.getSubscriptionId() == defaultDataSubscriptionId) {
                     mobile.setData(true);
+                    // IP есть только у подписки, через которую идёт передача данных.
+                    if (localMobileIp != null) {
+                        mobile.setIp(localMobileIp);
+                    }
                 }
                 if (Build.VERSION.SDK_INT >= 26) {
                     i = telephonyManager.getSimState(next.getSimSlotIndex());
@@ -510,6 +519,57 @@ public class DetailedInfoWorker extends Worker {
     }
 
 
+
+    /**
+     * Локальный IPv4 мобильного соединения или {@code null}, если его нет.
+     *
+     * <p>Сначала «правильный» путь: активная сеть и её свойства. Если активная сеть — не сотовая,
+     * возвращаем {@code null}: в поле «Мобильная связь» нельзя показывать Wi-Fi-адрес. Если
+     * платформенный путь недоступен или адреса не дал — перебираем интерфейсы (rmnet, ccmni, pdp)
+     * через {@link LocalIpPolicy}. Сбои не должны ломать сборку снимка — как и в соседних блоках.
+     */
+    @SuppressLint("NewApi")
+    private String resolveLocalMobileIp() {
+        try {
+            android.net.ConnectivityManager cm =
+                    (android.net.ConnectivityManager) this.context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                android.net.Network active = cm.getActiveNetwork();
+                if (active != null) {
+                    android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(active);
+                    if (caps != null && !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)) {
+                        // Активна другая сеть (Wi-Fi/Ethernet) — мобильный IP не подставляем.
+                        return null;
+                    }
+                    android.net.LinkProperties linkProperties = cm.getLinkProperties(active);
+                    if (linkProperties != null) {
+                        for (android.net.LinkAddress linkAddress : linkProperties.getLinkAddresses()) {
+                            if (linkAddress != null && LocalIpPolicy.isUsableIpv4(linkAddress.getAddress())) {
+                                return linkAddress.getAddress().getHostAddress();
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Log.d(Const.LOG_TAG, "DetailedInfo: cellular IP via ConnectivityManager failed: " + e.getMessage());
+        }
+        try {
+            List<LocalIpPolicy.Candidate> candidates = new ArrayList<LocalIpPolicy.Candidate>();
+            for (NetworkInterface networkInterface : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (networkInterface == null) {
+                    continue;
+                }
+                for (InetAddress inetAddress : Collections.list(networkInterface.getInetAddresses())) {
+                    candidates.add(new LocalIpPolicy.Candidate(networkInterface.getName(), inetAddress));
+                }
+            }
+            return LocalIpPolicy.pickMobileIpv4(candidates);
+        } catch (Exception e) {
+            Log.d(Const.LOG_TAG, "DetailedInfo: cellular IP via interfaces failed: " + e.getMessage());
+            return null;
+        }
+    }
 
     private String getSimStateString(int i) {
         String[] strArr = {"unknown", Const.MOBILE_SIMSTATE_ABSENT, Const.MOBILE_SIMSTATE_PIN_REQUIRED, Const.MOBILE_SIMSTATE_PUK_REQUIRED, Const.MOBILE_SIMSTATE_LOCKED, Const.MOBILE_SIMSTATE_READY, Const.MOBILE_SIMSTATE_NOT_READY, Const.MOBILE_SIMSTATE_DISABLED, "error", Const.MOBILE_SIMSTATE_RESTRICTED};
