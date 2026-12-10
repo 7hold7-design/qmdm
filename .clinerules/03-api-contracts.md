@@ -966,8 +966,20 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 |---|---|---|---|---|
 | POST | `/api/files/upload` | multipart `file` | `FileUploadResponse` (`url`, `checksum`) | POST + `device:write` |
 | POST | `/api/files/upload-apk` | multipart `file` | `FileUploadResponse` | POST + `device:write` |
-| POST | `/api/files/upload-apk-info` | multipart `file` | `{url, checksum, fileSize, signatureChecksum?, packageName?, name?, version?, versionCode?}` | POST + `device:write` (**`@PreAuthorize` добавлен 2026-11-29**) |
+| POST | `/api/files/upload-apk-info` | multipart `file` | `{url, checksum, fileSize, bundle, splitCount, signatureChecksum?, packageName?, name?, version?, versionCode?, archType?}` | POST + `device:write` (**`@PreAuthorize` добавлен 2026-11-29**) |
 | DELETE | `/api/files/delete` | `DeleteFileRequest` (`url`) | `200` (пусто) | DELETE + `device:write` (**`@PreAuthorize` добавлен 2026-11-29**) |
+
+> **Split-пакеты приложений (APKS / XAPK / APKM), 2026-12-10.** `upload-apk-info` принимает и одиночный
+> APK, и **ZIP-контейнер split-пакета** (bundletool/AAB, APKPure, APKMirror). Для контейнера метаданные
+> (`packageName`/`name`/`version`/`versionCode`) и `signatureChecksum` берутся из его **base-APK**;
+> признак контейнера определяется **по содержимому** (файл не разбирается как APK), поэтому
+> переименованное расширение не мешает. Дополненные поля ответа: `bundle` (Boolean),
+> `splitCount` (Integer), `archType` (String, best-effort из имён split-ов). Лимиты недоверенного
+> ввода: ≤ 5000 записей, ≤ 4 ГиБ распакованных APK-частей, ≤ 1 МиБ на файл-манифест; небезопасные
+> имена записей пропускаются (Zip Slip, `04-security-mdm.md` §2). Реализация —
+> `com.qmdm.util.SplitApkBundle` + `service/ApkInspectionService`; клиент ставит такой пакет
+> одной сессией `PackageInstaller` (`.clinerules/01-android-client.md` §2.27). Форма маршрута
+> **не менялась** — `api-surface.txt` без диффа.
 
 > **Checksum файлов — SHA-256 (2026-11-29).** `FileUploadResponse.checksum` и
 > `ConfigurationFileRequest.checksum` содержат **SHA-256** (64 hex, нижний регистр); ранее — MD5

@@ -19,6 +19,16 @@ import { getApiErrorMessage } from '../utils/apiError';
 import { useModalDialog } from '../hooks/useModalDialog';
 import Collapsible from '../components/ui/Collapsible';
 
+/** Допустимые архитипы (union из types/index.ts) — для сужения ответа сервера. */
+const ARCH_TYPES: readonly ApplicationArchType[] = ['universal', 'arm64', 'armeabi', 'x86', 'x86_64'];
+
+/**
+ * Сужает строку из ответа `upload-apk-info` (`archType`, best-effort для split-пакетов)
+ * до union-типа. `any` не используется — проверка списком значений.
+ */
+const isArchType = (value: string | undefined): value is ApplicationArchType =>
+  value !== undefined && (ARCH_TYPES as readonly string[]).includes(value);
+
 interface ActionsMapEntry {
   action: string;
   showIcon: boolean;
@@ -101,6 +111,7 @@ export default function Applications() {
   // Обе модалки страницы — нативные `<dialog>` (техдолг №28). «Светлый откат» сохранён
   // (клик по фону закрывает окно), как было у прежних оверлеев.
   const appFormTitleId = useId();
+  const apkInputId = useId();
   const appFormDialogRef = useModalDialog(() => setIsModalOpen(false), isModalOpen, true);
   const attachTitleId = useId();
   const attachDialogRef = useModalDialog(() => setIsAttachModalOpen(false), isAttachModalOpen, true);
@@ -123,7 +134,7 @@ export default function Applications() {
     showIcon: boolean;
     runAfterInstall: boolean;
     runAtBoot: boolean;
-    archType: 'universal' | 'arm64' | 'armeabi';
+    archType: ApplicationArchType;
     signatureChecksum: string;
   }>({
     packageName: '',
@@ -159,7 +170,7 @@ export default function Applications() {
       showIcon: app.showIcon,
       runAfterInstall: app.runAfterInstall,
       runAtBoot: app.runAtBoot,
-      archType: (app.archType as 'universal' | 'arm64' | 'armeabi') || 'universal',
+      archType: isArchType(app.archType) ? app.archType : 'universal',
       signatureChecksum: app.signatureChecksum || '',
     });
     setIsModalOpen(true);
@@ -170,21 +181,27 @@ export default function Applications() {
     if (!file) return;
     setUploading(prev => ({ ...prev, apk: true, apkProgress: 0 }));
     try {
-      const { url, packageName, name, version, versionCode, signatureChecksum } = await uploadApkInfo(file, (p) => {
+      const info = await uploadApkInfo(file, (p) => {
         setUploading(prev => ({ ...prev, apkProgress: p.percent }));
       });
       setFormData(prev => ({
         ...prev,
-        apkUrl: url,
-        packageName: packageName || prev.packageName,
-        name: name || prev.name,
-        version: version || prev.version,
-        versionCode: versionCode || prev.versionCode,
-        signatureChecksum: signatureChecksum || prev.signatureChecksum,
+        apkUrl: info.url,
+        packageName: info.packageName || prev.packageName,
+        name: info.name || prev.name,
+        version: info.version || prev.version,
+        versionCode: info.versionCode || prev.versionCode,
+        signatureChecksum: info.signatureChecksum || prev.signatureChecksum,
+        // split-пакеты: сервер угадывает архитип по именам split-ов (best-effort)
+        archType: isArchType(info.archType) ? info.archType : prev.archType,
       }));
-      toast.success('APK загружен, поля заполнены');
+      toast.success(
+        info.bundle
+          ? `Пакет загружен: частей — ${info.splitCount ?? 0}, поля заполнены`
+          : 'APK загружен, поля заполнены',
+      );
     } catch {
-      toast.error('Ошибка загрузки APK');
+      toast.error('Ошибка загрузки пакета');
     } finally {
       setUploading(prev => ({ ...prev, apk: false, apkProgress: 0 }));
     }
@@ -378,10 +395,12 @@ export default function Applications() {
               <InputField label="Код версии" type="number" value={formData.versionCode} onChange={(v: string) => setFormData({...formData, versionCode: parseInt(v) || 0})} />
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Нативный код (для самой первой версии)</label>
-                <select value={formData.archType} onChange={(e) => setFormData({...formData, archType: e.target.value as 'universal' | 'arm64' | 'armeabi'})} className="block w-full rounded-lg border border-border-strong bg-surface shadow-sm focus:border-indigo-500 px-4 py-2.5">
+                <select value={formData.archType} onChange={(e) => setFormData({...formData, archType: e.target.value as ApplicationArchType})} className="block w-full rounded-lg border border-border-strong bg-surface shadow-sm focus:border-indigo-500 px-4 py-2.5">
                   <option value="universal">Универсальный APK</option>
                   <option value="arm64">ARM64 (arm64-v8a)</option>
                   <option value="armeabi">ARM (armeabi-v7a)</option>
+                  <option value="x86">x86</option>
+                  <option value="x86_64">x86_64</option>
                 </select>
               </div>
               <div>
@@ -393,11 +412,12 @@ export default function Applications() {
               <InputField label="URL APK" value={formData.apkUrl} onChange={(v: string) => setFormData({...formData, apkUrl: v})} placeholder="https://... или file:///" title="URL нужно указывать, только если приложение размещено на внешнем ресурсе." />
               <p className="text-xs text-gray-500">Используйте file:///storage/emulated/0/... для ссылок на локальные файлы</p>
 
-              {/* ====== Файл APK ====== */}
+              {/* ====== Файл приложения: APK или split-пакет APKS/XAPK/APKM ====== */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Файл APK</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Файл приложения (APK / APKS / XAPK / APKM)</label>
                 <div className="flex items-center gap-3">
                   <label
+                    htmlFor={apkInputId}
                     className={`inline-flex items-center justify-center px-4 py-2 text-sm font-medium rounded-md shadow-sm transition-colors duration-200 ${
                       uploading.apk
                         ? 'bg-gray-400 cursor-not-allowed text-white'
@@ -409,11 +429,12 @@ export default function Applications() {
                         ? (uploading.apkProgress >= 100
                             ? 'Обработка...'
                             : `Загрузка... ${uploading.apkProgress}%`)
-                        : 'Выбрать APK'}
+                        : 'Выбрать файл'}
                     </span>
                     <input
                       type="file"
-                      accept=".apk"
+                      id={apkInputId}
+                      accept=".apk,.apks,.xapk,.apkm"
                       onChange={handleApkUpload}
                       disabled={uploading.apk}
                       className="sr-only"
@@ -561,6 +582,7 @@ function VersionModal({
   // Окно версий приложения — нативный `<dialog>` (техдолг №28). «Светлый откат»
   // сохранён: клик по фону закрывал окно и у прежнего оверлея (`onClick={onClose}`).
   const titleId = useId();
+  const apkInputId = useId();
   const dialogRef = useModalDialog<HTMLDialogElement>(onClose, true, true);
 
   const [uploading, setUploading] = useState(false);
@@ -586,10 +608,14 @@ function VersionModal({
         versionCode: data.versionCode || prev.versionCode,
         fileSize: data.fileSize,
         checksum: data.checksum,
+        // split-пакеты: архитип подсказывает сервер (best-effort)
+        archType: isArchType(data.archType) ? data.archType : prev.archType,
       }));
-      toast.success('APK загружен');
+      toast.success(
+        data.bundle ? `Пакет загружен: частей — ${data.splitCount ?? 0}` : 'APK загружен',
+      );
     } catch {
-      toast.error('Ошибка загрузки APK');
+      toast.error('Ошибка загрузки пакета');
     } finally {
       setUploading(false);
       setUploadProgress(0);
@@ -662,8 +688,8 @@ function VersionModal({
             </div>
 
             <div className="min-w-0">
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                APK
+              <label htmlFor={apkInputId} className="block text-sm font-medium text-gray-700 mb-1">
+                APK / APKS / XAPK / APKM
               </label>
               <label
                 className={`flex items-center justify-center w-full px-4 py-2.5 rounded-md cursor-pointer text-sm font-medium ${
@@ -676,10 +702,11 @@ function VersionModal({
                   ? uploadProgress >= 100
                     ? 'Обработка…'
                     : `Загрузка… ${uploadProgress}%`
-                  : 'Выбрать APK'}
+                  : 'Выбрать файл'}
                 <input
                   type="file"
-                  accept=".apk"
+                  id={apkInputId}
+                  accept=".apk,.apks,.xapk,.apkm"
                   onChange={handleUpload}
                   disabled={uploading}
                   className="sr-only"

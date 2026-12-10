@@ -14,6 +14,12 @@ export interface ApkUploadInfoResponse extends FileUploadResponse {
   fileSize?: number;
   /** Base64url-no-padding SHA-256 подписи APK (для QR-кода развертывания). */
   signatureChecksum?: string;
+  /** `true` — загружен контейнер split-пакета (APKS / XAPK / APKM). */
+  bundle?: boolean;
+  /** Число APK-частей в контейнере (для одиночного APK — 1). */
+  splitCount?: number;
+  /** Архитип, определённый сервером по именам split-ов (`arm64`/`universal`/…), best-effort. */
+  archType?: string;
 }
 
 export interface UploadProgress {

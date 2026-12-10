@@ -375,9 +375,11 @@ public class InstallUtils {
     }
 
     public static void silentInstallApplication(Context context, File file, String packageName, InstallErrorHandler errorHandler) {
-        if (file.getName().endsWith(".xapk")) {
-            List<File> files = XapkUtils.extract(context, file);
-            XapkUtils.install(context, files, packageName, errorHandler);
+        // Split-пакет (APKS / XAPK / APKM): base-часть + splits ставятся одной сессией
+        // PackageInstaller. Раньше поддержка была только для ".xapk" — расширения .apks/.apkm
+        // устанавливались как одиночный APK и падали (в split-наборе нет base).
+        if (SplitApkPolicy.isBundleFileName(file.getName())) {
+            SplitApkUtils.installBundle(context, file, packageName, errorHandler);
             return;
         }
 
@@ -438,8 +440,15 @@ public class InstallUtils {
     }
 
     public static void requestInstallApplication(Context context, File file, InstallErrorHandler errorHandler) {
-        if (file.getName().endsWith(".xapk")) {
-            XapkUtils.install(context, XapkUtils.extract(context, file), null, errorHandler);
+        // Split-пакет нельзя установить через ACTION_VIEW (пользователь увидел бы ZIP, а не APK):
+        // split-APK ставятся только сессией PackageInstaller, то есть в режиме Device Owner.
+        // Деградация честная — сообщаем об ошибке, а не ставим «половину» приложения.
+        if (SplitApkPolicy.isBundleFileName(file.getName())) {
+            RemoteLogger.log(context, Const.LOG_WARN, "Split package " + file.getName()
+                    + " requires device owner mode: user-confirmed install is not supported");
+            if (errorHandler != null) {
+                errorHandler.onInstallError();
+            }
             return;
         }
         Intent intent = new Intent(Intent.ACTION_VIEW);

@@ -2,14 +2,12 @@ package com.qmdm.controller;
 
 import com.qmdm.dto.DeleteFileRequest;
 import com.qmdm.dto.FileUploadResponse;
-import com.qmdm.service.ApkSignatureService;
+import com.qmdm.service.ApkInspectionService;
 import com.qmdm.service.AuditService;
 import com.qmdm.service.FileService;
 import com.qmdm.util.SafeFileNamePolicy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import net.dongliu.apk.parser.ApkFile;
-import net.dongliu.apk.parser.bean.ApkMeta;
 import org.apache.commons.codec.digest.DigestUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
@@ -48,7 +46,11 @@ public class FileUploadController {
     private String baseUrl;
 
     private final FileService fileService;
-    private final ApkSignatureService apkSignatureService;
+    /**
+     * Определение метаданных загруженного файла: одиночный APK <b>или</b> контейнер
+     * {@code .apks/.xapk/.apkm} (метаданные берутся из base-APK внутри контейнера).
+     */
+    private final ApkInspectionService apkInspectionService;
     /** Загрузка APK = распространение кода на парк — факт обязан быть в аудите. */
     private final AuditService auditService;
 
@@ -122,6 +124,17 @@ public class FileUploadController {
         }
     }
 
+    /**
+     * Загрузка приложения + определение метаданных.
+     *
+     * <p>Принимает <b>и одиночный APK, и контейнер</b> {@code .apks/.xapk/.apkm}
+     * (split-пакеты: AAB/bundletool, APKPure, APKMirror). Для контейнера метаданные
+     * (пакет, имя, версия, код) и signature checksum определяются по его base-APK —
+     * панель заполняет поля так же, как для одиночного APK.
+     *
+     * <p>Дополнительно возвращаются {@code bundle}, {@code splitCount} и {@code archType}
+     * (best-effort из имён split-ов). Форма маршрута не меняется — расширение ответа аддитивно.
+     */
     @PostMapping("/upload-apk-info")
     @PreAuthorize("hasAuthority('device:write')")
     public ResponseEntity<Map<String, Object>> uploadApkInfo(@RequestParam("file") MultipartFile file) {
@@ -138,24 +151,16 @@ public class FileUploadController {
             response.put("checksum", uploaded.getChecksum());
             response.put("fileSize", file.getSize());
 
-            // Signature checksum подписи APK (для QR-кода развертывания Android Enterprise)
-            String signatureChecksum = apkSignatureService.computeSignatureChecksum(savedPath.toFile());
-            if (signatureChecksum != null) {
-                response.put("signatureChecksum", signatureChecksum);
-            }
-
-            // Парсинг APK — best-effort: на больших файлах может упасть, файл уже сохранён
-            try (ApkFile apkFile = new ApkFile(savedPath.toFile())) {
-                ApkMeta meta = apkFile.getApkMeta();
-                response.put("packageName", meta.getPackageName());
-                response.put("name", meta.getName());
-                response.put("version", meta.getVersionName());
-                response.put("versionCode", meta.getVersionCode() != null
-                        ? meta.getVersionCode().intValue() : null);
-            } catch (Exception parseEx) {
-                log.warn("Failed to parse APK metadata for {}: {}", savedPath, parseEx.getMessage());
-                // файл сохранён, но метаданные взять не удалось — админ заполнит руками
-            }
+            // Разбор — best-effort: файл уже сохранён; при сбое админ заполнит поля руками.
+            ApkInspectionService.ApkMetadata meta = apkInspectionService.inspect(savedPath);
+            response.put("bundle", meta.bundle());
+            response.put("splitCount", meta.splitCount());
+            if (meta.packageName() != null) response.put("packageName", meta.packageName());
+            if (meta.appName() != null) response.put("name", meta.appName());
+            if (meta.versionName() != null) response.put("version", meta.versionName());
+            if (meta.versionCode() != null) response.put("versionCode", meta.versionCode());
+            if (meta.archType() != null) response.put("archType", meta.archType());
+            if (meta.signatureChecksum() != null) response.put("signatureChecksum", meta.signatureChecksum());
 
             return ResponseEntity.ok(response);
         } catch (IOException e) {

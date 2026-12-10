@@ -879,6 +879,31 @@ Retrofit **2.9.0** этих правил ещё не содержит; они п
     - применение — в `Utils.applyEarlyNonInteractivePolicies` (неинтерактивная политика состояния, рядом
       с `setScreenTimeoutPolicy`). Разбор — `memory-bank/plan-screen-on.md`.
 
+27. **Split-пакеты приложений (APKS / XAPK / APKM) — «base + splits» в одной сессии установки.**
+    Современные приложения распространяются не одиночным APK, а **ZIP-контейнером**: `base`-APK +
+    split-ы (по ABI/плотности/языку). Поддержаны три формата: **APKS** (bundletool/AAB),
+    **XAPK** (APKPure), **APKM** (APKMirror). Обязательно к соблюдению:
+    - **Формат определяется по расширению** URL/имени файла (`util/SplitApkPolicy.isBundleFileName`:
+      `apks|xapk|apkm`, регистр и query не важны). Сервер определяет контейнер по контенту
+      (не парсится как APK) — поэтому файл с переименованным расширением он всё равно распознаёт,
+      но клиент опирается на имя, полученное из URL загрузки (расширение сохраняет `SafeFileNamePolicy`).
+    - **Base-APK выбирается не «на глаз»**, а по манифесту контейнера (`manifest.json` / `meta.sai_v2.json`,
+      split-id `base`), затем по именам (`base.apk`, `base-master.apk`, единственная не-split запись),
+      затем по размеру. Это важно для **обфусцированных APKM** (`0.apk`,`1.apk`) — по имени их не различить.
+    - **В сессию `PackageInstaller` base пишется как `base.apk`**, split-ы — под своими split-id
+      (`config.arm64_v8a.apk`). Запись всех частей — одна сессия `MODE_FULL_INSTALL` (`util/SplitApkUtils`).
+    - **Распаковка — только безопасная** (`SplitApkPolicy.isSafeEntryName`): отказ `..`, абсолютных
+      путей, `C:/`, управляющих символов (Zip Slip, `04-security-mdm.md` §2), лимиты
+      `MAX_ENTRIES = 5000` и `MAX_TOTAL_UNCOMPRESSED_BYTES` (ZIP-бомба), имена на диске — только
+      из набора `[A-Za-z0-9._-]` (`sanitizeName`).
+    - **Без Device Owner split-пакет не установить** (только сессия `PackageInstaller`, а не
+      `ACTION_VIEW`): в `requestInstallApplication` — управляемая деградация (WARN + `onInstallError`),
+      «половину» приложения (только base) не ставим.
+    - **OBB-ресурсы не доставляются** (отдельная подсистема): контейнер с ними устанавливается,
+      но в лог пишется WARN — не выдавать частичное за полное.
+    - Разбор решений — `memory-bank/plan-apk-bundles.md`; серверная сторона —
+      `com.qmdm.util.SplitApkBundle` + `service/ApkInspectionService` (метаданные для панели).
+
 
 
 
