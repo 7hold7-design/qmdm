@@ -89,6 +89,14 @@ public interface ServerConfigMapper {
     @Mapping(target = "showWifi",
             expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getShowWifi()))")
 
+    // --- appPermissions: перевод словаря панели (/api/**) в словарь устройства (/rest/**) ---
+    // Панель пишет auto_all / auto_ask_location / auto_deny_location / ask_user, клиент
+    // понимает только asklocation / denylocation / askall (а «выдать всё» — как null).
+    // Без перевода ни одна ветка клиента не совпадала, и стратегия всегда вырождалась
+    // в «выдать всё». Перевод — на единственной точке сборки контура устройства.
+    @Mapping(target = "appPermissions",
+            expression = "java(com.qmdm.util.AppPermissionStrategy.toDeviceValue(config.getAppPermissions()))")
+
     // --- заполняется сервисом (нужны устройство / репозитории / резолв версий) ---
     @Mapping(target = "lock", ignore = true)
     @Mapping(target = "lockMessage", ignore = true)

@@ -247,6 +247,15 @@ export interface ApplicationVersion {
   createdAt: string;
 }
 
+/**
+ * «Разрешения для других приложений» — словарь панели (контур `/api/**`).
+ *
+ * Backend переводит его в словарь Android-клиента (`/rest/**`: `asklocation`/`denylocation`/
+ * `askall`, «выдать всё» — отсутствие значения) при сборке `ServerConfig`
+ * (`com.qmdm.util.AppPermissionStrategy`). См. `.clinerules/03-api-contracts.md` §4.3.
+ */
+export type AppPermissionStrategy = 'auto_all' | 'auto_ask_location' | 'auto_deny_location' | 'ask_user';
+
 export interface Configuration {
   id: string;
   name: string;

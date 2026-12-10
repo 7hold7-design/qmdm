@@ -9,6 +9,7 @@ import { uploadFile } from '../api/files';
 import { apiClient } from '../api/client';
 import toast from 'react-hot-toast';
 import type {
+  AppPermissionStrategy,
   ConfigurationApplicationSetting,
   ConfigurationApn,
   ConfigurationFileResponse,
@@ -57,6 +58,18 @@ const numberToOrientation = (num?: number): string => {
   if (num === 2) return 'LANDSCAPE';
   return 'UNSPECIFIED';
 };
+
+/**
+ * Варианты «Разрешения для других приложений» — словарь панели (`/api/**`).
+ * Backend переводит их в словарь клиента при сборке `ServerConfig`
+ * (`com.qmdm.util.AppPermissionStrategy`; см. `.clinerules/03-api-contracts.md` §4.3).
+ */
+const APP_PERMISSION_OPTIONS: { value: AppPermissionStrategy; label: string }[] = [
+  { value: 'auto_all', label: 'Авто: все разрешения' },
+  { value: 'auto_ask_location', label: 'Авто: все, запрашивать локацию' },
+  { value: 'auto_deny_location', label: 'Авто: все, отклонять локацию' },
+  { value: 'ask_user', label: 'Спрашивать пользователя' },
+];
 
 /**
  * Категории конфигурации.
@@ -2147,10 +2160,9 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                     onChange={(e) => handleChange('appPermissions', e.target.value)}
                     className="rounded bg-transparent text-sm focus:outline-none"
                   >
-                    <option value="auto_all">Авто: все разрешения</option>
-                    <option value="auto_ask_location">Авто: все, запрашивать локацию</option>
-                    <option value="auto_deny_location">Авто: все, отклонять локацию</option>
-                    <option value="ask_user">Спрашивать пользователя</option>
+                    {APP_PERMISSION_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
                   </select>
                 </div>
                 <button
