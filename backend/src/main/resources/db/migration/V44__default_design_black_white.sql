@@ -5,7 +5,7 @@
 --
 -- Миграция только данных (DDL нет) и идемпотентная: повторный запуск ничего не меняет.
 -- Зона поражения минимальна — трогаем ТОЛЬКО конфигурации, которые пользуются режимом «по умолчанию»
--- (usedefaultdesign IS NULL трактуется панелью как true) и у которых цвета равны прежнему дефолту.
+-- (use_default_design_settings IS NULL трактуется панелью как true) и у которых цвета равны прежнему дефолту.
 -- Конфигурация с заданными вручную цветами не затрагивается вовсе.
 --
 -- Откат (вручную, при необходимости): симметричный UPDATE с '#FFFFFF'/'#000000'.
@@ -13,6 +13,6 @@ UPDATE configurations
    SET background_color = '#000000',
        text_color       = '#ffffff',
        updated_at       = NOW()
- WHERE COALESCE(usedefaultdesign, TRUE) = TRUE
+ WHERE COALESCE(use_default_design_settings, TRUE) = TRUE
    AND UPPER(COALESCE(background_color, '')) = '#FFFFFF'
    AND UPPER(COALESCE(text_color, ''))       = '#000000';

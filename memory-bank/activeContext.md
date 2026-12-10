@@ -2,6 +2,33 @@
 
 > Живой документ. **Обновляется при каждой смене задачи.**
 > Отвечает на вопросы: что делаем прямо сейчас, какие решения приняты, что дальше.
+**ВЫКАТКА «ДИЗАЙНА ПО УМОЛЧАНИЮ» (V44 + панель) — ✅ ВЫКАЧЕНО И ПРОВЕРЕНО (2026-12-10).**
+«Использовать дизайн по умолчанию» = чёрный фон `#000000` / белый текст `#ffffff`.
+**Ошибка выкатки (найдена и исправлена в тот же день):** миграция V44 обращалась к колонке `usedefaultdesign`
+(имя Java-поля), а в БД колонка называется **`use_default_design_settings`** (`Configuration.java` → `@Column(name="use_default_design_settings")`).
+Первый прогон: Flyway упал — `column "usedefaultdesign" does not exist` → backend в **crash-loop**.
+**Порядок восстановления (правило §6a.2.8 `02-server-backend.md`):** откат backend на образ `pre_design_20261210_143310`
+(цикл остановлен), проверка `flyway_schema_history` (записи о неудачной V44 **нет** — PostgreSQL откатил транзакцию),
+правка V44 (репозиторий + `temp/designdeploy/stage` + `manifest.txt` + план), повторная выкатка.
+**Результат (проверено):**
+- **Flyway:** `Successfully applied 1 migration … now at version v44`; `flyway_schema_history` rank 44 `default design black white` `success=t`;
+  post-flight `legacy_left = 0`, `new_default = 3`.
+- **Данные:** `Managed Launcher` `#FFFFFF`/`#000000` → **`#000000`/`#ffffff`** (это и есть эффект V44); `test`/`test_geozone` уже были чёрно-белыми
+  (для них V44 — no-op); конфигурация с `use_default_design_settings=false` **не тронута** (двойное условие `WHERE`).
+- **Панель:** чанк `ConfigurationForm-2f_qHruj.js` md5 **`527ea9ca3783430ebea6b0e2fa75a257`** = локальной сборке; backend `healthy`, health `UP`,
+  панель `200`, `/api/**` → `401`. Safety-теги `pre_design_20261210_143310` и `pre_design_20261210_144318`; бэкапы `designdeploy_backup_20261210_*`.
+- **Устройство `RF8N90KMN9J` (deviceId `test3`, конфиг `test_geozone`):** сервер отдаёт `backgroundColor=#000000`, `textColor=#ffffff`,
+  `backgroundImageUrl=''` (проверено прямым запросом `/rest/public/sync/configuration/test3` — путь enrollment-signature-exempt); APK 5.25
+  переустановлен (форс-синхронизация, метод §№47), Device Owner сохранён, **0 FATAL**; лаунчер показывает **белый текст** (заголовок `RF8N90KMN9J`,
+  подписи `Chrome`/`Шумомер`) — `textColor=#ffffff` применён.
+- **Наблюдение (НЕ дефект выкатки):** виден фон из **системных обоев** (тёмный «живой» узор), а не сплошной `#000000` — так устроен лаунчер:
+  при пустом `backgroundImageUrl` `MainActivity.loadSystemWallpaper()` кладёт системные обои в `activityMainBackground` (с затемнением),
+  перекрывая сплошной `backgroundColor` на `activityMainContentWrapper`. Прежнее поведение Headwind: **на устройствах с обоями сплошной цвет не виден**.
+  Смена фона/обоев — решение владельца (отдельная задача).
+**Урок (обязательно для миграций данных):** имена колонок в SQL брать из **фактической схемы БД** (`@Column(name=…)` / `information_schema`),
+а не из имени Java-поля — здесь `usedefaultdesign` (поле) ≠ `use_default_design_settings` (колонка). Такую ошибку ловит **только живая БД**:
+ни компилятор, ни тесты backend её не видят (локальной БД у проекта нет).
+
 
 **⚠️ ИНЦИДЕНТ И ВОССТАНОВЛЕНИЕ (2026-12-10): мой сбой удалил 4 файла ресурсов; восстановление проверено дампом APK.**
 

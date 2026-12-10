@@ -63,7 +63,7 @@ UPDATE configurations
    SET background_color = '#000000',
        text_color       = '#ffffff',
        updated_at       = NOW()
- WHERE COALESCE(usedefaultdesign, TRUE) = TRUE
+ WHERE COALESCE(use_default_design_settings, TRUE) = TRUE
    AND UPPER(COALESCE(background_color, '')) = '#FFFFFF'
    AND UPPER(COALESCE(text_color, ''))       = '#000000';
 ```
