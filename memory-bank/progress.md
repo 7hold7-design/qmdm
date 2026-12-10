@@ -874,6 +874,8 @@ Android-набор **92/92**, `assembleMasterRelease` + lint **0 errors**. Пр�
   панель подставляет эти значения, миграция **V44** переводит на них существующие конфигурации, которые пользуются
   режимом «по умолчанию»; клиентские fallback выровнены (`res/values/colors.xml`, цвет заголовка в `MainActivity`).
   План — `memory-bank/plan-design-defaults-and-mobile-ip.md`.
+  **Выкатка V44+панель подготовлена 2026-12-10** (`temp/designdeploy/apply.sh`; ожидаемо flyway **v44**,
+  чанк панели `ConfigurationForm-*.js` md5 `527ea9ca3783430ebea6b0e2fa75a257`) — запускает владелец.
 
 ### 2.3. Приложения и файлы
 

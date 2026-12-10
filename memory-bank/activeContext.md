@@ -168,6 +168,15 @@ android `:app:lintMasterRelease`/`:app:testMasterReleaseUnitTest` (**230/230**)/
 на `RF8N90KMN9J` (Wi-Fi **выключен**, интерфейс `rmnet0 = 10.80.14.73/24`) — снимок собран и отправлен, сбоев 0
 ⇒ в панели в блоке «Мобильная связь» должен появиться этот IP.
 
+**Выкатка дизайна (V44 + панель) подготовлена — запускает владелец (2026-12-10).** Каталог `temp/designdeploy`:
+`apply.sh` (проверен `bash -n` → exit=0), `manifest.txt` (md5 сверены с payload — **OK** по обоим файлам), `payload.tar`
+(`./frontend/src/pages/ConfigurationForm.tsx`, `./backend/.../V44__default_design_black_white.sql`), `README.txt`.
+Процедура как в прежних выкатках: backup → запись → `MD5_ALL_OK` → теги `pre_design_<STAMP>` → `compose build backend frontend`
+→ `up -d --no-deps` → healthy → flyway (**ожидаем v44**) → post-flight SQL (`legacy_left = 0`) → md5 чанка панели
+(`ConfigurationForm-*.js` = `527ea9ca3783430ebea6b0e2fa75a257`, локальная сборка) → health. Откат — теги `pre_design_*`
++ обратный `UPDATE` (печатается скриптом в конце). Устройство `RF8N90KMN9J` после синхронизации конфигурации
+должно стать чёрным/белым; APK отдельно ставить не нужно (уже обновлён).
+
 
 **Техдолг закрыт (2026-12-10): линт-гейт клиента починен, `lint-baseline.xml` сокращена, 1 реальный дефект устранён.**
 
