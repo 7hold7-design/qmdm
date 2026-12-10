@@ -117,6 +117,18 @@ BUILD SUCCESSFUL, frontend `typecheck:all` — 0 ошибок, android — lint/
 ⇒ правило «INFO» пропускает ERROR+WARN+INFO и **режет DEBUG/VERBOSE** (поэтому `Serial number:`, `APN: already up to date`
 в панель не попадут — ожидаемый negative-check).
 
+**2в — команды `lock` / `reboot`: ✅ ПРОЙДЕНО (2026-12-10, `RF8N90KMN9J`).** Порядок владельца: `LOCK_DEVICE` → `UNLOCK_DEVICE` → `REBOOT`
+(опасные команды — только ADMIN, отправлены из панели; я был приёмочной стороной).
+- **lock:** экран блокировки показан — доказательство `D/QurityMDM: showLockScreen skipped: already shown` (guard выставляется только при показе)
+  + surface/layer-трассы `…/ui.LockActivity`.
+- **unlock:** `I/LockActivity: Unlocked, restoring launcher` + `Close requested by MainActivity`; киоск/lock task сохранены (`01 §2.16`).
+- **reboot:** `I/QurityMDM: Got Push Message, type reboot` → `W/QurityMDM: Rebooting by a Push message` (WARN через `RemoteLogger`) →
+  клиент ушёл в перезагрузку; доказательство — `uptime` 183 839 c → **116 c**.
+- **До / после:** запись о ребуте ушла на сервер **до** выключения (`Logs are uploaded`, `unsent items: 0` в 11:42:37) ⇒ телеметрия не теряется;
+  после старта — Direct Boot (`deferring heavy init until USER_UNLOCKED` → `user unlocked, restarting launcher init`), MQTT восстановлен,
+  Device Owner сохранён, киоск (`LauncherAlias`) восстановлен, **очереди логов слились (10→0, 2→0, 1→0, 10→0 — 5 батчей, 0 отказов)**,
+  локации поднялись. Негативных строк (`Reboot failed` / `Failed to upload` / FATAL) нет.
+
 
 **Техдолг закрыт (2026-12-10): линт-гейт клиента починен, `lint-baseline.xml` сокращена, 1 реальный дефект устранён.**
 

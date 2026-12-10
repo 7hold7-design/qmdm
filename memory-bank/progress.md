@@ -883,6 +883,11 @@ Android-набор **92/92**, `assembleMasterRelease` + lint **0 errors**. Пр�
 - Доставка: MQTT-уведомление + short-polling `GET /rest/notifications/device/{number}`.
 - Подтверждение с клиента: reset / reboot / password reset.
 - Push-сообщения с историей (`push_history`, раздел панели «Push-сообщения»).
+- **Команды lock/unlock/reboot — проверено сквозным прогоном (2026-12-10, `RF8N90KMN9J`):** панель → push (`Got Push Message, type reboot`)
+  → клиент (`Rebooting by a Push message` через `RemoteLogger`, затем `dpm.reboot`); экран блокировки показан и снят
+  (`showLockScreen skipped: already shown` / `LockActivity: Unlocked, restoring launcher`); после ребута `uptime` 183 839 → 116 c,
+  Device Owner и киоск (`LauncherAlias`) восстановлены, Direct Boot обработан, очереди логов слились (5 батчей, 0 отказов), негативных строк нет.
+
 
 ### 2.5. Телеметрия
 
