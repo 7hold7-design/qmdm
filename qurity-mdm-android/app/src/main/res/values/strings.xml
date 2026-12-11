@@ -169,7 +169,7 @@
     <string name="admin_totp_code_hint" translatable="false">123456</string>
     <string name="admin_totp_error" translatable="false">Wrong code. Try again.</string>
     <string name="admin_totp_unavailable" translatable="false">Cannot verify the code: the secret is unavailable on this device. Use the recovery code.</string>
-    <string name="admin_totp_recovery_prompt" translatable="false">Enter a TOTP code or the recovery code to disable protection</string>
+    <string name="admin_totp_recovery_prompt" translatable="false">Enter a 6-digit TOTP code or the 10-digit recovery code to disable protection</string>
     <string name="admin_totp_enroll_title" translatable="false">Scan the QR code with your authenticator app</string>
     <string name="admin_totp_qr_description" translatable="false">QR code for the authenticator app</string>
     <string name="admin_totp_qr_failed" translatable="false">Failed to build the QR code — enter the secret manually.</string>
@@ -179,7 +179,7 @@
     <string name="admin_totp_enable" translatable="false">Enable</string>
     <string name="admin_totp_disable" translatable="false">Disable</string>
     <string name="admin_totp_recovery_title" translatable="false">Recovery code (shown once — save it)</string>
-    <string name="admin_totp_recovery_message" translatable="false">If you lose your phone, enter this code instead of a TOTP code: %1$s\n\nIt works once; the device erases it after use.</string>
+    <string name="admin_totp_recovery_message" translatable="false">If you lose your phone, enter this 10-digit code instead of a TOTP code: %1$s\n\nIt works once; the device erases it after use.</string>
     <string name="admin_totp_enabled" translatable="false">Two-factor protection enabled.</string>
     <string name="admin_totp_disabled" translatable="false">Two-factor protection disabled.</string>
     <string name="admin_totp_not_enabled" translatable="false">Two-factor protection is not enabled.</string>

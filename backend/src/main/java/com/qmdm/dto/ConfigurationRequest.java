@@ -97,6 +97,8 @@ public class ConfigurationRequest {
     private Boolean permissive;
     /** Запрет запуска приложений вне списка конфигурации (V40); по умолчанию выключено. */
     private Boolean blockUnlistedApps;
+    /** Разрешить второй фактор (TOTP) админ-доступа клиента (V46); по умолчанию разрешено. */
+    private Boolean adminTotpAllowed;
     private Boolean kioskExit;
     private Boolean disableScreenshots;
     private Boolean autostartForeground;

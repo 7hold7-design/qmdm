@@ -311,6 +311,8 @@ function ConfigurationFormInner({ id }: { id?: string }) {
     runDefaultLauncher: false,
     disableScreenshots: false,
     blockUnlistedApps: false,
+    // V46: разрешение второго фактора (TOTP) админ-доступа; панель может только снять его.
+    adminTotpAllowed: true,
     autostartForeground: false,
     useDefaultDesign: true,
     backgroundColor: '#000000',
@@ -467,6 +469,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
       runDefaultLauncher: existingConfig.runDefaultLauncher ?? false,
       disableScreenshots: existingConfig.disableScreenshots ?? false,
       blockUnlistedApps: existingConfig.blockUnlistedApps ?? false,
+      adminTotpAllowed: existingConfig.adminTotpAllowed ?? true,
       autostartForeground: existingConfig.autostartForeground ?? false,
       useDefaultDesign: existingConfig.useDefaultDesign ?? true,
       backgroundColor: existingConfig.backgroundColor || '#000000',
@@ -1084,6 +1087,12 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                     checked={formData.disableScreenshots}
                     onChange={(v: boolean) => handleChange('disableScreenshots', v)}
                     label="Запретить скриншоты"
+                  />
+                  <Toggle
+                    checked={formData.adminTotpAllowed}
+                    onChange={(v: boolean) => handleChange('adminTotpAllowed', v)}
+                    label="Разрешить второй фактор (TOTP) доступа в админ-панель"
+                    hint="Снятие действует при следующей синхронизации (до 15 минут). Включить второй фактор из панели нельзя — он настраивается на самом устройстве и хранится только там."
                   />
                   <Toggle
                     checked={formData.blockUnlistedApps}

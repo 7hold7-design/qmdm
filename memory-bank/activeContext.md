@@ -1631,6 +1631,41 @@ Backend **413/413**, Android **114/114**, lint 0 errors, APK 4.47 МБ; выка
 
 **Последнее обновление (ранее):** 2026-11-20 (**Техдолги №37 и №38 закрыты, ВЫКАЧЕНЫ НА ПРОД И ПРОВЕРЕНЫ НА ЖИВОМ УСТРОЙСТВЕ `RF8N90KMN9J` (= `test3`).** Миграция **V30** применена на `hmdm.qrity.kz` (`30|30|t`, колонка `max_long_side`, ключ `remote.session.max.long.side=854`). Прогон подтвердил замеры: **кадр 384×854 (длинная сторона ровно 854, до правки портрет давал 1850)**, **36.3 КБ** вместо ~101 КБ, **2.39 fps**, **0.71 Мбит/с**; **`framesSent=18`** при остановке с панели (было пусто). Проверки: backend **319** тестов, Android **89**, APK **4.46 МБ**, lint/typecheck/build чисто; устройство — **0 FATAL**. Подробности — §0.0.78 → §0.0.77 → §0.0.76.)
 
+## 0.0.143. TOTP: этап 1.5 (kill-switch) и цифровой код восстановления — реализовано, ожидает выкатки (2026-12-11)
+
+**Согласовано владельцем (все три пункта бэклога):** 1.5 — панельный kill-switch `adminTotpAllowed`;
+этап 2 — 2FA веб-панели (`adr-016-panel-totp-2fa.md`); §7.3.1 — цифровой код восстановления.
+
+**Сделано и проверено сборками/тестами:**
+- **§7.3.1:** код восстановления — только цифры (10 знаков; `TotpPolicy.RECOVERY_DIGITS`), нормализация
+  кода **не сужена**, поэтому ранее выданные буквенные коды продолжают совпадать по сохранённому хешу;
+  поля ввода TOTP/кода восстановления — `inputType="number"`, `maxLength=10`; строки обновлены в
+  `values/strings.xml` и `values-ru/strings.xml`; тест `generatedRecoveryCodeIsDigitsOnly` + round-trip
+  «код ↔ хеш». Причина: на киосках буквы в поле не вводились (прогон 2026-12-11).
+- **Этап 1.5 (спецификация — `plan-totp-killswitch.md`):** миграция **V46**
+  (`configurations.admin_totp_allowed BOOLEAN NOT NULL DEFAULT TRUE`); backend — `MapperSupport.boolOrTrue`,
+  поля в `ConfigurationRequest/Response` и `dto/hmdm/ServerConfig`, сущность с **явной** колонкой,
+  `ConfigurationService` (null → TRUE), маппинг контура устройства; панель — тип + тумблер с пояснением;
+  клиент — `ServerConfig.adminTotpAllowed = true` (отсутствие поля = «не мешать») и
+  `ConfigUpdater.applyAdminTotpPolicy()` из `updatePolicies()` → `Admin TOTP: disabled by server flag`.
+  Тесты: `ConfigurationAdminTotpSchemaTest`, `MapperSupportAdminTotpTest`, `ServerConfigAdminTotpTest`.
+- Проверки: backend `.\gradlew.bat test` — **BUILD SUCCESSFUL** (Contract Guard: `api-surface.txt` без
+  диффа); клиент `:app:testMasterReleaseUnitTest` + `:app:lintMasterRelease` + `:app:assembleMasterRelease`
+  — **BUILD SUCCESSFUL**, APK установлен на `RF8N90KMN9J` (Device Owner сохранён, TOTP выключен);
+  панель `typecheck:all` + `lint` + `build` — успешно.
+
+**НЕ завершено (задача открыта):**
+1. **Выкатка на прод не выполнена:** Docker-демон на машине не запущен. Команды —
+   `docker compose up -d --build backend`, затем `docker compose up -d --build frontend`.
+2. Прогон на устройстве после выкатки: тумблер off → `Admin TOTP: disabled by server flag`, вход только
+   по паролю; тумблер on → второй фактор **не** включается.
+3. Ручные проверки, недоступные автоматизации в этой сессии (`uiautomator` подвисал, устройство было
+   оставлено в другом приложении `ru.protei.unicom.android`): вход по коду из аутентификатора и вход по
+   **коду восстановления** на экране блокировки — код теперь цифровой, поэтому шаг автоматизируем.
+4. Этап 2 (2FA панели): ADR-016 принят, реализация — следующая задача; открытые вопросы — §6 ADR-016
+   (обязательность для ADMIN, дата принудительного включения, печатный вид кодов восстановления).
+
+
 ## 0.0.142. «Последняя активность» = любое обращение устройства к серверу (2026-12-07)
 
 **Задача (владелец):** «считать последней активностью любое обращение устройства» → сократить время до частить статус/«последнюю активность».

@@ -80,6 +80,8 @@ public interface ServerConfigMapper {
             expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getPermissive()))")
     @Mapping(target = "blockUnlistedApps",
             expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getBlockUnlistedApps()))")
+    @Mapping(target = "adminTotpAllowed",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrTrue(config.getAdminTotpAllowed()))")
     @Mapping(target = "kioskExit",
             expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getKioskExit()))")
     @Mapping(target = "disableScreenshots",

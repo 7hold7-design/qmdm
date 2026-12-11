@@ -223,13 +223,21 @@ public class TotpPolicyTest {
     }
 
     @Test
-    public void generatedRecoveryCodeUsesUnambiguousAlphabet() {
+    public void generatedRecoveryCodeIsDigitsOnly() {
         String code = TotpPolicy.generateRecoveryCode(new Random(3L));
         assertEquals(TotpPolicy.RECOVERY_LENGTH, code.length());
-        assertFalse(code.contains("0"));
-        assertFalse(code.contains("O"));
-        assertFalse(code.contains("1"));
-        assertFalse(code.contains("I"));
-        assertFalse(code.contains("L"));
+        assertTrue("код восстановления должен состоять только из цифр: " + code,
+                code.matches("\\d{" + TotpPolicy.RECOVERY_LENGTH + "}"));
+    }
+
+    @Test
+    public void generatedRecoveryCodeMatchesItsHash() {
+        String code = TotpPolicy.generateRecoveryCode(new Random(7L));
+        assertTrue(TotpPolicy.matchesRecoveryCode(code, TotpPolicy.recoveryCodeHash(code)));
+        // Пробелы/разделители нормализуются (обратная совместимость с прежним форматом).
+        assertTrue(TotpPolicy.matchesRecoveryCode(" " + code + " ", TotpPolicy.recoveryCodeHash(code)));
+        String other = code.substring(0, TotpPolicy.RECOVERY_LENGTH - 1)
+                + (code.endsWith("0") ? "1" : "0");
+        assertFalse(TotpPolicy.matchesRecoveryCode(other, TotpPolicy.recoveryCodeHash(code)));
     }
 }

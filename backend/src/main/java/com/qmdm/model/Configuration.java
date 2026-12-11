@@ -251,6 +251,13 @@ public class Configuration {
     @Column(name = "block_unlisted_apps")
     private Boolean blockUnlistedApps;
 
+    /**
+     * Разрешить второй фактор (TOTP) админ-доступа клиента (V46). Панель может только СНЯТЬ второй
+     * фактор (false) — включить его из панели нельзя: секрет создаётся только на устройстве.
+     */
+    @Column(name = "admin_totp_allowed")
+    private Boolean adminTotpAllowed;
+
     @Column(name = "kiosk_exit")
     private Boolean kioskExit;
 

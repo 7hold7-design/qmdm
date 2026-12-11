@@ -22,6 +22,16 @@ public final class MapperSupport {
         return value != null && value;
     }
 
+    /**
+     * Boolean -> boolean: {@code null} трактуется как {@code true}.
+     *
+     * <p>Для «разрешающих» политик (например, kill-switch второго фактора TOTP, миграция V46):
+     * отсутствие значения не должно молча выключать функцию у уже развёрнутых конфигураций.
+     */
+    public static boolean boolOrTrue(Boolean value) {
+        return value == null || value;
+    }
+
     /** {@code Integer} → {@code int}: {@code null} трактуется как {@code 0}. */
     public static int intOrZero(Integer value) {
         return value != null ? value : 0;

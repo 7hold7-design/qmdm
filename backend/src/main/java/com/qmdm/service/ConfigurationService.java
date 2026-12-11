@@ -227,6 +227,11 @@ public class ConfigurationService {
         // Запрет запуска приложений вне списка (V40). null трактуем как false (без изменения
         // поведения): блокировка включается только явным выбором администратора.
         config.setBlockUnlistedApps(Boolean.TRUE.equals(request.getBlockUnlistedApps()));
+        // Второй фактор (TOTP) админ-доступа клиента (V46). null трактуем как TRUE («не мешать»):
+        // панель может только СНЯТЬ второй фактор (утеря телефона администратора), включить его
+        // из панели нельзя — секрет создаётся только на устройстве.
+        config.setAdminTotpAllowed(request.getAdminTotpAllowed() == null
+                ? Boolean.TRUE : request.getAdminTotpAllowed());
         config.setKioskExit(request.getKioskExit());
         config.setDisableScreenshots(request.getDisableScreenshots());
         config.setAutostartForeground(request.getAutostartForeground());

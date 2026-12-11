@@ -493,6 +493,8 @@ public class ConfigUpdater {
         applyApnSettings();
         // V40: политика «запрет запуска приложений вне списка» (accessibility foreground-монитор).
         applyAppBlockingPolicy();
+        // V46: панельный kill-switch второго фактора (TOTP) админ-доступа — только снятие.
+        applyAdminTotpPolicy();
         // V42: «запрет безопасного режима» — управляемое ограничение каталога (было безусловным
         // на клиенте). Идемпотентно: при снятой политике ограничение явно снимается (важно для
         // уже развёрнутых устройств, где оно «залипло»).
@@ -537,6 +539,29 @@ public class ConfigUpdater {
             service.setPermissive(false);
         }
         Log.d(Const.LOG_TAG, "applyAppBlockingPolicy(): blockUnlistedApps=" + block);
+    }
+
+    /**
+     * Панельный kill-switch второго фактора (TOTP) админ-доступа (миграция V46).
+     *
+     * <p><b>Односторонняя политика.</b> При {@code adminTotpAllowed == false} второй фактор
+     * снимается (утеря/поломка телефона администратора) и в удалённый лог уходит событие.
+     * Значение {@code true} второй фактор НЕ включает: секрет создаётся только на устройстве
+     * ({@code adr-015-totp-stepup.md} §3.3), панель второй фактор не раздаёт.
+     *
+     * <p>Идемпотентно: при выключенном втором факторе метод ничего не делает и не пишет в лог.
+     * Вызывается из {@link #updatePolicies()} на каждой синхронизации конфигурации.
+     */
+    private void applyAdminTotpPolicy() {
+        ServerConfig config = settingsHelper.getConfig();
+        if (config == null || config.isAdminTotpAllowed()) {
+            return;
+        }
+        if (!AdminTotpManager.isEnabled(context)) {
+            return;
+        }
+        AdminTotpManager.disable(context);
+        AdminTotpManager.logEvent(context, "disabled by server flag");
     }
 
     /**

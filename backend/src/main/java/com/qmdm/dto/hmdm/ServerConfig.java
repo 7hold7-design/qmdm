@@ -77,6 +77,9 @@ public class ServerConfig {
     private Boolean lockSafeSettings;
     private Boolean permissive;
     /** Запрет запуска приложений вне списка конфигурации (V40). Устройство блокирует чужой foreground. */
+    /** Разрешение второго фактора (TOTP) админ-доступа клиента (V46); отсутствие поля = true. */
+    private Boolean adminTotpAllowed;
+
     private Boolean blockUnlistedApps;
     private Boolean kioskExit;
     private Boolean disableScreenshots;

@@ -116,6 +116,7 @@ public class ServerConfig {
     private boolean lockSafeSettings;
     private boolean permissive;
     /** Запрет запуска приложений вне списка конфигурации (V40). По умолчанию false. */
+    private boolean adminTotpAllowed = true;
     private boolean blockUnlistedApps;
     private boolean kioskExit;
     private boolean disableScreenshots;
@@ -805,6 +806,21 @@ public class ServerConfig {
 
     public void setBlockUnlistedApps(boolean blockUnlistedApps) {
         this.blockUnlistedApps = blockUnlistedApps;
+    }
+
+    /**
+     * Разрешён ли второй фактор (TOTP) админ-доступа (V46, панельный kill-switch).
+     *
+     * <p>При значении {@code false} клиент снимает второй фактор при синхронизации конфигурации;
+     * значение {@code true} второй фактор НЕ включает (секрет создаётся только на устройстве).
+     * Отсутствие поля в JSON оставляет {@code true} — см. инициализацию поля.
+     */
+    public boolean isAdminTotpAllowed() {
+        return adminTotpAllowed;
+    }
+
+    public void setAdminTotpAllowed(boolean adminTotpAllowed) {
+        this.adminTotpAllowed = adminTotpAllowed;
     }
 
     public boolean isKioskExit() {

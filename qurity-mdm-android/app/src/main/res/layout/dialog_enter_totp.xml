@@ -49,15 +49,17 @@
         android:textSize="12sp"
         android:text="@string/admin_totp_time_hint"/>
 
+    <!-- 6-значный код TOTP или 10-значный код восстановления — только цифры:
+         на части киосков буквы в поле не вводятся (прогон 2026-12-11). -->
     <EditText
         android:id="@+id/totpCode"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/activity_vertical_margin"
         android:gravity="center"
-        android:inputType="textCapCharacters"
-        android:digits="0123456789ABCDEFGHJKMNPQRSTUVWXYZ"
-        android:maxLength="12"
+        android:inputType="number"
+        android:digits="0123456789"
+        android:maxLength="10"
         android:hint="@string/admin_totp_code_hint"/>
 
     <TextView

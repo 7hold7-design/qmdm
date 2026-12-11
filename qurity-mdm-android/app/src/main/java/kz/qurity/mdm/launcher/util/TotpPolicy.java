@@ -88,8 +88,15 @@ public final class TotpPolicy {
 
     /** Алфавит Base32 (RFC 4648). */
     private static final char[] B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".toCharArray();
-    /** Алфавит кода восстановления: без похожих символов (0/O, 1/I/L). */
-    private static final char[] RECOVERY_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789".toCharArray();
+    /**
+     * Алфавит кода восстановления — ТОЛЬКО цифры (2026-12-11).
+     *
+     * <p>Причина: на киосках встречаются раскладки/IME, где буквы в поле не вводятся вовсе
+     * (прогон 2026-12-11: цифровые коды вводились, буквенные — нет), а код восстановления —
+     * путь спасения при утере телефона, поэтому обязан вводиться на любом устройстве.
+     * 10 цифр (≈ 2^33) для одноразового кода с лимитом попыток достаточно.
+     */
+    private static final char[] RECOVERY_DIGITS = "0123456789".toCharArray();
 
     private TotpPolicy() {
         // утилитный класс
@@ -190,7 +197,7 @@ public final class TotpPolicy {
     public static String generateRecoveryCode(Random random) {
         StringBuilder sb = new StringBuilder(RECOVERY_LENGTH);
         for (int i = 0; i < RECOVERY_LENGTH; i++) {
-            sb.append(RECOVERY_ALPHABET[random.nextInt(RECOVERY_ALPHABET.length)]);
+            sb.append(RECOVERY_DIGITS[random.nextInt(RECOVERY_DIGITS.length)]);
         }
         return sb.toString();
     }

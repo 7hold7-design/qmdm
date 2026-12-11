@@ -158,7 +158,7 @@
     <string name="admin_totp_code_hint">123456</string>
     <string name="admin_totp_error">Неверный код. Попробуйте снова.</string>
     <string name="admin_totp_unavailable">Не удаётся проверить код: секрет недоступен на этом устройстве. Используйте код восстановления.</string>
-    <string name="admin_totp_recovery_prompt">Введите код TOTP или код восстановления, чтобы отключить защиту</string>
+    <string name="admin_totp_recovery_prompt">Введите 6-значный код TOTP или 10-значный код восстановления, чтобы отключить защиту</string>
     <string name="admin_totp_enroll_title">Отсканируйте QR-код приложением-аутентификатором</string>
     <string name="admin_totp_qr_description">QR-код для приложения-аутентификатора</string>
     <string name="admin_totp_qr_failed">Не удалось построить QR-код — введите секрет вручную.</string>
@@ -168,7 +168,7 @@
     <string name="admin_totp_enable">Включить</string>
     <string name="admin_totp_disable">Отключить</string>
     <string name="admin_totp_recovery_title">Код восстановления (показывается один раз — сохраните)</string>
-    <string name="admin_totp_recovery_message">Если потеряете телефон, введите этот код вместо кода TOTP: %1$s\n\nОн действует один раз; после использования устройство его удаляет.</string>
+    <string name="admin_totp_recovery_message">Если телефон утерян, введите этот 10-значный код вместо кода TOTP: %1$s\n\nОн действует один раз; после ввода устройство его стирает.</string>
     <string name="admin_totp_enabled">Двухфакторная защита включена.</string>
     <string name="admin_totp_disabled">Двухфакторная защита отключена.</string>
     <string name="admin_totp_not_enabled">Двухфакторная защита не включена.</string>

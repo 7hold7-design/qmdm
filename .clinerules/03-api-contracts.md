@@ -657,7 +657,18 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 `disableScreenshots`, `autostartForeground`, `showWifi`, `appName`, `vendor`, `useDefaultDesign`,
 `wifiSsid`, `wifiPassword`, `wifiSecurity`, `detailedInfoEnabled`, `detailedInfoIntervalMins`,
 `detailedInfoRetentionDays`, **`apnOverrideEnabled`**, **`blockUnlistedApps`**,
-**`bluetoothAllowedDevices`** (V43: строки `<метка>|<MAC>`), **`bluetoothEnforceAllowlist`** (V43).
+**`bluetoothAllowedDevices`** (V43: строки `<метка>|<MAC>`), **`bluetoothEnforceAllowlist`** (V43),
+**`adminTotpAllowed`** (V46).
+
+> **Второй фактор (TOTP) админ-доступа клиента — только снятие (V46).** Поле `adminTotpAllowed`
+> (дефолт `true` — «не мешать») даёт панели **односторонний** способ снять второй фактор с устройства
+> при утере телефона администратора: при `false` клиент на синхронизации вызывает
+> `AdminTotpManager.disable()` и пишет `Admin TOTP: disabled by server flag`. Панель **не может
+> включить** второй фактор — секрет создаётся только на устройстве и панель его не получает
+> (`memory-bank/adr-015-totp-stepup.md`, `memory-bank/plan-totp-killswitch.md`).
+> Значение `null`/отсутствие поля трактуется как `true` в обоих контурах (mapper `boolOrTrue`,
+> клиентская инициализация поля), поэтому старая панель второй фактор не снимает.
+> **Форма маршрутов не меняется — `api-surface.txt` без диффа.**
 
 > **`appPermissions` — два словаря (исправлено 2026-12-10).** Панель (`/api/**`) хранит и
 > отдаёт значения своего выпадающего списка «Разрешения для других приложений»:

@@ -79,6 +79,8 @@ public class ConfigurationResponse {
     private Boolean permissive;
     /** Запрет запуска приложений вне списка конфигурации (V40). */
     private Boolean blockUnlistedApps;
+    /** Разрешить второй фактор (TOTP) админ-доступа клиента (V46). */
+    private Boolean adminTotpAllowed;
     private Boolean kioskExit;
     private Boolean disableScreenshots;
     private Boolean autostartForeground;
