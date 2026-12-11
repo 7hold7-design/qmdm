@@ -234,6 +234,14 @@ docker **без sudo**, STAMP `20261211_173022`; бэкап файлов `/home/
 бэкапа выкатки (`docker-compose.yml` в архиве `files_before.tar.gz`) + правка **только** нужных строк (или `awk`-вставка),
 затем `docker compose up -d --no-deps --force-recreate <service>` (обычный `up -d` изменение только `.env` **не** видит!).
 **Проверка после выкатки:** `License public key loaded (Ed25519)` и `License loaded: source=PANEL, outcome=OK`, `blocking=false`.
+
+**Чистка диска прода (2026-12-11, регламент):** диск 22 ГБ; частые пересборки оставляют много мусора — после серии выкаток было занято 19 ГБ (90 %), свободно 2.1 ГБ.
+Порядок (даёт ~10 ГБ): `docker builder prune -af` (build cache — самый крупный вклад, было 8.15 ГБ);
+удаление safety-тегов `pre_*` **кроме последней пары** (`docker image ls --format '{{.Repository}}:{{.Tag}}' | grep '^qmdm-.*:pre_' | grep -v pre_pantotp_<последний> | xargs -r docker image rm -f`);
+`docker image prune -f` (dangling); удаление **старых** файловых бэкапов выкаток в `/home/qmdm` (`*_backup_*`/`*_bak_*`, держать только последний — в нём лежит контурный `docker-compose.yml`);
+удаление `docker_images_backup.tar.gz` (873 МБ, дубликат образов) и `docker-compose.broken_*.yml`.
+**Не удалять:** `postgres_qmdm/`, `uploads/`, `artifacts/`, `redis/`, `rabbitmq/` (данные контура), `.env`, `license.json`, `.totp_enc_key`, `QMDM/` целиком.
+После чистки: занято **9.3 ГБ (46 %)**, свободно 12 ГБ ✔; остаётся «reclaimable» ≈ 4 ГБ (образы неработающего профиля `monitoring` + сохранённая пара `pre_*`) — при необходимости `docker image prune -a` (уберёт и страховочные теги).
 safety-теги `qmdm-backend:pre_totp_20261211_173022` / `qmdm-frontend:pre_totp_20261211_173022`;
 сборка на сервере (`docker compose build backend frontend` — быстро, ОЗУ 16 ГБ), затем
 `up -d --no-deps backend frontend`. Проверки: **Flyway 45 → 46**, backend `Up (healthy)`, панель `200`,
