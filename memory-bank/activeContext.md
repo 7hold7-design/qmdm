@@ -65,6 +65,17 @@ DO выдаёт их только при `canAdminGrantSensorsPermissions=true`,
 `adb shell dpm set-device-owner kz.qurity.mdm.launcher/kz.qurity.mdm.launcher.AdminReceiver` **отклонён**
 («Can't set … as device owner» — у устройства уже есть DO) → нужен **factory reset + пере-провижининг** (решение владельца).
 
+**P2. Baseline Profile для холодного старта киоска — внедрён (2026-12-11).** Профиль
+`app/src/main/baseline-prof.txt` (**17 классов / 499 методов**; генератор `tools/gen_baseline_profile.ps1`
+берёт сигнатуры через `javap`) + явная зависимость `androidx.profileinstaller:profileinstaller:1.3.0`.
+Сквозная проверка: AGP-мердж (`mergeMasterReleaseArtProfile` → 515 наших строк из 1949), R8-remap,
+APK `assets/dexopt/baseline.prof` **1310 → 1440 б**, на устройстве `Dexopt state: [status=speed-profile]`
+и **1852 строки `kz.qurity` в установленном профиле** (проверено `profman`). **Замер: ускорение в пределах
+шума** (`proc→activity` 124 → 133 мс, `proc→config` 527 → 544 мс, n=3) — честный вывод: стартовый путь
+уже дешёвый, доказательство ускорения требует macrobenchmark (этап 2 бэклога). Разбор, методика замера
+и бэклог — `memory-bank/plan-baseline-profile.md`; правило — `.clinerules/01-android-client.md` §1.7.
+
+
 **MQTT-стек (Eclipse Paho): лицензионный вопрос закрыт выбором EDL-1.0 (2026-12-11).**
 Проверка **фактических артефактов** (а не по памяти) изменила картину: Paho лицензирован **двойно** —
 EPL-1.0 **и** EDL-1.0 (`about.html` внутри `mqttv3`-jar), а **EDL-1.0 = BSD-3-Clause** (SPDX `BSD-3-Clause`):

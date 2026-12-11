@@ -76,6 +76,24 @@ EPL-ось (Paho/IBM) **закрыта отдельно**: Paho двойного
 (дефект при отсутствии), Apache/Headwind — по ADR-012 не упаковываются.
 **Побочная находка (отдельное решение, №47.1):** `app/build.gradle` → `packagingOptions` глобально
 вырезает `META-INF/LICENSE|NOTICE` у **всех** зависимостей (в т.ч. Jackson/Apache-2.0) — см. §7 плана.
+
+**№48 — Baseline Profile для холодного старта киоска — внедрён (2026-12-11, P2).** Профиль
+`app/src/main/baseline-prof.txt` (**17 классов / 499 методов**: путь `MainActivity.onCreate` →
+логгер/БД → сертификаты → воркеры → `ConfigUpdater`) + **генератор** `tools/gen_baseline_profile.ps1`
+(сигнатуры берутся `javap` — неверная сигнатура профиля молча НЕ срабатывает) + явная зависимость
+`androidx.profileinstaller:profileinstaller:1.3.0`. Формат сверен с **первоисточником**
+(`com.android.tools.profgen` внутри AGP): флаги `H`/`S`/`P`; **класс-правило — без флагов** (иначе
+падение сборки); комментарии `#` разрешены. **Проверено сквозным образом:** задача
+`:app:mergeMasterReleaseArtProfile` → слитый профиль (**1949 строк = 515 наших + 1434 библиотечных**) →
+R8-remap (в бинарном профиле наши методы уже обфусцированы: `b3.h.G(kz.qurity…ServerConfig)`) →
+APK `assets/dexopt/baseline.prof` **1310 → 1440 б** → устройство: `Dexopt state: [status=speed-profile]`,
+`ref/primary.prof` = **7582 б** → `profman --dump-only --dump-classes-and-methods`: **1852 строки с `kz.qurity`**
+в установленном профиле. **Замер на `RF8N90KMN9J`** (методика по маркерам лога, т.к. `am start -W`
+в lock task холодный старт не измеряет): `proc→activity` **124 → 133 мс**, `proc→config` **527 → 544 мс**
+(n=3) — **в пределах шума**: измеримого ускорения не получено (стартовый путь уже дешёвый; заметная часть
+времени — framework/IO, а библиотечный профиль применялся и раньше). Заявление об ускорении требует
+macrobenchmark — этап 2 бэклога (`plan-baseline-profile.md` §8). Правило эксплуатации —
+`01-android-client.md` §1.7; замер — `temp/coldstart_measure.ps1`.
 **Выкачено на прод `10.79.1.182` и проверено 2026-12-11:** `docker compose build backend` → `build_rc=0`,
 контейнер `qmdm-backend` **healthy**; в образе `/app/licenses/` — три файла, в `app.jar` — 4 записи `licenses`,
 `/actuator/health` → **UP** (db/diskSpace UP), `/api/devices` → **401**; safety-тег

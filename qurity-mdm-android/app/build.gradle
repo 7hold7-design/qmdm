@@ -280,6 +280,15 @@ dependencies {
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
     implementation 'androidx.localbroadcastmanager:localbroadcastmanager:1.1.0'
 
+    // Baseline Profile — ускорение холодного старта киоска.
+    // Профиль: app/src/main/baseline-prof.txt (генератор — temp/gen_baseline_profile.ps1;
+    // сигнатуры берутся из javap, потому что неверная сигнатура молча НЕ срабатывает).
+    // AGP упаковывает его в assets/dexopt/baseline.prof и переименовывает по mapping.txt (R8),
+    // а системный dexopt применяет при установке (проверено: status=speed-profile, install-spqr-dm).
+    // profileinstaller — рантайм-установщик для API 24–30 (на 31+ профиль применяет система);
+    // версия зафиксирована явно, чтобы установщик не «пропал» при смене транзитивных зависимостей.
+    implementation 'androidx.profileinstaller:profileinstaller:1.3.0'
+
     // MQTT messaging
     implementation 'org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.0'
 
