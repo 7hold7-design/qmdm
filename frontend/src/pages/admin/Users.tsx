@@ -7,6 +7,7 @@ import {
   useUpdatePanelUser,
   useDeletePanelUser,
   useResetPanelUserPassword,
+  useResetUserTotp,
 } from '../../api/users';
 import type { PanelUser, PanelUserCreateRequest, PanelUserUpdateRequest } from '../../types';
 import { getApiErrorMessage } from '../../utils/apiError';
@@ -16,6 +17,7 @@ import UsersTable from '../../components/users/UsersTable';
 import UserFormModal from '../../components/users/UserFormModal';
 import PasswordResetModal from '../../components/users/PasswordResetModal';
 import ConfirmDeleteUserModal from '../../components/users/ConfirmDeleteUserModal';
+import TotpResetModal from '../../components/users/TotpResetModal';
 
 const EMPTY_CREATE: PanelUserCreateRequest = {
   username: '',
@@ -33,6 +35,8 @@ export default function UsersPage() {
   const [editing, setEditing] = useState<PanelUser | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PanelUser | null>(null);
   const [resetTarget, setResetTarget] = useState<PanelUser | null>(null);
+  /** Снятие второго фактора (TOTP) администратором — при утере телефона и кодов. */
+  const [totpTarget, setTotpTarget] = useState<PanelUser | null>(null);
   const [createForm, setCreateForm] = useState<PanelUserCreateRequest>(EMPTY_CREATE);
   const [editForm, setEditForm] = useState<PanelUserUpdateRequest>({});
 
@@ -41,10 +45,30 @@ export default function UsersPage() {
   const updateMut = useUpdatePanelUser();
   const deleteMut = useDeletePanelUser();
   const resetMut = useResetPanelUserPassword();
+  const resetTotpMut = useResetUserTotp();
 
   /** Своя учётная запись: сервер запрещает её удаление/отключение/разжалование. */
   const isSelf = (u: PanelUser) =>
     !!currentUser?.username && u.username.toLowerCase() === currentUser.username.toLowerCase();
+
+  /**
+   * Снятие второго фактора (TOTP) у выбранного пользователя.
+   *
+   * <p>Серверная часть закрыта ролью ADMIN, пишет аудит `AUTH_TOTP_RESET` и запрещает
+   * сброс самому себе (для себя доступна только перепривязка — ADR-016 §6).
+   */
+  const handleResetTotp = async () => {
+    if (!totpTarget) {
+      return;
+    }
+    try {
+      await resetTotpMut.mutateAsync(totpTarget.id);
+      toast.success(`Второй фактор снят: ${totpTarget.username}`);
+      setTotpTarget(null);
+    } catch (error: unknown) {
+      toast.error(getApiErrorMessage(error, 'Не удалось снять второй фактор'));
+    }
+  };
 
   const openCreate = () => {
     setCreateForm(EMPTY_CREATE);
@@ -145,6 +169,7 @@ export default function UsersPage() {
           isSelf={isSelf}
           onEdit={openEdit}
           onResetPassword={setResetTarget}
+          onResetTotp={setTotpTarget}
           onDelete={setDeleteTarget}
         />
       )}
@@ -156,6 +181,15 @@ export default function UsersPage() {
           Последнего администратора нельзя удалить, отключить или лишить роли.
         </span>
       </div>
+
+      {totpTarget && (
+        <TotpResetModal
+          username={totpTarget.username}
+          resetting={resetTotpMut.isPending}
+          onClose={() => setTotpTarget(null)}
+          onConfirm={handleResetTotp}
+        />
+      )}
 
       {showModal && (
         <UserFormModal

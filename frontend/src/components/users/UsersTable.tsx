@@ -1,4 +1,4 @@
-import { Edit2, Trash2, KeyRound, ShieldCheck, ShieldAlert, Users } from 'lucide-react';
+import { Edit2, Trash2, KeyRound, ShieldCheck, ShieldAlert, ShieldOff, Users } from 'lucide-react';
 import type { PanelUser } from '../../types';
 import { ROLE_LABELS, ROLE_CLS } from './roles';
 
@@ -8,6 +8,8 @@ interface UsersTableProps {
   isSelf: (user: PanelUser) => boolean;
   onEdit: (user: PanelUser) => void;
   onResetPassword: (user: PanelUser) => void;
+  /** Снятие второго фактора (только для учётных записей с включённой 2FA, не для себя). */
+  onResetTotp: (user: PanelUser) => void;
   onDelete: (user: PanelUser) => void;
 }
 
@@ -17,6 +19,7 @@ export default function UsersTable({
   isSelf,
   onEdit,
   onResetPassword,
+  onResetTotp,
   onDelete,
 }: UsersTableProps) {
   if (users.length === 0) {
@@ -116,6 +119,19 @@ export default function UsersTable({
                     >
                       <KeyRound className="w-4 h-4" />
                     </button>
+                    {/* Снятие второго фактора — путь спасения при утере телефона и кодов.
+                        Показывается только когда 2FA действительно включена и не для себя
+                        (себе сервер запрещает сброс: администратор обязан перепривязать). */}
+                    {u.totpEnabled === true && !isSelf(u) && (
+                      <button
+                        type="button"
+                        onClick={() => onResetTotp(u)}
+                        className="p-1.5 text-gray-400 hover:text-orange-600 dark:text-orange-300 hover:bg-orange-50 dark:bg-orange-500/10 rounded"
+                        title="Снять второй фактор (TOTP)"
+                      >
+                        <ShieldOff className="w-4 h-4" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onDelete(u)}
