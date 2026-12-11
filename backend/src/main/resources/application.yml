@@ -194,19 +194,6 @@ qmdm:
 
   # Второй фактор (TOTP) для входа в веб-панель — этап 2 (ADR-016).
   #
-  # enc-key — ключ шифрования секретов TOTP (AES-256-GCM): Base64 ровно 32 байта.
-  # Сгенерировать: `openssl rand -base64 32`. Значение — ТОЛЬКО в окружении контура
-  # (.env), в репозитории не хранится (04-security-mdm.md §4).
-  #
-  # Пусто/некорректно → TOTP недоступен (эндпоинты 503, fail-closed), и принудительный
-  # онбординг ROLE_ADMIN НЕ включается — иначе администраторы потеряли бы доступ к панели
-  # (решение владельца, plan-panel-totp-2fa.md §9 п.1).
-  totp:
-    enc-key: ${QMDM_TOTP_ENC_KEY:}
-    # TTL challenge второго шага входа (5 мин) и setup-токена привязки (10 мин).
-    challenge-ttl-ms: ${QMDM_TOTP_CHALLENGE_TTL_MS:300000}
-    setup-ttl-ms: ${QMDM_TOTP_SETUP_TTL_MS:600000}
-
   # Лицензирование (ОФЛАЙН-модель). Лицензия — подписанный файл; подпись проверяется
   # встроенным публичным ключом Ed25519. Приватный ключ в продукт НЕ попадает — выпуск
   # лицензий выполняет офлайн-инструмент вендора (tools/license-issuer).
@@ -255,6 +242,22 @@ qmdm:
       expiration: ${QMDM_JWT_EXPIRATION:900000}
       # Срок жизни refresh-токена (30 дней, мс). Переопределяется QMDM_JWT_REFRESH_EXPIRATION.
       refresh-expiration: ${QMDM_JWT_REFRESH_EXPIRATION:2592000000}
+    # Второй фактор (TOTP) для входа в веб-панель — этап 2 (ADR-016).
+    # ВАЖНО: свойства обязаны лежать ВНУТРИ qmdm.security — их читает TotpSecretCipher
+    # (@Value("${qmdm.security.totp.enc-key:}")). Дефект 2026-12-11: блок стоял прямо под
+    # qmdm: → ключ приходил пустым → принудительный онбординг 2FA не срабатывал
+    # (вход ADMIN проходил без второго фактора). Страж — TotpPropertiesConfigTest.
+    #
+    # enc-key — ключ шифрования секретов TOTP (AES-256-GCM): Base64 ровно 32 байта.
+    # Сгенерировать: `openssl rand -base64 32`. Значение — ТОЛЬКО в окружении контура
+    # (.env), в репозитории не хранится (04-security-mdm.md §4).
+    # Пусто/некорректно → TOTP недоступен (503, fail-closed), а принудительный онбординг
+    # ROLE_ADMIN НЕ включается — иначе администраторы потеряли бы доступ к панели (§9 п.1).
+    totp:
+      enc-key: ${QMDM_TOTP_ENC_KEY:}
+      # TTL challenge второго шага входа (5 мин) и setup-токена привязки (10 мин).
+      challenge-ttl-ms: ${QMDM_TOTP_CHALLENGE_TTL_MS:300000}
+      setup-ttl-ms: ${QMDM_TOTP_SETUP_TTL_MS:600000}
     cors:
       allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173,http://frontend:3000}
     # Общий секрет HMAC-подписи запросов устройств (/rest/**).
