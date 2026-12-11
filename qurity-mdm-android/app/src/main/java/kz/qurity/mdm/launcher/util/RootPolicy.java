@@ -47,6 +47,10 @@ public final class RootPolicy {
     public static final List<String> SU_PATHS = Collections.unmodifiableList(Arrays.asList(
             "/system/bin/su",
             "/system/xbin/su",
+            // Magisk 24+ кладёт su именно здесь: проверено на RF8N90KMN9J
+            // (`which su` → /system_ext/bin/su при установленном Magisk v31.1).
+            "/system_ext/bin/su",
+            "/system_ext/xbin/su",
             "/sbin/su",
             "/su/bin/su",
             "/system/sbin/su",

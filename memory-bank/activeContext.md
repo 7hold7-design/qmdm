@@ -88,9 +88,15 @@ DO выдаёт их только при `canAdminGrantSensorsPermissions=true`,
   `assembleMasterRelease` — BUILD SUCCESSFUL (APK 3 065 361 б); панель `typecheck:all` + `eslint` — 0 ошибок.
 - **Выкатка:** прод `10.79.1.182` (бэкап + теги `pre_root_<stamp>`), Flyway применил **V45**;
   `qmdm-backend` healthy, `qmdm-frontend` Up.
-- **Пилот `RF8N90KMN9J`:** новый APK поставлен (`adb install -r`); отчёт ушёл → `devices.security_rooted=false`
-  (устройство не рутовано), `gitCommit` виден в карточке; **0 FATAL**. **Положительный** путь детекта
-  покрыт unit-тестами: рутовать боевой киоск нельзя (§6 плана).
+- **Пилот `RF8N90KMN9J` (результат — неожиданный и важный):** новый APK поставлен (`adb install -r`);
+  отчёт ушёл → **`devices.security_rooted = true`**, `gitCommit = 681f3ac5d64b` (совпадает с HEAD).
+  **Детектор сработал ВЕРНО: тестовое устройство оказалось рутованным** — установлен **Magisk v31.1**
+  (`com.topjohnwu.magisk`, 2026-11-30), `which su` → **`/system_ext/bin/su`**, `/data/adb` закрыт для shell.
+  То есть **положительный путь проверен на живом устройстве** (в плане это считалось невозможным).
+  Следствие: в этот путь добавлен реально найденный `su` (`util/RootPolicy.SU_PATHS` + `/system_ext/bin|/xbin/su`);
+  панель показывает бейдж **ROOT**. **Решение по устройству — за владельцем:** рутованный Device Owner
+  не является корректным эталонным стендом (киоск обходится), снять root или пере-провижинить после factory reset.
+  **0 FATAL** на устройстве.
 - Спец — `memory-bank/plan-root-provenance.md`; правила — `01-android-client.md` §2.28, `04-security-mdm.md` §8,
   `03-api-contracts.md` §3.1/§4.2/§4.11.
 

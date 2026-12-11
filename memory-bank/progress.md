@@ -38,12 +38,15 @@ backend разбирает контейнер (метаданные и signature
 эвристика / `meta.sai_v2.json`+обфускация / `.xapk`): каждый → `Installing split package … (4 parts)` →
 `Installation session committed` → `App installed successfully`; система: `onPackageReplaced`, `lastUpdateTime` обновлён;
 **0 FATAL**; стенд убран. План — `memory-bank/plan-apk-bundles.md`.
-**Root-детект + провенанс сборки — ✅ реализовано и выкачено (2026-12-11).** Клиент: `util/RootPolicy`
+**Root-детект + провенанс сборки — ✅ реализовано, выкачено и проверено (2026-12-11).** Клиент: `util/RootPolicy`
 (локальные признаки: `su`/Magisk/пакеты root/`test-keys`/не-`user` сборка) → `DeviceSecurityReport.rooted`
 → `devices.security_rooted` (**V45**) → compliance **`DEVICE_ROOTED`** без выключателя; **Play Integrity
-не используем** (нет GMS). Провенанс: `BuildConfig.GIT_COMMIT` → `DeviceInfo.gitCommit` → карточка
-устройства (в APK — `125167f2e9cb`). Панель: бейдж «ROOT» + расшифровки G9/V43-кодов (ранее показывались
-кодами). Тесты: backend `+3` compliance + страж схемы; клиент `RootPolicyTest` (7). План — `plan-root-provenance.md`.
+не используем** (нет GMS). Провенанс: `BuildConfig.GIT_COMMIT` (`git describe --always --dirty`) →
+`DeviceInfo.gitCommit` → карточка устройства (в APK — `681f3ac5d64b`). Панель: бейдж «ROOT» + расшифровки
+G9/V43-кодов (ранее показывались кодами). Тесты: backend `+3` compliance + страж схемы; клиент `RootPolicyTest` (7).
+**Пилот нашёл реальный root на стенде:** `RF8N90KMN9J` — Magisk v31.1, `su` в `/system_ext/bin` →
+`security_rooted=true` в БД (детект верен, положительный путь проверен на устройстве; путь `/system_ext/bin/su`
+добавлен в список). План — `plan-root-provenance.md`.
 **Техдолг/факт:** камера/микрофон (и геолокация) — «сенсорные» разрешения Android 12+; DO выдаёт их только при
 `canAdminGrantSensorsPermissions=true`, которое задаётся **на provisioning** (не в конфигурации). На `RF8N90KMN9J`
 флаг `false` → нужен factory reset + пере-провижининг (решение владельца). Разово конкретному приложению:

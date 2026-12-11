@@ -90,6 +90,8 @@ public class RootPolicyTest {
     public void signalListsCoverKnownRootLocations() {
         assertTrue(RootPolicy.SU_PATHS.contains("/system/bin/su"));
         assertTrue(RootPolicy.SU_PATHS.contains("/system/xbin/su"));
+        // Magisk 24+ (проверено на живом устройстве: `which su` → /system_ext/bin/su).
+        assertTrue(RootPolicy.SU_PATHS.contains("/system_ext/bin/su"));
         assertTrue(RootPolicy.MAGISK_PATHS.contains("/data/adb/magisk"));
         assertTrue(RootPolicy.ROOT_PACKAGES.contains("com.topjohnwu.magisk"));
     }
