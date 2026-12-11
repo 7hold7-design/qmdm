@@ -223,6 +223,11 @@
    - **каждую новую таблицу закрывать тестом-стражем**, сверяющим набор колонок сущности с
      `CREATE TABLE` из файла миграции (эталон: `ConfigurationApnSchemaTest` — читает SQL из
      classpath, рефлексией собирает `@Column`, сравнивает множества; БД не нужна);
+     **и типы:** `validate` сравнивает и тип колонки — `CHAR(64)` против `varchar` (сущность `String`)
+     уронил боевой старт 2026-12-11 (`Schema-validation: wrong column type … found [bpchar (Types#CHAR)],
+     but expecting [varchar (Types#VARCHAR)]`, миграции V47/V48 в `plan-panel-totp-2fa.md`).
+     Поэтому: для строк, длина которых известна, указывать `@Column(length = N)`, а страж — проверять
+     и итоговый тип (эталон: `TotpChallengeSchemaTest.tokenHashIsVarchar`);
    - при инциденте «missing column» порядок действий: **сначала откат** (образы `pre_*` +
      бэкап исходников → `compose up -d --no-deps`), затем правка + прогон тестов, затем
      повторная выкатка. Миграции аддитивны — откат кода их не требует;

@@ -12,7 +12,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Map;
@@ -81,6 +83,28 @@ public class AdminUserController {
         auditService.record(AuditService.ACTION_DELETE, AuditService.ENTITY_USER, id,
                 Map.of("username", safe(existing.getUsername())));
         return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Сброс второго фактора (TOTP) пользователю — путь спасения при утере телефона
+     * <b>и</b> кодов восстановления (ADR-016 §3.5). Себя сбросить нельзя: это позволило бы
+     * администратору обойти обязательность 2FA для своей роли (ADR-016 §6).
+     *
+     * <p>Аудит: {@code AUTH_TOTP_RESET} — без секретов; в деталях только логин цели и актора.
+     */
+    @PostMapping("/{id}/totp/reset")
+    public UserDto resetTotp(@PathVariable String id, Authentication authentication) {
+        UserDto current = userService.findById(id);
+        if (authentication != null && current.getUsername() != null
+                && current.getUsername().equalsIgnoreCase(authentication.getName())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Сбросить второй фактор самому себе нельзя: используйте перепривязку");
+        }
+        UserDto dto = userService.resetTotp(id);
+        auditService.record(AuditService.ACTION_AUTH_TOTP_RESET, AuditService.ENTITY_USER, id,
+                Map.of("username", safe(dto.getUsername()),
+                        "by", authentication == null ? "" : authentication.getName()));
+        return dto;
     }
 
     private static String safe(String value) {

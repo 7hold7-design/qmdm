@@ -7,6 +7,7 @@ import com.qmdm.model.Role;
 import com.qmdm.model.User;
 import com.qmdm.repository.RoleRepository;
 import com.qmdm.repository.UserRepository;
+import com.qmdm.service.totp.TotpService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -51,6 +52,8 @@ public class UserService {
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
+    /** Второй фактор: сброс TOTP администратором (этап 2). */
+    private final TotpService totpService;
 
     // ================= Чтение =================
 
@@ -153,6 +156,22 @@ public class UserService {
         userRepository.save(user);
         // Значение пароля в лог НЕ попадает — только факт смены.
         log.info("Reset password for panel user username={}", user.getUsername());
+    }
+
+    /**
+     * Снимает второй фактор (TOTP) у пользователя — действие другого {@code ROLE_ADMIN}
+     * при утере телефона и кодов восстановления (ADR-016 §6, §3.5).
+     *
+     * <p>Секрет и коды удаляются; при следующем входе пользователя с ролью ADMIN сработает
+     * принудительная первичная настройка ({@code TOTP_SETUP_REQUIRED}).
+     */
+    @Transactional
+    public UserDto resetTotp(String id) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Пользователь не найден"));
+        totpService.disable(user);
+        return UserDto.fromEntity(user);
     }
 
     @Transactional

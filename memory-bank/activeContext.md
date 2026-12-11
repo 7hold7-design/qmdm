@@ -1635,12 +1635,19 @@ Backend **413/413**, Android **114/114**, lint 0 errors, APK 4.47 МБ; выка
 
 > **ОБНОВЛЕНИЕ 2026-12-11 (сессия выкатки): выкачено на прод и проверено на устройстве.**
 >
-> **Этап 2 (2FA веб-панели) — стартовал:** решения владельца по ADR-016 §6 приняты (`temp/решение.txt` →
-> зафиксированы в `adr-016-panel-totp-2fa.md` §6), спецификация готова — **`plan-panel-totp-2fa.md`**
-> (R1–R14, слои, контракты A1′/A4–A11, матрица, выкатка/откат, оценка 2–3 дня); контракты внесены в
-> `.clinerules/03-api-contracts.md` §4.1. Следующий шаг — реализация (V47 → `TotpPolicy`/`TotpSecretCipher`
-> → сервисы → API → панель) с обязательной выкаткой (порядок: `QMDM_TOTP_ENC_KEY` → backend → панель)
-> и прогоном владельцем с Aegis.
+> **Этап 2 (2FA веб-панели) — реализован и выкачен (2026-12-11, шаги 1–5 спецификации).**
+> Код: V47 (`users.totp_*` + `totp_challenges`), `util/TotpPolicy` (векторы RFC 6238, те же, что у клиента),
+> `security/TotpSecretCipher` (AES-256-GCM + `QMDM_TOTP_ENC_KEY`, fail-closed), `service/totp/*`
+> (challenge TTL 5/10 мин, 5 попыток, одноразовость, SHA-256 в БД), контур **A1′/A4–A11**,
+> `@PreAuthorize("isAuthenticated()")` на status/disable/rebind/recovery-codes, панель: `/login` (2-й шаг),
+> изолированный `/totp-setup` (QR → код → 8 кодов `XXXX-XXXX` → чекбокс → сессия), `/profile`
+> («Профиль и безопасность»), бейдж «2FA» в списке пользователей; `QMDM_TOTP_ENC_KEY` в compose/`.env.example`.
+> Проверки: backend — 668 тестов (0 падений; Contract Guard: снимок перегенерён, дифф только добавления),
+> панель — `typecheck:all`/`lint`/`build` без ошибок.
+> **Активация 2FA — за владельцем:** значение `QMDM_TOTP_ENC_KEY` (Base64, 32 байта; `openssl rand -base64 32`)
+> в `.env` контура + перезапуск backend; без ключа функция выключена (fail-closed), а принудительный
+> онбординг ADMIN не срабатывает — вход в панель не блокируется (согласованный «клапан доступности» §9 п.1).
+> **Остаток:** UI-кнопка «Снять 2FA» администратором (endpoint A11 готов), прогон владельцем с Aegis.
 > **Выкатка** (`qmdm@10.79.1.182:/home/qmdm/QMDM`, docker без sudo): STAMP `20261211_173022`,
 > бэкап `/home/qmdm/totpdeploy_backup_20261211_173022/files_before.tar.gz`, safety-теги
 > `qmdm-backend:pre_totp_20261211_173022` / `qmdm-frontend:pre_totp_20261211_173022`;

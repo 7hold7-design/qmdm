@@ -42,6 +42,23 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Отказ в доступе из <b>method security</b> ({@code @PreAuthorize}) на путях, открытых
+     * в цепочке фильтров ({@code permitAll}, например {@code /api/auth/**}): без этого
+     * обработчика исключение перехватывалось бы {@link #handleRuntimeException(RuntimeException)}
+     * (AccessDeniedException — наследник RuntimeException) и отказ выглядел бы как {@code 400}.
+     * Для панели корректный код — {@code 403} (`02-server-backend.md` §3.3).
+     */
+    @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
+    public ResponseEntity<Map<String, String>> handleAccessDenied(
+            org.springframework.security.access.AccessDeniedException ex) {
+        log.warn("Access denied by method security: {}", ex.getMessage());
+        Map<String, String> response = new HashMap<>();
+        response.put("message", "Недостаточно прав для выполнения операции");
+        response.put("status", "error");
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(response);
+    }
+
+    /**
      * Необработанное исключение бизнес-логики. Клиенту отдаём только текст, а в лог пишем
      * исключение целиком: без этого «сообщение null» (обычный {@code NullPointerException})
      * превращался бы в неразбираемый ответ {@code {"message":null}} — именно так и произошло

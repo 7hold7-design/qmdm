@@ -24,6 +24,11 @@ public class UserDto {
     private boolean enabled;
     /** Имена ролей в формате {@code ROLE_*} (отсортированы — стабильный вывод в UI). */
     private List<String> roles;
+    /**
+     * Включён ли второй фактор (этап 2 TOTP) — для бейджа «2FA» в списке пользователей.
+     * Секрет и коды в DTO не попадают никогда.
+     */
+    private boolean totpEnabled;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -34,6 +39,7 @@ public class UserDto {
         d.setEmail(u.getEmail());
         d.setFullName(u.getFullName());
         d.setEnabled(u.isEnabled());
+        d.setTotpEnabled(u.isTotpEnabled());
         d.setRoles(u.getRoles() == null
                 ? List.of()
                 : u.getRoles().stream()

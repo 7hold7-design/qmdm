@@ -6,10 +6,31 @@ export interface User {
   roles: string[];
 }
 
+/**
+ * Исход первого шага входа (этап 2 TOTP):
+ * - `session` — токены получены, вход завершён;
+ * - `totp` — нужен код аутентификатора/код восстановления (challenge в памяти вкладки);
+ * - `setup` — принудительная первичная настройка 2FA (обязательна для `ROLE_ADMIN`).
+ *
+ * <p>Секреты момента (`challengeId`/`setupToken`) живут только в памяти: в `localStorage`
+ * их писать нельзя.
+ */
+export type LoginOutcome =
+  | { kind: 'session' }
+  | { kind: 'totp'; challengeId: string; expiresAt: number }
+  | { kind: 'setup'; setupToken: string; expiresAt: number };
+
 export interface AuthContextType {
   user: User | null;
   token: string | null;
-  login: (username: string, password: string) => Promise<void>;
+  /** Первый шаг входа: пароль. Возвращает исход — сессия или требование второго фактора. */
+  login: (username: string, password: string) => Promise<LoginOutcome>;
+  /** Второй шаг входа по сохранённому challenge. */
+  completeTotpLogin: (code: string) => Promise<void>;
+  /** Завершает вход после успешной принудительной настройки 2FA (токены из ответа confirm). */
+  completeSetupSession: (response: { token?: string; refreshToken?: string; username?: string; email?: string; roles?: string[] }) => void;
+  /** Challenge второго шага (в памяти; `null` — шага нет). */
+  pendingChallenge: { challengeId: string; expiresAt: number } | null;
   logout: () => void;
   isLoading: boolean;
   /**

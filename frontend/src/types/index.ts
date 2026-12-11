@@ -939,6 +939,8 @@ export interface PanelUser {
   fullName?: string | null;
   enabled: boolean;
   roles: string[];
+  /** Включён ли второй фактор (TOTP) — бейдж «2FA» в списке пользователей (этап 2). */
+  totpEnabled?: boolean;
   createdAt?: string | null;
   updatedAt?: string | null;
 }
@@ -1457,5 +1459,72 @@ export interface LocationSettings {
   trackMedianOutlierM: number;
   /** Порог точности фикса для ОТОБРАЖЕНИЯ трека (на сервере), метры (0 — фильтр отключён). */
   trackMaxAccuracyM: number;
+}
+
+
+// ------------------------------------------------------------------ Второй фактор (TOTP), этап 2
+
+/**
+ * Статус первого шага входа, когда токены ещё не выдаются (этап 2 TOTP):
+ * `TOTP_REQUIRED` — нужен код аутентификатора; `TOTP_SETUP_REQUIRED` — принудительная
+ * первичная настройка (обязательна для `ROLE_ADMIN`, ADR-016 §6).
+ */
+export type AuthChallengeStatus = 'TOTP_REQUIRED' | 'TOTP_SETUP_REQUIRED';
+
+/** Ответ `POST /api/auth/login`, когда требуется второй фактор (вместо токенов). */
+export interface TotpChallengeResponse {
+  status: AuthChallengeStatus;
+  challengeId?: string;
+  setupToken?: string;
+  expiresAt: number;
+}
+
+/** Ответ `POST /api/auth/login` при обычном входе (аддитивно; у challenge-ответа `status`). */
+export interface LoginResponse {
+  token?: string;
+  refreshToken?: string;
+  username?: string;
+  email?: string;
+  roles?: string[];
+  status?: AuthChallengeStatus;
+  challengeId?: string;
+  setupToken?: string;
+  expiresAt?: number;
+}
+
+/** Данные привязки аутентификатора (`POST /api/auth/totp/setup`, `/rebind/start`). */
+export interface TotpSetupView {
+  secretBase32: string;
+  otpauthUri: string;
+  expiresAt: number;
+  /** Заполняется только при перепривязке (токен для подтверждения). */
+  setupToken?: string;
+}
+
+/** Подтверждение привязки (`POST /api/auth/totp/setup/confirm`). */
+export interface TotpConfirmRequest {
+  setupToken: string;
+  code: string;
+  savedRecoveryCodes: boolean;
+}
+
+/** Одноразовый показ кодов восстановления (8 кодов `XXXX-XXXX`). */
+export interface TotpRecoveryResponse {
+  recoveryCodes: string[];
+}
+
+/** Состояние второго фактора (`GET /api/auth/totp/status`). */
+export interface TotpStatus {
+  enabled: boolean;
+  confirmedAt?: string | null;
+  recoveryCodesLeft: number;
+  requiredForRole: boolean;
+  encryptionConfigured: boolean;
+}
+
+/** Запрос, подтверждаемый паролем и кодом (отключение/перепривязка/перевыпуск кодов). */
+export interface TotpCodeRequest {
+  password: string;
+  code: string;
 }
 

@@ -46,6 +46,26 @@ public class User implements UserDetails {
     )
     private Set<Role> roles = new HashSet<>();
     
+    /** Секрет TOTP: шифротекст `v1:<base64(iv)>:<base64(ct+tag)>` (AES-256-GCM). Открытый секрет не хранится. */
+    @Column(name = "totp_secret_enc")
+    private String totpSecretEnc;
+
+    /** Второй фактор включён и подтверждён (V47). Для ROLE_ADMIN обязателен — ADR-016 §6. */
+    @Column(name = "totp_enabled", nullable = false)
+    private boolean totpEnabled = false;
+
+    /** Момент подтверждения привязки аутентификатора (первый верный код). */
+    @Column(name = "totp_confirmed_at")
+    private LocalDateTime totpConfirmedAt;
+
+    /** Хеши SHA-256 одноразовых кодов восстановления (по одному в строке); использованный удаляется. */
+    @Column(name = "totp_recovery_hashes")
+    private String totpRecoveryHashes;
+
+    /** Шаг времени последнего принятого кода — replay-guard (RFC 6238). */
+    @Column(name = "totp_last_step")
+    private Long totpLastStep;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

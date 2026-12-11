@@ -152,6 +152,24 @@ public class AuditService {
      */
     public static final String ACTION_AUTH_TOKEN_REUSE = "AUTH_TOKEN_REUSE";
 
+    /** Второй фактор панели: успешная проверка кода при входе (коды в детали не пишутся). */
+    public static final String ACTION_AUTH_TOTP_OK = "AUTH_TOTP_OK";
+
+    /** Второй фактор панели: код отклонён (причина не раскрывается — не помогает подбору). */
+    public static final String ACTION_AUTH_TOTP_FAILED = "AUTH_TOTP_FAILED";
+
+    /** Второй фактор панели: выдан секрет/подтверждена привязка или выполнена перепривязка. */
+    public static final String ACTION_AUTH_TOTP_SETUP = "AUTH_TOTP_SETUP";
+
+    /** Второй фактор панели: отключён пользователем (пароль + код). Для ADMIN запрещено. */
+    public static final String ACTION_AUTH_TOTP_DISABLED = "AUTH_TOTP_DISABLED";
+
+    /** Второй фактор панели: предъявлен одноразовый код восстановления (он израсходован). */
+    public static final String ACTION_AUTH_TOTP_RECOVERY_USED = "AUTH_TOTP_RECOVERY_USED";
+
+    /** Второй фактор панели: сброшен другим администратором (утеря телефона) — с аудитом. */
+    public static final String ACTION_AUTH_TOTP_RESET = "AUTH_TOTP_RESET";
+
 
     /**
      * Записывает действие в журнал аудита.

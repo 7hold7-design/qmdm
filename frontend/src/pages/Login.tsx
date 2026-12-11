@@ -11,23 +11,51 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const { login } = useAuth();
+  /** Второй шаг (этап 2 TOTP): ввод кода аутентификатора или одноразового кода восстановления. */
+  const [step, setStep] = useState<'password' | 'totp'>('password');
+  const [code, setCode] = useState('');
+  const { login, completeTotpLogin } = useAuth();
   const navigate = useNavigate();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
-    
+
     try {
-      await login(username, password);
-      toast.success('Вход выполнен успешно')
+      if (step === 'password') {
+        const outcome = await login(username, password);
+        if (outcome.kind === 'totp') {
+          setStep('totp');
+          setCode('');
+          toast('Введите код из приложения-аутентификатора', { icon: '🔐' });
+          return;
+        }
+        if (outcome.kind === 'setup') {
+          // Принудительная первичная настройка 2FA (обязательна для администратора):
+          // уводим на изолированный экран — сессия появится после подтверждения.
+          navigate('/totp-setup', {
+            state: { setupToken: outcome.setupToken, expiresAt: outcome.expiresAt },
+          });
+          return;
+        }
+        toast.success('Вход выполнен успешно');
+        navigate('/');
+        return;
+      }
+
+      // Второй шаг: код TOTP (6 цифр) или одноразовый код восстановления (8 цифр).
+      await completeTotpLogin(code.trim());
+      toast.success('Вход выполнен успешно');
       navigate('/');
     } catch (error: unknown) {
-      // Выводим сообщение от сервера, если оно есть
-      // const message = extractErrorMessage(error) || 'Неверный логин или пароль';
-      // toast.error(message);
+      // Сообщение от сервера не раскрывает причину отказа кода (защита от подбора).
       void error;
-      toast.error('Ошибка входа. Проверьте имя пользователя и пароль')
+      toast.error(step === 'password'
+        ? 'Ошибка входа. Проверьте имя пользователя и пароль'
+        : 'Код не принят. Проверьте код аутентификатора или код восстановления');
+      if (step === 'totp') {
+        setCode('');
+      }
     } finally {
       setIsLoading(false);
     }
@@ -149,6 +177,44 @@ export default function Login() {
                 </button>
               </div>
             </div>
+
+            {step === 'totp' && (
+              <div>
+                <label htmlFor="totp-code" className="block text-sm font-medium text-gray-700 mb-2">
+                  Код подтверждения
+                </label>
+                <div className="relative">
+                  <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
+                  <input
+                    id="totp-code"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value.replace(/[^0-9- ]/g, ''))}
+                    maxLength={9}
+                    className="w-full pl-10 pr-4 py-3 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all bg-gray-50/50 tracking-widest"
+                    placeholder="6 цифр или код восстановления"
+                    autoFocus
+                    required
+                  />
+                </div>
+                <p className="mt-2 text-xs text-gray-500">
+                  Введите 6-значный код из приложения. Если телефон утерян — 8-значный
+                  одноразовый код восстановления (формат <span className="font-mono">XXXX-XXXX</span>).
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep('password');
+                    setCode('');
+                  }}
+                  className="mt-2 text-xs text-indigo-600 dark:text-indigo-300 hover:underline"
+                >
+                  Ввести пароль заново
+                </button>
+              </div>
+            )}
 
             <div className="flex items-center justify-between">
               <label className="flex items-center">

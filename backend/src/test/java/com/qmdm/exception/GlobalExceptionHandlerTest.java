@@ -74,4 +74,18 @@ class GlobalExceptionHandlerTest {
         assertEquals(400, res.getStatusCode().value());
         assertEquals("Что-то пошло не так", res.getBody().get("message"));
     }
+
+    @Test
+    @DisplayName("AccessDeniedException из @PreAuthorize -> 403 (а не 400 через RuntimeException)")
+    void accessDenied_returns403() {
+        // Инцидент 2026-12-11: на путях permitAll (@PreAuthorize в /api/auth/**) отказ
+        // в доступе перехватывался общим обработчиком RuntimeException и отдавал 400.
+        ResponseEntity<Map<String, String>> res = handler.handleAccessDenied(
+                new org.springframework.security.access.AccessDeniedException("Access Denied"));
+
+        assertEquals(403, res.getStatusCode().value());
+        assertNotNull(res.getBody());
+        assertEquals("error", res.getBody().get("status"));
+        assertEquals("Недостаточно прав для выполнения операции", res.getBody().get("message"));
+    }
 }

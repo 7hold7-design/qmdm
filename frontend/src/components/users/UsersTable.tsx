@@ -72,6 +72,19 @@ export default function UsersTable({
                         {ROLE_LABELS[r] ?? r}
                       </span>
                     ))}
+                    {/* Бейдж второго фактора (этап 2 TOTP): видно, у кого включена 2FA. */}
+                    <span
+                      className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ring-1 ring-inset ${
+                        u.totpEnabled
+                          ? 'bg-emerald-50 text-emerald-700 ring-emerald-600/20'
+                          : 'bg-amber-50 text-amber-700 ring-amber-600/20'
+                      }`}
+                      title={u.totpEnabled
+                        ? 'Второй фактор (TOTP) включён'
+                        : 'Второй фактор не настроен (для администратора обязателен при следующем входе)'}
+                    >
+                      2FA {u.totpEnabled ? 'вкл' : 'выкл'}
+                    </span>
                   </div>
                 </td>
                 <td className="px-4 py-3">

@@ -13,6 +13,8 @@ import { PageLoader } from './components/ui/PageLoader';
 // Это уменьшает размер стартовых чанков и ускоряет первую отрисовку.
 // index.css подключён в main.tsx — здесь повторять импорт не нужно (см. §P5 плана).
 const Login = lazy(() => import('./pages/Login'));
+const TotpSetup = lazy(() => import('./pages/TotpSetup'));
+const Profile = lazy(() => import('./pages/Profile'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Analytics = lazy(() => import('./pages/Analytics'));
 const Devices = lazy(() => import('./pages/Devices'));
@@ -70,6 +72,14 @@ function AppRoutes() {
     <Suspense fallback={<PageLoader />}>
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/totp-setup" element={<TotpSetup />} />
+      <Route path="/profile" element={
+        <ProtectedRoute>
+          <MainLayout>
+            <Profile />
+          </MainLayout>
+        </ProtectedRoute>
+      } />
       <Route path="/" element={
         <ProtectedRoute>
           <MainLayout>

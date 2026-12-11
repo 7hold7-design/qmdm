@@ -141,6 +141,9 @@ services:
       MQTT_USERNAME: ${MQTT_USERNAME:-qmdm}
       MQTT_PASSWORD: ${MQTT_PASSWORD:-qmdm123}
       JWT_SECRET: ${JWT_SECRET:-your-secret-key-for-jwt-min-32-chars-long!}
+      # Второй фактор (TOTP) панели: ключ шифрования секретов (Base64, 32 байта).
+      # Пусто → TOTP недоступен (fail-closed, 503) и принудительный онбординг ADMIN не включается.
+      QMDM_TOTP_ENC_KEY: ${QMDM_TOTP_ENC_KEY:-}
       # Access-токен короткоживущий (15 мин), сессия продлевается refresh-токеном.
       QMDM_JWT_EXPIRATION: ${QMDM_JWT_EXPIRATION:-900000}
       QMDM_JWT_REFRESH_EXPIRATION: ${QMDM_JWT_REFRESH_EXPIRATION:-2592000000}

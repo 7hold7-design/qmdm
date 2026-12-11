@@ -67,3 +67,25 @@ export const useDeletePanelUser = () => {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['panel-users'] }),
   });
 };
+
+/**
+ * Сброс второго фактора (TOTP) пользователю — действие ADMIN при утере телефона
+ * и кодов восстановления (ADR-016 §3.5). Себя сбросить нельзя: сервер вернёт 400.
+ *
+ * <p>После сброса пользователь при следующем входе пройдёт принудительную настройку 2FA
+ * (`TOTP_SETUP_REQUIRED`).
+ */
+export const useResetUserTotp = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { data } = await apiClient.post<PanelUser>(`/api/admin/users/${id}/totp/reset`);
+      return data;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['panel-users'] });
+      qc.invalidateQueries({ queryKey: ['audit'] });
+    },
+  });
+};
+
