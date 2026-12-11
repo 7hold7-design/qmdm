@@ -46,7 +46,9 @@ backend разбирает контейнер (метаданные и signature
 G9/V43-кодов (ранее показывались кодами). Тесты: backend `+3` compliance + страж схемы; клиент `RootPolicyTest` (7).
 **Пилот нашёл реальный root на стенде:** `RF8N90KMN9J` — Magisk v31.1, `su` в `/system_ext/bin` →
 `security_rooted=true` в БД (детект верен, положительный путь проверен на устройстве; путь `/system_ext/bin/su`
-добавлен в список). План — `plan-root-provenance.md`.
+добавлен в список). Проверка правила на прод-БД: при временно включённой политике —
+**`compliance_status=VIOLATION, compliance_violations=DEVICE_ROOTED`** (флаг возвращён в `false`);
+финальный APK — чистый провенанс **`9722ed2f3228`**. План — `plan-root-provenance.md`.
 **Техдолг/факт:** камера/микрофон (и геолокация) — «сенсорные» разрешения Android 12+; DO выдаёт их только при
 `canAdminGrantSensorsPermissions=true`, которое задаётся **на provisioning** (не в конфигурации). На `RF8N90KMN9J`
 флаг `false` → нужен factory reset + пере-провижининг (решение владельца). Разово конкретному приложению:

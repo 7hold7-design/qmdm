@@ -88,6 +88,11 @@ DO выдаёт их только при `canAdminGrantSensorsPermissions=true`,
   `assembleMasterRelease` — BUILD SUCCESSFUL (APK 3 065 361 б); панель `typecheck:all` + `eslint` — 0 ошибок.
 - **Выкатка:** прод `10.79.1.182` (бэкап + теги `pre_root_<stamp>`), Flyway применил **V45**;
   `qmdm-backend` healthy, `qmdm-frontend` Up.
+- **Проверка правила compliance на прод-БД (2026-12-11):** политика соответствия у конфигурации устройства
+  была **выключена** (`cmp_enabled=f` → вердикта нет, бейдж ROOT всё равно виден — так и задумано);
+  временно включив её, получили **`compliance_status = VIOLATION`, `compliance_violations = DEVICE_ROOTED`**;
+  флаг возвращён в исходное (`false`). Финальный APK на устройстве — с чистым провенансом
+  **`gitCommit = 9722ed2f3228`** (совпадает с HEAD).
 - **Пилот `RF8N90KMN9J` (результат — неожиданный и важный):** новый APK поставлен (`adb install -r`);
   отчёт ушёл → **`devices.security_rooted = true`**, `gitCommit = 681f3ac5d64b` (совпадает с HEAD).
   **Детектор сработал ВЕРНО: тестовое устройство оказалось рутованным** — установлен **Magisk v31.1**
