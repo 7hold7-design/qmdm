@@ -205,6 +205,16 @@ SharedPreferences/SQLite, проверка сертификатов из assets 
    → `speed-profile`; замер — `tools\coldstart_measure.ps1`; содержимое установленного профиля —
    `su -c "profman --dump-only --dump-classes-and-methods --profile-file=/data/misc/profiles/ref/<pkg>/primary.prof --apk=$(pm path <pkg> | sed s/package://)"`.
 4. **Панель:** APK для парка публикуется вручную владельцем (`/files/apk/*.apk`).
-5. **Откат:** удалить `baseline-prof.txt` (или вернуть предыдущий APK) — профиль аддитивен,
-   схем/миграций не затрагивает.
+5. **Откат:** аддитивен, схем/миграций и серверных контуров не затрагивает. Фактические цифры размера
+   (замер 2026-12-11 по двум собранным APK): без нашего профиля — **3 068 792 байт**, с профилем —
+   **3 068 921 байт**, то есть **+129 байт (+0,0042 %)**; отличаются ровно три записи
+   (`assets/dexopt/baseline.prof` +130 б, `baseline.profm` +9 б, `classes.dex` −8 б), число записей
+   неизменно (477). `profileinstaller` размера **не добавил** — он уже был в APK транзитивно
+   (маркер `META-INF/androidx.profileinstaller_profileinstaller.version` = 1.3.0 до правок).
+   Порядок отката: (а) удалить `app/src/main/baseline-prof.txt` (и, при желании, строку
+   `profileinstaller` из `build.gradle` — она ничего не меняет) → `:app:assembleMasterRelease`
+   (готовый APK без профиля уже собран: `temp/apk_before_no_profile.apk`); (б) полный откат —
+   `git revert` коммитов `171dbe2` (этап 1) и `141fc46`+`b305081` (этап 2);
+   (в) на устройстве — `adb install -r temp\apk_before_no_profile.apk`, при необходимости «чистого»
+   состояния дополнительно `su -c "cmd package compile --reset kz.qurity.mdm.launcher"`.
 
