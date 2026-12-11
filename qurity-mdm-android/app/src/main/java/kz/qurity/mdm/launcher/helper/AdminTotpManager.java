@@ -81,13 +81,17 @@ public final class AdminTotpManager {
      * <p>При успехе счётчик неудач сбрасывается, принятый шаг запоминается.
      * При сбое чтения/крипто (нет HMAC) — код не принимается (fail-closed), статус
      * {@link Status#UNAVAILABLE} (UI покажет понятную причину, а не «неверный код»).
+     *
+     * @param nowMillis текущее время в <b>миллисекундах</b> ({@code System.currentTimeMillis()}):
+     *                  счётчик попыток работает в миллисекундах, а арифметика TOTP — в секундах,
+     *                  перевод выполняет {@link TotpPolicy#secondsOfMillis(long)}
      */
-    public static Status verifyStepUp(Context context, @Nullable String code, long now) {
+    public static Status verifyStepUp(final Context context, @Nullable String code, long nowMillis) {
         final AdminTotpStore store = AdminTotpStore.getInstance(context);
         if (!store.isEnabled()) {
             return Status.DISABLED;
         }
-        if (isLocked(context, now)) {
+        if (isLocked(context, nowMillis)) {
             return Status.LOCKED;
         }
         TotpPolicy.Result result = TotpPolicy.verify(new TotpPolicy.CodeSource() {
@@ -96,12 +100,12 @@ public final class AdminTotpManager {
                 byte[] hash = store.hmac(counter(step));
                 return hash == null ? null : TotpPolicy.codeAtHash(hash, TotpPolicy.DIGITS);
             }
-        }, code, now, TotpPolicy.STEP_SECONDS, TotpPolicy.DIGITS, TotpPolicy.WINDOW_STEPS,
-                store.lastAcceptedStep());
+        }, code, TotpPolicy.secondsOfMillis(nowMillis), TotpPolicy.STEP_SECONDS, TotpPolicy.DIGITS,
+                TotpPolicy.WINDOW_STEPS, store.lastAcceptedStep());
 
         boolean ok = result.ok;
         AdminPasswordManager.saveAttempts(context, AdminPasswordManager.next(
-                AdminPasswordManager.loadAttempts(context), ok, now));
+                AdminPasswordManager.loadAttempts(context), ok, nowMillis));
         if (!ok) {
             return counterIsUsable(store) ? Status.WRONG : Status.UNAVAILABLE;
         }
@@ -114,15 +118,20 @@ public final class AdminTotpManager {
         return store.hmac(counter(0L)) != null;
     }
 
-    /** Проверка кода против ещё НЕ сохранённого секрета (шаг включения второго фактора). */
+    /**
+     * Проверка кода против ещё НЕ сохранённого секрета (шаг включения второго фактора).
+     *
+     * @param nowMillis текущее время в <b>миллисекундах</b>
+     */
     public static boolean verifyPending(String secretBase32, @Nullable TotpPolicy.Algorithm algorithm,
-                                        @Nullable String code, long now) {
+                                        @Nullable String code, long nowMillis) {
         byte[] secret = TotpPolicy.base32Decode(secretBase32);
         if (secret == null || secret.length == 0) {
             return false;
         }
         try {
-            return TotpPolicy.verify(secret, code, now, TotpPolicy.STEP_SECONDS, TotpPolicy.DIGITS,
+            return TotpPolicy.verify(secret, code, TotpPolicy.secondsOfMillis(nowMillis),
+                    TotpPolicy.STEP_SECONDS, TotpPolicy.DIGITS,
                     algorithm == null ? TotpPolicy.Algorithm.SHA256 : algorithm,
                     TotpPolicy.WINDOW_STEPS, -1L).ok;
         } finally {

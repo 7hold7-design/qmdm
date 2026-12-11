@@ -849,6 +849,17 @@ public class LockActivity extends AppCompatActivity {
                 openAdminPanel();
                 break;
             default:
+                // Код не подошёл. Проверяем одноразовый код восстановления: если телефон
+                // администратора утерян, это единственный путь внутрь (второй фактор снимается).
+                String entered = totpCodeInput.getText().toString();
+                if (AdminTotpManager.disableByRecoveryCode(this, entered)) {
+                    dismissAdminTotpDialog();
+                    Toast.makeText(this, R.string.admin_totp_disabled, Toast.LENGTH_LONG).show();
+                    RemoteLogger.log(this, Const.LOG_INFO,
+                            "Admin TOTP disabled by recovery code (lock screen)");
+                    openAdminPanel();
+                    return;
+                }
                 if (totpErrorView != null) {
                     totpErrorView.setVisibility(View.VISIBLE);
                 }

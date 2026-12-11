@@ -197,6 +197,32 @@ public class TotpPolicyTest {
     }
 
     @Test
+    public void secondsOfMillisConvertsEpochMillisToRfcSeconds() {
+        // Дефект 2026-12-11: UI передавал System.currentTimeMillis() туда, где ожидались секунды
+        // (шаг уезжал в 1000 раз, код не совпадал). Тест фиксирует конвенцию единиц.
+        assertEquals(59L, TotpPolicy.secondsOfMillis(59000L));
+        assertEquals(1111111109L, TotpPolicy.secondsOfMillis(1111111109000L));
+        // И проверяем вектор RFC 6238, полученный ЧЕРЕЗ миллисекунды (тот же путь, что в UI):
+        assertEquals("94287082", TotpPolicy.code(SECRET_SHA1, TotpPolicy.secondsOfMillis(59000L),
+                30, 8, TotpPolicy.Algorithm.SHA1));
+        assertTrue(TotpPolicy.verify(SECRET_SHA1, "94287082", TotpPolicy.secondsOfMillis(59000L),
+                30, 8, TotpPolicy.Algorithm.SHA1, TotpPolicy.WINDOW_STEPS, -1L).ok);
+    }
+
+    @Test
+    public void verifyStepUpStyleCallWithMillisIsAcceptedAndWithMillisAsSecondsIsNot() {
+        // Так вызывают UI и менеджер: миллисекунды -> секунды внутри.
+        long nowMillis = 59000L + 1000L;
+        String code = TotpPolicy.code(SECRET_SHA256, TotpPolicy.secondsOfMillis(nowMillis),
+                30, 6, TotpPolicy.Algorithm.SHA256);
+        assertTrue(TotpPolicy.verify(SECRET_SHA256, code, TotpPolicy.secondsOfMillis(nowMillis),
+                30, 6, TotpPolicy.Algorithm.SHA256, TotpPolicy.WINDOW_STEPS, -1L).ok);
+        // Регрессия исходного дефекта: миллисекунды, переданные как «секунды», не принимаются.
+        assertFalse(TotpPolicy.verify(SECRET_SHA256, code, nowMillis,
+                30, 6, TotpPolicy.Algorithm.SHA256, TotpPolicy.WINDOW_STEPS, -1L).ok);
+    }
+
+    @Test
     public void generatedRecoveryCodeUsesUnambiguousAlphabet() {
         String code = TotpPolicy.generateRecoveryCode(new Random(3L));
         assertEquals(TotpPolicy.RECOVERY_LENGTH, code.length());
