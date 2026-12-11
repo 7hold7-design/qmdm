@@ -420,6 +420,21 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | A1 | POST | `/api/auth/login` | `LoginRequest` | `LoginResponse` | `200`; неверные данные → `401 {"error":"Invalid username or password"}`; disabled/locked → `403`; прочее → `500` |
 | A2 | POST | `/api/auth/refresh` | `RefreshRequest` | `TokenResponse` | **новое 2026-11-25**: продление сессии по refresh-токену (ротация). `200`; недействительный/просроченный/повторно использованный токен → `401 {"message":"Сессия истекла, войдите заново","status":"error"}`; отключённая учётка → `403` |
 | A3 | POST | `/api/auth/logout` | `RefreshRequest` (опц.) | `204` | **новое 2026-11-25**: отзыв refresh-токена на сервере. Идемпотентно |
+| A1′ | POST | `/api/auth/login` (**изменён, этап 2 TOTP**) | `LoginRequest` | `LoginResponse` (токены) **или** `TotpChallengeResponse` | **новое (этап 2)**: при включённом TOTP → `200 {"status":"TOTP_REQUIRED","challengeId":…,"expiresAt":…}` **без токенов**; при `ROLE_ADMIN` без TOTP и настроенном `QMDM_TOTP_ENC_KEY` → `200 {"status":"TOTP_SETUP_REQUIRED","setupToken":…,"expiresAt":…}`; иначе — прежний ответ (поле `status` отсутствует — аддитивно). Прочие коды без изменений |
+| A4 | POST | `/api/auth/login/totp` | `TotpLoginRequest` | `LoginResponse` | **новое (этап 2)**: `200`; `401` — неверный код; `410` — challenge истёк/использован; `429` — 5 попыток исчерпаны; `503` — нет ключа шифрования |
+| A5 | POST | `/api/auth/totp/setup` | `TotpSetupRequest` (`setupToken`) | `TotpSetupResponse` | **новое (этап 2)**: `200`; `410` — истёк/использован; `503` |
+| A6 | POST | `/api/auth/totp/setup/confirm` | `TotpSetupConfirmRequest` | `TotpSetupConfirmResponse` (8 кодов восстановления — **один раз**) | **новое (этап 2)**: `200`; `400` — не подтверждено `savedRecoveryCodes`; `401` — неверный код; `410` |
+| A7 | GET | `/api/auth/totp/status` | — | `TotpStatusResponse` | **новое (этап 2)**: `200` (аутентифицированный) |
+| A8 | POST | `/api/auth/totp/disable` | `TotpCodeRequest` (`password`, `code`) | `TotpStatusResponse` | **новое (этап 2)**: `200`; `401` — код не принят; **`403` для `ROLE_ADMIN`** (обязательность 2FA, ADR-016 §6) |
+| A9 | POST | `/api/auth/totp/rebind/start` | `TotpCodeRequest` | `TotpSetupResponse` | **новое (этап 2)**: смена секрета («перепривязать»); `200`; `401` |
+| A10 | POST | `/api/auth/totp/recovery-codes` | `TotpCodeRequest` | `TotpRecoveryReissueResponse` | **новое (этап 2)**: перевыпуск кодов восстановления; `200`; `401`; `409` — 2FA не включена |
+| A11 | POST | `/api/admin/users/{id}/totp/reset` | — | `UserDto` (`totpEnabled=false`) | **новое (этап 2)**: сброс 2FA пользователю **другим** `ROLE_ADMIN`; `200`; `400` — попытка сбросить себя; `404`; аудит `AUTH_TOTP_RESET` |
+
+> **Этап 2 TOTP (2FA веб-панели) — в реализации по `memory-bank/plan-panel-totp-2fa.md`** (решения владельца —
+> `adr-016-panel-totp-2fa.md` §6). **Форма маршрутов не удалялась и не переименовывалась**: A1′ — аддитивное
+> расширение контракта, A4–A11 — новые пути. Снимок `backend/api/api-surface.txt` перегенерируется задачей
+> `updateApiSnapshot`; дифф — **только добавления**. Секреты (`challengeId`, `setupToken`, коды) в аудит и логи
+> не попадают; в БД — только SHA-256-хеши токенов и AES-256-GCM шифротекст секрета (`QMDM_TOTP_ENC_KEY`).
 
 **`LoginRequest`** = `{ username, password }`.
 **`LoginResponse`** = `{ token, refreshToken, username, email, roles: List<String> }`
