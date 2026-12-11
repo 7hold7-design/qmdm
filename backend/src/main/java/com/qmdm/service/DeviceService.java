@@ -749,6 +749,10 @@ public class DeviceService {
         deviceInfo.setApplicationSettings(DeviceReportedSettingsPolicy.sanitize(
                 deviceInfo.getApplicationSettings(), System.currentTimeMillis()));
 
+        // Провенанс сборки клиента — тоже недоверенный ввод: принимаем только короткий hex
+        // (git-commit) или маркер «unknown», иначе null (чужую строку в UI не рисуем).
+        deviceInfo.setGitCommit(sanitizeGitCommit(deviceInfo.getGitCommit()));
+
         try {
             ObjectMapper mapper = new ObjectMapper();
             device.setInfo(mapper.writeValueAsString(deviceInfo));
@@ -758,6 +762,21 @@ public class DeviceService {
             throw new RuntimeException("Failed to save device info", e);
         }
         eventPublisher.deviceUpdated(deviceInfo.getDeviceId());
+    }
+
+    /**
+     * Нормализует git-commit из device info (недоверенный ввод): hex 7..64 символов либо
+     * литерал {@code unknown}; всё прочее → {@code null} (значение показывается в панели).
+     */
+    private static String sanitizeGitCommit(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String v = raw.trim().toLowerCase(java.util.Locale.ROOT);
+        if ("unknown".equals(v)) {
+            return v;
+        }
+        return v.matches("^[0-9a-f]{7,64}$") ? v : null;
     }
 
     public void assignConfiguration(String deviceId, String configurationId) {

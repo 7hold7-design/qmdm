@@ -72,6 +72,9 @@ public class DeviceSecurityService {
         device.setSecurityVpnPackage(truncate(report.getVpnPackage(), MAX_VPN_PACKAGE_LENGTH));
         device.setSecurityCaCount(report.getCaCount() == null ? 0 : Math.max(0, report.getCaCount()));
         device.setSecurityBondedBluetooth(normalizeBonded(report.getBondedBluetoothDevices()));
+        // Root / незащищённая сборка ОС: недоверенный ввод — верим только явному TRUE.
+        // null (старый APK) сохраняем как null: «отчёта не было» ≠ «не рутован».
+        device.setSecurityRooted(Boolean.TRUE.equals(report.getRooted()));
         device.setSecurityReportedAt(LocalDateTime.now());
         deviceRepository.save(device);
 
@@ -79,9 +82,10 @@ public class DeviceSecurityService {
         complianceService.evaluateAndSave(device);
         eventPublisher.deviceUpdated(device.getDeviceId());
 
-        log.info("Security report saved: device={} encryption={} vpnActive={} caCount={} bondedBt={}",
+        log.info("Security report saved: device={} encryption={} vpnActive={} caCount={} rooted={} bondedBt={}",
                 deviceNumber, device.getSecurityEncryptionStatus(),
                 device.getSecurityVpnActive(), device.getSecurityCaCount(),
+                device.getSecurityRooted(),
                 device.getSecurityBondedBluetooth() == null ? 0
                         : device.getSecurityBondedBluetooth().split(",").length);
         return true;

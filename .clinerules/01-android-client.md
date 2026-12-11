@@ -904,6 +904,27 @@ Retrofit **2.9.0** этих правил ещё не содержит; они п
     - Разбор решений — `memory-bank/plan-apk-bundles.md`; серверная сторона —
       `com.qmdm.util.SplitApkBundle` + `service/ApkInspectionService` (метаданные для панели).
 
+28. **Детект root и провенанс сборки — обязательные элементы клиента (2026-12-11).**
+    - **Детект root/незащищённой сборки ОС** идёт в отчёт G9 (`DeviceSecurityReport.rooted`)
+      → сервер пишет `devices.security_rooted` (V45) → compliance-код **`DEVICE_ROOTED`**.
+      Признаки — только **локальные** (`util/RootPolicy`: пути `su`, артефакты Magisk, пакеты
+      менеджеров root, `test-keys`, `Build.TYPE != "user"`).
+      **Play Integrity / SafetyNet не использовать:** требуют Google Play Services, которых на
+      закрытом корпоративном контуре нет. Решение принимает **чистая** `RootPolicy.isRooted(Signals)`
+      (JVM-тесты), сбор признаков — только в `SecurityPolicyManager` (ввод-вывод отделён).
+    - **Пути/имена пакетов в лог не писать** — это индикаторы компрометации, а не данные отчёта
+      (`04-security-mdm.md` §1.2); в лог идёт одна строка «root or debug build detected».
+    - **`DEVICE_ROOTED` — нарушение без выключателя** в политике соответствия: root обходит любую
+      политику, поэтому отдельного флага «проверять root» нет. Отсутствие данных (`rooted = null`,
+      старый APK) нарушением **не** считается — «нет данных» ≠ «рутован».
+    - **Провенанс:** `BuildConfig.GIT_COMMIT` (короткий git-commit, генерируется в `app/build.gradle`
+      из `git rev-parse --short=12 HEAD`, при отсутствии git — `unknown`) уходит в
+      `POST /rest/public/sync/info` (`DeviceInfo.gitCommit`) и показывается в карточке устройства.
+      По нему находят исходники релиза вместе с `mapping.txt` **без доступа к устройству** —
+      обязательный шаг разбора инцидента в парке (§1.4.1 «`mapping.txt` обязан сохраняться»).
+    - Разбор решений и границы (положительный путь root проверяется только unit-тестами —
+      рутовать боевое устройство нельзя) — `memory-bank/plan-root-provenance.md`.
+
 
 
 

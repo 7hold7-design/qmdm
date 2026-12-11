@@ -52,6 +52,12 @@ public class DeviceDTO {
     /** Сколько CA-сертификатов установлено (из отчёта). */
     private Integer securityCaCount;
 
+    /**
+     * Обнаружен ли root / незащищённая сборка ОС (отчёт G9, миграция V45).
+     * {@code null} — отчёта с этим полем не было (старый APK).
+     */
+    private Boolean securityRooted;
+
     /** Когда получен последний отчёт о безопасности. */
     private LocalDateTime securityReportedAt;
 

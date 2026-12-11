@@ -335,7 +335,9 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 `deviceId`, `phone`, `imei`, `mdmMode`, `kioskMode`, `batteryLevel`, `batteryCharging`,
 `androidVersion`, `factoryReset`, `location` (`{ts,lat,lon}`), `launcherType`, `launcherPackage`,
 `defaultLauncher`, `iccid`, `imsi`, `phone2`, `imei2`, `iccid2`, `imsi2`, `cpu`, `serial`,
-`custom1`–`custom3`, **`applicationSettings: List<ApplicationSetting>`** (с 2026-12-08).
+`custom1`–`custom3`, **`applicationSettings: List<ApplicationSetting>`** (с 2026-12-08),
+**`gitCommit`** (2026-12-11: провенанс сборки клиента — короткий git-commit, нормализуется сервером
+`DeviceService.sanitizeGitCommit`: hex 7..64 либо `unknown`, иначе `null`).
 
 > **`applicationSettings` (обратная запись, техдолг №45).** Снимок фактических значений
 > «Настроек приложений» (`<packageId>.<имя>`) на устройстве. Данные **недоверенные** — сервер
@@ -1943,7 +1945,9 @@ APK **4.46 MB**, **lint — 0 ошибок** (закрыл 6 дефектов д
 
 - **`DeviceSecurityReport`** (`dto/hmdm/`, `launcher/json/`): `encryptionStatus`
   (`ENCRYPTED`/`UNENCRYPTED`/`UNKNOWN`), `vpnActive`, `vpnPackage`, `caCount`,
-  `installedCaSha256`, `bondedBluetoothDevices` (V43: MAC сопряжённых для Bluetooth allowlist). **Секретов не содержит** — только состояние и счётчики.
+  `installedCaSha256`, `bondedBluetoothDevices` (V43: MAC сопряжённых для Bluetooth allowlist),
+  **`rooted`** (2026-12-11: обнаружен root/отладочная сборка ОС → compliance `DEVICE_ROOTED`).
+  **Секретов не содержит** — только состояние и счётчики.
 - Сервер нормализует статус шифрования к допустимому набору (недоверенный ввод) и пишет
   `devices.security_*`; compliance пересчитывается сразу.
 - **CA-сертификаты раздаются вместе с конфигурацией:** `ServerConfig.caCertificates[]` (`name`,
@@ -1956,10 +1960,12 @@ APK **4.46 MB**, **lint — 0 ошибок** (закрыл 6 дефектов д
 плюс `certificateIds` (запрос) и `certificates` (ответ, метаданные).
 
 **DTO устройства:** `DeviceDTO` расширен `securityEncryptionStatus`, `securityVpnActive`,
-`securityCaCount`, `securityReportedAt` (аддитивно).
+`securityCaCount`, `securityReportedAt`, **`securityRooted`** (2026-12-11, V45) (аддитивно).
 
 **Compliance (B1.1, расширение):** новые коды `ENCRYPTION_DISABLED`, `VPN_NOT_ACTIVE`,
-`CERT_MISSING`, **`BLUETOOTH_UNEXPECTED_DEVICE`** (V43: сопряжено устройство вне allowlist). Требование шифрования/VPN без отчёта → `UNKNOWN` (оценить нельзя), а не
+`CERT_MISSING`, **`BLUETOOTH_UNEXPECTED_DEVICE`** (V43: сопряжено устройство вне allowlist),
+**`DEVICE_ROOTED`** (2026-12-11: обнаружен root или отладочная сборка ОС — нарушение **без выключателя**,
+то есть не гейтится флагом политики). Требование шифрования/VPN без отчёта → `UNKNOWN` (оценить нельзя), а не
 ложное нарушение; требование CA не действует, если к конфигурации ничего не привязано.
 
 **Клиент (Android):** `helper/SecurityPolicyManager` (`applyAndReport`: CA → VPN → отчёт),

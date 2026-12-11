@@ -29,6 +29,23 @@ apply plugin: 'com.android.application'
 // См. .clinerules/04-security-mdm.md §4.
 def localProps = new Properties()
 def localPropsFile = rootProject.file('local.properties')
+
+// Провенанс сборки: короткий git-commit встраивается в BuildConfig и уходит на сервер
+// (/rest/public/sync/info) — по нему находят исходники релиза без доступа к устройству.
+// Без git (сборка из архива/CI без .git) — "unknown": сборка падать не должна.
+def gitCommitShort = {
+    try {
+        def stdout = new ByteArrayOutputStream()
+        exec {
+            commandLine 'git', 'rev-parse', '--short=12', 'HEAD'
+            standardOutput = stdout
+        }
+        def sha = stdout.toString().trim()
+        return sha.isEmpty() ? 'unknown' : sha
+    } catch (Exception e) {
+        return 'unknown'
+    }
+}()
 if (localPropsFile.exists()) {
     localPropsFile.withInputStream { localProps.load(it) }
 }
@@ -67,6 +84,8 @@ android {
 
         // Default URL of the web panel (scheme + host!)
         buildConfigField("String", "BASE_URL", "\"${localProps.getProperty('QMDM_BASE_URL') ?: 'https://hmdm.qrity.kz'}\"")
+        // Провенанс: git-commit, из которого собран APK (см. gitCommitShort выше).
+        buildConfigField("String", "GIT_COMMIT", "\"${gitCommitShort}\"")
         // URL of the secondary address of your web panel, called when the primary host is not available.
         // Could be equal to the BASE_URL parameter
         buildConfigField("String", "SECONDARY_BASE_URL", "\"${localProps.getProperty('QMDM_SECONDARY_BASE_URL') ?: (localProps.getProperty('QMDM_BASE_URL') ?: 'https://hmdm.qrity.kz')}\"")

@@ -45,6 +45,8 @@ import kz.qurity.mdm.launcher.json.DeviceInfo;
 import kz.qurity.mdm.launcher.json.RemoteFile;
 import kz.qurity.mdm.launcher.pro.ProUtils;
 
+import kz.qurity.mdm.launcher.BuildConfig;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
@@ -171,6 +173,8 @@ public class DeviceInfoProvider {
         deviceInfo.setLauncherType(Utils.getLauncherVariant());
         deviceInfo.setCpu(Build.CPU_ABI);
         deviceInfo.setSerial(getSerialNumber());
+        // Провенанс сборки: короткий git-commit из BuildConfig (см. app/build.gradle).
+        deviceInfo.setGitCommit(BuildConfig.GIT_COMMIT);
 
 
 

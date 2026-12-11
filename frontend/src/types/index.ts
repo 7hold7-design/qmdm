@@ -39,6 +39,11 @@ export interface Device {
   securityCaCount?: number | null;
   /** Когда получен последний отчёт о безопасности (ISO-8601). */
   securityReportedAt?: string | null;
+  /**
+   * Обнаружен ли root / отладочная сборка ОС (отчёт G9, миграция V45).
+   * `null` — отчёта с этим полем не было (старый APK клиента).
+   */
+  securityRooted?: boolean | null;
 }
 
 /** Статус соответствия устройства требованиям политики. */
@@ -634,6 +639,11 @@ export interface DeviceInfo {
   imsi2?: string;
   serial?: string;
   cpu?: string;
+  /**
+   * Провенанс сборки клиента: короткий git-commit, встроенный в APK (`BuildConfig.GIT_COMMIT`).
+   * Позволяет сопоставить устройство с исходниками релиза без физического доступа.
+   */
+  gitCommit?: string;
   custom1?: string;
   custom2?: string;
   custom3?: string;

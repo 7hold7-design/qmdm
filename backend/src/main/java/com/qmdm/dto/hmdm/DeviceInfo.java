@@ -45,6 +45,13 @@ public class DeviceInfo {
     /** Фактические значения «Настроек приложений» на устройстве (обратная запись, техдолг №45). */
     private List<ApplicationSetting> applicationSettings = new LinkedList<>();
 
+    /**
+     * Провенанс сборки клиента: короткий git-commit, из которого собран APK на устройстве.
+     * Позволяет найти исходный код релиза (вместе с {@code mapping.txt}) без доступа к устройству.
+     * Недоверенный ввод — перед сохранением нормализуется ({@code DeviceService.processDeviceInfo}).
+     */
+    private String gitCommit;
+
     @Data
     public static class Location {
         private Long ts;

@@ -70,6 +70,12 @@ public final class ComplianceEvaluator {
     /** К устройству сопряжено Bluetooth-устройство вне allowlist конфигурации (V43). */
     public static final String VIOLATION_BLUETOOTH_UNEXPECTED_DEVICE = "BLUETOOTH_UNEXPECTED_DEVICE";
 
+    /**
+     * На устройстве обнаружен root или незащищённая (отладочная) сборка ОС.
+     * Нарушение <b>без выключателя</b>: это факт компрометации, а не предпочтение администратора.
+     */
+    public static final String VIOLATION_DEVICE_ROOTED = "DEVICE_ROOTED";
+
     private ComplianceEvaluator() {
         // Утилитарный класс — только статические методы.
     }
@@ -118,7 +124,9 @@ public final class ComplianceEvaluator {
             /** Разрешённые MAC (из allowlist конфигурации); пусто = строгий режим «ничего нельзя». */
             List<String> allowedBluetoothDevices,
             /** Фактически сопряжённые MAC из отчёта устройства; {@code null} — нет данных. */
-            List<String> bondedBluetoothDevices
+            List<String> bondedBluetoothDevices,
+            /** Обнаружен ли root/отладочная сборка ОС; {@code null} — отчёта с полем не было. */
+            Boolean rooted
     ) {
         /**
          * Совместимый конструктор «без данных безопасности»: используется там, где
@@ -128,7 +136,7 @@ public final class ComplianceEvaluator {
                            Boolean bluetoothEnabled, Boolean usbStorageBlocked,
                            Integer batteryLevel, LocalDateTime lastSeen) {
             this(apiLevel, gpsEnabled, wifiEnabled, bluetoothEnabled, usbStorageBlocked,
-                    batteryLevel, lastSeen, null, null, null, null, false, null, null, null);
+                    batteryLevel, lastSeen, null, null, null, null, false, null, null, null, null);
         }
 
         /**
@@ -143,7 +151,7 @@ public final class ComplianceEvaluator {
                            boolean hasSecurityReport) {
             this(apiLevel, gpsEnabled, wifiEnabled, bluetoothEnabled, usbStorageBlocked,
                     batteryLevel, lastSeen, encryptionStatus, vpnActive,
-                    installedCaCount, requiredCaCount, hasSecurityReport, null, null, null);
+                    installedCaCount, requiredCaCount, hasSecurityReport, null, null, null, null);
         }
     }
 
@@ -273,6 +281,14 @@ public final class ComplianceEvaluator {
                     break; // достаточно одного факта для нарушения
                 }
             }
+        }
+
+        // --- Root / незащищённая сборка ОС ---
+        // Нарушение без выключателя в политике: root — факт компрометации (любая политика
+        // безопасности на рутованном устройстве обходится). null (старый APK без поля) —
+        // это «данных нет», нарушение не фиксируем, чтобы не винить устройство молча.
+        if (Boolean.TRUE.equals(state.rooted())) {
+            violations.add(VIOLATION_DEVICE_ROOTED);
         }
 
         String status = violations.isEmpty() ? STATUS_OK : STATUS_VIOLATION;

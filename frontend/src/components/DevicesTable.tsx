@@ -54,6 +54,12 @@ const COMPLIANCE_LABELS: Record<string, string> = {
   USB_STORAGE_ENABLED: 'USB-накопители не заблокированы',
   LOW_BATTERY: 'Низкий заряд',
   STALE: 'Нет связи',
+  // G9 (безопасность) — раньше коды показывались «как есть», без расшифровки.
+  ENCRYPTION_DISABLED: 'Хранилище не зашифровано',
+  VPN_NOT_ACTIVE: 'Always-on VPN не активен',
+  CERT_MISSING: 'Не установлены CA-сертификаты',
+  BLUETOOTH_UNEXPECTED_DEVICE: 'Сопряжено Bluetooth-устройство вне списка',
+  DEVICE_ROOTED: 'Обнаружен root / отладочная сборка ОС',
 };
 
 function ComplianceBadge({ status, violations }: { status?: ComplianceStatus | null; violations?: string | null }) {
@@ -421,7 +427,18 @@ export default function DevicesTable({
                   </td>
 
                   <td className="px-6 py-4 whitespace-nowrap">
-                    <ComplianceBadge status={device.complianceStatus} violations={device.complianceViolations} />
+                    <div className="flex items-center gap-2">
+                      <ComplianceBadge status={device.complianceStatus} violations={device.complianceViolations} />
+                      {/* Root — отдельно от compliance: виден даже когда политика соответствия снята. */}
+                      {device.securityRooted === true && (
+                        <span
+                          title="На устройстве обнаружен root или отладочная сборка ОС"
+                          className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-600 text-white"
+                        >
+                          ROOT
+                        </span>
+                      )}
+                    </div>
                   </td>
 
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">

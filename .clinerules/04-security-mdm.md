@@ -466,6 +466,12 @@ protection level *signature*), `PluginApiService` (защита — `PluginApiAc
       на сервере (формат MAC, дедупликация, лимит); пустой список при включённом режиме = строгий.
 
       VPN-пакете и с подтверждением в UI (§3.1, §3a.1).
+- [ ] Детект root и провенанс сборки (2026-12-11): клиент проверяет **локальные** признаки
+      (`util/RootPolicy`: `su`/Magisk/пакеты root/`test-keys`/не-`user` сборка; **Play Integrity
+      не используем** — нет GMS на закрытом контуре) и шлёт `rooted` → `devices.security_rooted` (V45);
+      compliance-код `DEVICE_ROOTED` — **без выключателя** (root обходит любую политику);
+      `gitCommit` из `BuildConfig` уходит в `/rest/public/sync/info` (трассировка APK→исходники
+      вместе с `mapping.txt`); пути и имена пакетов в логи **не пишутся**.
 - [ ] При аудите клиента прогнаны релевантные скиллы безопасности (§3a), их рекомендации
       применены либо отклонены с обоснованием.
 - [ ] Минификация release **включена** (`minifyEnabled`/`shrinkResources`/`-optimize`) и не

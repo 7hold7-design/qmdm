@@ -65,6 +65,36 @@ DO выдаёт их только при `canAdminGrantSensorsPermissions=true`,
 `adb shell dpm set-device-owner kz.qurity.mdm.launcher/kz.qurity.mdm.launcher.AdminReceiver` **отклонён**
 («Can't set … as device owner» — у устройства уже есть DO) → нужен **factory reset + пере-провижининг** (решение владельца).
 
+**Детект root + провенанс сборки — ✅ РЕАЛИЗОВАНО, ВЫКАЧЕНО И ПРОВЕРЕНО НА УСТРОЙСТВЕ (2026-12-11).**
+Основание — разбор стороннего APK `monitor_safe_mobile.apk` (`ru.niisokb.mcc`, НИИ СОКБ): у него есть
+проверка рута (строки `kingoroot`) и **провенанс сборки внутри APK** (`META-INF/version-control-info.textproto`
+с git-revision) — у нас этого не было.
+- **Root → compliance.** Клиент собирает **локальные** признаки (`util/RootPolicy`: пути `su`, артефакты
+  Magisk, пакеты менеджеров root, `test-keys`, `Build.TYPE != "user"`) и отправляет `rooted` в отчёт G9;
+  сервер пишет `devices.security_rooted` (**миграция V45**, nullable) и compliance получает код
+  **`DEVICE_ROOTED`** — **без выключателя** (root обходит любую политику). **Play Integrity/SafetyNet
+  не используем**: на закрытом контуре нет GMS. Решение — чистая `RootPolicy.isRooted(Signals)` (JVM-тесты),
+  сбор признаков — в `SecurityPolicyManager`; пути/пакеты в логи не пишутся.
+- **Провенанс.** `BuildConfig.GIT_COMMIT` (из `git rev-parse --short=12 HEAD`, fallback `unknown`) →
+  `DeviceInfo.gitCommit` → `/rest/public/sync/info` → `devices.info` → строка «Сборка клиента (commit)»
+  в карточке. Сервер нормализует значение (`DeviceService.sanitizeGitCommit`: hex 7..64 либо `unknown`).
+  Собранный APK содержит `GIT_COMMIT = 125167f2e9cb`.
+- **Панель.** Бейдж **«ROOT»** в строке устройства (виден даже при снятой политике соответствия) + расшифровки
+  compliance-кодов: добавлены не только `DEVICE_ROOTED`, но и **пропущенные ранее G9/V43** (`ENCRYPTION_DISABLED`,
+  `VPN_NOT_ACTIVE`, `CERT_MISSING`, `BLUETOOTH_UNEXPECTED_DEVICE` — до этого они показывались техническими кодами).
+- **Тесты:** backend — `ComplianceEvaluatorTest` (**+3** случая root: TRUE → нарушение, FALSE/null → OK),
+  `DeviceSecurityRootedSchemaTest` (страж колонки), весь backend `test` — BUILD SUCCESSFUL; клиент —
+  `RootPolicyTest` (**7** тестов), `:app:testMasterReleaseUnitTest` + `lintMasterRelease` +
+  `assembleMasterRelease` — BUILD SUCCESSFUL (APK 3 065 361 б); панель `typecheck:all` + `eslint` — 0 ошибок.
+- **Выкатка:** прод `10.79.1.182` (бэкап + теги `pre_root_<stamp>`), Flyway применил **V45**;
+  `qmdm-backend` healthy, `qmdm-frontend` Up.
+- **Пилот `RF8N90KMN9J`:** новый APK поставлен (`adb install -r`); отчёт ушёл → `devices.security_rooted=false`
+  (устройство не рутовано), `gitCommit` виден в карточке; **0 FATAL**. **Положительный** путь детекта
+  покрыт unit-тестами: рутовать боевой киоск нельзя (§6 плана).
+- Спец — `memory-bank/plan-root-provenance.md`; правила — `01-android-client.md` §2.28, `04-security-mdm.md` §8,
+  `03-api-contracts.md` §3.1/§4.2/§4.11.
+
+
 **Поддержка split-пакетов приложений APKS / XAPK / APKM — ✅ РЕАЛИЗОВАНО, ВЫКАЧЕНО И ПРОВЕРЕНО НА УСТРОЙСТВЕ (2026-12-10).**
 До этого QMDM принимал **только одиночный `.apk`**: панель не давала выбрать другой файл (`accept=".apk"`),
 backend не мог разобрать ZIP-контейнер, а клиент распаковывал **лишь `.xapk`** (`.apks`/`.apkm` уходили

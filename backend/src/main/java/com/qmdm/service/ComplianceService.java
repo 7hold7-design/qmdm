@@ -266,7 +266,8 @@ public class ComplianceService {
                 device.getSecurityReportedAt() != null,
                 bluetoothAllowlistEnforced,
                 allowedBluetoothDevices,
-                bondedBluetooth);
+                bondedBluetooth,
+                device.getSecurityRooted());
     }
 
     /**

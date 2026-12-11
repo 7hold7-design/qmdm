@@ -41,4 +41,10 @@ public class DeviceSecurityReport {
      * Формат — {@code AA:BB:CC:DD:EE:FF}; недоверенный ввод, нормализуется {@code DeviceSecurityService}.
      */
     private List<String> bondedBluetoothDevices;
+
+    /**
+     * Обнаружен ли root / незащищённая сборка ОС (compliance {@code DEVICE_ROOTED}).
+     * {@code null} — клиент поле не отправляет (старые версии): нарушение не фиксируется.
+     */
+    private Boolean rooted;
 }

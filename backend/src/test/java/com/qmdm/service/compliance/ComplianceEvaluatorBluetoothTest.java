@@ -32,7 +32,7 @@ class ComplianceEvaluatorBluetoothTest {
         return new ComplianceEvaluator.DeviceState(
                 null, null, null, null, null, null, null,
                 null, null, null, null, hasReport,
-                enforced, allowed, bonded);
+                enforced, allowed, bonded, null);
     }
 
     @Test

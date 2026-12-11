@@ -122,6 +122,8 @@ function LegacyInfoSections({
           <InfoRow label="Производитель" value={info.manufacturer} />
           <InfoRow label="Android версия" value={info.androidVersion} />
           <InfoRow label="Уровень API" value={info.apiLevel} />
+          {/* Провенанс сборки клиента: по commit находят исходники релиза (вместе с mapping.txt). */}
+          <InfoRow label="Сборка клиента (commit)" value={info.gitCommit} />
           <InfoRow label="MDM режим" value={formatBool(info.mdmMode)} />
           <InfoRow label="Режим киоска" value={formatBool(info.kioskMode)} />
           <PermissionsRows permissions={info.permissions} />

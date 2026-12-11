@@ -144,4 +144,12 @@ public class Device {
    */
   @Column(name = "security_bonded_bluetooth")
   private String securityBondedBluetooth;
+
+  /**
+   * Обнаружен ли root / незащищённая сборка ОС на устройстве (отчёт G9, миграция V45).
+   * {@code null} — отчёта с этим полем ещё не было (старые APK): это не «не рутован».
+   * Используется compliance-оценкой ({@code DEVICE_ROOTED}).
+   */
+  @Column(name = "security_rooted")
+  private Boolean securityRooted;
 }

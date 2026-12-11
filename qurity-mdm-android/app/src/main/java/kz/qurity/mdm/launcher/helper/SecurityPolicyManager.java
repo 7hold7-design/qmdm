@@ -30,8 +30,10 @@ import kz.qurity.mdm.launcher.json.CaCertificate;
 import kz.qurity.mdm.launcher.json.DeviceSecurityReport;
 import kz.qurity.mdm.launcher.util.LegacyUtils;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
+import kz.qurity.mdm.launcher.util.RootPolicy;
 import kz.qurity.mdm.launcher.util.Utils;
 
+import java.io.File;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -108,6 +110,7 @@ public final class SecurityPolicyManager {
         report.setEncryptionStatus(readEncryptionStatus(context));
         report.setVpnActive(isVpnActive(context));
         report.setVpnPackage(readVpnPackage(context));
+        report.setRooted(isDeviceRooted(context));
         return report;
     }
 
@@ -408,6 +411,54 @@ public final class SecurityPolicyManager {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    // ================= Root / целостность сборки =================
+
+    /**
+     * Признаки root и незащищённой сборки ОС (compliance {@code DEVICE_ROOTED}).
+     *
+     * <p>Проверяются: бинарник {@code su} по стандартным путям, артефакты Magisk, пакеты
+     * менеджеров root, тестовая подпись сборки ({@code test-keys}) и не-{@code user} тип
+     * сборки ({@code userdebug}/{@code eng} — отладочные образы, где доступен {@code adb root}).
+     *
+     * <p>Решение принимает чистая {@link RootPolicy#isRooted} — здесь только сбор признаков.
+     * <b>Детали (пути и имена пакетов) в лог не пишутся:</b> это индикаторы компрометации,
+     * а не данные для отчёта ({@code 04-security-mdm.md} §1.2).
+     */
+    private static boolean isDeviceRooted(Context context) {
+        boolean suBinary = anyFileExists(RootPolicy.SU_PATHS);
+        boolean magiskArtifacts = anyFileExists(RootPolicy.MAGISK_PATHS);
+        boolean rootPackage = false;
+        for (String pkg : RootPolicy.ROOT_PACKAGES) {
+            if (isPackageInstalled(context, pkg)) {
+                rootPackage = true;
+                break;
+            }
+        }
+        boolean testKeys = RootPolicy.containsTestKeys(Build.TAGS);
+        RootPolicy.Signals signals = new RootPolicy.Signals(
+                suBinary, magiskArtifacts, rootPackage, testKeys, Build.TYPE);
+        boolean rooted = RootPolicy.isRooted(signals);
+        if (rooted) {
+            RemoteLogger.log(context, Const.LOG_WARN,
+                    "Device integrity check: root or debug build detected");
+        }
+        return rooted;
+    }
+
+    /** Существует ли хотя бы один путь из списка (отказ доступа признаком root не считается). */
+    private static boolean anyFileExists(List<String> paths) {
+        for (String path : paths) {
+            try {
+                if (new File(path).exists()) {
+                    return true;
+                }
+            } catch (Exception e) {
+                // нет доступа к пути — не признак root
+            }
+        }
+        return false;
     }
 
     // ================= Утилиты =================

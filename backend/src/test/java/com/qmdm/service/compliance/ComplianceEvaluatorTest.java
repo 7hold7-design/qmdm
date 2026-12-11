@@ -301,4 +301,36 @@ class ComplianceEvaluatorTest {
                 securityState("ENCRYPTED", null, 0, 0, true), NOW);
         assertEquals(ComplianceEvaluator.STATUS_OK, r.getStatus());
     }
+
+    // ================= Root / незащищённая сборка ОС =================
+
+    /** Состояние «всё в порядке по G9» с заданным признаком root. */
+    private static ComplianceEvaluator.DeviceState rootState(Boolean rooted) {
+        return new ComplianceEvaluator.DeviceState(
+                31, true, true, false, true, 80, NOW,
+                "ENCRYPTED", true, 1, 1, true,
+                null, null, null, rooted);
+    }
+
+    @Test
+    @DisplayName("Root обнаружен → VIOLATION с кодом DEVICE_ROOTED (нарушение без выключателя)")
+    void rootedDeviceIsViolation() {
+        ComplianceResult r = ComplianceEvaluator.evaluate(enabledPolicy(), rootState(true), NOW);
+        assertEquals(ComplianceEvaluator.STATUS_VIOLATION, r.getStatus());
+        assertTrue(r.getViolations().contains(ComplianceEvaluator.VIOLATION_DEVICE_ROOTED));
+    }
+
+    @Test
+    @DisplayName("rooted=false → нарушения DEVICE_ROOTED нет")
+    void cleanDeviceHasNoRootViolation() {
+        ComplianceResult r = ComplianceEvaluator.evaluate(enabledPolicy(), rootState(false), NOW);
+        assertEquals(ComplianceEvaluator.STATUS_OK, r.getStatus());
+    }
+
+    @Test
+    @DisplayName("rooted=null (старый APK без поля) нарушением не считается — данных нет")
+    void missingRootDataIsNotViolation() {
+        ComplianceResult r = ComplianceEvaluator.evaluate(enabledPolicy(), rootState(null), NOW);
+        assertEquals(ComplianceEvaluator.STATUS_OK, r.getStatus());
+    }
 }

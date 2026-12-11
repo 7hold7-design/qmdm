@@ -38,6 +38,12 @@ backend разбирает контейнер (метаданные и signature
 эвристика / `meta.sai_v2.json`+обфускация / `.xapk`): каждый → `Installing split package … (4 parts)` →
 `Installation session committed` → `App installed successfully`; система: `onPackageReplaced`, `lastUpdateTime` обновлён;
 **0 FATAL**; стенд убран. План — `memory-bank/plan-apk-bundles.md`.
+**Root-детект + провенанс сборки — ✅ реализовано и выкачено (2026-12-11).** Клиент: `util/RootPolicy`
+(локальные признаки: `su`/Magisk/пакеты root/`test-keys`/не-`user` сборка) → `DeviceSecurityReport.rooted`
+→ `devices.security_rooted` (**V45**) → compliance **`DEVICE_ROOTED`** без выключателя; **Play Integrity
+не используем** (нет GMS). Провенанс: `BuildConfig.GIT_COMMIT` → `DeviceInfo.gitCommit` → карточка
+устройства (в APK — `125167f2e9cb`). Панель: бейдж «ROOT» + расшифровки G9/V43-кодов (ранее показывались
+кодами). Тесты: backend `+3` compliance + страж схемы; клиент `RootPolicyTest` (7). План — `plan-root-provenance.md`.
 **Техдолг/факт:** камера/микрофон (и геолокация) — «сенсорные» разрешения Android 12+; DO выдаёт их только при
 `canAdminGrantSensorsPermissions=true`, которое задаётся **на provisioning** (не в конфигурации). На `RF8N90KMN9J`
 флаг `false` → нужен factory reset + пере-провижининг (решение владельца). Разово конкретному приложению:

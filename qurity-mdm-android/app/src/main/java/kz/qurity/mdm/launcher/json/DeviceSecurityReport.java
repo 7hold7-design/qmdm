@@ -44,6 +44,12 @@ public class DeviceSecurityReport {
     /** MAC сопряжённых Bluetooth-устройств (Bluetooth allowlist, V43) — для compliance. */
     private List<String> bondedBluetoothDevices;
 
+    /**
+     * Обнаружен ли root / незащищённая сборка ОС (compliance {@code DEVICE_ROOTED}).
+     * {@code null} у клиентов, которые поле не отправляют (совместимость).
+     */
+    private Boolean rooted;
+
     public String getEncryptionStatus() {
         return encryptionStatus;
     }
@@ -90,5 +96,13 @@ public class DeviceSecurityReport {
 
     public void setBondedBluetoothDevices(List<String> bondedBluetoothDevices) {
         this.bondedBluetoothDevices = bondedBluetoothDevices;
+    }
+
+    public Boolean getRooted() {
+        return rooted;
+    }
+
+    public void setRooted(Boolean rooted) {
+        this.rooted = rooted;
     }
 }

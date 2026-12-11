@@ -340,4 +340,20 @@ public class DeviceInfo {
     public void setApplicationSettings(List<ApplicationSetting> applicationSettings) {
         this.applicationSettings = applicationSettings;
     }
+
+    /**
+     * Провенанс сборки клиента: короткий git-commit, из которого собран APK.
+     * Значение встраивается на сборке ({@code BuildConfig.GIT_COMMIT}) и уходит в
+     * {@code POST /rest/public/sync/info} — по нему находят исходный код релиза
+     * (вместе с {@code mapping.txt}) без доступа к устройству.
+     */
+    private String gitCommit;
+
+    public String getGitCommit() {
+        return gitCommit;
+    }
+
+    public void setGitCommit(String gitCommit) {
+        this.gitCommit = gitCommit;
+    }
 }
