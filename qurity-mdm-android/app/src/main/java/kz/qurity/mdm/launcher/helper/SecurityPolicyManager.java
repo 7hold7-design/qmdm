@@ -111,6 +111,9 @@ public final class SecurityPolicyManager {
         report.setVpnActive(isVpnActive(context));
         report.setVpnPackage(readVpnPackage(context));
         report.setRooted(isDeviceRooted(context));
+        // Статус второго фактора — информационный факт для карточки устройства (§7.3 клиента).
+        // Секрет/коды не передаются: только «включён/выключен» (V49, plan-device-totp-status.md).
+        report.setTotpEnabled(AdminTotpManager.isEnabled(context));
         return report;
     }
 

@@ -58,6 +58,13 @@ public class DeviceDTO {
      */
     private Boolean securityRooted;
 
+    /**
+     * Включён ли второй фактор (TOTP) на устройстве — информационно (V49).
+     * {@code null} — устройство это поле не сообщало (старый APK): в панели «нет данных»,
+     * а не «выключено». Секрет и коды на сервер не передаются.
+     */
+    private Boolean securityTotpEnabled;
+
     /** Когда получен последний отчёт о безопасности. */
     private LocalDateTime securityReportedAt;
 

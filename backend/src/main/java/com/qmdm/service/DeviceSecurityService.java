@@ -75,6 +75,9 @@ public class DeviceSecurityService {
         // Root / незащищённая сборка ОС: недоверенный ввод — верим только явному TRUE.
         // null (старый APK) сохраняем как null: «отчёта не было» ≠ «не рутован».
         device.setSecurityRooted(Boolean.TRUE.equals(report.getRooted()));
+        // Статус TOTP — информационный факт: сохраняем как есть (null = «не сообщалось»),
+        // чтобы панель отличала «нет данных» от «выключено» (V49, plan-device-totp-status.md).
+        device.setSecurityTotpEnabled(report.getTotpEnabled());
         device.setSecurityReportedAt(LocalDateTime.now());
         deviceRepository.save(device);
 

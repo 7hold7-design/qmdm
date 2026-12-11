@@ -152,4 +152,12 @@ public class Device {
    */
   @Column(name = "security_rooted")
   private Boolean securityRooted;
+
+  /**
+   * Включён ли второй фактор (TOTP) на устройстве — информационно (отчёт G9, миграция V49).
+   * {@code null} — устройство это поле не сообщало (старый APK): в панели «нет данных»,
+   * а не «выключено». Секрет и коды на сервер не передаются (`plan-device-totp-status.md`).
+   */
+  @Column(name = "security_totp_enabled")
+  private Boolean securityTotpEnabled;
 }
