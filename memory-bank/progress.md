@@ -76,6 +76,15 @@ EPL-ось (Paho/IBM) **закрыта отдельно**: Paho двойного
 (дефект при отсутствии), Apache/Headwind — по ADR-012 не упаковываются.
 **Побочная находка (отдельное решение, №47.1):** `app/build.gradle` → `packagingOptions` глобально
 вырезает `META-INF/LICENSE|NOTICE` у **всех** зависимостей (в т.ч. Jackson/Apache-2.0) — см. §7 плана.
+**Выкачено на прод `10.79.1.182` и проверено 2026-12-11:** `docker compose build backend` → `build_rc=0`,
+контейнер `qmdm-backend` **healthy**; в образе `/app/licenses/` — три файла, в `app.jar` — 4 записи `licenses`,
+`/actuator/health` → **UP** (db/diskSpace UP), `/api/devices` → **401**; safety-тег
+`qmdm-backend:pre_mqttlic_20261211_093657`. APK (2.93 МБ, `assets/licenses/*` внутри) установлен на
+`RF8N90KMN9J`: `Serial number: RF8N90KMN9J`, `Logs are uploaded`, `SendDeviceInfo: … HTTP 200`,
+MQTT `Sending MQTT Ping` → `Ping success` (push-канал жив, регрессий нет).
+⚠️ По ходу проверки выявлен **ложный контур**: часть скриптов в `temp/*` ведёт на **списанный**
+`hmdm@192.168.2.100` (прод там не обслуживается) — туда изменения были внесены по ошибке и **откачены**
+из бэкапа; актуальный адрес и порядок выкатки зафиксированы в `techContext.md` §3.1a.
 **Техдолг/факт:** камера/микрофон (и геолокация) — «сенсорные» разрешения Android 12+; DO выдаёт их только при
 `canAdminGrantSensorsPermissions=true`, которое задаётся **на provisioning** (не в конфигурации). На `RF8N90KMN9J`
 флаг `false` → нужен factory reset + пере-провижининг (решение владельца). Разово конкретному приложению:

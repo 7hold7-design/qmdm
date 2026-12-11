@@ -172,6 +172,20 @@ docker compose up -d --build backend                      # пересобрат
 > `docker compose config -q` → `RC=0`. Деплой (build/up) как `qmdm` — **без sudo и без пароля**.
 > Ранее падало (`open …/.env: permission denied`: `.env` был `root:root 600`) — вылечено `chgrp qmdm`+`chmod 640`
 > на `.env` и `chown qmdm:qmdm` на каталог.
+> ⚠️ **Актуальный прод — только `qmdm@10.79.1.182:/home/qmdm/QMDM` (проверено 2026-12-11).**
+> Часть скриптов в `temp/*.ps1`/`temp/*.sh` (напр. `gen_root_deploy.ps1`, `poll_prod.ps1`, `cfpoll.ps1`)
+> указывает на **списанный** контур **`hmdm@192.168.2.100`** — там остался старый каталог `/home/hmdm/qmdm`
+> (Docker, Compose v5.1.0, прод не обслуживается). **Деплой делать только на `10.79.1.182`**; перед запуском
+> чужого скрипта сверять хост.
+> ⚠️ **Признак «не того» хоста:** там `docker` доступен **только через `sudo`**, и `sudo docker compose build`
+> падает (`buildx bake`: `failed to execute bake: exit status 1`, `use_pty`) — на актуальном прод-контуре
+> сборка идёт **как `qmdm`, без sudo** (пользователь в группе `docker`).
+> ✅ **Порядок выкатки backend (отработан 2026-12-11, задача «уведомления Paho/EDL»):** бэкап
+> `backend/Dockerfile` (+ затрагиваемых каталогов) → scp файлов в `/tmp/<slug>/` → `cd /home/qmdm/QMDM` →
+> safety-тег текущего образа (`docker tag $(docker inspect qmdm-backend --format '{{.Image}}') qmdm-backend:pre_<slug>_<stamp>`)
+> → `docker compose build backend` → `docker compose up -d --no-deps backend` → пост-проверка:
+> `docker ps … grep qmdm-backend`, `docker exec qmdm-backend ls -l /app/licenses/`,
+> `wget -qO- http://localhost:8080/actuator/health`, `/api/**` → **`401`**.
 > Веб-контур `https://qmdm.qrity.kz:443` (порты 22/80/443 открыты; диск `/` — 57 %).
 > ⚠️ **Потеря файловых томов при переезде (2026-12-04):** `qmdm_artifacts_data` и `qmdm_uploads_data` **пусты на обоих
 > серверах** — артефакты (снимки/файлы) и загруженные APK (`/files/apk/*.apk`) **утрачены** (перенесены только БД и
