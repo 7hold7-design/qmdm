@@ -1,10 +1,13 @@
 # Tech Spec — Статус TOTP устройства в карточке панели (`plan-totp-stepup.md` §7.3 п.2)
 
-**Версия:** 1.0 · **Дата:** 2026-12-11 · **Статус:** спецификация согласована; реализация начата
-(сделано и компилируется: миграция `V49`, поле в сущности `Device` (явный `@Column`), `DeviceSecurityReport` (сервер + клиент),
-`DeviceDTO` (маппинг — MapStruct `DeviceMapper`, имя поля совпадает → копируется автоматически), сохранение в `DeviceSecurityService`,
-заполнение на устройстве в `SecurityPolicyManager`, тест-страж `DeviceSecurityTotpSchemaTest`).
-**Не сделано:** бейдж в карточке устройства (`types/index.ts` + `pages/DeviceDetail.tsx`) и выкатка (backend → панель → APK на `RF8N90KMN9J`).
+**Версия:** 1.0 · **Дата:** 2026-12-11 · **Статус:** ✅ **ВЫПОЛНЕНО И ПРОВЕРЕНО НА СТЕНДЕ (2026-12-12).**
+Реализовано и выкачено: миграция `V49` (**применена на проде: Flyway 48 → 49**, колонка `security_totp_enabled` подтверждена запросом к `information_schema`);
+поле в сущности `Device` (явный `@Column`) и в `DeviceSecurityReport` (сервер + клиент), сохранение в `DeviceSecurityService`,
+`DeviceDTO` (MapStruct), заполнение на устройстве в `SecurityPolicyManager` из `AdminTotpManager.isEnabled(context)`,
+бейдж «2FA на устройстве» в карточке панели (`pages/DeviceDetail.tsx` + `types/index.ts`), тест-страж `DeviceSecurityTotpSchemaTest`
+(backend `gradlew test` — BUILD SUCCESSFUL), панель `typecheck:all`/`lint`/`build` — без ошибок, APK `masterRelease` собран и установлен на `RF8N90KMN9J`.
+**Прогон:** устройство с включённой 2FA прислало отчёт → в БД `security_totp_enabled = true` (`Security report saved: device=test3 …`),
+в карточке устройства бейдж «2FA на устройстве: включён». Коммиты: `64ab321`, `af38f6e`.
 **Основание:** `plan-totp-stepup.md` §7.3 п.2; структура документа — по скиллу `tech-spec-writer`
 (вызван в этой сессии; ГОСТ-комплект не требуется — это внутренняя спецификация фичи).
 

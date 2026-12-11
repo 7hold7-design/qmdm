@@ -1972,7 +1972,9 @@ APK **4.46 MB**, **lint — 0 ошибок** (закрыл 6 дефектов д
 - **`DeviceSecurityReport`** (`dto/hmdm/`, `launcher/json/`): `encryptionStatus`
   (`ENCRYPTED`/`UNENCRYPTED`/`UNKNOWN`), `vpnActive`, `vpnPackage`, `caCount`,
   `installedCaSha256`, `bondedBluetoothDevices` (V43: MAC сопряжённых для Bluetooth allowlist),
-  **`rooted`** (2026-12-11: обнаружен root/отладочная сборка ОС → compliance `DEVICE_ROOTED`).
+  **`rooted`** (2026-12-11: обнаружен root/отладочная сборка ОС → compliance `DEVICE_ROOTED`),
+  **`totpEnabled`** (2026-12-12, **V49** — `plan-device-totp-status.md`): включён ли второй фактор **на устройстве**
+  (информационно; `null` при отсутствии поля = «нет данных», а не «выключено»; секрет и коды не передаются).
   **Секретов не содержит** — только состояние и счётчики.
 - Сервер нормализует статус шифрования к допустимому набору (недоверенный ввод) и пишет
   `devices.security_*`; compliance пересчитывается сразу.
@@ -1986,7 +1988,8 @@ APK **4.46 MB**, **lint — 0 ошибок** (закрыл 6 дефектов д
 плюс `certificateIds` (запрос) и `certificates` (ответ, метаданные).
 
 **DTO устройства:** `DeviceDTO` расширен `securityEncryptionStatus`, `securityVpnActive`,
-`securityCaCount`, `securityReportedAt`, **`securityRooted`** (2026-12-11, V45) (аддитивно).
+`securityCaCount`, `securityReportedAt`, **`securityRooted`** (2026-12-11, V45),
+**`securityTotpEnabled`** (2026-12-12, **V49**) (аддитивно).
 
 **Compliance (B1.1, расширение):** новые коды `ENCRYPTION_DISABLED`, `VPN_NOT_ACTIVE`,
 `CERT_MISSING`, **`BLUETOOTH_UNEXPECTED_DEVICE`** (V43: сопряжено устройство вне allowlist),
