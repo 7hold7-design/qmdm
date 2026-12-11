@@ -53,8 +53,10 @@
    `:app:generateBaselineProfile` создаёт задачу.
 2. **Модуль `:baselineprofile`** (`com.android.test`), тест `BaselineProfileGenerator` + (по желанию)
    `StartupBenchmarks`; `baselineProfile { }` в `app/build.gradle`; `benchmark`-вариант создаёт плагин.
-3. **Устройство:** вывести пилот из kiosk-режима (или второе устройство), иначе замер и генерация
-   невозможны (ADR-014 Ф3–Ф4).
+3. **Сборка/устройство:** нужен **benchmark-вариант без HOME-алиаса** (`LauncherAlias`), иначе `StartupTimingMetric`
+   измерит тёплый старт: наш пакет — HOME-лаунчер и держит foreground-сервис, поэтому после `force-stop`
+   процесс поднимается мгновенно (ADR-014 Ф3). Дополнительно снять таймаут экрана (Ф4). Второе устройство
+   не требуется — `adb install -r` сохраняет Device Owner; приложение остаётся управляемым.
 4. **Результат:** `app/src/<variant>/generated/baselineProfiles/baseline-prof.txt` (по трассам) +
    сравнение `CompilationMode.None` vs `SpeedProfile` через `StartupTimingMetric` (десятки итераций).
 5. **Критерий готовности этапа 2b:** профиль по трассам собран, проверен на устройстве (install-dexopt,
