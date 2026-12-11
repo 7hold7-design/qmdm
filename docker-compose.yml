@@ -144,6 +144,17 @@ services:
       # Второй фактор (TOTP) панели: ключ шифрования секретов (Base64, 32 байта).
       # Пусто → TOTP недоступен (fail-closed, 503) и принудительный онбординг ADMIN не включается.
       QMDM_TOTP_ENC_KEY: ${QMDM_TOTP_ENC_KEY:-}
+      # Лицензия (офлайн-модель). ВАЖНО: строки контурные — при выкатке НЕ перезаписывать
+      # блок environment целиком (инцидент 2026-12-11: синхронизация всего файла затёрла
+      # QMDM_LICENSE_* и монтирование license.json → лицензия стала INVALID, панель read-only).
+      QMDM_LICENSE_FILE: ${QMDM_LICENSE_FILE:-}
+      QMDM_LICENSE_PUBLIC_KEY: ${QMDM_LICENSE_PUBLIC_KEY:-}
+      QMDM_LICENSE_ENFORCEMENT: ${QMDM_LICENSE_ENFORCEMENT:-hard}
+      # На боевом контуре путь файла лицензии продублирован монтированием:
+      #   - ./license.json:/app/license/license.json:ro
+      # (в репозитории строка закомментирована: файла в клоне нет, а `:ro`-монтирование
+      # отсутствующего файла Docker превращает в каталог). Действующая лицензия приходит
+      # ФАЙЛОМ ЧЕРЕЗ ПАНЕЛЬ (источник PANEL в app_settings) — решение владельца, ADR-011.
       # Access-токен короткоживущий (15 мин), сессия продлевается refresh-токеном.
       QMDM_JWT_EXPIRATION: ${QMDM_JWT_EXPIRATION:-900000}
       QMDM_JWT_REFRESH_EXPIRATION: ${QMDM_JWT_REFRESH_EXPIRATION:-2592000000}

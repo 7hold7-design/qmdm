@@ -227,6 +227,13 @@ ADR-011 п.8 пересмотрен). Прод `qmdm@10.79.1.182:/home/qmdm/QMDM
 
 **Выкатка kill-switch TOTP (V46) и прогон на устройстве (2026-12-11):** прод `qmdm@10.79.1.182:/home/qmdm/QMDM`,
 docker **без sudo**, STAMP `20261211_173022`; бэкап файлов `/home/qmdm/totpdeploy_backup_20261211_173022/`,
+⚠️ **`docker-compose.yml` на проде НЕ перезаписывать целиком** (инцидент 2026-12-11): в контурной версии есть
+строки, которых нет в репозитории — `QMDM_LICENSE_FILE`, `QMDM_LICENSE_PUBLIC_KEY` (Ed25519-PEM), `QMDM_LICENSE_ENFORCEMENT`
+и монтирование `./license.json:/app/license/license.json:ro`. Их потеря дала `License loaded: … outcome=MALFORMED`
+(«публичный ключ лицензирования не настроен») → `state=INVALID`, панель read-only. Восстановление — из файлового
+бэкапа выкатки (`docker-compose.yml` в архиве `files_before.tar.gz`) + правка **только** нужных строк (или `awk`-вставка),
+затем `docker compose up -d --no-deps --force-recreate <service>` (обычный `up -d` изменение только `.env` **не** видит!).
+**Проверка после выкатки:** `License public key loaded (Ed25519)` и `License loaded: source=PANEL, outcome=OK`, `blocking=false`.
 safety-теги `qmdm-backend:pre_totp_20261211_173022` / `qmdm-frontend:pre_totp_20261211_173022`;
 сборка на сервере (`docker compose build backend frontend` — быстро, ОЗУ 16 ГБ), затем
 `up -d --no-deps backend frontend`. Проверки: **Flyway 45 → 46**, backend `Up (healthy)`, панель `200`,
