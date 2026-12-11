@@ -365,6 +365,7 @@ export default function DevicesTable({
               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Модель</th>
               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Статус</th>
               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Соответствие</th>
+              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">2FA</th>
               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Последняя активность</th>
               <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Действия</th>
             </tr>
@@ -439,6 +440,33 @@ export default function DevicesTable({
                         </span>
                       )}
                     </div>
+                  </td>
+
+                  {/* Второй фактор (TOTP) на устройстве — состояние с устройства, а не настройка (V49).
+                      «Нет данных» (прочерк) — не то же самое, что «выключено»: старые APK признак не сообщают. */}
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    {device.securityTotpEnabled === true ? (
+                      <span
+                        title="На устройстве включён второй фактор (TOTP) для входа в админ-панель"
+                        className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300"
+                      >
+                        2FA
+                      </span>
+                    ) : device.securityTotpEnabled === false ? (
+                      <span
+                        title="Второй фактор на устройстве не включён"
+                        className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300"
+                      >
+                        нет 2FA
+                      </span>
+                    ) : (
+                      <span
+                        className="text-sm text-gray-400"
+                        title="Устройство не сообщало этот признак (APK без поддержки)"
+                      >
+                        —
+                      </span>
+                    )}
                   </td>
 
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
