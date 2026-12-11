@@ -765,8 +765,9 @@ public class DeviceService {
     }
 
     /**
-     * Нормализует git-commit из device info (недоверенный ввод): hex 7..64 символов либо
-     * литерал {@code unknown}; всё прочее → {@code null} (значение показывается в панели).
+     * Нормализует git-commit из device info (недоверенный ввод): hex 7..64 символов
+     * (возможен суффикс {@code -dirty} — сборка из изменённого дерева) либо литерал
+     * {@code unknown}; всё прочее → {@code null} (значение показывается в панели).
      */
     private static String sanitizeGitCommit(String raw) {
         if (raw == null) {
@@ -776,7 +777,7 @@ public class DeviceService {
         if ("unknown".equals(v)) {
             return v;
         }
-        return v.matches("^[0-9a-f]{7,64}$") ? v : null;
+        return v.matches("^[0-9a-f]{7,64}(-dirty)?$") ? v : null;
     }
 
     public void assignConfiguration(String deviceId, String configurationId) {
