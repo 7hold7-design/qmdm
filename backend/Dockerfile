@@ -42,6 +42,14 @@ RUN apk add --no-cache tzdata
 # Путь /app/build/libs/qmdm-backend.jar соответствует вашему build.gradle
 COPY --from=build /app/build/libs/qmdm-backend.jar app.jar
 
+# Third-party license notices (Eclipse Paho MQTT: dual EPL-1.0 / EDL-1.0).
+# Qurity MDM redistributes it under EDL-1.0 (BSD-3-Clause), which requires the
+# copyright notice and license text to accompany the distribution.
+# A human-readable copy ships inside the image at /app/licenses/ so the
+# self-hosted operator receives it with the server build.
+COPY src/main/resources/licenses /app/licenses
+RUN chown -R spring:spring /app/licenses
+
 # Настройка прав
 RUN chown spring:spring app.jar
 RUN mkdir -p /app/uploads && chown -R spring:spring /app/uploads

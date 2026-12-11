@@ -65,6 +65,24 @@ DO выдаёт их только при `canAdminGrantSensorsPermissions=true`,
 `adb shell dpm set-device-owner kz.qurity.mdm.launcher/kz.qurity.mdm.launcher.AdminReceiver` **отклонён**
 («Can't set … as device owner» — у устройства уже есть DO) → нужен **factory reset + пере-провижининг** (решение владельца).
 
+**MQTT-стек (Eclipse Paho): лицензионный вопрос закрыт выбором EDL-1.0 (2026-12-11).**
+Проверка **фактических артефактов** (а не по памяти) изменила картину: Paho лицензирован **двойно** —
+EPL-1.0 **и** EDL-1.0 (`about.html` внутри `mqttv3`-jar), а **EDL-1.0 = BSD-3-Clause** (SPDX `BSD-3-Clause`):
+совместима с закрытой коммерческой поставкой, не требует раскрытия нашего кода. Ранее в правилах Paho
+числился как «EPL-1.0 — обременение» — это было неточно. **Решение (ADR-013):** выбираем **EDL-1.0** и
+ставим минимальные **невидимые** уведомления (обязательство EDL §2 для бинарной поставки). Сделано:
+клиент — `app/src/main/assets/licenses/` (`EDL-1.0.txt`, `paho-about.html`, `THIRD-PARTY-MQTT.txt`);
+backend — `src/main/resources/licenses/` + копия в образе `/app/licenses/` (`Dockerfile`).
+**Проверено:** `BUILD SUCCESSFUL` (backend `bootJar`, клиент `assembleMasterRelease`), файлы присутствуют
+в `app-master-release.apk` (`assets/licenses/*`) и в `qmdm-backend.jar` (`BOOT-INF/classes/licenses/*`).
+**Замена стека (трек B) — в бэклоге** с триггерами: свой MQTT-клиент поверх OkHttp `wss` (листенер 9001
+у Mosquitto **уже есть**), оценка 2–4 недели, риск критический (push — канал `wipeData`/`reboot` до
+разблокировки). Разбор — `memory-bank/plan-mqtt-stack.md`, решение — `adr-013-mqtt-license-edl.md`,
+правило — `01-android-client.md` §1.6.6 (полярность проверок: Paho-уведомления в APK **обязательны**;
+Apache/Headwind по ADR-012 — не упаковываются). Побочно найдено (№47.1): `packagingOptions` вырезает
+`META-INF/LICENSE|NOTICE` у всех зависимостей (в т.ч. Jackson) — отдельное решение владельца.
+
+
 **Продуктовое решение: бренд Qurity-only, лицензионные уведомления Apache/Headwind в APK не упаковываются (2026-12-11).**
 Владелец (коммерческий продукт): упоминаний форка/upstream («Headwind MDM», «h-mdm.com», «fork of …»)
 в UI, документации и маркетинге быть не должно. **Проверено:** в интерфейсе приложения и панели их **нет** —

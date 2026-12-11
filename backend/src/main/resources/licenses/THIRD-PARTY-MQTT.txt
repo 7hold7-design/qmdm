@@ -1,0 +1,49 @@
+THIRD-PARTY NOTICE — MQTT stack (Eclipse Paho)
+==============================================
+
+This distribution includes the Eclipse Paho MQTT Java client:
+
+  * org.eclipse.paho:org.eclipse.paho.client.mqttv3
+    – used as a library dependency; also pulled in by
+      org.springframework.integration:spring-integration-mqtt
+      (Spring Integration, Apache License 2.0), which Qurity MDM uses to
+      publish MQTT messages. The Paho client itself is NOT modified here.
+
+The sources are available from the Eclipse Paho project:
+    https://github.com/eclipse-paho/paho.mqtt.java
+
+
+Copyright notices
+-----------------
+    Copyright (c) 1999, 2014, 2016 IBM Corp.
+    Copyright (c) 2009, 2010 Eurotech Ltd.
+    Copyright (c) 2007, Eclipse Foundation, Inc. and its licensors.
+
+
+License (dual)
+--------------
+The Eclipse Foundation makes available all content in this plug-in ("Content").
+Unless otherwise indicated, the Content is provided to you under the terms and
+conditions of the Eclipse Public License Version 1.0 ("EPL") and Eclipse
+Distribution License Version 1.0 ("EDL"). A copy of the EPL is available at
+    http://www.eclipse.org/legal/epl-v10.html
+and a copy of the EDL is available at
+    http://www.eclipse.org/org/documents/edl-v10.php
+
+Qurity MDM redistributes the Content under the Eclipse Distribution License
+v1.0 (BSD-3-Clause). The full text of that license accompanies this notice in
+the file EDL-1.0.txt. The EPL-1.0 alternative is not elected.
+
+The unmodified upstream "about" document is included verbatim as
+paho-about.html.
+
+This file is also readable inside the deployed image as /app/licenses/ ; the
+same notice set is bundled with the Qurity MDM Android client (assets/licenses/).
+
+
+No endorsement
+--------------
+The names of the Eclipse Foundation, IBM Corp. and Eurotech Ltd. are not used
+to endorse or promote this product. Neither the name of the Eclipse Foundation
+nor the names of its contributors may be used to endorse or promote products
+derived from this software without specific prior written permission.

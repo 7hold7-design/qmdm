@@ -59,4 +59,23 @@ remote logging); the affected files are marked "Modified by Qurity MDM"
 and listed in FORK-NOTES.md.
 
 
+-------------------------------------------------------------------------
+Eclipse Paho: license election and notices shipped with the product
+-------------------------------------------------------------------------
+
+Eclipse Paho is dual-licensed (EPL-1.0 **and** EDL-1.0). Qurity MDM distributes
+it under the Eclipse Distribution License v1.0 (BSD-3-Clause); the EPL-1.0
+alternative is not elected. Decision: memory-bank/adr-013-mqtt-license-edl.md
+(analysis: memory-bank/plan-mqtt-stack.md).
+
+EDL-1.0 requires the copyright notice and license text to accompany the
+DISTRIBUTION, so the notices travel inside the build artifacts (this source
+NOTICE file is not shipped in the APK):
+
+    Android client : app/src/main/assets/licenses/   -> in the APK as assets/licenses/
+                     (EDL-1.0.txt, paho-about.html, THIRD-PARTY-MQTT.txt)
+    Backend server : backend/src/main/resources/licenses/  -> inside the jar and
+                     in the deployed image at /app/licenses/
+
+
 
