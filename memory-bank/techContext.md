@@ -225,6 +225,19 @@ ADR-011 п.8 пересмотрен). Прод `qmdm@10.79.1.182:/home/qmdm/QMDM
 (`LicenseStatusCard.tsx` в файловый бэкап не попал — восстанавливать из тега образа). Скрипты — `temp/licdeploy/`
 (`stage.py`-эквивалент в PowerShell + `apply.sh`). Проверено: md5 = манифест; `source=FILE, outcome=OK` в логах.
 
+**Выкатка kill-switch TOTP (V46) и прогон на устройстве (2026-12-11):** прод `qmdm@10.79.1.182:/home/qmdm/QMDM`,
+docker **без sudo**, STAMP `20261211_173022`; бэкап файлов `/home/qmdm/totpdeploy_backup_20261211_173022/`,
+safety-теги `qmdm-backend:pre_totp_20261211_173022` / `qmdm-frontend:pre_totp_20261211_173022`;
+сборка на сервере (`docker compose build backend frontend` — быстро, ОЗУ 16 ГБ), затем
+`up -d --no-deps backend frontend`. Проверки: **Flyway 45 → 46**, backend `Up (healthy)`, панель `200`,
+анонимный `/api/**` → `401`, контур устройства отдаёт `adminTotpAllowed` (при `false` — `"adminTotpAllowed":false`).
+Откат: `docker tag qmdm-backend:pre_totp_20261211_173022 qmdm-backend:latest` (+ frontend) → `up -d --no-deps`.
+**Доступ к БД прода (только для диагностики/проверок):** роль = значение `POSTGRES_USER` контейнера
+(не секрет), вход по unix-socket без пароля: `docker exec qmdm-postgres psql -U <role> -d qmdm -tAf /tmp/q.sql`
+(пароль в БД-контейнер не читаем — правило §4 `04-security-mdm.md`). Устройство-пилот `test3`
+(`SM-A315F`, ключ `RF8N90KMN9J`), конфигурация `test_geozone`.
+
+
 > 📜 **Прежний контур (до 2026-12-04, исторические записи):** `hmdm@192.168.2.100` (`hmdm.qrity.kz`),
 > каталог `/home/hmdm/qmdm` (Compose v5.1.0), Docker — только через `sudo` (`hmdm` не в группе `docker`).
 > Выкатки SSE (§0.0.42), env-централизация и удаление `POST /api/auth/register` (§0.0.43) — 2026-11-15.

@@ -1633,6 +1633,38 @@ Backend **413/413**, Android **114/114**, lint 0 errors, APK 4.47 МБ; выка
 
 ## 0.0.143. TOTP: этап 1.5 (kill-switch) и цифровой код восстановления — реализовано, ожидает выкатки (2026-12-11)
 
+> **ОБНОВЛЕНИЕ 2026-12-11 (сессия выкатки): выкачено на прод и проверено на устройстве.**
+> **Выкатка** (`qmdm@10.79.1.182:/home/qmdm/QMDM`, docker без sudo): STAMP `20261211_173022`,
+> бэкап `/home/qmdm/totpdeploy_backup_20261211_173022/files_before.tar.gz`, safety-теги
+> `qmdm-backend:pre_totp_20261211_173022` / `qmdm-frontend:pre_totp_20261211_173022`;
+> архив 10 файлов (V46, 7 backend-файлов, `types/index.ts`, `ConfigurationForm.tsx`) доставлен scp,
+> `md5` совпали с локальными; `docker compose build backend frontend` → `up -d --no-deps backend frontend`.
+> Итог: **Flyway `45 → 46`** (`Migrating schema "public" to version "46 - configuration admin totp allowed"`),
+> `qmdm-backend` — `Up (healthy)`, `Started QmdmApplication in 16.9 s` (ошибок schema-validation нет —
+> явный `@Column(name="admin_totp_allowed")` сработал), панель `200`, анонимный `/api/**` → `401`.
+> **Прогон на устройстве `RF8N90KMN9J`** (автоматизированно через adb + `uiautomator`; подробные
+> уроки — `.clinerules/01-android-client.md` §2.29):
+> - включение второго фактора кодом, вычисленным из Base32-секрета диалога →
+>   `Admin TOTP: enabled (SHA256, KEYSTORE_HMAC)` (20:13:12 и повторно 20:24:56);
+> - код восстановления (§7.3.1) — **только цифры, 10 знаков** ✔ (дважды: `first2=80`, `first2=42`);
+> - ввод кода восстановления в диалоге отключения → `Admin TOTP: disabled` (20:22:00) +
+>   удаление ключа Keystore (`keystore2: In delete_key … qmdm_admin_totp_hmac_v1`);
+> - **kill-switch сквозным путём:** `admin_totp_allowed=false` для конфигурации устройства
+>   (`test_geozone`) → `GET /rest/public/sync/configuration/test3` отдаёт `"adminTotpAllowed":false` ✔ →
+>   синхронизация устройства → `Admin TOTP: disabled by server flag`; флаг возвращён в `true`,
+>   второй фактор при этом **не** включается (R2).
+> **Дефект в собственной автоматизации (найден и исправлен):** TOTP-код сначала считался с ошибочной
+> усечкой HOTP (`hash[19]` вместо последнего байта хеша) → устройство отвечало «Неверный код»;
+> после исправления (`hash[hash.Length-1]`, сверка с вектором RFC 6238 SHA-256: T=59 → `119246`)
+> код принят. Инструмент прошлой сессии (`temp/totp_tool.ps1`) был корректен — ошибка была только
+> в inline-копиях.
+> **Дисциплина прогона (важно):** дамп диалога TOTP печатался в консоль и **выносил Base32-секрет**
+> (секрет лежит в том же `text=`, что и подпись «Или введите вручную: …»). Оба вынесенных значения
+> **мертвы**: второй фактор был отключён (ключ Keystore удалён), затем включён заново с **новым**
+> секретом, который в вывод не попадал. На будущее: секреты из дампов не печатать, искать только
+> по `resource-id`.
+
+
 **Согласовано владельцем (все три пункта бэклога):** 1.5 — панельный kill-switch `adminTotpAllowed`;
 этап 2 — 2FA веб-панели (`adr-016-panel-totp-2fa.md`); §7.3.1 — цифровой код восстановления.
 

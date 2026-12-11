@@ -190,13 +190,39 @@ cd qurity-mdm-android; .\gradlew.bat :app:testMasterReleaseUnitTest; .\gradlew.b
   APK установлен на `RF8N90KMN9J` (Device Owner сохранён);
 - панель: `npm run typecheck:all` → без ошибок; `npm run lint` + `npm run build` → успешно.
 
-**Осталось (задача НЕ закрыта):**
-1. **Выкатка на прод** (`hmdm.qrity.kz`) — из этой сессии невозможна: Docker-демон на машине не
-   запущен. Команды:
-   `docker compose up -d --build backend` → `docker compose up -d --build frontend`
-   (миграция V46 применится сама; порядок важен: backend → панель).
-2. **Прогон на устройстве** (после выкатки backend): выключить тумблер в карточке конфигурации →
-   синхронизация → ожидаемая запись `Admin TOTP: disabled by server flag`, вход только по паролю;
-   затем включить тумблер обратно → второй фактор **не** включается (R2).
+**Выкатка на прод и прогон (2026-12-11, выполнено):**
+
+1. **Выкатка (`qmdm@10.79.1.182:/home/qmdm/QMDM`, docker без sudo).** STAMP `20261211_173022`;
+   бэкап файлов `/home/qmdm/totpdeploy_backup_20261211_173022/files_before.tar.gz`; safety-теги
+   `qmdm-backend:pre_totp_20261211_173022`, `qmdm-frontend:pre_totp_20261211_173022`; архив изменений
+   (10 файлов) доставлен scp, распакован в проект, `md5` файлов совпали с локальными; затем
+   `docker compose build backend frontend` → `docker compose up -d --no-deps backend frontend`.
+   **Проверки:** `qmdm-backend` — `Up (healthy)`, `Started QmdmApplication in 16.9 s`;
+   **Flyway `45 → 46`** (`Migrating schema "public" to version "46 - configuration admin totp allowed"`,
+   `Successfully applied 1 migration`); панель `200`; анонимный `/api/devices` → **`401`**;
+   V46 проставила `admin_totp_allowed = true` всем конфигурациям (`test`, `test_geozone`,
+   `Managed Launcher`).
+   **Откат:** `docker tag qmdm-backend:pre_totp_20261211_173022 qmdm-backend:latest`
+   (+ `qmdm-frontend` аналогично) → `docker compose up -d --no-deps backend frontend`
+   (миграция аддитивная, откат кода её не требует).
+2. **Прогон на устройстве `RF8N90KMN9J`** (автоматизированно, adb + `uiautomator`):
+   включение второго фактора кодом, вычисленным из Base32-секрета диалога →
+   `Admin TOTP: enabled (SHA256, KEYSTORE_HMAC)`; выдача кода восстановления —
+   **10 цифр** ✔; ввод кода восстановления в диалоге отключения → `Admin TOTP: disabled`
+   + удаление ключа Keystore (`In delete_key … qmdm_admin_totp_hmac_v1`).
+3. **Kill-switch сквозным путём (проверено 20:30:41):** `UPDATE configurations SET admin_totp_allowed = false`
+   для конфигурации устройства (`test_geozone`) → `GET /rest/public/sync/configuration/test3`
+   отдаёт `"adminTotpAllowed":false` ✔ → **обычная периодическая синхронизация** (≈4,5 мин, push не требовался;
+   команду `UPDATE_CONFIGURATION` для ускорения ставить не понадобилось — она была удалена как тестовая)
+   → `Admin TOTP: disabled by server flag` ✔ + удаление ключа Keystore
+   (`keystore2: In delete_key … qmdm_admin_totp_hmac_v1`) ✔. Флаг возвращён в `true`
+   (контур отдаёт `"adminTotpAllowed":true`) — второй фактор при этом **не** включается (R2;
+   покрыто `ServerConfigAdminTotpTest`: `true` → политика ничего не делает). Тумблер панели
+   работает через тот же контракт, дополнительно публикуя `configUpdated` (sync ускоряется до секунд).
+   Пошаговые уроки автоматизации — `.clinerules/01-android-client.md` §2.29.
+
+**Остаток после прогона:** вход **из киоска** по коду аутентификатора и по коду восстановления
+(экран блокировки, `LockActivity`) — путь использует те же `verifyStepUp`/`disableByRecoveryCode`,
+что и проверенный `AdminActivity`; отдельного прогона требует только UX lock screen.
 
 
