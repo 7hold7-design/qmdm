@@ -65,6 +65,21 @@ DO выдаёт их только при `canAdminGrantSensorsPermissions=true`,
 `adb shell dpm set-device-owner kz.qurity.mdm.launcher/kz.qurity.mdm.launcher.AdminReceiver` **отклонён**
 («Can't set … as device owner» — у устройства уже есть DO) → нужен **factory reset + пере-провижининг** (решение владельца).
 
+**P2. TOTP/step-up для админ-доступа — этап 1 (выход из киоска) реализован (2026-12-11).** Чистая
+логика `util/TotpPolicy` (RFC 6238: Base32, усечка HOTP, окно ±1, replay-guard, otpauth-URI),
+хранилище `helper/AdminTotpStore` (секрет как **неэкспортируемый HMAC-ключ Keystore** для SHA-256,
+AES/GCM-фолбэк; DE-хранилище; fail-closed), `helper/AdminTotpManager` (общий с паролем счётчик попыток),
+UI: второй шаг в `LockActivity` + «Двухфакторная защита (TOTP)» в `AdminActivity` (QR + подтверждение +
+одноразовый код восстановления). Алгоритм по умолчанию **SHA-256** (только он допускает аппаратный
+Keystore-HMAC; SHA-1 — опция совместимости). Диалоги пароля/кода — **FLAG_SECURE**. `TotpPolicyTest` —
+**16 тестов по векторам RFC 6238** (SHA-1/SHA-256), 0 падений; независимая PowerShell-реализация на тех
+же векторах совпала; `assembleMasterRelease` + `lintMasterRelease` + unit-тесты — BUILD SUCCESSFUL;
+APK 2.98 МБ установлен на `RF8N90KMN9J` (Device Owner цел, TOTP-хранилище не создавалось — функция
+инертна по умолчанию). **Остаток:** интерактивный прогон включения/step-up/восстановления на устройстве
+не выполнен (UiAutomator: `null root node` из-за keyguard/киоска) — обязательный шаг перед заявлением
+о работоспособности UI. Документы: `adr-015-totp-stepup.md`, `plan-totp-stepup.md`;
+правила — `01-android-client.md` §2.29, `04-security-mdm.md` §8.
+
 **P2. Baseline Profile для холодного старта киоска — внедрён (2026-12-11).** Профиль
 `app/src/main/baseline-prof.txt` (**17 классов / 499 методов**; генератор `tools/gen_baseline_profile.ps1`
 берёт сигнатуры через `javap`) + явная зависимость `androidx.profileinstaller:profileinstaller:1.3.0`.

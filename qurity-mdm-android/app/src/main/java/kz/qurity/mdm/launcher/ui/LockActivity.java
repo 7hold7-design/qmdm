@@ -40,6 +40,8 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.text.format.DateFormat;
+import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -51,6 +53,7 @@ import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.R;
 import kz.qurity.mdm.launcher.databinding.DialogEnterPasswordBinding;
 import kz.qurity.mdm.launcher.helper.AdminPasswordManager;
+import kz.qurity.mdm.launcher.helper.AdminTotpManager;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.ServerConfig;
 import kz.qurity.mdm.launcher.pro.LockScreenPolicy;
@@ -123,6 +126,10 @@ public class LockActivity extends AppCompatActivity {
 
     private Dialog enterPasswordDialog;
     private DialogEnterPasswordBinding dialogEnterPasswordBinding;
+    /** Диалог второго фактора (TOTP) и его поля. */
+    private Dialog enterTotpDialog;
+    private EditText totpCodeInput;
+    private View totpErrorView;
 
     private final BroadcastReceiver lockReceiver = new BroadcastReceiver() {
         @Override
@@ -702,6 +709,7 @@ public class LockActivity extends AppCompatActivity {
             enterPasswordDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
             enterPasswordDialog.setCancelable(true);
             enterPasswordDialog.setContentView(dialogEnterPasswordBinding.getRoot());
+            applySecureFlag(enterPasswordDialog);
             dialogEnterPasswordBinding.setLoading(false);
             dialogEnterPasswordBinding.setError(false);
 
@@ -752,17 +760,127 @@ public class LockActivity extends AppCompatActivity {
         boolean ok = AdminPasswordManager.verify(this, candidate);
         AdminPasswordManager.saveAttempts(this, AdminPasswordManager.next(
                 AdminPasswordManager.loadAttempts(this), ok, System.currentTimeMillis()));
-        if (ok) {
-            dismissAdminPasswordDialog();
-            RemoteLogger.log(this, Const.LOG_INFO, "Administrator panel opened (lock screen)");
-            try {
-                startActivity(new Intent(this, AdminActivity.class));
-            } catch (Exception e) {
-                RemoteLogger.log(this, Const.LOG_WARN,
-                        "Lock screen: failed to open admin panel: " + e.getMessage());
-            }
-        } else {
+        if (!ok) {
             dialogEnterPasswordBinding.setError(true);
+            return;
+        }
+        if (AdminTotpManager.isEnabled(this)) {
+            // Пароль верный, но требуется второй фактор: киоск остаётся заблокированным.
+            dismissAdminPasswordDialog();
+            showAdminTotpDialog();
+            return;
+        }
+        openAdminPanel();
+    }
+
+    /** Открывает админ-панель (устройство остаётся в lock task). */
+    private void openAdminPanel() {
+        RemoteLogger.log(this, Const.LOG_INFO, "Administrator panel opened (lock screen)");
+        try {
+            startActivity(new Intent(this, AdminActivity.class));
+        } catch (Exception e) {
+            RemoteLogger.log(this, Const.LOG_WARN,
+                    "Lock screen: failed to open admin panel: " + e.getMessage());
+        }
+    }
+
+    /** Диалог второго фактора (TOTP): показывается только после верного пароля. */
+    private void showAdminTotpDialog() {
+        try {
+            dismissAdminTotpDialog();
+            enterTotpDialog = new Dialog(this);
+            enterTotpDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            enterTotpDialog.setCancelable(true);
+            View content = LayoutInflater.from(this).inflate(R.layout.dialog_enter_totp, null, false);
+            enterTotpDialog.setContentView(content);
+            applySecureFlag(enterTotpDialog);
+
+            totpCodeInput = content.findViewById(R.id.totpCode);
+            totpErrorView = content.findViewById(R.id.totpError);
+            TextView timeHint = content.findViewById(R.id.totpTimeHint);
+            if (timeHint != null) {
+                timeHint.setText(getString(R.string.admin_totp_time_hint,
+                        DateFormat.getTimeFormat(this).format(new java.util.Date())));
+            }
+            View login = content.findViewById(R.id.loginButton);
+            View cancel = content.findViewById(R.id.cancelButton);
+            if (login != null) {
+                login.setOnClickListener(v -> attemptTotpLogin());
+            }
+            if (cancel != null) {
+                cancel.setOnClickListener(v -> dismissAdminTotpDialog());
+            }
+            enterTotpDialog.show();
+        } catch (Exception e) {
+            RemoteLogger.log(this, Const.LOG_WARN,
+                    "Lock screen: failed to show TOTP dialog: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Проверяет код второго фактора (окно ±1 шаг, replay-guard, общий счётчик попыток)
+     * и при успехе открывает админ-панель. При неверном коде диалог остаётся открытым —
+     * так попытки накапливаются в одной сессии и срабатывает блокировка.
+     */
+    private void attemptTotpLogin() {
+        if (totpCodeInput == null) {
+            return;
+        }
+        AdminTotpManager.Status status = AdminTotpManager.verifyStepUp(this,
+                totpCodeInput.getText().toString(), System.currentTimeMillis());
+        switch (status) {
+            case OK:
+                dismissAdminTotpDialog();
+                RemoteLogger.log(this, Const.LOG_INFO, "Admin TOTP accepted (lock screen)");
+                openAdminPanel();
+                break;
+            case LOCKED:
+                dismissAdminTotpDialog();
+                Toast.makeText(this, R.string.password_locked_out, Toast.LENGTH_LONG).show();
+                break;
+            case UNAVAILABLE:
+                // Fail-closed: проверить нельзя — вход не открываем, объясняем причину.
+                dismissAdminTotpDialog();
+                Toast.makeText(this, R.string.admin_totp_unavailable, Toast.LENGTH_LONG).show();
+                break;
+            case DISABLED:
+                // Второй фактор отключили параллельно (например, из админ-панели).
+                dismissAdminTotpDialog();
+                openAdminPanel();
+                break;
+            default:
+                if (totpErrorView != null) {
+                    totpErrorView.setVisibility(View.VISIBLE);
+                }
+                RemoteLogger.log(this, Const.LOG_WARN, "Admin TOTP rejected (lock screen)");
+                break;
+        }
+    }
+
+    /** Закрывает диалог второго фактора (если показан). */
+    private void dismissAdminTotpDialog() {
+        try {
+            if (enterTotpDialog != null) {
+                enterTotpDialog.dismiss();
+            }
+        } catch (Exception ignored) {
+        }
+        enterTotpDialog = null;
+        totpCodeInput = null;
+        totpErrorView = null;
+    }
+
+    /**
+     * Запрещает съёмку содержимого диалога: скриншоты, удалённая поддержка (G10)
+     * и команда REMOTE_SCREENSHOT не увидят ввод пароля/кода и QR с секретом.
+     */
+    private void applySecureFlag(Dialog dialog) {
+        try {
+            if (dialog != null && dialog.getWindow() != null) {
+                dialog.getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,
+                        WindowManager.LayoutParams.FLAG_SECURE);
+            }
+        } catch (Exception ignored) {
         }
     }
 }

@@ -95,6 +95,26 @@ APK `assets/dexopt/baseline.prof` **1310 → 1440 б** → устройство:
 macrobenchmark — этап 2 бэклога (`plan-baseline-profile.md` §8).
 Правило эксплуатации — `01-android-client.md` §1.7; замер — `tools/coldstart_measure.ps1`.
 
+**№49 — TOTP/step-up для входа в админ-панель клиента (RFC 6238) — этап 1 реализован (2026-12-11).**
+Чистая логика `util/TotpPolicy` (Base32 RFC 4648, динамическая усечка HOTP, окно ±1 шаг, replay-guard,
+`otpauth`-URI, код восстановления) + `helper/AdminTotpStore` (секрет: **неэкспортируемый HMAC-ключ
+Keystore** для SHA-256, AES/GCM-фолбэк; DE-хранилище; fail-closed) + `helper/AdminTotpManager` (общий
+с паролем счётчик попыток, replay, enable/disable/recovery) + UI: `LockActivity` — второй шаг после
+верного пароля; `AdminActivity` — «Двухфакторная защита (TOTP)» (QR + подтверждение кодом + одноразовый
+код восстановления; отключение по коду TOTP/восстановления). Алгоритм по умолчанию **SHA-256**,
+SHA-1 — опция совместимости (обоснование: только SHA-256 допускает аппаратный Keystore-HMAC).
+Все диалоги секретов — **FLAG_SECURE** (иначе QR/код снимались бы скриншотом и нашей G10/`REMOTE_SCREENSHOT`).
+**Проверено:** `TotpPolicyTest` — **16 JVM-тестов по векторам RFC 6238** (SHA-1 и SHA-256), 0 падений;
+независимая реализация на PowerShell на тех же векторах — совпала полностью; `:app:testMasterReleaseUnitTest`
++ `:app:lintMasterRelease` + `:app:assembleMasterRelease` — **BUILD SUCCESSFUL**; release-APK (**2.98 МБ**)
+установлен на `RF8N90KMN9J`: приложение работает, **Device Owner цел** (`DeviceOwner,Affiliated`),
+TOTP-хранилище не создавалось (функция **инертна по умолчанию** — существующий путь пароля не изменён).
+**Остаток (обязательный шаг перед заявлением о работоспособности UI):** интерактивный прогон
+включения/step-up/восстановления на устройстве **не выполнен** — UiAutomator не смог снять разметку
+админки (keyguard/киоск: `null root node returned by UiTestAutomationBridge`). Решения и границы —
+`adr-015-totp-stepup.md`; спецификация и бэклог (kill-switch, 2FA панели) — `plan-totp-stepup.md`;
+правило — `01-android-client.md` §2.29, чек-лист — `04-security-mdm.md` §8.
+
 **№48.1 — этап 2а Baseline Profile: статистический A/B при N = 30 (2026-12-11).** Решение —
 `adr-014-baseline-profile-stage2.md`, спецификация — `plan-baseline-profile-stage2.md`, статистика —
 `tools/ab_compare.ps1`. Метод: два APK, отличающиеся **только** `assets/dexopt/baseline.prof` (before —

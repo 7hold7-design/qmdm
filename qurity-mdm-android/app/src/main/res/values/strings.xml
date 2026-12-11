@@ -162,6 +162,35 @@
     <string name="factory_reset_failed" translatable="false">Factory reset failed. Device owner rights are required.</string>
     <string name="password_locked_out" translatable="false">Too many attempts. Try again later.</string>
 
+    <!-- Второй фактор админ-доступа (TOTP, RFC 6238). Базовые строки — английские, русские — в values-ru. -->
+    <string name="admin_totp_manage" translatable="false">Two-factor protection (TOTP)</string>
+    <string name="admin_totp_enter" translatable="false">Enter the 6-digit code from your authenticator app</string>
+    <string name="admin_totp_time_hint" translatable="false">Device time: %s — the authenticator app must show the same time</string>
+    <string name="admin_totp_code_hint" translatable="false">123456</string>
+    <string name="admin_totp_error" translatable="false">Wrong code. Try again.</string>
+    <string name="admin_totp_unavailable" translatable="false">Cannot verify the code: the secret is unavailable on this device. Use the recovery code.</string>
+    <string name="admin_totp_recovery_prompt" translatable="false">Enter a TOTP code or the recovery code to disable protection</string>
+    <string name="admin_totp_enroll_title" translatable="false">Scan the QR code with your authenticator app</string>
+    <string name="admin_totp_qr_description" translatable="false">QR code for the authenticator app</string>
+    <string name="admin_totp_qr_failed" translatable="false">Failed to build the QR code — enter the secret manually.</string>
+    <string name="admin_totp_secret_label" translatable="false">Or enter it manually: %s</string>
+    <string name="admin_totp_compat" translatable="false">SHA-1 compatibility mode (for apps that do not support SHA-256)</string>
+    <string name="admin_totp_confirm" translatable="false">Enter the code from the app to confirm</string>
+    <string name="admin_totp_enable" translatable="false">Enable</string>
+    <string name="admin_totp_disable" translatable="false">Disable</string>
+    <string name="admin_totp_recovery_title" translatable="false">Recovery code (shown once — save it)</string>
+    <string name="admin_totp_recovery_message" translatable="false">If you lose your phone, enter this code instead of a TOTP code: %1$s\n\nIt works once; the device erases it after use.</string>
+    <string name="admin_totp_enabled" translatable="false">Two-factor protection enabled.</string>
+    <string name="admin_totp_disabled" translatable="false">Two-factor protection disabled.</string>
+    <string name="admin_totp_not_enabled" translatable="false">Two-factor protection is not enabled.</string>
+    <string name="admin_totp_status" translatable="false">Two-factor protection: %1$s</string>
+    <string name="admin_totp_status_on" translatable="false">enabled (%1$s, %2$s)</string>
+    <string name="admin_totp_status_off" translatable="false">disabled</string>
+    <string name="admin_totp_store_storage" translatable="false">secret in device keystore</string>
+    <string name="admin_totp_store_blob" translatable="false">secret encrypted with the device key</string>
+    <string name="admin_totp_ok_button" translatable="false">OK</string>
+
+
     <!-- Technical non-translatable labels (issue 47: HardcodedText removed from layouts). -->
     <string name="separator_slash" translatable="false">/</string>
     <string name="iccid" translatable="false">ICCID</string>

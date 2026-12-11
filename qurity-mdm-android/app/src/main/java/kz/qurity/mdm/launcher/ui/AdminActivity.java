@@ -40,7 +40,11 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.app.AlertDialog;
+import android.graphics.Bitmap;
+import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -53,6 +57,13 @@ import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.R;
 import kz.qurity.mdm.launcher.databinding.ActivityAdminBinding;
 import kz.qurity.mdm.launcher.helper.AdminPasswordManager;
+import kz.qurity.mdm.launcher.helper.AdminTotpManager;
+import kz.qurity.mdm.launcher.helper.AdminTotpStore;
+import kz.qurity.mdm.launcher.util.TotpPolicy;
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.MultiFormatWriter;
+import com.google.zxing.common.BitMatrix;
+import java.security.SecureRandom;
 import kz.qurity.mdm.launcher.helper.CryptoHelper;
 import kz.qurity.mdm.launcher.helper.OfflinePasswordStore;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
@@ -367,5 +378,214 @@ public class AdminActivity extends BaseActivity {
             RemoteLogger.log(AdminActivity.this, Const.LOG_WARN,
                     "Failed to show change password dialog: " + e.getMessage());
         }
+    }
+
+    /**
+     * Второй фактор (TOTP, RFC 6238): включение (QR + подтверждение кодом + одноразовый код
+     * восстановления) либо отключение (действующий код TOTP или код восстановления).
+     * Коды, секрет и QR никогда не логируются.
+     */
+    public void manageAdminTotp(View view) {
+        if (AdminTotpManager.isEnabled(this)) {
+            showTotpDisableDialog();
+        } else {
+            showTotpEnrollDialog();
+        }
+    }
+
+    /** Диалог отключения второго фактора. */
+    private void showTotpDisableDialog() {
+        try {
+            final Dialog dialog = new Dialog(this);
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            final View content = LayoutInflater.from(this).inflate(R.layout.dialog_enter_totp, null, false);
+            dialog.setContentView(content);
+            applySecureFlag(dialog);
+
+            TextView title = content.findViewById(R.id.totpTitle);
+            if (title != null) {
+                title.setText(R.string.admin_totp_recovery_prompt);
+            }
+            TextView hint = content.findViewById(R.id.totpTimeHint);
+            if (hint != null) {
+                hint.setVisibility(View.GONE);
+            }
+            final EditText input = content.findViewById(R.id.totpCode);
+            Button confirm = content.findViewById(R.id.loginButton);
+            Button cancel = content.findViewById(R.id.cancelButton);
+            if (confirm != null) {
+                confirm.setText(R.string.admin_totp_disable);
+                confirm.setOnClickListener(v -> {
+                    String code = input == null ? "" : input.getText().toString();
+                    boolean disabled = AdminTotpManager.disableByRecoveryCode(AdminActivity.this, code);
+                    if (!disabled) {
+                        // Разрешаем и действующий код TOTP: администратор уже в панели, телефон у него.
+                        AdminTotpManager.Status status = AdminTotpManager.verifyStepUp(
+                                AdminActivity.this, code, System.currentTimeMillis());
+                        if (status == AdminTotpManager.Status.OK) {
+                            AdminTotpManager.disable(AdminActivity.this);
+                            disabled = true;
+                        }
+                    }
+                    if (disabled) {
+                        dialog.dismiss();
+                        Toast.makeText(AdminActivity.this, R.string.admin_totp_disabled,
+                                Toast.LENGTH_LONG).show();
+                        AdminTotpManager.logEvent(AdminActivity.this, "disabled");
+                    } else {
+                        TextView error = content.findViewById(R.id.totpError);
+                        if (error != null) {
+                            error.setVisibility(View.VISIBLE);
+                        }
+                    }
+                });
+            }
+            if (cancel != null) {
+                cancel.setOnClickListener(v -> dialog.dismiss());
+            }
+            dialog.show();
+        } catch (Exception e) {
+            RemoteLogger.log(AdminActivity.this, Const.LOG_WARN,
+                    "Failed to show TOTP disable dialog: " + e.getMessage());
+        }
+    }
+
+    /** Запрет съёмки содержимого диалога (скриншоты, удалённая поддержка G10, REMOTE_SCREENSHOT). */
+    private void applySecureFlag(Dialog dialog) {
+        try {
+            if (dialog != null && dialog.getWindow() != null) {
+                dialog.getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,
+                        WindowManager.LayoutParams.FLAG_SECURE);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+    /** Диалог включения второго фактора: QR, Base32 для ручного ввода, подтверждение кодом. */
+    private void showTotpEnrollDialog() {
+        try {
+            final SecureRandom random = new SecureRandom();
+            final Dialog dialog = new Dialog(this);
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            final View content = LayoutInflater.from(this).inflate(R.layout.dialog_totp_enroll, null, false);
+            dialog.setContentView(content);
+            applySecureFlag(dialog);
+
+            final CheckBox compat = content.findViewById(R.id.compatSha1);
+            final ImageView qrImage = content.findViewById(R.id.qrImage);
+            final TextView secretText = content.findViewById(R.id.secretText);
+            final EditText codeInput = content.findViewById(R.id.confirmCode);
+            final TextView error = content.findViewById(R.id.enrollError);
+            final String[] secret = new String[1];
+            final String[] recovery = new String[]{TotpPolicy.generateRecoveryCode(random)};
+
+            Runnable regenerate = () -> {
+                TotpPolicy.Algorithm algorithm = (compat != null && compat.isChecked())
+                        ? TotpPolicy.Algorithm.SHA1 : TotpPolicy.Algorithm.SHA256;
+                secret[0] = TotpPolicy.generateSecret(algorithm, random);
+                if (secretText != null) {
+                    secretText.setText(getString(R.string.admin_totp_secret_label, secret[0]));
+                }
+                if (qrImage != null) {
+                    Bitmap bitmap = buildQrBitmap(TotpPolicy.otpauthUri("Qurity MDM", deviceLabel(),
+                            secret[0], algorithm, TotpPolicy.DIGITS, TotpPolicy.STEP_SECONDS));
+                    if (bitmap != null) {
+                        qrImage.setImageBitmap(bitmap);
+                    } else {
+                        Toast.makeText(AdminActivity.this, R.string.admin_totp_qr_failed,
+                                Toast.LENGTH_LONG).show();
+                    }
+                }
+            };
+            regenerate.run();
+            if (compat != null) {
+                compat.setOnCheckedChangeListener((buttonView, isChecked) -> regenerate.run());
+            }
+
+            Button enable = content.findViewById(R.id.enableButton);
+            if (enable != null) {
+                enable.setOnClickListener(v -> {
+                    TotpPolicy.Algorithm algorithm = (compat != null && compat.isChecked())
+                            ? TotpPolicy.Algorithm.SHA1 : TotpPolicy.Algorithm.SHA256;
+                    String code = codeInput == null ? "" : codeInput.getText().toString();
+                    if (!AdminTotpManager.verifyPending(secret[0], algorithm, code, System.currentTimeMillis())) {
+                        if (error != null) {
+                            error.setVisibility(View.VISIBLE);
+                        }
+                        return;
+                    }
+                    if (!AdminTotpManager.enable(AdminActivity.this, secret[0], algorithm, recovery[0])) {
+                        Toast.makeText(AdminActivity.this, R.string.admin_totp_not_enabled,
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    dialog.dismiss();
+                    Toast.makeText(AdminActivity.this, R.string.admin_totp_enabled,
+                            Toast.LENGTH_LONG).show();
+                    // В лог — только факт и режим хранения, без секрета и кодов.
+                    AdminTotpManager.logEvent(AdminActivity.this, "enabled ("
+                            + algorithm.otpauthName + ", " + AdminTotpManager.mode(AdminActivity.this) + ")");
+                    showRecoveryCodeDialog(recovery[0]);
+                });
+            }
+            Button cancel = content.findViewById(R.id.cancelButton);
+            if (cancel != null) {
+                cancel.setOnClickListener(v -> dialog.dismiss());
+            }
+            dialog.show();
+        } catch (Exception e) {
+            RemoteLogger.log(AdminActivity.this, Const.LOG_WARN,
+                    "Failed to show TOTP enroll dialog: " + e.getMessage());
+        }
+    }
+    /** Показывает одноразовый код восстановления (единственный раз, при включении). */
+    private void showRecoveryCodeDialog(String recoveryCode) {
+        try {
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                    .setTitle(R.string.admin_totp_recovery_title)
+                    .setMessage(getString(R.string.admin_totp_recovery_message, recoveryCode))
+                    .setPositiveButton(R.string.admin_totp_ok_button, null)
+                    .create();
+            applySecureFlag(dialog);
+            dialog.show();
+        } catch (Exception e) {
+            RemoteLogger.log(AdminActivity.this, Const.LOG_WARN,
+                    "Failed to show TOTP recovery dialog: " + e.getMessage());
+        }
+    }
+
+    /** QR-код содержимого (otpauth-URI). Прямой вызов zxing — без рефлексии, keep-правил не требует. */
+    @Nullable
+    private Bitmap buildQrBitmap(String content) {
+        try {
+            BitMatrix matrix = new MultiFormatWriter().encode(content, BarcodeFormat.QR_CODE, 480, 480);
+            int width = matrix.getWidth();
+            int height = matrix.getHeight();
+            int[] pixels = new int[width * height];
+            for (int y = 0; y < height; y++) {
+                int offset = y * width;
+                for (int x = 0; x < width; x++) {
+                    pixels[offset + x] = matrix.get(x, y) ? 0xFF000000 : 0xFFFFFFFF;
+                }
+            }
+            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            bitmap.setPixels(pixels, 0, width, 0, 0, width, height);
+            return bitmap;
+        } catch (Exception e) {
+            RemoteLogger.log(AdminActivity.this, Const.LOG_WARN,
+                    "Failed to build TOTP QR: " + e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    /** Подпись устройства для otpauth-URI (deviceId, иначе версия приложения). */
+    private String deviceLabel() {
+        try {
+            String deviceId = SettingsHelper.getInstance(this).getDeviceId();
+            if (deviceId != null && !deviceId.trim().isEmpty()) {
+                return deviceId.trim();
+            }
+        } catch (Exception ignored) {
+        }
+        return BuildConfig.VERSION_NAME;
     }
 }

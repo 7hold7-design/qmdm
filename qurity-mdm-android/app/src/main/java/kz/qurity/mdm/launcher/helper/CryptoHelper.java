@@ -112,6 +112,30 @@ public class CryptoHelper {
      * @param data   данные для подписи
      * @return Base64-подпись либо {@code null}, если алгоритм недоступен
      */
+    /**
+     * HMAC по произвольному ключу и данным — сырой результат в байтах.
+     *
+     * <p>Нужен для TOTP (RFC 6238): ключ — секрет, данные — 8-байтовый счётчик шага.
+     * <b>Важно:</b> Android Keystore не поддерживает HMAC-SHA-1 (минимум дайджеста — 224 бита),
+     * поэтому HMAC-SHA-1 считается в приложении; для HMAC-SHA-256 возможно аппаратное
+     * выполнение через неэкспортируемый ключ Keystore (см. {@code AdminTotpStore}).
+     *
+     * @param algorithm {@code HmacSHA1} / {@code HmacSHA256}
+     * @return байты HMAC либо {@code null}, если алгоритм недоступен
+     */
+    public static byte[] hmac(String algorithm, byte[] key, byte[] data) {
+        if (algorithm == null || key == null || data == null) {
+            return null;
+        }
+        try {
+            Mac mac = Mac.getInstance(algorithm);
+            mac.init(new SecretKeySpec(key, algorithm));
+            return mac.doFinal(data);
+        } catch (NoSuchAlgorithmException | InvalidKeyException e) {
+            return null;
+        }
+    }
+
     public static String getHmacSha256Base64(String secret, String data) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");

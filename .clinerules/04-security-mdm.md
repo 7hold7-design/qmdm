@@ -486,6 +486,11 @@ protection level *signature*), `PluginApiService` (защита — `PluginApiAc
 - [ ] Эндпоинт метрик (G7): `/actuator/prometheus` под HTTP Basic/MONITORING (не JWT панели,
       fail-closed 401, constant-time); не расширены права; `management.endpoint.prometheus.access`
       **не добавлен** (в SB 3.3.11 его нет); Prometheus наружу не публикуется (§3a.3).
+- [ ] Второй фактор (TOTP, RFC 6238): секрет — в Keystore (неэкспортируемый HMAC-ключ для SHA-256 либо
+      AES/GCM-фолбэк), через панель **не** передаётся; единый счётчик попыток с паролем; replay-guard;
+      fail-closed при недоступности секрета; одноразовый код восстановления (хранится хешем);
+      диалоги ввода пароля/кода — **`FLAG_SECURE`** (защита от скриншотов, G10 и `REMOTE_SCREENSHOT`);
+      в логи — только факты, без кодов/секретов/QR (ADR-015, `01-android-client.md` §2.29).
 - [ ] При обнаружении секрета в коде — я **сообщил** пользователю, а не «исправил» молча.
 
 ---
