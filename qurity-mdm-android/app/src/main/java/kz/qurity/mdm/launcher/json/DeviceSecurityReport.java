@@ -50,6 +50,13 @@ public class DeviceSecurityReport {
      */
     private Boolean rooted;
 
+    /**
+     * Включён ли второй фактор (TOTP) на устройстве — информационный факт для карточки
+     * в панели (V49, `plan-device-totp-status.md`). Передаётся только «включён/выключен»:
+     * секрет и коды восстановления остаются на устройстве (ADR-015 §3a.1).
+     */
+    private Boolean totpEnabled;
+
     public String getEncryptionStatus() {
         return encryptionStatus;
     }
@@ -104,5 +111,13 @@ public class DeviceSecurityReport {
 
     public void setRooted(Boolean rooted) {
         this.rooted = rooted;
+    }
+
+    public Boolean getTotpEnabled() {
+        return totpEnabled;
+    }
+
+    public void setTotpEnabled(Boolean totpEnabled) {
+        this.totpEnabled = totpEnabled;
     }
 }
