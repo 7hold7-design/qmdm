@@ -96,6 +96,8 @@ macrobenchmark — этап 2 бэклога (`plan-baseline-profile.md` §8).
 Правило эксплуатации — `01-android-client.md` §1.7; замер — `tools/coldstart_measure.ps1`.
 
 **№49 — TOTP/step-up для входа в админ-панель клиента (RFC 6238) — этап 1 реализован (2026-12-11).**
+
+**Подтверждено владельцем на устройстве (2026-12-11, реальный аутентификатор Aegis):** включение второго фактора через панель с кодом из приложения (лог `Admin TOTP: enabled (SHA256, KEYSTORE_HMAC)`) и отключение через панель (лог `Admin TOTP: disabled`). **Остались непрогнанными** (следов в логе нет): вход из киоска по коду из приложения (`TOTP accepted (lock screen)`) и код восстановления (`disabled by recovery code (lock screen)`) — ручной прогон либо переход на цифровой код восстановления (план §7.3).
 Чистая логика `util/TotpPolicy` (Base32 RFC 4648, динамическая усечка HOTP, окно ±1 шаг, replay-guard,
 `otpauth`-URI, код восстановления) + `helper/AdminTotpStore` (секрет: **неэкспортируемый HMAC-ключ
 Keystore** для SHA-256, AES/GCM-фолбэк; DE-хранилище; fail-closed) + `helper/AdminTotpManager` (общий
