@@ -1317,6 +1317,11 @@ Android-набор **92/92**, `assembleMasterRelease` + lint **0 errors**. Пр�
 
 ---
 
+- ✅ **РЕАЛИЗОВАНО 2026-12-12: bootstrap-пароль — только из окружения, fail-closed.** `config/DataInitializer`
+  больше не создаёт администратора без `QMDM_BOOTSTRAP_ADMIN_PASSWORD` (пусто → остановка старта; < 8 символов
+  и прежнее значение по умолчанию → отказ; существующая учётка `admin` → переменная не нужна). Логи без пароля,
+  `DataInitializerTest` — 7 тестов, выкачено на прод (`qmdm-backend:pre_bootstrap_20261212_110606`).
+  Историческая запись находки:
 - **`DataInitializer`: bootstrap-администратор с паролем в коде (найдено 2026-12-12, при подготовке
   аварийной процедуры; номер не присваивался).** `backend/.../config/DataInitializer.java` — `@Component
   implements CommandLineRunner` **без `@Profile`** — при отсутствии учётки `admin` создаёт её с паролем

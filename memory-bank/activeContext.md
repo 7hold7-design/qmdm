@@ -32,6 +32,17 @@ refresh-токенов при подозрении на компрометаци
 создаёт `admin`/`admin123` при отсутствии учётки; на пустой/восстановленной БД это публично известный пароль
 + путь к привязке чужого аутентификатора → рекомендации в §5 документа (решение владельца).
 
+**Bootstrap-администратор переведён на env + fail-closed — выполнено и выкачено (2026-12-12).** Владелец выбрал
+вариант с `QMDM_BOOTSTRAP_ADMIN_PASSWORD`: пароль только из окружения, отсутствие переменной при отсутствии
+учётки `admin` **останавливает старт** (`config/DataInitializer`, `IllegalStateException`), < 8 символов и прежнее
+значение по умолчанию отклоняются, существующая учётка → переменная не нужна. Убран лог с паролем
+(`Created test admin user: admin/admin123`). Переменная проброшена в `docker-compose.yml`, задокументирована
+в `.env.example`; тесты `DataInitializerTest` (7) — зелёные, весь `gradlew test` — `BUILD SUCCESSFUL`.
+Выкатка на прод с предварительной проверкой БД (`named_admin = 1` → fail-closed не сработает), safety-тег
+`qmdm-backend:pre_bootstrap_20261212_110606`; пост-проверка: `/api/**` → `401`, панель `200`,
+`Started QmdmApplication in 17.5 s`, рестартов `0`, в логах нет `IllegalStateException`. Откат — вернуть тег
+и `docker compose up -d --no-deps backend`.
+
 
 
 **Favicon панели — добавлен (2026-12-10).** Из `frontend/src/assets/Qurity_without_fon.png` (600×600)
