@@ -1,6 +1,6 @@
 # Tech Spec — Compliance-код «мониторинг неактивен» (P3)
 
-**Версия:** 1.0 · **Дата:** 2026-12-12 · **Статус:** спецификация (к реализации не приступали)
+**Версия:** 1.1 · **Дата:** 2026-12-13 · **Статус:** ✅ реализовано, выкачено на прод и проверено на устройстве
 **Тип:** внутренний Tech Spec (скилл `tech-spec-writer`, режим В — ГОСТ не требуется)
 **Основание:** запрос владельца (Telegram, 2026-12-12): «`blockUnlistedApps` и снимок экрана зависят от
 включённого accessibility; `AccessibilityServiceHelper.ensureEnabled` умеет включать, но состояние наружу
@@ -142,18 +142,51 @@ adb shell dumpsys accessibility | Select-String -Pattern 'QMDM'
 
 
 
-## 10. Состояние реализации (2026-12-12, WIP)
+## 10. Состояние реализации (2026-12-13, ЗАВЕРШЕНО)
 
-**В коде и проверено:**
-- **Клиент (R1/R2):** `json/DeviceSecurityReport` — поля `accessibilityEnabled`/`accessibilityCanEnable` + аксессоры; `SecurityPolicyManager.applyAndReport` заполняет их из `AccessibilityServiceHelper.isEnabled` / `canWriteSecureSettings`. Компиляция `:app:compileMasterReleaseJavaWithJavac` → BUILD SUCCESSFUL.
-- **БД и приём (R3):** миграция `V50__device_security_accessibility.sql` (2 nullable-колонки + комментарии, без DEFAULT); явные `@Column` в `Device`; `DeviceSecurityService.saveReport` сохраняет как есть (`null` = «не сообщено»); аддитивные поля в `dto/hmdm/DeviceSecurityReport` и `DeviceDTO`. Тест-страж `DeviceSecurityAccessibilitySchemaTest` (3 теста) зелёный; `gradlew test` → BUILD SUCCESSFUL.
-- **Структура оценки:** код `VIOLATION_MONITORING_INACTIVE` объявлен; в снимок `DeviceState` добавлен компонент `accessibilityEnabled` (+ совместимый 16-полевой конструктор, чтобы не переписывать существующие тесты); `ComplianceService.buildState` пробрасывает факт из устройства.
-- **Панель (частично):** ярлык кода в карте подписей `DevicesTable.tsx`; `npm run typecheck:all` — без ошибок.
+**Все слои реализованы, выкачены на прод и проверены на устройстве.**
 
-**Осталось (по порядку):**
-1. `CompliancePolicyDto.requireMonitoring` + в `ComplianceService.buildPolicyForDevice`: `dto.setRequireMonitoring(Boolean.TRUE.equals(config.getBlockUnlistedApps()))`.
-2. Правило в `ComplianceEvaluator.evaluate(...)`: `requireMonitoring == TRUE` и `state.accessibilityEnabled() == FALSE` → `VIOLATION_MONITORING_INACTIVE`; `null` — не нарушение («нет данных» ≠ «нарушено»). Плюс чистые тесты правила.
-3. Панель (R6): индикатор в карточке («Мониторинг (accessibility): вкл/выкл/нет данных» + причина «право WRITE_SECURE_SETTINGS не выдано» при `securityAccessibilityCanEnable === false`); колонка в списке — НЕ делаем (решение владельца).
-4. Сборка всех слоёв, выкатка на прод (V50 применится) и **обязательный прогон на `RF8N90KMN9J`** (R9).
+- **Клиент (R1/R2):** `json/DeviceSecurityReport` — поля `accessibilityEnabled`/`accessibilityCanEnable` + аксессоры;
+  `SecurityPolicyManager.applyAndReport` заполняет их из `AccessibilityServiceHelper.isEnabled` / `canWriteSecureSettings`.
+- **БД и приём (R3):** `V50__device_security_accessibility.sql` (2 nullable-колонки, без DEFAULT); явные `@Column` в `Device`;
+  `DeviceSecurityService.saveReport` сохраняет как есть (`null` = «не сообщено»); аддитивные поля в `dto/hmdm/DeviceSecurityReport`
+  и `DeviceDTO`. Тест-страж `DeviceSecurityAccessibilitySchemaTest` (3 теста).
+- **Структура оценки:** `VIOLATION_MONITORING_INACTIVE`; в `DeviceState` — компонент `accessibilityEnabled` (+ совместимые конструкторы);
+  `ComplianceService.buildState` пробрасывает факт; **`CompliancePolicyDto.requireMonitoring`** выводится из `blockUnlistedApps`
+  (`ComplianceService.toPolicy`).
+- **Правило (R4):** `ComplianceEvaluator.evaluate` — `requireMonitoring == TRUE` **и** `accessibilityEnabled == FALSE` →
+  `MONITORING_INACTIVE`; `null` (старый APK) нарушением **не** считается. Чистые тесты: 4 (`ComplianceEvaluatorTest`,
+  блок «P3: accessibility-мониторинг активен»).
+- **Панель (R6):** карточка «Мониторинг (accessibility): включён/выключен/нет данных» в `DeviceDetail.tsx` + причина
+  «право `WRITE_SECURE_SETTINGS` не выдано» при `canEnable === false`; подпись кода в `DevicesTable.tsx`. `typecheck:all` + `lint` — без ошибок.
+- **Сборки:** backend `gradlew test` → BUILD SUCCESSFUL; frontend `build` → `DeviceDetail-CjrwGWKr.js` (84 769 Б);
+  Android `assembleMasterRelease + testMasterReleaseUnitTest + lintMasterRelease` → BUILD SUCCESSFUL.
 
-> ⚠️ **Задача НЕ закрыта:** код выкачен не был (правило `00 §3.8`) — V50 на прод не применена, APK с полями отчёта на устройство не установлен.
+### 10.1. Выкатка на прод (2026-12-13)
+
+| Шаг | Результат |
+|---|---|
+| Бэкап + теги | `/home/qmdm/backups/pre_monitoring_inactive_20261213-010329/sources.tar.gz`; образы `qmdm-{backend,frontend}:pre_monitoring_inactive_20261213-010329` |
+| Backend | `up -d --build --no-deps backend` → `healthy`; **Flyway `50|t`**; колонки `security_accessibility_enabled`/`security_accessibility_can_enable` созданы |
+| Frontend | пересобран; чанк на проде **84 769 Б = байт-в-байт локальному**; маркеры `securityAccessibilityEnabled`, `WRITE_SECURE_SETTINGS` присутствуют |
+| Пост-проверка | `/api/devices` → **401**, панель → **200** |
+| APK | `adb install -r` → **Success** |
+
+### 10.2. Прогон на устройстве `RF8N90KMN9J` (R9) — пройден
+
+| Шаг | Действие | Результат |
+|---|---|---|
+| 1 | гейт ON (`block_unlisted_apps=true`), `pm revoke WRITE_SECURE_SETTINGS`, сервис выключен | устройство сообщило `acc_en=f`, `acc_can=f`; compliance: `USB_STORAGE_ENABLED,` **`MONITORING_INACTIVE`**`,DEVICE_ROOTED` ✔ |
+| 2 | `pm grant WRITE_SECURE_SETTINGS`, гейт OFF | клиент **сам** восстановил сервис (`acc_en=t`), нарушение **очистилось** (свежий отчёт) ✔ |
+| 3 | состояние сервиса | `dumpsys accessibility` → `isDefault=true`, `capabilities=161` (снимок+жесты) ✔ |
+
+**Инженерные уроки прогона (для будущих проверок на этом стенде):**
+1. **Broadcast `UPDATE_CONFIGURATION` из `adb shell` не доставляется** клиенту: динамический ресивер не экспортирован
+   (`targetSdk 34+`), отправитель — shell. Форсировать синхронизацию перезапуском процесса (`am force-stop` + HOME) —
+   в активном lock task **тоже** блокируется (`pidof` не меняется).
+2. **Рабочий триггер синхронизации — установка APK** (`adb install -r` → процесс стартует → `Configuration updated` +
+   `Device security report sent`) либо **периодический `PushNotificationWorker`** (порядок минут).
+3. **Восстановление состояния делать напрямую**, не ожидая воркера: `settings put secure enabled_accessibility_services <component>`
+   + `settings put secure accessibility_enabled 1` (значения без пробелов — кавычки не нужны).
+4. **SQL/скрипты на прод — только файлом** (`.sql` + `docker cp` + `psql -f`): вложенные кавычки через PowerShell
+   искажаются; скрипты предварительно прогонять через `sed -i 's/\r$//'` (CRLF ломает `set -u`).

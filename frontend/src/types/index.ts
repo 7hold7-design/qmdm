@@ -50,6 +50,16 @@ export interface Device {
    * а не «выключено». Это состояние **на устройстве**, а не настройка конфигурации.
    */
   securityTotpEnabled?: boolean | null;
+  /**
+   * Состояние accessibility-сервиса MDM, сообщённое устройством (P3, V50).
+   * `null` — не сообщено (старый APK): показываем «нет данных», а не «выключено».
+   */
+  securityAccessibilityEnabled?: boolean | null;
+  /**
+   * Может ли устройство включить accessibility-сервис само (`WRITE_SECURE_SETTINGS`).
+   * `false` — включить нельзя: мониторинг остаётся слепым, нужен доступ к устройству.
+   */
+  securityAccessibilityCanEnable?: boolean | null;
 }
 
 /** Статус соответствия устройства требованиям политики. */

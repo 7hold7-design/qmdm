@@ -399,6 +399,34 @@ export default function DeviceDetail() {
             </div>
           </div>
         </div>
+        {/* Мониторинг (accessibility-сервис) — состояние с устройства (P3, V50).
+            От него зависят «запрет приложений вне списка» и «снимок экрана»: сервис выключен —
+            политика есть, а контроля нет. «Нет данных» ≠ «выключено» (старые APK).
+            При `canEnable === false` клиент не может включить сервис сам — нужен доступ к устройству. */}
+        <div className="bg-surface p-5 rounded-xl shadow-sm border border-border">
+          <div className="flex items-center space-x-3">
+            <div className="p-2.5 bg-gray-50 rounded-lg">
+              <div className={`h-3 w-3 rounded-full ${
+                device.securityAccessibilityEnabled === true ? 'bg-emerald-500 shadow-sm shadow-emerald-300' :
+                device.securityAccessibilityEnabled === false ? 'bg-amber-500' :
+                'bg-gray-400'
+              }`} />
+            </div>
+            <div>
+              <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Мониторинг (accessibility)</p>
+              <p className="text-sm font-semibold text-gray-900">
+                {device.securityAccessibilityEnabled === true ? 'включён'
+                  : device.securityAccessibilityEnabled === false ? 'выключен'
+                  : 'нет данных'}
+              </p>
+              {device.securityAccessibilityEnabled === false && device.securityAccessibilityCanEnable === false && (
+                <p className="text-xs text-amber-700 dark:text-amber-300 mt-0.5">
+                  устройство не может включить сервис само: право WRITE_SECURE_SETTINGS не выдано
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* ГЕОЛОКАЦИЯ: карта трека за выбранный период (на всю ширину).

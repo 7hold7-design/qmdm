@@ -318,6 +318,16 @@ public final class ComplianceEvaluator {
             }
         }
 
+        // --- Accessibility-мониторинг активен (P3, V50) ---
+        // Требование выведено из «запрета приложений вне списка» (blockUnlistedApps): этот режим
+        // (контроль foreground-приложения и «снимок экрана») без accessibility-сервиса MDM
+        // не работает — политика есть, а контроля нет (слепая зона, уже ловилась на стенде).
+        // null из отчёта (APK без поля) — «данных нет» ≠ «выключено», нарушение не фиксируем.
+        if (Boolean.TRUE.equals(policy.getRequireMonitoring())
+                && Boolean.FALSE.equals(state.accessibilityEnabled())) {
+            violations.add(VIOLATION_MONITORING_INACTIVE);
+        }
+
         // --- Root / незащищённая сборка ОС ---
         // Нарушение без выключателя в политике: root — факт компрометации (любая политика
         // безопасности на рутованном устройстве обходится). null (старый APK без поля) —

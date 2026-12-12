@@ -51,4 +51,14 @@ public class CompliancePolicyDto {
 
     /** Требовать активный always-on VPN — иначе {@code VPN_NOT_ACTIVE}. */
     private Boolean requireVpn;
+
+    /**
+     * Требовать включённый accessibility-сервис MDM (P3) — иначе {@code MONITORING_INACTIVE}.
+     *
+     * <p>Требование не задаётся отдельным тумблером: оно выводится из «запрета запуска приложений
+     * вне списка» ({@code blockUnlistedApps}), потому что именно этот режим (контроль
+     * foreground-приложения и «снимок экрана») опирается на accessibility-сервис. Сервис выключен —
+     * политика есть, а контроля нет (слепая зона).
+     */
+    private Boolean requireMonitoring;
 }

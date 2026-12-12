@@ -1896,3 +1896,15 @@ Android-набор **92/92**, `assembleMasterRelease` + lint **0 errors**. Пр�
 2. Обнаруженный техдолг — сразу в §4 с указанием места и риска.
 3. Не удалять историю без причины: снятые пункты помечать как выполненные, а не стирать.
 4. Синхронизировать с `activeContext.md`: там — фокус, здесь — общая картина.
+
+**P3 — compliance-код «мониторинг неактивен» (`MONITORING_INACTIVE`), 2026-12-13: ЗАКРЫТО.**
+Клиент сообщает состояние accessibility-сервиса (`accessibilityEnabled`/`accessibilityCanEnable` → `devices.security_accessibility_*`,
+**V50**, nullable — `null` = «не сообщено», нарушением не считается); серверное правило гейтится `blockUnlistedApps`
+(`CompliancePolicyDto.requireMonitoring`); панель показывает карточку «Мониторинг (accessibility)» с причиной при
+`canEnable=false`; `null`/выключенный гейт нарушением не являются (4 чистых теста). **Выкачено на прод** (Flyway
+**50|t**, backend `healthy`, панель-чанк `DeviceDetail-CjrwGWKr.js` байт-в-байт локальной, `/api` **401**, панель **200**,
+APK `Success`). **Прогон R9 на `RF8N90KMN9J`:** гейт ON + сервис выключен → `MONITORING_INACTIVE` в `compliance_violations`;
+право возвращено + гейт OFF → клиент сам восстановил сервис, нарушение очистилось. Бэкап/теги:
+`pre_monitoring_inactive_20261213-010329`. Разбор, уроки (broadcast/force-stop в киоске блокируются; форс-синк — установка
+APK или `PushNotificationWorker`; SQL на прод — файлом) — `memory-bank/plan-monitoring-inactive.md` §10.
+

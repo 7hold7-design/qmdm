@@ -333,4 +333,50 @@ class ComplianceEvaluatorTest {
         ComplianceResult r = ComplianceEvaluator.evaluate(enabledPolicy(), rootState(null), NOW);
         assertEquals(ComplianceEvaluator.STATUS_OK, r.getStatus());
     }
+
+    // ============ P3: accessibility-мониторинг активен ============
+
+    /** Состояние «всё в порядке» с заданным состоянием accessibility-сервиса (V50). */
+    private static ComplianceEvaluator.DeviceState monitoringState(Boolean accessibilityEnabled) {
+        return new ComplianceEvaluator.DeviceState(
+                31, true, true, false, true, 80, NOW,
+                "ENCRYPTED", true, 1, 1, true,
+                null, null, null, false, accessibilityEnabled);
+    }
+
+    /** Включённая политика с требованием «мониторинг активен». */
+    private static CompliancePolicyDto monitoringPolicy() {
+        CompliancePolicyDto p = enabledPolicy();
+        p.setRequireMonitoring(true);
+        return p;
+    }
+
+    @Test
+    @DisplayName("P3: требуется мониторинг, сервис выключен → VIOLATION MONITORING_INACTIVE")
+    void monitoringInactiveWhenRequired() {
+        ComplianceResult r = ComplianceEvaluator.evaluate(monitoringPolicy(), monitoringState(false), NOW);
+        assertEquals(ComplianceEvaluator.STATUS_VIOLATION, r.getStatus());
+        assertTrue(r.getViolations().contains(ComplianceEvaluator.VIOLATION_MONITORING_INACTIVE));
+    }
+
+    @Test
+    @DisplayName("P3: требуется мониторинг, сервис включён → нарушения нет")
+    void monitoringActiveIsOk() {
+        ComplianceResult r = ComplianceEvaluator.evaluate(monitoringPolicy(), monitoringState(true), NOW);
+        assertEquals(ComplianceEvaluator.STATUS_OK, r.getStatus());
+    }
+
+    @Test
+    @DisplayName("P3: нет данных о сервисе (старый APK) → нарушения нет («нет данных» ≠ «выключено»)")
+    void monitoringMissingDataIsNotViolation() {
+        ComplianceResult r = ComplianceEvaluator.evaluate(monitoringPolicy(), monitoringState(null), NOW);
+        assertEquals(ComplianceEvaluator.STATUS_OK, r.getStatus());
+    }
+
+    @Test
+    @DisplayName("P3: требование не задано (blockUnlistedApps выключен) → выключенный сервис не нарушение")
+    void monitoringNotRequiredMeansNoCheck() {
+        ComplianceResult r = ComplianceEvaluator.evaluate(enabledPolicy(), monitoringState(false), NOW);
+        assertEquals(ComplianceEvaluator.STATUS_OK, r.getStatus());
+    }
 }

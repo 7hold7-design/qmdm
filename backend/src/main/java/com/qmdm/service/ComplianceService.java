@@ -186,6 +186,9 @@ public class ComplianceService {
         // G9: требования безопасности. VPN-требование действует, если включён always-on VPN.
         dto.setRequireEncryption(Boolean.TRUE.equals(c.getRequireEncryption()));
         dto.setRequireVpn(Boolean.TRUE.equals(c.getVpnEnabled()) && Boolean.TRUE.equals(c.getVpnAlwaysOn()));
+        // P3: требование «мониторинг активен» выводится из запрета приложений вне списка —
+        // именно он опирается на accessibility-сервис (контроль foreground + снимок экрана).
+        dto.setRequireMonitoring(Boolean.TRUE.equals(c.getBlockUnlistedApps()));
         return dto;
     }
 
