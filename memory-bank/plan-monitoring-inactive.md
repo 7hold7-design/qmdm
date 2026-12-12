@@ -141,3 +141,19 @@ adb shell dumpsys accessibility | Select-String -Pattern 'QMDM'
 | 5 | Сборка всех слоёв, выкатка на прод, прогон на `RF8N90KMN9J` | 1–2 ч |
 
 
+
+## 10. Состояние реализации (2026-12-12, WIP)
+
+**В коде и проверено:**
+- **Клиент (R1/R2):** `json/DeviceSecurityReport` — поля `accessibilityEnabled`/`accessibilityCanEnable` + аксессоры; `SecurityPolicyManager.applyAndReport` заполняет их из `AccessibilityServiceHelper.isEnabled` / `canWriteSecureSettings`. Компиляция `:app:compileMasterReleaseJavaWithJavac` → BUILD SUCCESSFUL.
+- **БД и приём (R3):** миграция `V50__device_security_accessibility.sql` (2 nullable-колонки + комментарии, без DEFAULT); явные `@Column` в `Device`; `DeviceSecurityService.saveReport` сохраняет как есть (`null` = «не сообщено»); аддитивные поля в `dto/hmdm/DeviceSecurityReport` и `DeviceDTO`. Тест-страж `DeviceSecurityAccessibilitySchemaTest` (3 теста) зелёный; `gradlew test` → BUILD SUCCESSFUL.
+- **Структура оценки:** код `VIOLATION_MONITORING_INACTIVE` объявлен; в снимок `DeviceState` добавлен компонент `accessibilityEnabled` (+ совместимый 16-полевой конструктор, чтобы не переписывать существующие тесты); `ComplianceService.buildState` пробрасывает факт из устройства.
+- **Панель (частично):** ярлык кода в карте подписей `DevicesTable.tsx`; `npm run typecheck:all` — без ошибок.
+
+**Осталось (по порядку):**
+1. `CompliancePolicyDto.requireMonitoring` + в `ComplianceService.buildPolicyForDevice`: `dto.setRequireMonitoring(Boolean.TRUE.equals(config.getBlockUnlistedApps()))`.
+2. Правило в `ComplianceEvaluator.evaluate(...)`: `requireMonitoring == TRUE` и `state.accessibilityEnabled() == FALSE` → `VIOLATION_MONITORING_INACTIVE`; `null` — не нарушение («нет данных» ≠ «нарушено»). Плюс чистые тесты правила.
+3. Панель (R6): индикатор в карточке («Мониторинг (accessibility): вкл/выкл/нет данных» + причина «право WRITE_SECURE_SETTINGS не выдано» при `securityAccessibilityCanEnable === false`); колонка в списке — НЕ делаем (решение владельца).
+4. Сборка всех слоёв, выкатка на прод (V50 применится) и **обязательный прогон на `RF8N90KMN9J`** (R9).
+
+> ⚠️ **Задача НЕ закрыта:** код выкачен не был (правило `00 §3.8`) — V50 на прод не применена, APK с полями отчёта на устройство не установлен.

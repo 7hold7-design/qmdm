@@ -54,4 +54,16 @@ public class DeviceSecurityReport {
      * Секрет и коды восстановления на сервер **не** передаются (ADR-015 §3a.1).
      */
     private Boolean totpEnabled;
+
+    /**
+     * Фактическое состояние accessibility-сервиса MDM (P3, {@code plan-monitoring-inactive.md}).
+     * {@code null} — не сообщено (старый APK): «нет данных» ≠ «выключено».
+     */
+    private Boolean accessibilityEnabled;
+
+    /**
+     * Может ли клиент включить сервис сам ({@code WRITE_SECURE_SETTINGS}).
+     * {@code false} — неустранимая слепая зона мониторинга.
+     */
+    private Boolean accessibilityCanEnable;
 }

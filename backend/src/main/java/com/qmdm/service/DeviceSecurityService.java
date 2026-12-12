@@ -78,6 +78,11 @@ public class DeviceSecurityService {
         // Статус TOTP — информационный факт: сохраняем как есть (null = «не сообщалось»),
         // чтобы панель отличала «нет данных» от «выключено» (V49, plan-device-totp-status.md).
         device.setSecurityTotpEnabled(report.getTotpEnabled());
+        // Мониторинг (P3, V50): без accessibility-сервиса не работают ни blockUnlistedApps,
+        // ни удалённый снимок экрана. Оба факта — как есть (null = «не сообщалось»), чтобы панель
+        // отличала «нет данных» от «выключено» и видела причину («право не выдано»).
+        device.setSecurityAccessibilityEnabled(report.getAccessibilityEnabled());
+        device.setSecurityAccessibilityCanEnable(report.getAccessibilityCanEnable());
         device.setSecurityReportedAt(LocalDateTime.now());
         deviceRepository.save(device);
 

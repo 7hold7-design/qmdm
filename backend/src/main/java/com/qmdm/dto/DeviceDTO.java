@@ -65,6 +65,18 @@ public class DeviceDTO {
      */
     private Boolean securityTotpEnabled;
 
+    /**
+     * Состояние accessibility-сервиса MDM, сообщённое устройством (P3,
+     * {@code plan-monitoring-inactive.md}). {@code null} — не сообщено (старый APK).
+     */
+    private Boolean securityAccessibilityEnabled;
+
+    /**
+     * Может ли устройство включить accessibility-сервис само ({@code WRITE_SECURE_SETTINGS}).
+     * {@code false} — включить нельзя: мониторинг остаётся слепым (нужен доступ к устройству).
+     */
+    private Boolean securityAccessibilityCanEnable;
+
     /** Когда получен последний отчёт о безопасности. */
     private LocalDateTime securityReportedAt;
 

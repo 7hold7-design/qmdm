@@ -57,6 +57,21 @@ public class DeviceSecurityReport {
      */
     private Boolean totpEnabled;
 
+    /**
+     * Фактическое состояние accessibility-сервиса MDM: мониторинг приложений вне списка
+     * ({@code blockUnlistedApps}) и удалённый снимок экрана работают только при нём.
+     * {@code null} — клиент поля не отправляет (совместимость). Новых разрешений не требуется.
+     * Разбор — {@code memory-bank/plan-monitoring-inactive.md}.
+     */
+    private Boolean accessibilityEnabled;
+
+    /**
+     * Может ли клиент включить сервис сам ({@code WRITE_SECURE_SETTINGS} выдан).
+     * {@code false} — неустранимая слепая зона: без права сервис не включить, и панель
+     * должна видеть именно эту причину, а не «просто выключено».
+     */
+    private Boolean accessibilityCanEnable;
+
     public String getEncryptionStatus() {
         return encryptionStatus;
     }
@@ -119,5 +134,21 @@ public class DeviceSecurityReport {
 
     public void setTotpEnabled(Boolean totpEnabled) {
         this.totpEnabled = totpEnabled;
+    }
+
+    public Boolean getAccessibilityEnabled() {
+        return accessibilityEnabled;
+    }
+
+    public void setAccessibilityEnabled(Boolean accessibilityEnabled) {
+        this.accessibilityEnabled = accessibilityEnabled;
+    }
+
+    public Boolean getAccessibilityCanEnable() {
+        return accessibilityCanEnable;
+    }
+
+    public void setAccessibilityCanEnable(Boolean accessibilityCanEnable) {
+        this.accessibilityCanEnable = accessibilityCanEnable;
     }
 }

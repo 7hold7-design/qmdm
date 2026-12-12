@@ -28,6 +28,7 @@ import android.os.Build;
 import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.json.CaCertificate;
 import kz.qurity.mdm.launcher.json.DeviceSecurityReport;
+import kz.qurity.mdm.launcher.util.AccessibilityServiceHelper;
 import kz.qurity.mdm.launcher.util.LegacyUtils;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
 import kz.qurity.mdm.launcher.util.RootPolicy;
@@ -114,6 +115,12 @@ public final class SecurityPolicyManager {
         // Статус второго фактора — информационный факт для карточки устройства (§7.3 клиента).
         // Секрет/коды не передаются: только «включён/выключен» (V49, plan-device-totp-status.md).
         report.setTotpEnabled(AdminTotpManager.isEnabled(context));
+        // Мониторинг (P3, plan-monitoring-inactive.md): без активного accessibility-сервиса
+        // не работает ни блокировка приложений вне списка, ни удалённый снимок экрана.
+        // Отдаём и факт, и возможность включить: без права WRITE_SECURE_SETTINGS сервис
+        // включить нельзя, и панель обязана видеть причину, а не «просто выключено».
+        report.setAccessibilityEnabled(AccessibilityServiceHelper.isEnabled(context));
+        report.setAccessibilityCanEnable(AccessibilityServiceHelper.canWriteSecureSettings(context));
         return report;
     }
 

@@ -60,6 +60,7 @@ const COMPLIANCE_LABELS: Record<string, string> = {
   CERT_MISSING: 'Не установлены CA-сертификаты',
   BLUETOOTH_UNEXPECTED_DEVICE: 'Сопряжено Bluetooth-устройство вне списка',
   DEVICE_ROOTED: 'Обнаружен root / отладочная сборка ОС',
+  MONITORING_INACTIVE: 'Мониторинг неактивен: accessibility-сервис выключен',
 };
 
 function ComplianceBadge({ status, violations }: { status?: ComplianceStatus | null; violations?: string | null }) {

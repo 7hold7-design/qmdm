@@ -160,4 +160,19 @@ public class Device {
    */
   @Column(name = "security_totp_enabled")
   private Boolean securityTotpEnabled;
+
+  /**
+   * Состояние accessibility-сервиса MDM на устройстве (отчёт G9, миграция V50): без него не работают
+   * ни блокировка приложений вне списка, ни удалённый снимок экрана. {@code null} — не сообщено
+   * (старый APK), а не «выключено» (`plan-monitoring-inactive.md`).
+   */
+  @Column(name = "security_accessibility_enabled")
+  private Boolean securityAccessibilityEnabled;
+
+  /**
+   * Может ли устройство включить сервис само (выдано {@code WRITE_SECURE_SETTINGS}).
+   * {@code false} — неустранимая слепая зона: включить сервис на устройстве нельзя.
+   */
+  @Column(name = "security_accessibility_can_enable")
+  private Boolean securityAccessibilityCanEnable;
 }

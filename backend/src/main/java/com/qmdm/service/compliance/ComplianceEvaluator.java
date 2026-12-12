@@ -76,6 +76,14 @@ public final class ComplianceEvaluator {
      */
     public static final String VIOLATION_DEVICE_ROOTED = "DEVICE_ROOTED";
 
+    /**
+     * Мониторинг неактивен: accessibility-сервис MDM выключен (P3, {@code plan-monitoring-inactive.md}),
+     * поэтому не работают ни блокировка приложений вне списка, ни удалённый снимок экрана.
+     * Выдаётся только когда конфигурация действительно опирается на мониторинг
+     * ({@code blockUnlistedApps = true}); «нет данных» ({@code null}) — не нарушение.
+     */
+    public static final String VIOLATION_MONITORING_INACTIVE = "MONITORING_INACTIVE";
+
     private ComplianceEvaluator() {
         // Утилитарный класс — только статические методы.
     }
@@ -126,7 +134,12 @@ public final class ComplianceEvaluator {
             /** Фактически сопряжённые MAC из отчёта устройства; {@code null} — нет данных. */
             List<String> bondedBluetoothDevices,
             /** Обнаружен ли root/отладочная сборка ОС; {@code null} — отчёта с полем не было. */
-            Boolean rooted
+            Boolean rooted,
+            /**
+             * Состояние accessibility-сервиса MDM из отчёта (V50); {@code null} — поля в отчёте
+             * не было («нет данных» ≠ «выключено», ложное нарушение не выдаётся).
+             */
+            Boolean accessibilityEnabled
     ) {
         /**
          * Совместимый конструктор «без данных безопасности»: используется там, где
@@ -136,7 +149,7 @@ public final class ComplianceEvaluator {
                            Boolean bluetoothEnabled, Boolean usbStorageBlocked,
                            Integer batteryLevel, LocalDateTime lastSeen) {
             this(apiLevel, gpsEnabled, wifiEnabled, bluetoothEnabled, usbStorageBlocked,
-                    batteryLevel, lastSeen, null, null, null, null, false, null, null, null, null);
+                    batteryLevel, lastSeen, null, null, null, null, false, null, null, null, null, null);
         }
 
         /**
@@ -151,7 +164,29 @@ public final class ComplianceEvaluator {
                            boolean hasSecurityReport) {
             this(apiLevel, gpsEnabled, wifiEnabled, bluetoothEnabled, usbStorageBlocked,
                     batteryLevel, lastSeen, encryptionStatus, vpnActive,
-                    installedCaCount, requiredCaCount, hasSecurityReport, null, null, null, null);
+                    installedCaCount, requiredCaCount, hasSecurityReport, null, null, null, null, null);
+        }
+
+        /**
+         * Совместимый конструктор «без данных мониторинга» (P3): сохранён прежний набор из 16 полей
+         * (G9 + Bluetooth allowlist + root), новый факт — {@code null} (проверка не применяется).
+         * Нужен, чтобы существующие тесты не переписывать ради нового поля.
+         */
+        public DeviceState(Integer apiLevel, Boolean gpsEnabled, Boolean wifiEnabled,
+                           Boolean bluetoothEnabled, Boolean usbStorageBlocked,
+                           Integer batteryLevel, LocalDateTime lastSeen,
+                           String encryptionStatus, Boolean vpnActive,
+                           Integer installedCaCount, Integer requiredCaCount,
+                           boolean hasSecurityReport,
+                           Boolean bluetoothAllowlistEnforced,
+                           List<String> allowedBluetoothDevices,
+                           List<String> bondedBluetoothDevices,
+                           Boolean rooted) {
+            this(apiLevel, gpsEnabled, wifiEnabled, bluetoothEnabled, usbStorageBlocked,
+                    batteryLevel, lastSeen, encryptionStatus, vpnActive,
+                    installedCaCount, requiredCaCount, hasSecurityReport,
+                    bluetoothAllowlistEnforced, allowedBluetoothDevices, bondedBluetoothDevices,
+                    rooted, null);
         }
     }
 
