@@ -1908,3 +1908,15 @@ APK `Success`). **Прогон R9 на `RF8N90KMN9J`:** гейт ON + серви
 `pre_monitoring_inactive_20261213-010329`. Разбор, уроки (broadcast/force-stop в киоске блокируются; форс-синк — установка
 APK или `PushNotificationWorker`; SQL на прод — файлом) — `memory-bank/plan-monitoring-inactive.md` §10.
 
+
+**Telegram: вывод из эксплуатации самописного коннектора + переход на нативный (2026-12-13).** 
+По решению владельца автономный запуск агента по сообщению реализуется НАТИВНЫМ cline connect telegram (cli 3.0.75), 
+а не самописным контуром. Самописный выведен из эксплуатации: снята Scheduled Task QMDM-TelegramWatcher, 
+остановлены watcher.mjs/watchdog.mjs, выполнен cline mcp remove telegram (инвариант 'один поллер на токен' — иначе целые Bot API дают 409). 
+Добавлен .clineignore (защита секретов от агента, R7). Спека: memory-bank/plan-telegram-autonomous.md (R1–R10, матрица трассируемости, 
+миграция/откат), решение: memory-bank/adr-017-telegram-autonomous.md. Найденные ограничения: jq в системе НЕТ, ash — WSL-заглушка, 
+поэтому POSIX-хук PreToolUse надёжно не сработает → гейт опасных команд деградирован до --no-tools//tools off//yolo off; 
+логи ~/.cline/data/logs разрослись (hub-daemon.log ≈246 МБ, cline.log ≈55, hooks.jsonl ≈39) — переименование живого файла разрешено, 
+добавлен 	ools/rotate-cline-logs.ps1 (dry-run по умолчанию; поведение после ротации требует проверки). 
+Осталось: запуск коннектора владельцем (токен — читать файл-секрет запрещено 04 §1.1); гейт-хук (нужен jq); ротация (прогон).
+

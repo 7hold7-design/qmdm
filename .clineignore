@@ -1,0 +1,39 @@
+# Защита секретов от автономного агента (.clineignore, gitignore-синтаксис).
+# Основание: .clinerules/04-security-mdm.md §1.1 (содержимое перечисленных файлов агент читать не должен).
+# Действует для CLI-агента с --cwd C:\qmdm; в IDE-режиме пары «агент+файл» тоже отсекаются.
+
+# Переменные окружения
+.env
+.env.*
+*.env
+open-webui.env
+
+# Локальные настройки (могут содержать секреты)
+local.properties
+gradle.properties
+
+# Ключи и хранилища
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.bks
+
+# Ключи и сертификаты
+*.pem
+*.key
+*.crt
+*.cer
+ssl/
+
+# Пароли MQTT
+mosquitto/config/passwd
+mosquitto/config/passwd.txt
+mosquitto/config/acl
+mosquitto/config/acl.*
+
+# Прочие файлы секретов
+secrets.properties
+*-secret*
+credentials*
+*token*
