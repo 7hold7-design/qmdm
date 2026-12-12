@@ -1920,3 +1920,15 @@ APK или `PushNotificationWorker`; SQL на прод — файлом) — `me
 добавлен 	ools/rotate-cline-logs.ps1 (dry-run по умолчанию; поведение после ротации требует проверки). 
 Осталось: запуск коннектора владельцем (токен — читать файл-секрет запрещено 04 §1.1); гейт-хук (нужен jq); ротация (прогон).
 
+
+**Telegram: контур настроен по решениям владельца (2026-12-13).** 
+Реализовано: токен -> ~/.cline/telegram.env (или env TELEGRAM_BOT_TOKEN); обёртка 	ools/telegram-connector.ps1 (fail-closed без токена, 
+--mode plan --no-tools по умолчанию, -Mode act для автономного режима, -Stop); автозапуск — Scheduled Task QMDM-TelegramConnector 
+(at logon, hidden, restart 999x1min, unlimited); ротация логов — задача QMDM-ClineLogRotate (ежедневно 03:00, -Apply). 
+Задача коннектора проверена: LastTaskResult=2 (ожидаемо, токена пока нет) + запись в 	elegram-connector.log. 
+Задача ротации проверена: LastTaskResult=0; НАЙДЕНО и учтено: файлы, открытые долгоживущим процессом (hub-daemon.log — hub, cline.log — CLI-сессия), 
+переименованием НЕ ротируются (процесс пишет в архив) — скрипт теперь ПРОПУСКАЕТ занятые файлы (проверка эксклюзивным открытием) с WARN; 
+для hub-daemon.log средство — cline hub upgrade. Состояние логов возвращено к корректному (сплит устранён). 
+Гейт: --no-tools (хук PreToolUse отложен — jq нет). Осталось владельцу: setx TELEGRAM_BOT_TOKEN "<TOKEN>". 
+Спека обновлена (plan-telegram-autonomous.md §6.2/6.3/7/9/10/11, dr-017 §5).
+

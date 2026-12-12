@@ -14,10 +14,12 @@
 `QMDM-TelegramWatcher`, остановлены `watcher.mjs`/`watchdog.mjs`, выполнено `cline mcp remove telegram`
 (инвариант «один поллер на токен» — иначе 409). Добавлен `.clineignore` (защита секретов от агента).
 Спецификация — `memory-bank/plan-telegram-autonomous.md`, решение — `memory-bank/adr-017-telegram-autonomous.md`.
-**Осталось (владелец/следующий шаг):** запуск `cline connect telegram -k <TOKEN> --cwd C:\qmdm
---allowed-user-id 732497245` (токен у владельца — читать файл-секрет запрещено `04 §1.1`);
-гейт опасных команд (`jq` НЕТ, `bash` — WSL-заглушка → деградация на `--no-tools`/`/tools off`/`/yolo off`);
-ротация `~/.cline/data/logs` (`hub-daemon.log` ≈ 257 МБ).
+**Готово:** токен — в `~/.cline/telegram.env` (или env `TELEGRAM_BOT_TOKEN`); обёртка
+`tools/telegram-connector.ps1` (fail-closed без токена, дефолт `--mode plan --no-tools`); автозапуск —
+задача `QMDM-TelegramConnector` (at logon, hidden, restart-on-failure); ротация логов — задача
+`QMDM-ClineLogRotate` (ежедневно 03:00; занятые процессами файлы `hub-daemon.log`/`cline.log` пропускаются).
+**Осталось (владелец):** заполнить токен (`setx TELEGRAM_BOT_TOKEN "<TOKEN>"`) — после этого коннектор
+стартует сам; автономный режим — `telegram-connector.ps1 -Mode act`.
 
 
 
