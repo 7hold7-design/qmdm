@@ -1134,7 +1134,12 @@ Retrofit **2.9.0** этих правил ещё не содержит; они п
       секреты, QR и хеши не пишутся **никогда** (`04-security-mdm.md` §1.2).
     - Логика покрыта JVM-тестами **по векторам RFC 6238** (`TotpPolicyTest`), UI — `dialog_enter_totp.xml`,
       `dialog_totp_enroll.xml`; включение/отключение — в `AdminActivity` («Двухфакторная защита (TOTP)»).
-    - Разбор и бэклог (kill-switch из панели, 2FA веб-панели) — `memory-bank/adr-015-totp-stepup.md`,
+    - **Порядок в `ConfigUpdater.updatePolicies()` — часть контракта отчёта G9 (дефект 2026-12-12).** Политики,
+  влияющие на поля отчёта (`applyAdminTotpPolicy` → `DeviceSecurityReport.totpEnabled`), обязаны применяться
+  **до** `applySecurityPolicies()` (отправка отчёта): иначе первый отчёт после изменения политики уходит со старым
+  значением и панель видит расхождение «устройство уже без 2FA, а панель пишет «включён»» до следующей
+  синхронизации. Правило распространять на новые поля отчёта, зависящие от применяемых политик.
+- Разбор и бэклог (kill-switch из панели, 2FA веб-панели) — `memory-bank/adr-015-totp-stepup.md`,
       `memory-bank/plan-totp-stepup.md`.
 
 ---
