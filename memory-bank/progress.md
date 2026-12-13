@@ -12,6 +12,7 @@
 (`LocationMap` mode `pin`). Удалён `buildMapPointLink`, добавлен `buildPointMapHref`; правки в
 `LocationMap`/`DeviceTrackPanel`/`DeviceDetail`/`Alerts`/`App.tsx` + новая `PointMap.tsx`.
 Открытие — в том же окне + возврат «← Назад» (`back`). Проверки: typecheck/lint/build — 0; выкачено на прод.
+Страница приведена к конвенции панели (контейнер `max-w-6xl … px-4 sm:px-6 lg:px-8 py-8`, шапка `mb-8`).
 
 
 **Палитра темы (light/dark) — токен акцента, `accent-color`, контраст скроллбара, `prefers-contrast` (2026-12-13).**

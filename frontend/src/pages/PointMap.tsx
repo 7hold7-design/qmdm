@@ -1,5 +1,5 @@
 import { useSearchParams, Link } from 'react-router';
-import { MapPin, ArrowLeft } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import LocationMap from '../components/map/LocationMap';
 import { useMapConfig } from '../api/settings';
 
@@ -12,9 +12,9 @@ import { useMapConfig } from '../api/settings';
  * показывается на **собственной** карте панели (`LocationMap`) — с гарантированным
  * маркером и тем же источником тайлов, что и трек устройства.
  *
- * <p>Параметры запроса: `lat`, `lon` (числа, обязательны), `label` (подпись, опционально).
- * Открывается в новой вкладке (`target="_blank"`), поэтому сессия берётся из `localStorage`
- * (маршрут защищён `ProtectedRoute`).
+ * <p>Параметры запроса: `lat`, `lon` (числа, обязательны), `label` (подпись, опционально),
+ * `back` (внутренний путь возврата по «← Назад»). Открывается в текущей вкладке; маршрут
+ * защищён `ProtectedRoute` (сессия — JWT в `localStorage`).
  */
 export default function PointMap() {
   const [params] = useSearchParams();
@@ -38,45 +38,52 @@ export default function PointMap() {
     Math.abs(lon) <= 180;
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <Link
-          to={back}
-          className="inline-flex items-center gap-1 text-sm text-indigo-600 dark:text-indigo-300 hover:underline"
-        >
-          <ArrowLeft className="h-4 w-4" /> Назад
-        </Link>
-        <span className="text-gray-300" aria-hidden="true">
-          |
-        </span>
-        <MapPin className="h-5 w-5 text-indigo-600 dark:text-indigo-300" />
-        <h1 className="text-xl font-semibold text-gray-800">Точка на карте</h1>
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      {/* Шапка страницы — единый стиль панели (как в `DeviceDetail`): кнопка-иконка
+          «назад», заголовок и подзаголовок (координаты + подпись). */}
+      <div className="mb-8">
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            to={back}
+            aria-label="Назад"
+            className="touch-target p-2 hover:bg-gray-100 rounded-lg transition-colors text-gray-500 hover:text-gray-700 flex-shrink-0"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </Link>
+          <div className="flex-1 min-w-[12rem]">
+            <h1 className="text-2xl font-bold text-gray-900 break-words sm:text-3xl">
+              Точка на карте
+            </h1>
+            <p className="mt-1 text-sm text-gray-500 break-all">
+              {valid ? (
+                <>
+                  <span className="font-mono">
+                    {lat.toFixed(5)}, {lon.toFixed(5)}
+                  </span>
+                  {label ? <> · {label}</> : null}
+                </>
+              ) : (
+                'Некорректные координаты в ссылке'
+              )}
+            </p>
+          </div>
+        </div>
       </div>
 
       {valid ? (
-        <>
-          <div className="bg-surface p-4 rounded-xl border border-border">
-            <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Координаты</p>
-            <p className="text-sm font-semibold text-gray-900 mt-1 font-mono">
-              {lat.toFixed(5)}, {lon.toFixed(5)}
-            </p>
-            {label ? <p className="text-xs text-gray-500 mt-0.5">{label}</p> : null}
-          </div>
-
-          <div className="rounded-lg overflow-hidden border border-border">
-            {/* Высота — динамические единицы вьюпорта (`dvh`): адресная строка мобильного
-                браузера не «съедает» карту (Modern Web Guidance: `responsive-design`). */}
-            <LocationMap
-              points={[]}
-              config={config}
-              pin={{ lat, lon, label }}
-              className="h-[70dvh] min-h-80 w-full"
-            />
-          </div>
-        </>
+        <div className="bg-surface rounded-xl shadow-sm border border-border overflow-hidden">
+          {/* Высота — динамические единицы вьюпорта (`dvh`): адресная строка мобильного
+              браузера не «съедает» карту (Modern Web Guidance: `responsive-design`). */}
+          <LocationMap
+            points={[]}
+            config={config}
+            pin={{ lat, lon, label }}
+            className="h-[70dvh] min-h-80 w-full"
+          />
+        </div>
       ) : (
         <p className="text-sm text-gray-600">
-          Некорректные координаты в ссылке. Вернитесь{' '}
+          Вернитесь{' '}
           <Link to={back} className="text-indigo-600 dark:text-indigo-300 hover:underline">
             назад
           </Link>
