@@ -89,7 +89,7 @@ services:
       # ВАЖНО: на Windows диапазон 1883 часто попадает в excluded port range Hyper-V
       # (см. `netsh int ipv4 show excludedportrange protocol=tcp`). Наружный порт
       # вынесен в переменную, чтобы можно было поднять стек на любом хосте.
-      - "${MQTT_HOST_PORT:-11883}:1883"
+      - "${MQTT_HOST_PORT:-31000}:1883"
       - "${MQTT_WS_HOST_PORT:-9001}:9001"
     volumes:
       - ./mosquitto/config:/mosquitto/config:ro
