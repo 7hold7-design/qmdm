@@ -202,3 +202,28 @@ multipath → фикс «плавает» в пределах своей пог�
 3. **Барометр** — этаж в многоэтажных объектах.
 4. Карта: выпуклая оболочка/«пузырь» стоянок, бейдж «грубый фикс».
 5. Калибровка `stillness`/порога дисперсии по факту прогона (60 с — стартовая гипотеза).
+
+---
+
+## 11. Состояние реализации (2026-12-13)
+
+**Реализовано (все слои), выкачено на прод, прогон на устройстве — в процессе.**
+
+| Слой | Что сделано |
+|---|---|
+| **Клиент** | `util/MotionQualityPolicy` (чистая: покой/заморозка/прыжок/радиус/страховка) + JVM-тест (8); `helper/MotionStateProvider` (SensorManager, `TYPE_ACCELEROMETER`, ref-count, без разрешений); `pro/LocationSender` — гейт (`trySend`/`motionAllows`): заморозка в покое + подтверждение «прыжка» вторым фиксом; `service/LocationService` — start/stop провайдера; `json/ServerConfig` — 2 новых поля+аксессоры |
+| **Сервер** | `service/location/TrackSmoothingFilter` (α–β, участки, первая/последняя) + тест (5); `LocationSettingsDto`/`LocationSettingsService` (+3 настройки, `app_settings`, дефолт заморозки **true**); `dto/hmdm/ServerConfig` + `ServerConfigMapper` (ignore) + `DeviceService` (проброс); порядок фильтров: … → accuracy → **smooth** |
+| **Панель** | `types/index.ts` (+3 поля), `LocationSettingsForm` — чекбокс «Заморозка при покое», «Подтверждение покоя, с», селект «Сглаживание трека» |
+| **Документы** | `.clinerules/03-api-contracts.md` (§4.3, §4.8b), `plan-location-quality.md`, `adr-018-location-quality.md` |
+
+**Сборки:** backend `gradlew test` → BUILD SUCCESSFUL; frontend `typecheck:all`+`lint`+`build` → `built in 45.29 s`; Android `testMasterReleaseUnitTest` → SUCCESSFUL, `assembleMasterRelease`+`lintMasterRelease` → SUCCESSFUL.
+
+**Выкатка (2026-12-13):** бэкап + теги `pre_location_quality_20261213-103232`; backend пересобран → **healthy**; панель пересобрана, прод-чанк `Settings-B8vtETze.js` = **52142 Б байт-в-байт локальному**; `/api/**` → **401**, панель → **200**; APK установлен на `RF8N90KMN9J` (**Success**).
+
+**Прогон (в процессе):** устройство стоит в помещении, фикс есть и точный (`hAcc=12.9 м`, `vel=0.0`), сервис геолокации — foreground, синк конфигурации 10:38 (`Request location updates … interval=60s`). Каденция точек: **1 за 10 мин**, 4 за 30 мин (до внедрения — 16 за 60 мин). Для окончательного вывода нужно набрать окно ≥30–60 мин.
+
+**Инженерные уроки:**
+1. **Android-модуль — JUnit 4** (`junit:junit:4.13.2`), не JUnit 5: тесты пишутся с `org.junit.Test` + `org.junit.Assert.*` (JUnit-5-импорты не компилируются).
+2. **logcat на киоске непригоден для проверки**: буфер (~4000 строк) вытесняется рендером `BufferQueueProducer` (60 fps) за ~минуту — клиентские строки не поймать. Проверка идёт по БД (`device_locations`, `device_log`).
+3. **Версия тестов на прод-панели** проверяется сверкой размера чанка с локальной сборкой (дёшево и однозначно).
+

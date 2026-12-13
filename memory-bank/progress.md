@@ -6,6 +6,36 @@
 **Правило владельца (2026-12-10): после любых изменений — выкатывать на прод.** Изменение в исходниках
 без выкатки задачу не закрывает; порядок и оговорка — `.clinerules/00-project-rules.md` §3, п. 8.
 
+**Оборудование ритейла/склада (USB-Serial, Zebra, PAX) — план реализации подготовлен (2026-12-13).**
+По задаче владельца прочитан `temp/решение.txt` и оформлены документы: `adr-019-retail-warehouse-equipment.md`
+(решение; номер менялся: «ADR-017»→018→**019**, т.к. 017/018 заняли другие документы) и `plan-retail-warehouse-equipment.md`
+(Tech Spec v1.0, режим В скилла `tech-spec-writer`). Содержание: модульные OEM-плагины (ядро агента +
+`qmdm-addon-zebra`/`qmdm-addon-pax`), требования R1–R10, фазы 1–3, инженерные контракты (миграция **V51**;
+поля `ServerConfig`/`ConfigurationRequest/Response` `usbAllowlistEnabled`/`usbAllowedDevices`; AIDL
+`IQmdmAddon`; R8; тесты), безопасность, выкатка/откат, риски, матрица трассируемости. **Статус: план,
+код не писался, на прод не выкатывалось.** Открытые блокеры — §11 плана (тихая выдача USB-прав; подпись
+плагинов; отсутствие Zebra/PAX-железа на стенде).
+
+**UI-ревамп клиента — Фаза 1 (экран блокировки + анимация загрузки) (2026-12-13).** Реализовано и **установлено
+на `RF8N90KMN9J`**: дизайн-токены (`colors`/`dimens`/`styles`), `activity_lock.xml` переписан на
+адаптивный `LinearLayout` (ID сохранены, киоск/секретный жест не тронуты), брендированный
+`AnimatedVectorDrawable`-лоадер в `activity_main.xml`. Спецификация — `memory-bank/plan-ui-revamp.md`,
+HTML-макет — `docs/ui-revamp/mockup.html` (Figma нет). Сборка `:app:assembleMasterRelease` (R8) ✅,
+`lintVital` ✅, DO сохранён, крашей нет. Осталось: визуальная проверка lock-экрана при реальном
+lock-событии; Фаза 2 (меню админа). adb-MCP (`@mobilenext/mobile-mcp`) — команда для владельца (агент
+имеет прямой `adb`).
+
+**UI-ревамп — Фаза 2 (меню администратора) (2026-12-13).** `activity_admin.xml` переписан на секции +
+стиль `AdminButton`/`AdminButton.Danger`, токены `admin_*`, drawable `bg_admin_button*`, строки
+`admin_section_*` (+RU); контракт с `AdminActivity` (binding `toolbar`/`deviceId`, `android:onClick`)
+сохранён, **Java не менялась**; `RecyclerView` осознанно не вводился (статический список). Сборка
+`:app:assembleMasterRelease` (R8) ✅ 3m51s, установлено на `RF8N90KMN9J`, DO сохранён, крашей нет.
+См. `plan-ui-revamp.md` §6.
+
+**UI-ревамп — шаг: ConstraintLayout (2026-12-13).** Добавлена `androidx.constraintlayout:2.1.4`,
+`activity_lock.xml` переведён на ConstraintLayout (ID сохранены). Сборка R8 ✅ 4m47s, APK +93 КБ
+(3.23 МБ), установлено на `RF8N90KMN9J`, DO сохранён. `MotionLayout` — открыт. См. `plan-ui-revamp.md` §5/§11.
+
 
 **Favicon панели (`favicon.ico` 64×64) — ✅ добавлен и выкачен (2026-12-10).** Из `frontend/src/assets/Qurity_without_fon.png` → `frontend/public/favicon.ico` (PNG-in-ICO, `System.Drawing`) + `<link rel="icon">` в `index.html`; на проде `/favicon.ico` → 200 `image/x-icon` (md5 совпадает с локальным). Коммит `1042e4b`.
 
@@ -1951,4 +1981,14 @@ ode.exe по connect telegram — проверка 'только cline.exe' да
 	elegram-supervisor.ps1 читает cfg и перезапускает в выбранном режиме. 
 Состояние: коннектор mode=act tools=on, задача Running, уведомление в чат отправлено. Если модель deepseek-ai/DeepSeek-V4.1-Flash 
 не поддержит вызов инструментов - заменить модель/провайдер в настройках ~/.cline.
+
+
+**Трек геолокации: P0 (заморозка при покое + stability gate + alpha-beta сглаживание) — реализовано и выкачено (2026-12-13).** 
+Повод владельца: «сильный разброс без интернета, координаты скачут в помещении». Диагноз по коду: постобработка трека сильная (серверные speed/spike/median/accuracy + панельные стоянки/Дуглас-Пекер), 
+но нет признака «стоит/движется» и locationMinDistanceM=0 — фиксы дрейфуют внутри своей погрешности; это же даёт ложные геозоны. 
+Решение: клиентский гейт на акселерометре (util/MotionQualityPolicy + helper/MotionStateProvider, без разрешений и без GMS — Play Services на контуре нет), 
+серверный α–β фильтр представления (service/location/TrackSmoothingFilter), аддитивные настройки панели (заморозка/подтверждение покоя/сглаживание). Миграций нет. 
+Сборки зелёные (backend gradlew test, frontend build, Android unit+assemble+lint). Выкатка: бэкап+теги pre_location_quality_20261213-103232, backend healthy, панель-чанк байт-в-байт, /api 401, панель 200, APK установлен. 
+Факт прогона: стоя, при интервале 60 с и валидном фиксе 12.9 м — 2 точки за 10 мин (без заморозки ожидалось ~10). Коммит 75089e9. 
+Уроки: Android-тесты — JUnit 4 (junit:junit:4.13.2), не JUnit 5; logcat на киоске затоплен рендером (буфер ~4000 строк/~1 мин) — проверять по БД.
 

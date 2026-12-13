@@ -8,6 +8,65 @@
 «изменение только в исходниках» задачу **не закрывает**. Порядок выкатки, бэкап/теги `pre_*`, пост-проверка
 и оговорка «нет доступа к контуру → выдать точные команды и **явно отметить, что выкатка НЕ выполнена**» —
 `.clinerules/00-project-rules.md` §3, п. 8.
+**Трек геолокации: P0 «дрожание в помещении/офлайн» — реализовано, выкачено, прогон идёт (2026-12-13).**
+Причина: в помещении GPS «плавает» внутри погрешности, сетевой провайдер офлайн бесполезен, `locationMinDistanceM=0`.
+Решение: **заморозка при покое по акселерометру** (`util/MotionQualityPolicy` + `helper/MotionStateProvider` —
+без разрешений и без GMS) и подавление одиночных «прыжков» на клиенте (`pro/LocationSender`); **серверное
+α–β сглаживание** трека (`service/location/TrackSmoothingFilter`, только отображение); настройки в панели
+«Геолокация и трек»: «Заморозка при покое», «Подтверждение покоя, с» (60), «Сглаживание трека» (0..3).
+Сырые точки не подменяются. Выкачено: backend `healthy`, панель-чанк `Settings-B8vtETze.js` = байт-в-байт
+локальному, `/api` **401** / панель **200**, APK на `RF8N90KMN9J`. **Факт прогона:** при неподвижном устройстве
+и валидном фиксе (`hAcc=12.9 м`) — **2 точки/10 мин** при интервале 60 с (без заморозки ожидалось ≈10).
+Разбор — `memory-bank/plan-location-quality.md`, решение — `memory-bank/adr-018-location-quality.md`.
+
+
+
+**Оборудование ритейла/склада (USB-Serial, Zebra, PAX) — ПЛАН ПОДГОТОВЛЕН (2026-12-13, задача владельца).**
+Черновик владельца `temp/решение.txt` («ADR-017: … USB-Serial, Zebra, PAX») прочитан и оформлен в:
+- **ADR:** `memory-bank/adr-019-retail-warehouse-equipment.md` — перерегистрирован как **ADR-019**
+  (номера «017»/«018» заняты Telegram-контуром и location-quality), статус «Предложено (Draft)».
+- **Tech Spec / план:** `memory-bank/plan-retail-warehouse-equipment.md` (v1.0) — требования R1–R10,
+  целевая архитектура (ядро агента + OEM-плагины sidecar), 3 фазы (Фаза 1 USB&файлы 3–4 дн;
+  Фаза 2 Zebra 5–7 дн; Фаза 3 PAX 7–10 дн), инженерная спецификация (миграция **V51**, поля DTO
+  `usbAllowlistEnabled`/`usbAllowedDevices`, `ServerConfigMapper`, AIDL ядро↔плагин, R8, тесты),
+  безопасность, выкатка/откат, риски, матрица трассируемости.
+**Ключевые блокеры (требуют решения владельца):** (1) тихая выдача USB-прав требует `MANAGE_USB`
+(`signature|privileged`) либо деградации до `requestPermission` — проверить на железе;
+(2) keystore-стратегия подписи плагинов для `signature`-level AIDL; (3) **нет Zebra/PAX-железа** на
+стенде — Фазы 2–3 не подтверждаются до появления инженерных образцов. **Код ещё не писался;
+на прод не выкатывалось** (это план, не реализация). Следующий шаг — решение владельца по §11 плана.
+
+**UI-ревамп клиента — Фаза 1 (экран блокировки + лоадер) сделана и установлена на устройство (2026-12-13).**
+- Спецификация — `memory-bank/plan-ui-revamp.md` (v1.0, режим В скилла `tech-spec-writer`). Макета в Figma нет:
+  официальный Figma MCP только «Figma→код», поэтому визуальный спек — `docs/ui-revamp/mockup.html` (3 экрана).
+- Токены: `values/colors.xml` (`lock_screen_background`, `lock_message_text`, `lock_supervisor_title`,
+  `qmdm_accent`, `loader_tint`), `values/dimens.xml` (`lock_*`, `supervisor_icon_size`, `loader_size`),
+  `values/styles.xml` (`LockMessageText`/`LockTitleText`/`LockNameText`/`LockButton`).
+- `layout/activity_lock.xml` переписан: вертикальный `LinearLayout` + токены, без хардкода `dp`/`mm`,
+  RTL-safe (`marginStart`); **ID сохранены** (`logo`, `txtMessage`, `img/txtTitle/txtName/txtDescriptionSupervisor`,
+  `ic_shield`, `btnUnlock`) — секретный жест (5 тапов) и киоск-логика в Java не тронуты.
+- Анимация загрузки: `drawable/ic_qmdm_loader.xml` + `ic_qmdm_loader_animated.xml` (AnimatedVectorDrawable),
+  подключён в `activity_main.xml` через `android:indeterminateDrawable` (ProgressBar сам стартует AVD).
+- Проверки: `:app:processMasterReleaseResources` ✅; `:app:assembleMasterRelease` (R8 minify+shrink+optimize) ✅ 4m25s;
+  `lintVitalMasterRelease` ✅. APK установлен на `RF8N90KMN9J` (`adb install -r` → Success), **Device Owner сохранён**
+  (`dpm list-owners` → DeviceOwner/Affiliated), crash-буфер пуст. `versionName` 5.25 (не поднимался).
+- **Осталось:** визуальная проверка экрана блокировки при реальном lock-событии (форсировать `LockActivity`
+  на единственном боевом устройстве — рискованно, отложено); Фаза 2 (меню админа), `util/MotionPolicy`
+  (reduce-motion) — по плану. adb-MCP: `@mobilenext/mobile-mcp` доступен, но авто-регистрация через CLI
+  уперлась в арг-парсинг `-y`; команда для владельца — в отчёте (агент и так имеет прямой `adb`).
+- **Фаза 2 — меню администратора: сделана (2026-12-13).** `activity_admin.xml` переписан на секции
+  («Устройство», «Сеть и сервер», «Безопасность», «Опасные действия») + стиль `AdminButton` (56dp,
+  ripple-фон) и `AdminButton.Danger`; добавлены токены `admin_*`, drawable `bg_admin_button*`, строки
+  `admin_section_*` (+ RU). **Контракт сохранён**: `@+id/toolbar`/`@+id/deviceId` и все `android:onClick` —
+  **Java не менялась**. `RecyclerView` осознанно **не** вводился (список статический). Сборка
+  `:app:assembleMasterRelease` (R8) ✅ 3m51s, `lintVital` ✅, APK установлен на `RF8N90KMN9J` (Success),
+  DO сохранён, крашей нет; на экране — рабочий киоск (home). Меню визуально не снято (AdminActivity не
+  exportлена; вход — только секретный жест+пароль).
+- **Фаза 3 (шаг) — ConstraintLayout: внедрён (2026-12-13).** Добавлена зависимость
+  `androidx.constraintlayout:constraintlayout:2.1.4` (отдельным шагом) и `activity_lock.xml` переведён
+  на `ConstraintLayout` (адаптивно, без `layout_weight`-костылей; ID сохранены). Сборка
+  `:app:assembleMasterRelease` (R8) ✅ 4m47s, `lintVital` ✅, APK 3.13→**3.23 МБ** (+93 КБ), установлен
+  на `RF8N90KMN9J` (Success), DO сохранён, крашей нет. `MotionLayout` — открытый вопрос (§11 плана).
 **Telegram: переход на НАТИВНЫЙ коннектор Cline — начат (2026-12-13).** По решению владельца приоритет —
 нативный `cline connect telegram` (cli 3.0.75: сам поллит Bot API, сам стартует агента, сам отвечает в чат),
 вместо самописного контура. **Самописный коннектор выведен из эксплуатации:** снята Scheduled Task
