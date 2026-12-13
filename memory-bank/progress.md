@@ -13,6 +13,25 @@
 `DevicesTable`). `build.target`/`lib` **не менялись** (P7 — запрет). Проверки: `tsc` 0, `eslint` 0, `build` ✓.
 **Статус: код готов, на прод НЕ выкатывалось** (нет доступа к контуру).
 
+**Палитра темы — этап 2: P1 (семантические токены текста) + polish, выкачено (2026-12-13).**
+`frontend/src/index.css`: `@theme` → `--color-fg` / `--color-fg-muted` / `--color-fg-subtle`
+(+ тёмные значения в `:root.dark`, где вторичный текст **светлее**, чем в светлой теме);
+`body` → `var(--color-fg)`; `::selection` на акценте темы (`--selection-bg`, light/dark);
+новый `@media (forced-colors: active)` (Windows High Contrast — системные границы,
+`outline-color: Highlight`); `--color-fg-*` усилены в `@media (prefers-contrast: more)`.
+Проверки: `typecheck:all` 0, `eslint` 0, `build` ✅ (в бандле — `--color-fg`, `--selection-bg`,
+`::selection`, `forced-colors`, `prefers-contrast`). **Выкатка:** бэкап исходников
+`/home/qmdm/backups/frontend_src_20261213144803.tgz`, safety-тег `qmdm-frontend:pre_p1tokens_20261213144815`,
+md5 файла совпал, `docker compose up -d --build frontend`. **P5/P6 были закрыты ранее (87cb524),
+P7 — запрет, а не задача** (не поднимать `build.target`/`lib`); остаток темы — раскатка токена
+`accent` вместо 225 `indigo-*` (отдельным шагом, с визуальной приёмкой).
+**Пост-проверка:** панель 200, `/api` 401, `index.html` с `color-scheme`; прод-бандлы = локальной сборке
+(`index-Cittu7GB.css` `268d687a…`, `index-Cgoy46j6.js` `1b02d933…`, `react-vendor-CVQROhd9.js` `46f4a6c2…`).
+**При выкатке сервер отставал от HEAD на 7 файлов панели** (ThemeToggle/UsersTable/Profile/DevicesTable/
+license.ts/LicenseStatusCard.tsx + `index.html` без анти-FOUC) — синхронизировано и пересобрано (сервер не git).
+Побочно: первый `up -d --build frontend` применил и правки `docker-compose.yml` → пересоздание
+`postgres/redis/mosquitto/rabbitmq` (все `healthy`, backend не тронут).
+
 
 **Трек геолокации (P0) — E2E сглаживания на боевом проде ПРОЙДЕН (2026-12-13).** Панель-сессия
 получена через **Chrome CDP** (без гонки TOTP). **Актуальный прод — `qmdm@10.79.1.182` (host `qmdm`,

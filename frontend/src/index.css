@@ -51,6 +51,27 @@
   --color-border-strong: #d1d5db;
 
   /*
+   * P1 — СЕМАНТИЧЕСКИЕ ТОКЕНЫ ТЕКСТА (foreground).
+   *
+   * Сейчас текст берётся из серой шкалы `gray-*`, которая в тёмной теме инвертируется:
+   * работает, но ХРУПКО — смысл класса зависит от темы. Токены задают три РОЛИ текста
+   * явно и по-разному на тему:
+   *   fg        — основной текст (заголовки, значения);
+   *   fg-muted  — вторичный (пояснения, подписи под значением);
+   *   fg-subtle — третичный (метрики, плашки, подсказки).
+   *
+   * В тёмной теме `fg-muted`/`fg-subtle` СВЕТЛЕЕ, чем в светлой (а не «то же значение,
+   * инвертированное») — иначе пропадает визуальная иерархия. Генерирует утилиты:
+   * `text-fg`, `text-fg-muted`, `text-fg-subtle`.
+   *
+   * Светлые значения совпадают с текущими `gray-900/500/400` — замена один-в-один
+   * визуально ничего не меняет (внедрение инкрементное; см. `.clinerules/06` §4.3).
+   */
+  --color-fg: #111827;
+  --color-fg-muted: #6b7280;
+  --color-fg-subtle: #9ca3af;
+
+  /*
    * Медленная пульсация (используется в Login.tsx для декоративных «пятен»).
    * Раньше жила в styles/globals.css, который никем не импортировался, — то есть
    * класс `animate-pulse-slow` не давал никакого эффекта. Теперь это утилита Tailwind.
@@ -89,7 +110,9 @@
     height: 100%;
     /* Токены серой шкалы меняются в `.dark` (см. конец файла) — фон/текст следуют теме. */
     background: linear-gradient(135deg, var(--color-gray-50) 0%, var(--color-gray-100) 100%);
-    color: var(--color-gray-900);
+    /* Основной текст — из семантического токена (P1), а не из инвертируемой шкалы:
+       роль «основной текст» задана явно и на каждую тему. */
+    color: var(--color-fg);
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
       'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
       sans-serif;
@@ -291,6 +314,14 @@
   --scrollbar-thumb: #9ca3af;
   --scrollbar-thumb-hover: #6b7280;
   --scrollbar-track: #f3f4f6;
+  /* Подсветка выделения текста — на акценте темы, а не OS-цветом.
+     Значение — полупрозрачный акцент (blue-600 при 22 %); цвет текста берём из `--color-fg`. */
+  --selection-bg: rgb(37 99 235 / 0.22);
+}
+
+::selection {
+  background-color: var(--selection-bg);
+  color: var(--color-fg);
 }
 
 * {
@@ -386,6 +417,16 @@ filter: invert(27%) sepia(51%) saturate(2878%) hue-rotate(346deg) brightness(104
   --scrollbar-thumb: #64748b;
   --scrollbar-thumb-hover: #94a3b8;
   --scrollbar-track: #1e293b;
+
+  /* P1 — текстовые роли в тёмной теме: приглушённый текст СВЕТЛЕЕ, чем в светлой
+     (пропорционально «высоте» поверхности), иначе иерархия «основной → вторичный»
+     исчезает. Значения совпадают с текущими тёмными `gray-900/500/400`. */
+  --color-fg: #f8fafc;
+  --color-fg-muted: #94a3b8;
+  --color-fg-subtle: #64748b;
+
+  /* Полупрозрачный ОСВЕТЛЁННЫЙ акцент (blue-400 при 32 %). */
+  --selection-bg: rgb(96 165 250 / 0.32);
 }
 
 /*
@@ -412,6 +453,62 @@ filter: invert(27%) sepia(51%) saturate(2878%) hue-rotate(346deg) brightness(104
     --color-border: #64748b;        /* светлее поверхности #1e293b — ~3.05:1 */
     --color-border-strong: #94a3b8; /* ~5.7:1 */
     --color-gray-500: #cbd5e1;      /* приглушённый текст светлее */
+  }
+}
+
+/* Текстовые роли (P1) при включённой высокой контрастности — усиливаем теми же шагами,
+   что и границы выше: блок тот же, но отдельной группой правил, чтобы новые токены
+   не «выпадали» из политики `prefers-contrast`. */
+@media (prefers-contrast: more) {
+  :root {
+    --color-fg-muted: #4b5563;  /* было #6b7280 — темнее к белому (~7:1) */
+    --color-fg-subtle: #6b7280; /* было #9ca3af — читаемее */
+  }
+
+  :root.dark {
+    --color-fg-muted: #cbd5e1;  /* было #94a3b8 — светлее */
+    --color-fg-subtle: #94a3b8; /* было #64748b — светлее */
+  }
+}
+
+/*
+ * РЕЖИМ ВЫСОКОЙ КОНТРАСТНОСТИ ОС (`forced-colors: active` — Windows «High Contrast»).
+ *
+ * В этом режиме браузер САМ перекрывает цвета системными и УБИРАЕТ `box-shadow` и
+ * градиенты. Поэтому то, что в обычной теме разделено тенью или градиентом, здесь
+ * сливается: кнопки-градиенты (`.btn-primary`, `.gradient-*`) и «плашки» теряют край.
+ * Возвращаем им границу системным цветом. Карточки уже имеют `border` — доводим до
+ * системного цвета явно (не полагаясь на замену значения пользовательской переменной).
+ *
+ * Значение для `outline-color` фокуса — системный `Highlight`: акцент темы в этом режиме
+ * не контролируется, и без явного указания кольцо может слиться с фоном.
+ *
+ * Идемпотентно и безопасно: там, где `forced-colors` не поддерживается (Safari < 16.4),
+ * блок просто не применяется — поведение не меняется.
+ */
+@media (forced-colors: active) {
+  .btn-primary,
+  .gradient-primary,
+  .gradient-success,
+  .gradient-warning,
+  .gradient-error {
+    border: 1px solid ButtonText;
+  }
+
+  .card,
+  dialog.modal-dialog.is-card {
+    border: 1px solid CanvasText;
+  }
+
+  input:focus,
+  select:focus,
+  textarea:focus {
+    outline-color: Highlight;
+  }
+
+  ::selection {
+    background-color: Highlight;
+    color: HighlightText;
   }
 }
 

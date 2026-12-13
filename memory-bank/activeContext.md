@@ -23,6 +23,42 @@ WCAG 1.4.11 ≥3:1); (5) добавлен `@media (prefers-contrast: more)` — 
 `prefers-contrast`, `.text-accent`. **Выкатка на прод из сессии НЕ выполнена** (нет доступа к контуру) — нужен
 `docker compose up -d --build frontend` на `qmdm@10.79.1.182`.
 
+**Палитра темы, этап 2 — закрыт последний открытый пункт (P1) + polish, ВЫКАЧЕНО (2026-12-13).**
+Из аудита палитры (P1–P7) к реализации оставался только **P1** — семантические токены текста.
+Сделано в `frontend/src/index.css`: в `@theme` добавлены `--color-fg` / `--color-fg-muted` /
+`--color-fg-subtle` (утилиты `text-fg`/`text-fg-muted`/`text-fg-subtle`), в `:root.dark` они
+переопределены так, что вторичный/третичный текст в тёмной теме **светлее**, чем в светлой
+(иерархия не теряется); `body { color }` переведён на `var(--color-fg)` (значения совпадают с
+прежними `gray-900/500/400` — визуально ничего не меняется при замене один-в-один).
+Попутно: `::selection` — на акценте темы (`--selection-bg`: light `rgb(37 99 235/.22)`,
+dark `rgb(96 165 250/.32)`) вместо OS-цвета; добавлен блок **`@media (forced-colors: active)`**
+(Windows High Contrast: границы карточек и кнопок-градиентов — системными цветами, `outline-color: Highlight`,
+`::selection` → `Highlight`); токены `--color-fg-*` усилены и в `@media (prefers-contrast: more)`
+(чтобы новые токены не «выпадали» из политики P6). Проверки: `typecheck:all` **0**, `eslint` **0**,
+`vite build` ✅ (50.8 s); в собранном `index-*.css` присутствуют `--color-fg`×10, `--selection-bg`×3,
+`::selection`×2, `forced-colors`, `prefers-contrast`.
+**Выкатка (правило §3.8):** бэкап исходников `/home/qmdm/backups/frontend_src_20261213144803.tgz`,
+safety-тег образа **`qmdm-frontend:pre_p1tokens_20261213144815`**, файл синхронизирован (md5 совпал),
+`docker compose up -d --build frontend`; backend/APK не затрагивались.
+**Почему «P5–P7» не предлагались к реализации:** P5 (статусные цвета парой «фон+текст+иконка»,
+WCAG 1.4.1) и P6 (`prefers-contrast: more`) были **реализованы ранее в тот же день** (коммит `87cb524`),
+а **P7 — не задача, а запрет** («не поднимать `build.target`/`lib` ради `light-dark()`»), поэтому
+предлагать к реализации нечего. Остаток по теме (не блокер): раскатка токена `accent` вместо
+разнобоя `indigo-*` (**225 вхождений в 48 файлах**, меняет оттенок indigo→blue) — только отдельным
+шагом с визуальной приёмкой владельца.
+**Пост-проверка выкатки (факт):** панель `https://qmdm.qrity.kz/` → **200**, `/api/stats/whoami` → **401**,
+`index.html` содержит `color-scheme` (4 вхождения — meta + анти-FOUC скрипт). Бандлы на проде **байт-в-байт**
+равны локальной сборке: `index-Cittu7GB.css` = `268d687aac634f0eedc66393ad621c00`, `index-Cgoy46j6.js` =
+`1b02d9337f9034087890c9158ba87b5c`, `react-vendor-CVQROhd9.js` = `46f4a6c26e3131b8c78c712a4735395b`.
+**Найдено и закрыто при выкатке (важно):** сервер был **не git-репозиторием** и отставал от HEAD на **7 файлов
+панели** — `components/ThemeToggle.tsx`, `components/users/UsersTable.tsx`, `pages/Profile.tsx`,
+`components/DevicesTable.tsx`, `api/license.ts`, `components/settings/LicenseStatusCard.tsx` и **`index.html`**
+(на проде не было `color-scheme`/анти-FOUC ⇒ вспышка неверной темы). Исходники синхронизированы из локального
+дерева (index.html — через `sudo`, файл принадлежит root) и панель пересобрана — теперь прод = HEAD.
+**Побочное наблюдение:** первый `docker compose up -d --build frontend` применил также правки
+`docker-compose.yml` (изменён владельцем сегодня) и пересоздал `postgres/redis/mosquitto/rabbitmq` —
+все поднялись `healthy`, backend не пересоздавался (`Up … healthy`).
+
 
 **Трек геолокации (P0): E2E-проверка сглаживания на боевом проде — ПРОЙДЕНА (2026-12-13).**
 Сессия панели получена **без гонки TOTP** — через **Chrome DevTools Protocol**: отдельный профиль
