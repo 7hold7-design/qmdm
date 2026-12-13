@@ -175,3 +175,67 @@ cd qurity-mdm-android
 - **Админ-меню**: секция «Интерфейс» + `SwitchCompat` (`@+id/themeSwitch`, метка «Тёмная тема»);
   `AdminActivity.setupThemeSwitch()` сохраняет выбор и переключает режим. Строки `admin_section_interface`/`admin_theme_dark` (+RU).
 - **Проверка:** `adb shell cmd uimode night yes/no` — процесс жив, крашей нет; режим задаётся флагом QMDM, а не системой.
+
+---
+
+## 15. Цвета и темы: аудит и исправления (2026-12-13)
+
+**Задача владельца:** «посмотри клиентскую часть Android и дай предложения по тёмной/светлой теме,
+цветовым гаммам, best practices». Предложения выданы с посчитанным контрастом; решения приняты
+исполнителем («на твой выбор») и реализованы **только в ресурсах** (логика/ID/`onClick`/DataBinding не тронуты).
+
+### 15.1. Принятые решения
+
+| # | Решение | Почему |
+|---|---|---|
+| 1 | **Бренд-акцент — cyan, разведён по темам:** день `#0E7490`, ночь `#87D3E1` | светлый `#87D3E1` на белом = **1.69:1** → акцентный текст (`dialog_enter_device_id`, `dialog_network_error`) и нативные контролы (Switch «Тёмная тема») были практически невидимы в светлой теме |
+| 2 | **Primary-кнопка — на бренд-акценте** (`bg_button_primary` → `@color/colorAccent`), текст — `@color/accent_contrast` (день белый **5.36:1**, ночь тёмный **9.95:1**) | в приложении было четыре «акцента» (`colorAccent`/`qmdm_accent`/`wizardPrimary`/`colorPrimary`); интерактив сведён к бренд-cyan |
+| 3 | **Мастер настройки остаётся светлым — осознанно** (`SetupWizardTheme` = Light) | он показывается до настройки устройства, его Layouts оформлены под светлый фон; после настройки работает `AppTheme` (DayNight + флаг QMDM) |
+| 4 | `qmdm_accent` (`#87D3E1`) — акцент **всегда-тёмных** поверхностей (экран блокировки/загрузки) | там фон `#39424B` в обеих темах → значение совпадает с ночным акцентом |
+| 5 | **Значки статус-бара — под тему** (bool-ресурс) | полоса прозрачная ⇒ её фон — поверхность экрана; в светлой теме белые значки не видны. Bool-ресурс вместо дублирования `AppTheme` в `values-night` (стиль в квалифицированной папке заменяет стиль ЦЕЛИКОМ, а не дополняет) |
+
+### 15.2. Что изменено
+
+- `values/colors.xml`: `colorAccent` `#87d3e1` → **`#0E7490`**; `lock_supervisor_title` `#FF5A67` → **`#FF8A93`**;
+  `admin_section_text` `#6B7280` → **`#5B6472`**; удалён мёртвый `grayDark`; добавлены `accent_contrast`,
+  `accent_ripple`, `admin_icon_knockout`, `danger_text`, `qmdm_error_text`, `lock_button_text`.
+- `values-night/colors.xml`: `colorAccent` `#87D3E1`, `accent_contrast` `#0B2027`, `accent_ripple` `#330B2027`,
+  `admin_icon_knockout` `#1E2530`, `danger_text` `#FF6B6B`, `qmdm_error_text` `#FF8080`, `lock_supervisor_title` `#FF8A93`.
+- **Новые** `values/bools.xml` + `values-night/bools.xml`: `qmdm_light_system_bars` (день `true` = тёмные значки, ночь `false`).
+- `styles.xml`: `AppTheme` + `android:windowLightStatusBar=@bool/qmdm_light_system_bars`; `AdminButton.Danger` → `@color/danger_text`;
+  `LockButton.textColor` → `@color/lock_button_text`; `QmdmPrimaryButton.textColor` → `@color/accent_contrast`;
+  удалены мёртвые `regularText`/`titleText` (0 использований в layout/Java).
+- drawable: `bg_button_primary` (акцент + `accent_ripple`); `ic_admin_totp/permissions/server/device_id` — белый глиф →
+  `@color/admin_icon_knockout` (белое на красном в `ic_admin_warning`/`reboot` оставлено — там корректно).
+- layout: `dialog_enter_totp.xml`, `dialog_totp_enroll.xml` — хардкод `#CC0000` → `@color/qmdm_error_text`.
+  **Хардкод-цветов в layout теперь 0** (проверено grep).
+- `values/dimens.xml` + `values-w400dp/dimens.xml`: размеры **текста** `dp` → `sp` (масштабируется системным шрифтом).
+
+### 15.3. Контраст (WCAG 2.x) — до → после
+
+| Пара | Было | Стало |
+|---|---|---|
+| акцентный текст на белом | 1.69 FAIL | **5.36 OK** |
+| `colorAccent` как tint контролов (Switch) на белом | 1.69 FAIL | **5.36 OK** |
+| белый глиф внутри иконки (`admin_text` в тёмной теме) | ~1.16 FAIL | **9.13 OK** (глиф тёмный) |
+| текст `AdminButton.Danger` | 3.89 / 3.52 FAIL | **5.02 / 5.64 OK** |
+| `lock_supervisor_title` | 3.36 FAIL | **4.53 OK** |
+| `admin_section_text` (день) | 4.46 FAIL | **5.52 OK** |
+| текст ошибки в диалогах на тёмной поверхности | 1.71 FAIL | **6.35 OK** |
+
+### 15.4. Проверки
+
+`.\gradlew.bat :app:assembleMasterRelease` — **BUILD SUCCESSFUL** (R8 minify+shrink+optimize), `:app:testMasterReleaseUnitTest` —
+**280 / 0 / 0**, `:app:lintMasterRelease` — **0** (`LINT_EXIT=0`). APK **3.10 МиБ**; `aapt2 dump resources` подтверждает
+новые ресурсы и привязки в сборке (`color/accent_contrast`, `color/admin_icon_knockout`, `color/qmdm_error_text`,
+`bool/qmdm_light_system_bars`). Установлен на `RF8N90KMN9J` (`adb install -r` → **Success**), **Device Owner сохранён**,
+смена `cmd uimode night yes/no` — процесс жив, краш-буфер пуст.
+
+### 15.5. Открытое
+
+1. **Визуальная приёмка обеих тем владельцем** (AdminActivity/диалоги/экран блокировки) — вход по секретному жесту + пароль.
+2. **Наблюдение (не связано с правкой, но важно):** на устройстве MQTT не поднимается — оно в **мобильной сети**
+   (`rmnet0`, 10.80.14.73) с подменой DNS: `qmdm.qrity.kz` → `10.79.6.195`, TCP 31000 → `ECONNREFUSED`; в логе при этом
+   **плотный ретрай** (`MqttConnection Connecting` ~35 срабатываний за короткое окно) — кандидат в техдолг «backoff при ECONNREFUSED».
+3. `windowLightNavigationBar` (API 27+) не добавлен: нужен полный `values-v27/styles.xml` (дублирование стиля) либо bool-ресурс
+   + проверка на устройстве с 3-кнопочной навигацией.

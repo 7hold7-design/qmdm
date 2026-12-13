@@ -6,6 +6,14 @@
 **Правило владельца (2026-12-10): после любых изменений — выкатывать на прод.** Изменение в исходниках
 без выкатки задачу не закрывает; порядок и оговорка — `.clinerules/00-project-rules.md` §3, п. 8.
 
+**Карта: «Открыть на карте»/«Открыть последнюю точку» без метки — ИСПРАВЛЕНО (2026-12-13).** Причина:
+`buildMapPointLink` для `VECTOR`-источника вёл в просмотрщик **TileServer GL**, который по хэшу только
+центрирует, **метку не рисует**. Теперь точка открывается на своей странице `/map-point`
+(`LocationMap` mode `pin`). Удалён `buildMapPointLink`, добавлен `buildPointMapHref`; правки в
+`LocationMap`/`DeviceTrackPanel`/`DeviceDetail`/`Alerts`/`App.tsx` + новая `PointMap.tsx`.
+Проверки: typecheck/lint/build — 0.
+
+
 **Палитра темы (light/dark) — токен акцента, `accent-color`, контраст скроллбара, `prefers-contrast` (2026-12-13).**
 `frontend/src/index.css`: `--color-accent` (light `#2563eb` / dark `#60a5fa`), `html { accent-color }`,
 кольцо фокуса на акценте, thumb скроллбара `#475569→#64748b` (≥3:1 в тёмной теме), блок
@@ -31,6 +39,17 @@ P7 — запрет, а не задача** (не поднимать `build.targ
 license.ts/LicenseStatusCard.tsx + `index.html` без анти-FOUC) — синхронизировано и пересобрано (сервер не git).
 Побочно: первый `up -d --build frontend` применил и правки `docker-compose.yml` → пересоздание
 `postgres/redis/mosquitto/rabbitmq` (все `healthy`, backend не тронут).
+
+**Android-клиент — аудит тем и палитр: исправления реализованы и выкачены на устройство (2026-12-13).**
+Ресурсы (логика не тронута): бренд-акцент разведён по темам (`colorAccent` день `#0E7490` / ночь `#87D3E1`),
+primary-кнопка на акценте + `accent_contrast` (белый/тёмный), `admin_icon_knockout` для двухцветных иконок,
+`danger_text`, `qmdm_error_text` (вместо хардкода `#CC0000`), `lock_supervisor_title` `#FF8A93`,
+`admin_section_text` `#5B6472`, bool `qmdm_light_system_bars` (+ `values-night/bools.xml`) для значков статус-бара,
+удалены мёртвые `regularText`/`titleText`/`grayDark`, текст `dp`→`sp`. Все семь прежних пар контраста ниже нормы
+теперь **≥4.5:1**. Проверки: R8 BUILD SUCCESSFUL, unit **280/0/0**, lint **0**, APK 3.10 МиБ, установлен на
+`RF8N90KMN9J` (DO сохранён, крашей нет, `uimode night yes/no` — ок). Разбор — `plan-ui-revamp.md` §15.
+**Наблюдение:** MQTT на устройстве не поднимается (мобильная сеть + подмена DNS → `10.79.6.195:31000` ECONNREFUSED)
+при плотном ретрае — не связано с правкой, кандидат в техдолг.
 
 
 **Трек геолокации (P0) — E2E сглаживания на боевом проде ПРОЙДЕН (2026-12-13).** Панель-сессия

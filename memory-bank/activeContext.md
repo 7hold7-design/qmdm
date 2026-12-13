@@ -8,6 +8,19 @@
 «изменение только в исходниках» задачу **не закрывает**. Порядок выкатки, бэкап/теги `pre_*`, пост-проверка
 и оговорка «нет доступа к контуру → выдать точные команды и **явно отметить, что выкатка НЕ выполнена**» —
 `.clinerules/00-project-rules.md` §3, п. 8.
+**Карта: «Открыть на карте» / «Открыть последнюю точку» — метка не показывалась; ИСПРАВЛЕНО (2026-12-13).**
+Обе ссылки строились `buildMapPointLink`, который для настроенного источника вёл во встроенный просмотрщик
+**TileServer GL** (`/styles/basic/?vector#16/<lat>/<lon>`). Он **центрирует карту по хэшу, но метку не рисует** —
+администратор видел область, а не точку (прод: `map.style.kind=VECTOR`,
+`map.style.url=https://maps.qrity.kz/styles/basic/style.json`). **Решение:** точка открывается на
+**собственной** странице панели `/map-point?lat&lon&label` — `LocationMap` в режиме `pin` (один маркер +
+центрирование, тот же тайлсервер, маркер гарантирован). `buildMapPointLink` и его помощники удалены,
+добавлен `buildPointMapHref`; в `LocationMap` — пропсы `pin`/`className`. Правки: `config/map.ts`,
+`components/map/LocationMap.tsx`, `components/map/DeviceTrackPanel.tsx`, `pages/DeviceDetail.tsx`,
+`pages/Alerts.tsx`, `App.tsx` (маршрут), новая `pages/PointMap.tsx`; в `DeviceDetail`/`Alerts` убран
+ставший ненужным `useMapConfig`. Проверки панели `typecheck:all`/`lint`/`build` — 0.
+
+
 **Палитра темы (light/dark): токен акцента, `accent-color`, контраст скроллбара и `prefers-contrast` — реализовано (2026-12-13).**
 По запросу владельца («какие гаммы используют дизайнеры для светлой/тёмной темы + best practices») исследованы
 гайды `frontend-design`, `dark-mode`, `color` и сведены к правкам в `frontend/src/index.css` **без изменения**
@@ -58,6 +71,29 @@ WCAG 1.4.1) и P6 (`prefers-contrast: more`) были **реализованы �
 **Побочное наблюдение:** первый `docker compose up -d --build frontend` применил также правки
 `docker-compose.yml` (изменён владельцем сегодня) и пересоздал `postgres/redis/mosquitto/rabbitmq` —
 все поднялись `healthy`, backend не пересоздавался (`Up … healthy`).
+
+**Android-клиент: аудит тем/палитр — предложения выданы и реализованы, APK на устройстве (2026-12-13).**
+По запросу владельца («посмотри клиентскую часть Android: тёмная/светлая тема, цветовые гаммы, best practices»)
+проведён аудит `res/values*` с **расчётом контраста WCAG**; решения приняты исполнителем («на твой выбор») и
+реализованы **только в ресурсах** (логика/ID/`onClick`/DataBinding не тронуты). Ключевое:
+(1) **бренд-акцент разведён по темам** — день `#0E7490`, ночь `#87D3E1` (был светлый `#87D3E1` в обеих →
+акцентный текст `dialog_enter_device_id`/`dialog_network_error` и tint нативных контролов (Switch «Тёмная тема»)
+в светлой теме давали **1.69:1 — FAIL**); (2) **primary-кнопка — на бренд-акценте** + текст `accent_contrast`
+(день белый 5.36:1 / ночь тёмный 9.95:1): в приложении было **четыре** «акцента»
+(`colorAccent`/`qmdm_accent`/`wizardPrimary`/`colorPrimary`); (3) белый «выбивающий» глиф внутри иконок
+`ic_admin_totp/permissions/server/device_id` → токен `admin_icon_knockout` (в тёмной теме белое-на-светлом
+исчезало, ~1.16:1); (4) `danger_text` 5.02/5.64 (было 3.89/3.52 FAIL), `qmdm_error_text` 6.35 вместо хардкода
+`#CC0000` (1.71 FAIL), `lock_supervisor_title` `#FF8A93` (4.53; было 3.36 FAIL), `admin_section_text` `#5B6472` (5.52;
+было 4.46); (5) **значки статус-бара — под тему** через bool `qmdm_light_system_bars` (день `true`/ночь `false`,
+новый `values-night/bools.xml`), чтобы не дублировать `AppTheme` целиком; (6) удалены мёртвые стили
+`regularText`/`titleText` и неиспользуемый `grayDark`, размеры **текста `dp`→`sp`**.
+Мастер настройки оставлен **светлым — осознанно** (показывается до настройки; §15.1 плана).
+**Проверки:** `:app:assembleMasterRelease` (R8 minify+shrink+optimize) **BUILD SUCCESSFUL**, unit **280/0/0**, lint **0**,
+APK **3.10 МиБ**, `aapt2 dump resources` подтверждает новые ресурсы и привязки, `mapping.txt` — компоненты на месте;
+APK установлен на `RF8N90KMN9J` (`Success`), **Device Owner сохранён**, смена `cmd uimode night yes/no` — без крашей.
+**Открыто:** визуальная приёмка обеих тем владельцем; **наблюдение (не регрессия)** — на устройстве MQTT не
+поднимается из-за подмены DNS в мобильной сети (`qmdm.qrity.kz` → `10.79.6.195:31000` `ECONNREFUSED`) при
+**плотном ретрае** (кандидат в техдолг «backoff при ECONNREFUSED»). Разбор — `plan-ui-revamp.md` §15.
 
 
 **Трек геолокации (P0): E2E-проверка сглаживания на боевом проде — ПРОЙДЕНА (2026-12-13).**

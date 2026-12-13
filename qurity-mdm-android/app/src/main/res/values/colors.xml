@@ -21,11 +21,17 @@
 <resources>
     <color name="colorPrimary">#607D8B</color>
     <color name="colorPrimaryDark">#000000</color>
-    <color name="colorAccent">#87d3e1</color>
+    <!--
+      Бренд-акцент (тема-aware). В СВЕТЛОЙ теме — насыщенный тёмный cyan: он используется как
+      textColor (dialog_enter_device_id, dialog_network_error) и как tint нативных контролов
+      (Switch/checkbox/радио/курсор) через colorAccent. До правки здесь стоял светлый #87D3E1 в
+      обеих темах → в светлой теме акцентный текст и контролы были практически невидимы (1.69:1).
+      Значение для ТЁМНОЙ темы — в values-night/colors.xml.
+    -->
+    <color name="colorAccent">#0E7490</color>
     <color name="white">#ffffff</color>
     <color name="red">#EA1E31</color>
     <color name="defaultBackground">#000000</color>
-    <color name="grayDark">#4C4C4C</color>
     <color name="wizardPrimaryDark">#ff254FAE</color>
     <color name="wizardPrimary">#ff3367d6</color>
     <color name="wizardAccent">#ff3367d6</color>
@@ -33,7 +39,9 @@
     <!-- UI-ревамп клиента (plan-ui-revamp.md §4): токены экрана блокировки и загрузки. -->
     <color name="lock_screen_background">#39424B</color>
     <color name="lock_message_text">#FFFFFF</color>
-    <color name="lock_supervisor_title">#FF5A67</color>
+    <!-- #FF8A93: контраст 4.53:1 на lock_screen_background (#39424B). Прежний #FF5A67 давал
+         3.36:1 — ниже нормы для текста 13sp (это НЕ «large text» по WCAG). -->
+    <color name="lock_supervisor_title">#FF8A93</color>
     <color name="qmdm_accent">#87D3E1</color>
     <color name="loader_tint">#87D3E1</color>
 
@@ -41,7 +49,37 @@
     <color name="admin_window_bg">#F4F6F8</color>
     <color name="admin_button_bg">#FFFFFF</color>
     <color name="admin_button_danger_bg">#FDECEC</color>
-    <color name="admin_section_text">#6B7280</color>
+    <!-- #5B6472: 5.52:1 на admin_window_bg (#F4F6F8). Прежний #6B7280 давал 4.46:1 — чуть ниже
+         порога 4.5:1 для текста 12sp ALL CAPS. -->
+    <color name="admin_section_text">#5B6472</color>
     <color name="admin_text">#1F2937</color>
     <color name="admin_ripple">#1F87D3E1</color>
+
+    <!--
+      Акцент: текст/иконка НА акцентной кнопке. В светлой теме акцент тёмный → контраст белый
+      (5.36:1 на #0E7490); в тёмной акцент светлый → контраст тёмный (9.95:1 на #87D3E1),
+      см. values-night/colors.xml.
+    -->
+    <color name="accent_contrast">#FFFFFF</color>
+
+    <!-- Ripple на акцентной кнопке: белый 20 % (светлая тема) / тёмный 20 % (тёмная тема). -->
+    <color name="accent_ripple">#33FFFFFF</color>
+
+    <!--
+      «Выбивающий» цвет внутри двухцветных иконок меню (`ic_admin_totp/permissions/server/device_id`):
+      глиф, который лежит ПОВЕРХ фигуры из @color/admin_text. В светлой теме admin_text тёмный →
+      глиф белый; в тёмной admin_text светлый → глиф тёмный (иначе белое-на-светлом исчезает).
+      Белые глифы на красных фигурах (`ic_admin_warning`/`reboot`) не трогаем — там белый корректен.
+    -->
+    <color name="admin_icon_knockout">#FFFFFF</color>
+
+    <!-- Текст опасного действия (AdminButton.Danger): 5.02:1 на admin_button_danger_bg (#FDECEC). -->
+    <color name="danger_text">#C81E1E</color>
+
+    <!-- Текст ошибки в диалогах (вместо хардкода #CC0000): 5.02:1 на светлой/тёмной поверхности. -->
+    <color name="qmdm_error_text">#C81E1E</color>
+
+    <!-- Текст основной кнопки экрана блокировки (был хардкод #04252B в styles.xml): 9.53:1 на
+         qmdm_accent (#87D3E1). Экран блокировки всегда тёмный, поэтому значение одно для тем. -->
+    <color name="lock_button_text">#04252B</color>
 </resources>

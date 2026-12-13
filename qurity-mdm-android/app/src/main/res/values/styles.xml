@@ -34,6 +34,13 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
 
+        <!-- Значки статус-бара под тему: полоса прозрачная, поэтому её фон — поверхность экрана.
+             Флаг из ресурса (values/bools.xml = тёмные значки, values-night/bools.xml = светлые):
+             иначе в светлой теме белые значки (батарея/часы) не видны на светлом фоне.
+             Значение — bool-ресурс, а не «голое» true/false, чтобы НЕ дублировать весь AppTheme
+             в values-night (стиль в квалифицированной папке заменяет стиль целиком). -->
+        <item name="android:windowLightStatusBar">@bool/qmdm_light_system_bars</item>
+
         <!-- Для Android 10+ (API 29) -->
         <item name="android:windowTranslucentStatus">false</item>
         <item name="android:windowTranslucentNavigation">false</item>
@@ -42,24 +49,24 @@
         <item name="android:windowDisablePreview">true</item>
       </style>
 
+      <!--
+        Мастер первичной настройки (enrollment) СОЗНАТЕЛЬНО остаётся светлым (решение владельца
+        2026-12-13, plan-ui-revamp.md §15): он показывается до того, как устройство настроено и
+        тема вообще имеет смысл, и наследует «нейтральный» вид визарда. Поэтому parent — Light,
+        а не DayNight (иначе Layouts визарда, оформленные под светлый фон, в тёмной теме дали бы
+        нечитаемый текст). Приложение после настройки использует AppTheme (DayNight + флаг QMDM).
+      -->
       <style name="SetupWizardTheme" parent="Theme.AppCompat.Light.NoActionBar">
           <item name="colorPrimary">@color/wizardPrimary</item>
           <item name="colorPrimaryDark">@color/wizardPrimaryDark</item>
           <item name="colorAccent">@color/wizardAccent</item>
       </style>
 
-      <style name="regularText">
-          <item name="android:textStyle">normal</item>
-          <item name="android:textSize">15sp</item>
-          <item name="android:textColor">@color/grayDark</item>
-          <item name="android:fontFamily">sans-serif</item>
-      </style>
-      <style name="titleText">
-          <item name="android:textStyle">bold</item>
-          <item name="android:textSize">15sp</item>
-          <item name="android:textColor">@color/grayDark</item>
-          <item name="android:fontFamily">sans-serif</item>
-      </style>
+      <!--
+        Мёртвые стили `regularText`/`titleText` удалены (2026-12-13): ни одного использования в
+        layout/Java, а цвет `@color/grayDark` (#4C4C4C) в тёмной теме давал 2.08:1 к поверхности.
+        Заодно удалён сам `grayDark` — он больше нигде не упоминается.
+      -->
 
       <!-- UI-ревамп клиента (plan-ui-revamp.md §4/§5): стили экрана блокировки. -->
       <style name="LockMessageText">
@@ -86,7 +93,7 @@
           <item name="android:textSize">16sp</item>
           <item name="android:textStyle">bold</item>
           <item name="android:textAllCaps">false</item>
-          <item name="android:textColor">#04252B</item>
+          <item name="android:textColor">@color/lock_button_text</item>
           <item name="android:backgroundTint">@color/qmdm_accent</item>
       </style>
 
@@ -114,7 +121,7 @@
           <item name="android:layout_marginBottom">10dp</item>
       </style>
       <style name="AdminButton.Danger">
-          <item name="android:textColor">@color/red</item>
+          <item name="android:textColor">@color/danger_text</item>
           <item name="android:background">@drawable/bg_admin_button_danger</item>
       </style>
 
@@ -129,7 +136,8 @@
           <item name="android:minHeight">48dp</item>
           <item name="android:textAllCaps">false</item>
           <item name="android:textStyle">bold</item>
-          <item name="android:textColor">@color/white</item>
+          <!-- Контраст «на акценте» зависит от темы: белый в светлой, тёмный в тёмной. -->
+          <item name="android:textColor">@color/accent_contrast</item>
           <item name="android:background">@drawable/bg_button_primary</item>
           <item name="android:paddingStart">20dp</item>
           <item name="android:paddingEnd">20dp</item>

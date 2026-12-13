@@ -88,7 +88,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/activity_vertical_margin"
         android:gravity="center_horizontal"
-        android:textColor="#CC0000"
+        android:textColor="@color/qmdm_error_text"
         android:visibility="gone"
         android:text="@string/admin_totp_error"/>
 

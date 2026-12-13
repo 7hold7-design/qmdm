@@ -30,4 +30,26 @@
     <color name="admin_button_danger_bg">#3A1A1A</color>
     <color name="admin_section_text">#9AA6B2</color>
     <color name="admin_text">#E6EAF0</color>
+
+    <!-- Акцент в тёмной теме — светлый cyan: 9.13:1 на admin_button_bg (#1E2530),
+         10.55:1 на admin_window_bg (#121821). -->
+    <color name="colorAccent">#87D3E1</color>
+
+    <!-- Текст/иконка НА акцентной кнопке: акцент светлый → контраст тёмный (9.95:1). -->
+    <color name="accent_contrast">#0B2027</color>
+
+    <!-- Ripple на акцентной кнопке: тёмный 20 %. -->
+    <color name="accent_ripple">#330B2027</color>
+
+    <!-- Глиф внутри двухцветных иконок: в тёмной теме admin_text светлый → глиф тёмный. -->
+    <color name="admin_icon_knockout">#1E2530</color>
+
+    <!-- Опасное действие: 5.64:1 на admin_button_danger_bg (#3A1A1A) вместо 3.52:1 у #EA1E31. -->
+    <color name="danger_text">#FF6B6B</color>
+
+    <!-- Ошибка в диалогах: 6.35:1 на тёмной поверхности вместо 1.71:1 у хардкода #CC0000. -->
+    <color name="qmdm_error_text">#FF8080</color>
+
+    <!-- Заголовок «супервизор» на экране блокировки (фон там тот же #39424B) — как в светлой теме. -->
+    <color name="lock_supervisor_title">#FF8A93</color>
 </resources>
