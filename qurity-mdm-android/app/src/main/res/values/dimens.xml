@@ -43,4 +43,13 @@
     <dimen name="lock_shield_height">200dp</dimen>
     <dimen name="lock_button_min_height">52dp</dimen>
     <dimen name="loader_size">72dp</dimen>
+
+    <!-- Диалоги (plan-ui-revamp.md §17): скруглённые углы окна. -->
+    <dimen name="dialog_corner_radius">16dp</dimen>
+    <!--
+      Внутренние поля фона окна диалога. Значение равно инсетам 9-patch `abc_dialog_material_background`,
+      который тема ставила раньше (измерено на RF8N90KMN9J: 42 px = 16 dp при плотности 2.625), поэтому
+      положение содержимого диалога не меняется — видны только скруглённые углы.
+    -->
+    <dimen name="dialog_window_inset">16dp</dimen>
 </resources>

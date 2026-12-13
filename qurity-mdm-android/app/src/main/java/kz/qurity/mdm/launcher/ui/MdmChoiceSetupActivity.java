@@ -42,6 +42,7 @@ import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.R;
 import kz.qurity.mdm.launcher.databinding.ActivityMdmChoiceBinding;
 import kz.qurity.mdm.launcher.databinding.DialogEnterDeviceIdBinding;
+import kz.qurity.mdm.launcher.helper.DialogStyleHelper;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.util.DeviceInfoProvider;
 
@@ -110,6 +111,7 @@ public class MdmChoiceSetupActivity extends AppCompatActivity {
 
     protected void displayEnterDeviceIdDialog() {
         enterDeviceIdDialog = new Dialog(this);
+        DialogStyleHelper.applyRoundedWindow(enterDeviceIdDialog);
         enterDeviceIdDialogBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),
                 R.layout.dialog_enter_device_id,

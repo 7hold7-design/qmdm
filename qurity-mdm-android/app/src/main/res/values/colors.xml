@@ -66,6 +66,14 @@
     <color name="accent_ripple">#33FFFFFF</color>
 
     <!--
+      Поверхность диалоговых окон (plan-ui-revamp.md §17). Раньше фон окна давался темой
+      (9-patch `abc_dialog_material_background` — квадратные углы); теперь окно использует
+      `@drawable/bg_dialog` (скруглённый прямоугольник этого цвета). Значение совпадает с
+      карточкой меню (`admin_button_bg`): день — белая карточка, ночь — тёмная поверхность.
+    -->
+    <color name="dialog_surface_bg">#FFFFFF</color>
+
+    <!--
       «Выбивающий» цвет внутри двухцветных иконок меню (`ic_admin_totp/permissions/server/device_id`):
       глиф, который лежит ПОВЕРХ фигуры из @color/admin_text. В светлой теме admin_text тёмный →
       глиф белый; в тёмной admin_text светлый → глиф тёмный (иначе белое-на-светлом исчезает).

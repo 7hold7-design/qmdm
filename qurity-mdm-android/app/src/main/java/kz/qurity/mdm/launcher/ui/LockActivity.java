@@ -54,6 +54,7 @@ import kz.qurity.mdm.launcher.R;
 import kz.qurity.mdm.launcher.databinding.DialogEnterPasswordBinding;
 import kz.qurity.mdm.launcher.helper.AdminPasswordManager;
 import kz.qurity.mdm.launcher.helper.AdminTotpManager;
+import kz.qurity.mdm.launcher.helper.DialogStyleHelper;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.ServerConfig;
 import kz.qurity.mdm.launcher.pro.LockScreenPolicy;
@@ -704,6 +705,7 @@ public class LockActivity extends AppCompatActivity {
         try {
             dismissAdminPasswordDialog();
             enterPasswordDialog = new Dialog(this);
+            DialogStyleHelper.applyRoundedWindow(enterPasswordDialog);
             dialogEnterPasswordBinding = DataBindingUtil.inflate(
                     LayoutInflater.from(this), R.layout.dialog_enter_password, null, false);
             enterPasswordDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -789,6 +791,7 @@ public class LockActivity extends AppCompatActivity {
         try {
             dismissAdminTotpDialog();
             enterTotpDialog = new Dialog(this);
+            DialogStyleHelper.applyRoundedWindow(enterTotpDialog);
             enterTotpDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
             enterTotpDialog.setCancelable(true);
             View content = LayoutInflater.from(this).inflate(R.layout.dialog_enter_totp, null, false);

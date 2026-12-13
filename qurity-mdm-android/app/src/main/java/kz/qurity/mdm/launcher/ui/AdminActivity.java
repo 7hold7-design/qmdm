@@ -66,6 +66,7 @@ import com.google.zxing.MultiFormatWriter;
 import com.google.zxing.common.BitMatrix;
 import java.security.SecureRandom;
 import kz.qurity.mdm.launcher.helper.CryptoHelper;
+import kz.qurity.mdm.launcher.helper.DialogStyleHelper;
 import kz.qurity.mdm.launcher.helper.OfflinePasswordStore;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.helper.ThemeHelper;
@@ -307,6 +308,7 @@ public class AdminActivity extends BaseActivity {
      */
     public void factoryReset(View view) {
         final Dialog dialog = new Dialog(this);
+        DialogStyleHelper.applyRoundedWindow(dialog);
         View content = LayoutInflater.from(this).inflate(R.layout.dialog_confirm_reset, null, false);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setContentView(content);
@@ -362,6 +364,7 @@ public class AdminActivity extends BaseActivity {
      */
     public void changeLocalPassword(View view) {
         final Dialog dialog = new Dialog(this);
+        DialogStyleHelper.applyRoundedWindow(dialog);
         View content = LayoutInflater.from(this).inflate(R.layout.dialog_change_password, null, false);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setContentView(content);
@@ -426,6 +429,7 @@ public class AdminActivity extends BaseActivity {
     private void showTotpDisableDialog() {
         try {
             final Dialog dialog = new Dialog(this);
+            DialogStyleHelper.applyRoundedWindow(dialog);
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
             final View content = LayoutInflater.from(this).inflate(R.layout.dialog_enter_totp, null, false);
             dialog.setContentView(content);
@@ -494,6 +498,7 @@ public class AdminActivity extends BaseActivity {
         try {
             final SecureRandom random = new SecureRandom();
             final Dialog dialog = new Dialog(this);
+            DialogStyleHelper.applyRoundedWindow(dialog);
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
             final View content = LayoutInflater.from(this).inflate(R.layout.dialog_totp_enroll, null, false);
             dialog.setContentView(content);

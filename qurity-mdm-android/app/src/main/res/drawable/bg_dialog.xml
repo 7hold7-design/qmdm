@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Qurity MDM: Open Source Android MDM Software
+  ~ https://qurity.kz
+  ~
+  ~ Copyright (C) 2026 Qurity MDM
+  ~
+  ~ Licensed under the Apache License, Version 2.0 (the "License");
+  ~ you may not use this file except in compliance with the License.
+  ~ You may obtain a copy of the License at
+  ~
+  ~      http://www.apache.org/licenses/LICENSE-2.0
+  ~
+  ~ Unless required by applicable law or agreed to in writing, software
+  ~ distributed under the License is distributed on an "AS IS" BASIS,
+  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  ~ See the License for the specific language governing permissions and
+  ~ limitations under the License.
+  -->
+
+<!--
+  Фон окна диалогов (plan-ui-revamp.md §17): скруглённые углы вместо квадратного 9-patch темы.
+  Применяется через helper/DialogStyleHelper.applyRoundedWindow(dialog) — то есть на само окно,
+  а не на корневой View разметки (иначе квадратные углы темы выглядывали бы из-под скруглённых).
+
+  Почему `<inset>`, а не просто `<shape>`: окно диалога на телефоне почти во всю ширину экрана
+  (измерено на RF8N90KMN9J: окно 1079 px из 1080), а видимая панель — это 9-patch с внешним
+  отступом 16 dp (42 px). Если закрасить окно целиком, скруглённые углы уехали бы за край экрана
+  и были бы не видны. Поэтому панель рисуется с тем же внешним отступом 16 dp.
+
+  Почему у `<shape>` явные «нулевые» поля: окну нужны внутренние поля 16 dp (как у 9-patch),
+  иначе содержимое диалога сместится и расширится. `InsetDrawable` сообщает окну поля своего
+  вложенного drawable ПЛЮС собственные инсеты — но только если вложенный `ShapeDrawable` заявит
+  padding. Явный `<padding 0dp/>` это и делает: панель смещена на 16 dp, а окно получает ровно
+  те же 16 dp внутренних полей, что и раньше (проверено на устройстве — геометрия совпала).
+-->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetLeft="@dimen/dialog_window_inset"
+    android:insetTop="@dimen/dialog_window_inset"
+    android:insetRight="@dimen/dialog_window_inset"
+    android:insetBottom="@dimen/dialog_window_inset">
+    <shape android:shape="rectangle">
+        <solid android:color="@color/dialog_surface_bg" />
+        <corners android:radius="@dimen/dialog_corner_radius" />
+        <padding
+            android:left="0dp"
+            android:top="0dp"
+            android:right="0dp"
+            android:bottom="0dp" />
+    </shape>
+</inset>

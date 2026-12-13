@@ -41,6 +41,9 @@
     <!-- Ripple на акцентной кнопке: тёмный 20 %. -->
     <color name="accent_ripple">#330B2027</color>
 
+    <!-- Поверхность диалоговых окон (plan-ui-revamp.md §17) — как карточка меню в тёмной теме. -->
+    <color name="dialog_surface_bg">#1E2530</color>
+
     <!-- Глиф внутри двухцветных иконок: в тёмной теме admin_text светлый → глиф тёмный. -->
     <color name="admin_icon_knockout">#1E2530</color>
 

@@ -99,6 +99,7 @@ import kz.qurity.mdm.launcher.helper.AdminPasswordManager;
 import kz.qurity.mdm.launcher.helper.CertInstaller;
 import kz.qurity.mdm.launcher.helper.ConfigUpdater;
 import kz.qurity.mdm.launcher.helper.CryptoHelper;
+import kz.qurity.mdm.launcher.helper.DialogStyleHelper;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.Application;
 import kz.qurity.mdm.launcher.json.RemoteFile;
@@ -3467,6 +3468,7 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
     private void createAndShowEnterPasswordDialog() {
         dismissDialog(enterPasswordDialog);
         enterPasswordDialog = new Dialog( this );
+        DialogStyleHelper.applyRoundedWindow(enterPasswordDialog);
         dialogEnterPasswordBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),
                 R.layout.dialog_enter_password,
