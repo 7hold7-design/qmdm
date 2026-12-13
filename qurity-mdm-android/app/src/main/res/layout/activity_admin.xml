@@ -4,6 +4,7 @@
   ~ https://qurity.kz
   ~
   ~ Copyright (C) 2019 Headwind Solutions LLC (http://h-sms.com)
+  ~ Modified by Qurity MDM: rebranded and modified for Qurity MDM (see NOTICE).
   ~
   ~ Licensed under the Apache License, Version 2.0 (the "License");
   ~ you may not use this file except in compliance with the License.
@@ -18,139 +19,187 @@
   ~ limitations under the License.
   -->
 
-<layout xmlns:tools="http://schemas.android.com/tools"
-    xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto">
+<!--
+  РњРµРЅСЋ Р°РґРјРёРЅРёСЃС‚СЂР°С‚РѕСЂР° (plan-ui-revamp.md В§6): СЃРµРєС†РёРё, РµРґРёРЅС‹Р№ СЃС‚РёР»СЊ AdminButton,
+  РєСЂСѓРїРЅС‹Рµ touch-target'С‹ (>=56dp), РѕС‚РґРµР»СЊРЅР°СЏ В«РѕРїР°СЃРЅР°СЏВ» Р·РѕРЅР°.
+  РљРћРќРўР РђРљРў: СЃРѕС…СЂР°РЅРµРЅС‹ @+id/toolbar Рё @+id/deviceId (AdminActivity binding) Рё РІСЃРµ
+  android:onClick-С…РµРЅРґР»РµСЂС‹ (С‡Р°СЃС‚СЊ вЂ” РІ BaseActivity). Java РЅРµ РјРµРЅСЏРµС‚СЃСЏ.
+-->
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <LinearLayout
         android:id="@+id/activity_app_list"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:background="@color/admin_window_bg"
         android:orientation="vertical"
-        tools:context="kz.qurity.mdm.launcher.ui.AdminActivity"
-        android:gravity="center_horizontal">
+        tools:context="kz.qurity.mdm.launcher.ui.AdminActivity">
 
         <androidx.appcompat.widget.Toolbar
+            android:id="@+id/toolbar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            app:title="@string/admin_title"
+            android:background="@color/lock_screen_background"
             app:navigationIcon="@drawable/ic_arrow_back_white_24dp"
-            android:id="@+id/toolbar"/>
+            app:title="@string/admin_title"
+            app:titleTextColor="@color/white" />
 
         <ScrollView
             android:layout_width="match_parent"
-            android:layout_height="match_parent">
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:fillViewport="true">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                >
+                android:padding="@dimen/activity_horizontal_margin">
 
-        <TextView
-            android:id="@+id/deviceId"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textColor="@color/white"
-            android:textSize="20dp"
-            android:gravity="center_horizontal"
-            android:layout_marginTop="@dimen/activity_vertical_margin"
-            />
-
-        <Button
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/activity_horizontal_margin"
-            android:layout_marginLeft="@dimen/activity_horizontal_margin"
-            android:layout_marginRight="@dimen/activity_horizontal_margin"
-            android:text="@string/admin_allow_settings"
-            android:onClick="allowSettings"/>
-
-        <Button
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="@dimen/activity_horizontal_margin"
-            android:layout_marginRight="@dimen/activity_horizontal_margin"
-            android:text="@string/admin_clear_restrictions"
-            android:onClick="clearRestrictions"/>
-
-        <Button
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="@dimen/activity_horizontal_margin"
-            android:layout_marginRight="@dimen/activity_horizontal_margin"
-            android:text="@string/admin_change_device_id"
-            android:onClick="changeDeviceId"/>
-
-                <Button
+                <TextView
+                    android:id="@+id/deviceId"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginLeft="@dimen/activity_horizontal_margin"
-                    android:layout_marginRight="@dimen/activity_horizontal_margin"
+                    android:background="@drawable/bg_admin_button"
+                    android:gravity="center_horizontal"
+                    android:paddingTop="18dp"
+                    android:paddingBottom="18dp"
+                    android:paddingStart="18dp"
+                    android:paddingEnd="18dp"
+                    android:textColor="@color/admin_text"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    style="@style/AdminSectionHeader"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/admin_section_device" />
+
+                <Button
+                    style="@style/AdminButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:onClick="allowSettings"
+                    android:drawableStart="@drawable/ic_admin_settings"
+                    android:drawablePadding="12dp"
+                    android:text="@string/admin_allow_settings" />
+
+                <Button
+                    style="@style/AdminButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:onClick="clearRestrictions"
+                    android:drawableStart="@drawable/ic_admin_unlock"
+                    android:drawablePadding="12dp"
+                    android:text="@string/admin_clear_restrictions" />
+
+                <Button
+                    style="@style/AdminButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:onClick="changeDeviceId"
+                    android:drawableStart="@drawable/ic_admin_device_id"
+                    android:drawablePadding="12dp"
+                    android:text="@string/admin_change_device_id" />
+
+                <Button
+                    android:id="@+id/systemLauncherButton"
+                    style="@style/AdminButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:onClick="exitToSystemLauncher"
+                    android:drawableStart="@drawable/ic_admin_home"
+                    android:drawablePadding="12dp"
+                    android:text="@string/admin_exit" />
+
+                <Button
+                    android:id="@+id/resetPermissionsButton"
+                    style="@style/AdminButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:onClick="resetPermissions"
+                    android:drawableStart="@drawable/ic_admin_permissions"
+                    android:drawablePadding="12dp"
+                    android:text="@string/admin_reset_permissions" />
+
+                <TextView
+                    style="@style/AdminSectionHeader"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/admin_section_network" />
+
+                <Button
+                    style="@style/AdminButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
                     android:onClick="changeServerUrl"
+                    android:drawableStart="@drawable/ic_admin_server"
+                    android:drawablePadding="12dp"
                     android:text="@string/admin_change_server_url" />
 
-        <Button
-            android:id="@+id/systemLauncherButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="@dimen/activity_horizontal_margin"
-            android:layout_marginRight="@dimen/activity_horizontal_margin"
-            android:text="@string/admin_exit"
-            android:onClick="exitToSystemLauncher"/>
+                <Button
+                    android:id="@+id/resetNetworkButton"
+                    style="@style/AdminButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:onClick="resetNetworkPolicy"
+                    android:drawableStart="@drawable/ic_admin_network"
+                    android:drawablePadding="12dp"
+                    android:text="@string/admin_reset_network" />
 
-        <Button
-            android:id="@+id/resetPermissionsButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="@dimen/activity_horizontal_margin"
-            android:layout_marginRight="@dimen/activity_horizontal_margin"
-            android:text="@string/admin_reset_permissions"
-            android:onClick="resetPermissions"/>
+                <TextView
+                    style="@style/AdminSectionHeader"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/admin_section_security" />
 
-        <Button
-            android:id="@+id/resetNetworkButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="@dimen/activity_horizontal_margin"
-            android:layout_marginRight="@dimen/activity_horizontal_margin"
-            android:text="@string/admin_reset_network"
-            android:onClick="resetNetworkPolicy"/>
+                <Button
+                    android:id="@+id/adminTotpButton"
+                    style="@style/AdminButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:onClick="manageAdminTotp"
+                    android:drawableStart="@drawable/ic_admin_totp"
+                    android:drawablePadding="12dp"
+                    android:text="@string/admin_totp_manage" />
+
+                <Button
+                    android:id="@+id/changePasswordButton"
+                    style="@style/AdminButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:onClick="changeLocalPassword"
+                    android:drawableStart="@drawable/ic_admin_password"
+                    android:drawablePadding="12dp"
+                    android:text="@string/admin_change_password" />
+
+                <TextView
+                    style="@style/AdminSectionHeader"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/admin_section_danger" />
 
                 <Button
                     android:id="@+id/rebootButton"
+                    style="@style/AdminButton.Danger"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginLeft="@dimen/activity_horizontal_margin"
-                    android:layout_marginRight="@dimen/activity_horizontal_margin"
-                    android:layout_marginBottom="@dimen/activity_vertical_margin"
                     android:onClick="reboot"
+                    android:drawableStart="@drawable/ic_admin_reboot"
+                    android:drawablePadding="12dp"
                     android:text="@string/reboot" />
-                <Button
-                    android:id="@+id/adminTotpButton"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginLeft="@dimen/activity_horizontal_margin"
-                    android:layout_marginRight="@dimen/activity_horizontal_margin"
-                    android:onClick="manageAdminTotp"
-                    android:text="@string/admin_totp_manage" />
-                <Button
-                    android:id="@+id/changePasswordButton"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginLeft="@dimen/activity_horizontal_margin"
-                    android:layout_marginRight="@dimen/activity_horizontal_margin"
-                    android:onClick="changeLocalPassword"
-                    android:text="@string/admin_change_password" />
+
                 <Button
                     android:id="@+id/factoryResetButton"
+                    style="@style/AdminButton.Danger"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginLeft="@dimen/activity_horizontal_margin"
-                    android:layout_marginRight="@dimen/activity_horizontal_margin"
-                    android:layout_marginBottom="@dimen/activity_vertical_margin"
                     android:onClick="factoryReset"
-                    android:textColor="#C62828"
+                    android:drawableStart="@drawable/ic_admin_warning"
+                    android:drawablePadding="12dp"
                     android:text="@string/admin_factory_reset" />
 
             </LinearLayout>

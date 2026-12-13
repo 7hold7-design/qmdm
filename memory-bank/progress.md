@@ -36,6 +36,21 @@ lock-событии; Фаза 2 (меню админа). adb-MCP (`@mobilenext/m
 `activity_lock.xml` переведён на ConstraintLayout (ID сохранены). Сборка R8 ✅ 4m47s, APK +93 КБ
 (3.23 МБ), установлено на `RF8N90KMN9J`, DO сохранён. `MotionLayout` — открыт. См. `plan-ui-revamp.md` §5/§11.
 
+**UI-ревамп — шаг: брендированный экран загрузки (2026-12-13).** `activity_main.xml` (состояние `loading`):
+фон `@color/lock_screen_background` + логотип бренда над AVD-лоадером. Сборка R8 ✅ 3m10s, установлено
+на `RF8N90KMN9J`, DO сохранён, крашей нет. `MotionPolicy` не нужен (AVD уважает reduce-motion). См. `plan-ui-revamp.md` §7.
+
+**UI-ревамп — шаг: мастер настройки и диалоги (начало) (2026-12-13).** Стили `DialogTitleText`/
+`QmdmPrimaryButton`/`QmdmSecondaryButton` + `bg_button_primary`; оформлены wizard-экраны
+(`activity_initial_setup`, `activity_mdm_choice`) и enrollment-диалоги (`dialog_enter_server`,
+`dialog_enter_device_id`); ID/`onClick`/DataBinding сохранены. Сборка R8 ✅ 9m22s, установлено на
+`RF8N90KMN9J`, DO сохранён. Остальные `dialog_*.xml` — следующим проходом. См. `plan-ui-revamp.md` §12.
+
+**UI-ревамп — все диалоги оформлены (2026-12-13).** 17 `dialog_*.xml` + `activity_error_details.xml`
+приведены к набору `DialogTitleText`/`QmdmPrimaryButton`/`QmdmSecondaryButton` (+`AdminButton.Danger` для
+подтверждения сброса); ID/`onClick`/DataBinding сохранены. Сборки R8 ✅ (47s/26s), установлено на
+`RF8N90KMN9J`, DO сохранён, крашей нет. Диалоги/wizard закрыты. См. `plan-ui-revamp.md` §12.
+
 
 **Favicon панели (`favicon.ico` 64×64) — ✅ добавлен и выкачен (2026-12-10).** Из `frontend/src/assets/Qurity_without_fon.png` → `frontend/public/favicon.ico` (PNG-in-ICO, `System.Drawing`) + `<link rel="icon">` в `index.html`; на проде `/favicon.ico` → 200 `image/x-icon` (md5 совпадает с локальным). Коммит `1042e4b`.
 
@@ -1991,4 +2006,11 @@ ode.exe по connect telegram — проверка 'только cline.exe' да
 Сборки зелёные (backend gradlew test, frontend build, Android unit+assemble+lint). Выкатка: бэкап+теги pre_location_quality_20261213-103232, backend healthy, панель-чанк байт-в-байт, /api 401, панель 200, APK установлен. 
 Факт прогона: стоя, при интервале 60 с и валидном фиксе 12.9 м — 2 точки за 10 мин (без заморозки ожидалось ~10). Коммит 75089e9. 
 Уроки: Android-тесты — JUnit 4 (junit:junit:4.13.2), не JUnit 5; logcat на киоске затоплен рендером (буфер ~4000 строк/~1 мин) — проверять по БД.
+
+
+**UI: иконки в меню администратора клиента (2026-12-13).** 
+Регресс/пропуск по требованию R7 плана plan-ui-revamp.md ('секции/иконки/радиусы из токенов'): кнопки AdminActivity были без иконок (доказано скриншотом меню на RF8N90KMN9J). 
+Исправлено: 11 векторных drawable ic_admin_* (свой набор, без новых зависимостей; цвет внутри — admin_text / red), у каждой кнопки в ctivity_admin.xml добавлены ndroid:drawableStart + ndroid:drawablePadding=12dp. 
+Проверка: :app:assembleMasterRelease BUILD SUCCESSFUL; в APK apt2 dump resources показывает все 11 drawable/ic_admin_* (0x7f08005d..67); APK установлен на устройство. 
+Примечание: панельные E2E по API заблокированы — у dmin включён TOTP (login -> TOTP_REQUIRED), нужен код владельца или отдельное решение.
 

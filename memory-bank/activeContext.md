@@ -8,6 +8,15 @@
 «изменение только в исходниках» задачу **не закрывает**. Порядок выкатки, бэкап/теги `pre_*`, пост-проверка
 и оговорка «нет доступа к контуру → выдать точные команды и **явно отметить, что выкатка НЕ выполнена**» —
 `.clinerules/00-project-rules.md` §3, п. 8.
+**UI клиента: иконки в меню администратора — исправлено (2026-12-13).** По репорту владельца («нет иконок
+на кнопках») подтверждено скриншотом `AdminActivity`: кнопки были текстовыми, хотя план `plan-ui-revamp.md`
+(**R7**: «секции/**иконки**/радиусы из токенов») их требует. Добавлены 11 векторных `drawable/ic_admin_*`
+(без новых зависимостей; цвет внутри — `@color/admin_text` / `@color/red`) и в `activity_admin.xml` у каждой
+кнопки `android:drawableStart` + `android:drawablePadding="12dp"`. Сборка `assembleMasterRelease` —
+BUILD SUCCESSFUL, APK установлен, `aapt2 dump resources` подтверждает все 11 drawable в сборке.
+Визуальную приёмку владелец делает в открытом меню (вход по паролю киоска).
+
+
 **Трек геолокации: P0 «дрожание в помещении/офлайн» — реализовано, выкачено, прогон идёт (2026-12-13).**
 Причина: в помещении GPS «плавает» внутри погрешности, сетевой провайдер офлайн бесполезен, `locationMinDistanceM=0`.
 Решение: **заморозка при покое по акселерометру** (`util/MotionQualityPolicy` + `helper/MotionStateProvider` —
@@ -67,6 +76,20 @@
   на `ConstraintLayout` (адаптивно, без `layout_weight`-костылей; ID сохранены). Сборка
   `:app:assembleMasterRelease` (R8) ✅ 4m47s, `lintVital` ✅, APK 3.13→**3.23 МБ** (+93 КБ), установлен
   на `RF8N90KMN9J` (Success), DO сохранён, крашей нет. `MotionLayout` — открытый вопрос (§11 плана).
+- **Фаза 3 (шаг) — брендированный экран загрузки/старта (2026-12-13).** `activity_main.xml` в состоянии
+  `loading`: фон `@color/lock_screen_background` (`View`, `bind:boolToVisible=@{loading}`) + логотип бренда
+  над AVD-лоадером. Сборка `:app:assembleMasterRelease` (R8) ✅ 3m10s, установлено на `RF8N90KMN9J`,
+  DO сохранён, крашей нет. `util/MotionPolicy` признан ненужным (AVD уважает `ANIMATOR_DURATION_SCALE`).
+- **Фаза 3 (шаг) — мастер настройки и диалоги: начало (2026-12-13).** Введён единый набор стилей
+  (`DialogTitleText`, `QmdmPrimaryButton`, `QmdmSecondaryButton`, `bg_button_primary`) и оформлены
+  wizard-экраны (`activity_initial_setup`, `activity_mdm_choice` — логотип, AVD-лоадер, primary-кнопка) и
+  enrollment-диалоги (`dialog_enter_server`, `dialog_enter_device_id`). **ID/`onClick`/DataBinding сохранены.**
+  Сборка R8 ✅ 9m22s (долго из-за параллельной сборки), установлено на `RF8N90KMN9J`, DO сохранён, крашей нет.
+  Остальные `dialog_*.xml` — следующим проходом тем же стилем (перечень — `plan-ui-revamp.md` §12).
+- **Фаза 3 (шаг) — оформлены ВСЕ диалоги (2026-12-13).** Тем же набором стилей (`DialogTitleText`/
+  `QmdmPrimaryButton`/`QmdmSecondaryButton`; `AdminButton.Danger` для подтверждения сброса) оформлены
+  17 `dialog_*.xml` + `activity_error_details.xml`; ID/`onClick`/DataBinding сохранены. Сборки R8 ✅ (47s/26s),
+  установлено на `RF8N90KMN9J`, DO сохранён, крашей нет. Диалоги/wizard закрыты — см. `plan-ui-revamp.md` §12.
 **Telegram: переход на НАТИВНЫЙ коннектор Cline — начат (2026-12-13).** По решению владельца приоритет —
 нативный `cline connect telegram` (cli 3.0.75: сам поллит Bot API, сам стартует агента, сам отвечает в чат),
 вместо самописного контура. **Самописный коннектор выведен из эксплуатации:** снята Scheduled Task
