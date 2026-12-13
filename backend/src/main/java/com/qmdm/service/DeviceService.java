@@ -621,15 +621,25 @@ public class DeviceService {
             dto.setPkg(appEntity.getPkg());
             dto.setName(appEntity.getName());
             dto.setSystem(appEntity.getSystemApp());
-            dto.setRunAfterInstall(appEntity.getRunAfterInstall());
-            dto.setRunAtBoot(appEntity.getRunAtBoot() != null ? appEntity.getRunAtBoot() : false);
+            // «Запуск после установки/при загрузке» — per-config с fallback на каталог (ADR-020):
+            // null в связи означает «не задано» (так выглядят уже сохранённые конфигурации),
+            // поэтому поведение развёрнутых устройств не меняется.
+            dto.setRunAfterInstall(ca.getRunAfterInstall() != null
+                    ? ca.getRunAfterInstall()
+                    : (appEntity.getRunAfterInstall() != null ? appEntity.getRunAfterInstall() : false));
+            dto.setRunAtBoot(ca.getRunAtBoot() != null
+                    ? ca.getRunAtBoot()
+                    : (appEntity.getRunAtBoot() != null ? appEntity.getRunAtBoot() : false));
             dto.setShowIcon(ca.getShowIcon());
             dto.setRemove(ca.getRemove());
             dto.setType("app");
             dto.setUseKiosk(false);
-            dto.setIcon(null);
+            // Свой ярлык (per-config): название подписи и картинка. null = системные значения
+            // приложения — значения каталога здесь намеренно НЕ подставляются (ADR-020),
+            // иначе у уже развёрнутых устройств молча изменился бы вид ярлыков.
+            dto.setIcon(ca.getIconUrl());
             dto.setSkipVersion(false);
-            dto.setIconText(null);
+            dto.setIconText(ca.getIconText());
             dto.setScreenOrder(ca.getSortOrder() != null ? ca.getSortOrder() : 0);
             dto.setKeyCode(ca.getKeycode());
             dto.setIntent(null);

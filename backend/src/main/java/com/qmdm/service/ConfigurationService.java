@@ -14,6 +14,7 @@ import com.qmdm.mapper.ConfigurationMapper;
 import com.qmdm.mapper.LoggingRuleMapper;
 import com.qmdm.service.restriction.BluetoothAllowlist;
 import com.qmdm.service.restriction.RestrictionCatalog;
+import com.qmdm.util.AppIconPolicy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.codec.digest.DigestUtils;
@@ -411,6 +412,20 @@ public class ConfigurationService {
                 if (appReq.getKeycode()   != null) ca.setKeycode(appReq.getKeycode());
                 if (appReq.getBottom()    != null) ca.setBottom(appReq.getBottom());
                 if (appReq.getLongtap()   != null) ca.setLongtap(appReq.getLongtap());
+                // Настройки ярлыка и запуска — per-config (ADR-020). runAfterInstall/runAtBoot
+                // остаются null, если панель их не прислала: тогда устройство берёт значение
+                // каталога (поведение уже сохранённых конфигураций не меняется). Название и URL
+                // картинки — недоверенный ввод, проходят нормализацию (схемы, длина, мусор).
+                ca.setRunAfterInstall(appReq.getRunAfterInstall());
+                ca.setRunAtBoot(appReq.getRunAtBoot());
+                String iconText = AppIconPolicy.normalizeLabel(appReq.getIconText());
+                String iconUrl = AppIconPolicy.normalizeUrl(appReq.getIconUrl());
+                if (appReq.getIconUrl() != null && !appReq.getIconUrl().isBlank() && iconUrl == null) {
+                    log.warn("Rejected app icon URL for {} (only http/https, <= {} chars)",
+                            appId, AppIconPolicy.MAX_URL_LENGTH);
+                }
+                ca.setIconText(iconText);
+                ca.setIconUrl(iconUrl);
 
                 // Привязка версии
                 if (appReq.getVersionId() != null) {

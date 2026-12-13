@@ -31,4 +31,35 @@ public class ConfigurationApplication {
     private Integer keycode;
     private Boolean bottom;
     private Boolean longtap;
+
+    /**
+     * Запускать приложение сразу после установки.
+     * {@code null} — «не задано»: устройству уходит значение каталога
+     * ({@link Application#getRunAfterInstall()}), то есть поведение прежних конфигураций не меняется.
+     */
+    @Column(name = "run_after_install")
+    private Boolean runAfterInstall;
+
+    /**
+     * Запускать приложение после загрузки устройства.
+     * {@code null} — «не задано»: устройству уходит значение каталога
+     * ({@link Application#getRunAtBoot()}).
+     */
+    @Column(name = "run_at_boot")
+    private Boolean runAtBoot;
+
+    /**
+     * Своё название ярлыка на устройстве (подпись под иконкой).
+     * {@code null} или пустая строка — системное название приложения.
+     * Значение каталога НЕ подставляется (иначе у развёрнутых устройств молча изменился бы вид ярлыков).
+     */
+    @Column(name = "icon_text", length = 255)
+    private String iconText;
+
+    /**
+     * Своя картинка ярлыка (http/https URL; клиент грузит её Glide'ом).
+     * {@code null} — системная иконка приложения.
+     */
+    @Column(name = "icon_url", length = 1024)
+    private String iconUrl;
 }

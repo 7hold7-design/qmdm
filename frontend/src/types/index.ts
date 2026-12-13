@@ -243,6 +243,19 @@ export interface ConfigurationApplicationInfo {
   bottom: boolean;
   longtap: boolean;
   action: 'install' | 'remove';
+  /**
+   * Запуск после установки (per-config, миграция V51).
+   *
+   * `null`/отсутствие = «не задано» — устройство берёт значение каталога приложений
+   * (`Application.runAfterInstall`). Приоритет значений — `adr-020-app-shortcut-per-config.md`.
+   */
+  runAfterInstall?: boolean | null;
+  /** Запуск при загрузке (per-config, V51). `null` = «не задано» — значение каталога. */
+  runAtBoot?: boolean | null;
+  /** Своё название ярлыка (per-config, V51). `null`/пусто — системное название приложения. */
+  iconText?: string | null;
+  /** Своя картинка ярлыка (per-config, V51, только http/https). `null`/пусто — системная иконка. */
+  iconUrl?: string | null;
   /** null = auto-latest под arch устройства; иначе — pinned version id */
   applicationVersionId?: number | null;
 }

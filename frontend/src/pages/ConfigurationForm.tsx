@@ -20,6 +20,7 @@ import { KNOWN_APP_SETTINGS } from '../types';
 import { RestrictionSelector } from '../components/configuration/RestrictionSelector';
 import { BluetoothAllowlistEditor } from '../components/configuration/BluetoothAllowlistEditor';
 import { CertificateSelector } from '../components/configuration/CertificateSelector';
+import AppIconDialog from '../components/configuration/AppIconDialog';
 import ApplicationPickerModal from '../components/configuration/ApplicationPickerModal';
 import {
   FormCard,
@@ -40,6 +41,7 @@ import {
   PackagePlus,
   Trash2,
   type LucideIcon,
+  Image as ImageIcon,
 } from 'lucide-react';
 
 const triState = (v: string): boolean | null =>
@@ -217,6 +219,18 @@ type FormApplication = {
   keycode: number;
   bottom: boolean;
   longtap: boolean;
+  /**
+   * Настройки ярлыка и запуска — per-config (`configuration_applications`, миграция V51):
+   * перенесены из каталога приложений, т.к. один и тот же APK используется в разных парках
+   * (ADR-020). `runAfterInstall`/`runAtBoot` в форме всегда булевы: сервер получает
+   * эффективное значение, которое видит администратор.
+   */
+  runAfterInstall: boolean;
+  runAtBoot: boolean;
+  /** Пусто = системное название приложения. */
+  iconText: string;
+  /** Пусто = системная иконка приложения (только http/https). */
+  iconUrl: string;
   versionId?: number | null;
 };
 
@@ -279,6 +293,13 @@ function ConfigurationFormInner({ id }: { id?: string }) {
   // Esc, inert-фон и возврат фокуса даёт браузер (техдолг №28 закрыт). Хук
   // вызывается безусловно (правила хуков), видимость — по `ruleModalOpen`.
   const ruleDialogRef = useModalDialog(() => setRuleModalOpen(false), ruleModalOpen);
+
+  /**
+   * `id` приложения, для которого открыт диалог «Картинка ярлыка» (V51, ADR-020);
+   * `null` — диалог закрыт. Само приложение ищется ниже (`iconDialogApp`) — после объявления
+   * `formData`, чтобы не обращаться к состоянию до его инициализации.
+   */
+  const [iconDialogAppId, setIconDialogAppId] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     name: '',
     description: '',
@@ -489,6 +510,12 @@ function ConfigurationFormInner({ id }: { id?: string }) {
         keycode: app.keycode ?? 0,
         bottom: app.bottom ?? false,
         longtap: app.longtap ?? false,
+        // Сервер отдаёт эффективные значения (связь → fallback каталога), поэтому в форме
+        // сразу видно то, что реально уедет на устройство (ADR-020).
+        runAfterInstall: app.runAfterInstall ?? false,
+        runAtBoot: app.runAtBoot ?? false,
+        iconText: app.iconText ?? '',
+        iconUrl: app.iconUrl ?? '',
         versionId: app.applicationVersionId ?? null,
       })) || [],
       kioskMode: existingConfig.kioskMode ?? false,
@@ -583,6 +610,11 @@ function ConfigurationFormInner({ id }: { id?: string }) {
           keycode: 0,
           bottom: false,
           longtap: false,
+          // Новое приложение в конфигурации: запуск/ярлык не задан (пользователь настроит сам).
+          runAfterInstall: false,
+          runAtBoot: false,
+          iconText: '',
+          iconUrl: '',
           versionId: null,
         };
       });
@@ -597,6 +629,16 @@ function ConfigurationFormInner({ id }: { id?: string }) {
       ...prev,
       applications: prev.applications.map(app => app.id === appId ? ({ ...app, [field]: value } as FormApplication) : app),
     }));
+
+  /**
+   * Приложение, для которого открыт диалог «Картинка ярлыка» (V51, ADR-020).
+   * `undefined` — диалог закрыт либо строку уже удалили из формы. Значение ярлыка попадает
+   * в состояние формы и уходит на сервер вместе с сохранением конфигурации (отдельного
+   * запроса «сохранить ярлык» нет — иначе появился бы второй источник истины).
+   */
+  const iconDialogApp = iconDialogAppId
+    ? formData.applications.find((app) => app.id === iconDialogAppId)
+    : undefined;
 
   // Пакет приложения по его id — чтобы поиск находил и по пакету, а не только по имени.
   const pkgById = new Map(allApplications.map((a) => [String(a.id), pkgOf(a)]));
@@ -782,6 +824,13 @@ function ConfigurationFormInner({ id }: { id?: string }) {
         keycode: app.keycode,
         bottom: app.bottom,
         longtap: app.longtap,
+        // Per-config настройки ярлыка/запуска (V51). Пустые строки не отправляем: сервер
+        // трактует отсутствие поля как «не задано» (iconText/iconUrl → NULL = системные,
+        // runAfterInstall/runAtBoot → уходит значение каталога).
+        runAfterInstall: app.runAfterInstall,
+        runAtBoot: app.runAtBoot,
+        iconText: app.iconText.trim() || undefined,
+        iconUrl: app.iconUrl.trim() || undefined,
         versionId: app.versionId ?? null,
       })),
       files: formData.files.filter(file => file.externalUrl || file.devicePath),
@@ -2218,15 +2267,19 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                     <table className="w-full table-fixed divide-y divide-border">
                       <thead className="bg-gray-50">
                         <tr>
-                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[18%]">Приложение</th>
-                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[13%]">Действие</th>
-                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[10%]">Ярлык</th>
-                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[20%]">Версия</th>
-                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[9%]">Порядок</th>
-                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[9%]">Код кнопки</th>
-                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[7%]">Нижняя строка</th>
-                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[7%]">Долгое нажатие</th>
-                          <th className="px-2 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider w-[7%]"></th>
+                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[14%]">Приложение</th>
+                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[9%]">Действие</th>
+                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[6%]">Ярлык</th>
+                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[11%]">Название ярлыка</th>
+                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[6%]">Иконка</th>
+                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[13%]">Версия</th>
+                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[7%]" title="Запускать приложение сразу после установки">Запуск после устан.</th>
+                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[7%]" title="Запускать приложение после загрузки устройства">Запуск при загрузке</th>
+                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[6%]">Порядок</th>
+                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[6%]">Код кнопки</th>
+                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[5%]">Низ</th>
+                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[5%]">Долгое</th>
+                          <th className="px-2 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider w-[5%]"></th>
                         </tr>
                       </thead>
                       <tbody className="bg-surface divide-y divide-border">
@@ -2258,6 +2311,33 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                               </select>
                             </td>
                             <td className="px-2 py-4">
+                              <input
+                                type="text"
+                                aria-label={`Название ярлыка для ${app.name}`}
+                                placeholder="системное"
+                                title="Своё название ярлыка на устройстве (пусто — системное)"
+                                maxLength={255}
+                                value={app.iconText}
+                                onChange={(e) => updateApplication(app.id, 'iconText', e.target.value)}
+                                className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface"
+                              />
+                            </td>
+                            <td className="px-2 py-4">
+                              <button
+                                type="button"
+                                onClick={() => setIconDialogAppId(app.id)}
+                                aria-label={`Картинка ярлыка для ${app.name}`}
+                                title={app.iconUrl || 'Системная иконка приложения'}
+                                className="flex items-center gap-1.5 rounded-md border border-border-strong px-1.5 py-1 hover:bg-gray-50 transition-colors"
+                              >
+                                {app.iconUrl ? (
+                                  <img src={app.iconUrl} alt="" className="h-6 w-6 rounded object-contain" />
+                                ) : (
+                                  <ImageIcon className="h-5 w-5 text-gray-400" />
+                                )}
+                              </button>
+                            </td>
+                            <td className="px-2 py-4">
                               <select
                                 aria-label={`Версия для ${app.name}`}
                                 value={app.versionId ?? ''}
@@ -2271,6 +2351,28 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                     {v.version || 'v?'} / {v.archType}{v.deprecated ? ' (устар.)' : ''}
                                   </option>
                                 ))}
+                              </select>
+                            </td>
+                            <td className="px-2 py-4">
+                              <select
+                                aria-label={`Запуск после установки для ${app.name}`}
+                                value={app.runAfterInstall ? 'true' : 'false'}
+                                onChange={(e) => updateApplication(app.id, 'runAfterInstall', e.target.value === 'true')}
+                                className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface"
+                              >
+                                <option value="true">Да</option>
+                                <option value="false">Нет</option>
+                              </select>
+                            </td>
+                            <td className="px-2 py-4">
+                              <select
+                                aria-label={`Запуск при загрузке для ${app.name}`}
+                                value={app.runAtBoot ? 'true' : 'false'}
+                                onChange={(e) => updateApplication(app.id, 'runAtBoot', e.target.value === 'true')}
+                                className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface"
+                              >
+                                <option value="true">Да</option>
+                                <option value="false">Нет</option>
                               </select>
                             </td>
                             <td className="px-2 py-4">
@@ -2368,6 +2470,58 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                             >
                               <option value="show">Показывать</option>
                               <option value="hide">Скрыть</option>
+                            </select>
+                          </div>
+                          <div className="col-span-2">
+                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-icontext-${app.id}`}>Название ярлыка</label>
+                            <input
+                              id={`m-icontext-${app.id}`}
+                              type="text"
+                              placeholder="системное"
+                              maxLength={255}
+                              value={app.iconText}
+                              onChange={(e) => updateApplication(app.id, 'iconText', e.target.value)}
+                              className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
+                            />
+                          </div>
+                          <div className="col-span-2">
+                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-iconurl-${app.id}`}>Картинка ярлыка</label>
+                            <button
+                              id={`m-iconurl-${app.id}`}
+                              type="button"
+                              onClick={() => setIconDialogAppId(app.id)}
+                              className="w-full flex items-center gap-2 rounded-md border border-border-strong px-2 py-1.5 text-sm text-gray-700 hover:bg-gray-50 transition-colors"
+                            >
+                              {app.iconUrl ? (
+                                <img src={app.iconUrl} alt="" className="h-6 w-6 rounded object-contain" />
+                              ) : (
+                                <ImageIcon className="h-5 w-5 text-gray-400" />
+                              )}
+                              <span className="truncate">{app.iconUrl || 'Системная иконка'}</span>
+                            </button>
+                          </div>
+                          <div>
+                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-rai-${app.id}`}>Запуск после установки</label>
+                            <select
+                              id={`m-rai-${app.id}`}
+                              value={app.runAfterInstall ? 'true' : 'false'}
+                              onChange={(e) => updateApplication(app.id, 'runAfterInstall', e.target.value === 'true')}
+                              className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
+                            >
+                              <option value="true">Да</option>
+                              <option value="false">Нет</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-rab-${app.id}`}>Запуск при загрузке</label>
+                            <select
+                              id={`m-rab-${app.id}`}
+                              value={app.runAtBoot ? 'true' : 'false'}
+                              onChange={(e) => updateApplication(app.id, 'runAtBoot', e.target.value === 'true')}
+                              className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
+                            >
+                              <option value="true">Да</option>
+                              <option value="false">Нет</option>
                             </select>
                           </div>
                           <div className="col-span-2">
@@ -2718,6 +2872,17 @@ function ConfigurationFormInner({ id }: { id?: string }) {
           attachedIds={new Set(formData.applications.map((app) => String(app.id)))}
           onAdd={addApplicationsFromCatalog}
           onClose={() => setAppPickerOpen(false)}
+        />
+      )}
+
+      {/* Диалог «Картинка ярлыка» приложения конфигурации (V51, ADR-020) — нативный <dialog>.
+          Значение попадает в состояние формы и сохраняется вместе с конфигурацией. */}
+      {iconDialogApp && (
+        <AppIconDialog
+          appName={iconDialogApp.name}
+          iconUrl={iconDialogApp.iconUrl}
+          onApply={(url) => updateApplication(iconDialogApp.id, 'iconUrl', url)}
+          onClose={() => setIconDialogAppId(null)}
         />
       )}
 

@@ -651,12 +651,30 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 
 | Коллекция | Request DTO | Response DTO |
 |---|---|---|
-| `applications` | `ConfigurationApplicationRequest` (`applicationId`, `remove`, `showIcon`, `sortOrder`, `keycode`, `bottom`, `longtap`, `versionId`) | `ApplicationInfo` (`id`, `packageName`, `name`, `version`, `versionCode`, `systemApp`, `showIcon`, `runAfterInstall`, `pkg`, `remove`, `sortOrder`, `action`, `keycode`, `bottom`, `longtap`, `applicationVersionId`) |
+| `applications` | `ConfigurationApplicationRequest` (`applicationId`, `remove`, `showIcon`, `sortOrder`, `keycode`, `bottom`, `longtap`, `versionId`, **`runAfterInstall`**, **`runAtBoot`**, **`iconText`**, **`iconUrl`**) | `ApplicationInfo` (`id`, `packageName`, `name`, `version`, `versionCode`, `systemApp`, `showIcon`, `runAfterInstall`, **`runAtBoot`**, `pkg`, `remove`, `sortOrder`, `action`, `keycode`, `bottom`, `longtap`, `applicationVersionId`, **`iconText`**, **`iconUrl`**) |
 | `applicationSettings` | `ConfigurationApplicationSettingRequest` (`packageId`, `settingName`, `settingType`, `settingValue`, `readOnly`, `lastUpdate`) | `ConfigurationApplicationSettingResponse` (то же + `id`) |
 | `files` | `ConfigurationFileRequest` (`devicePath`, `filePath`, `externalUrl`, `remove`, `checksum`, `lastUpdate`) | `ConfigurationFileResponse` (то же + `id`) |
 | `actions` | `ConfigurationActionRequest` (`action`, `categories`, `packageId`, `activity`, `schemes`, `hosts`, `mimeTypes`) | `ConfigurationActionResponse` (то же + `id`) |
 | `loggingRules` | `LoggingRuleRequest` (`id`, `name`, `active`, `logLevel`, `filter`, `packageId`) | `LoggingRuleResponse` (те же поля) |
 | `apnSettings` (**V39**) | `ConfigurationApnRequest` (`entryName`, `apn`, `mcc`, `mnc`, `authType`, `user`, `password`, `proxyHost`, `proxyPort`, `mmsc`, `mmsProxyHost`, `mmsProxyPort`, `apnTypes`, `protocol`, `roamingProtocol`, `networkTypeBitmask`, `carrierEnabled`, `mtuV4`, `mtuV6`, `lastUpdate`) | `ConfigurationApnResponse` (то же + `id`) |
+
+> **Настройки ярлыка и автозапуска — уровень КОНФИГУРАЦИИ (V51, 2026-12-13).** «Запуск после установки»,
+> «Запуск при загрузке», «Показывать ярлык», своё **название ярлыка** и своя **картинка-иконка** задаются
+> **для приложения внутри конфигурации**
+> (`configuration_applications.run_after_install/run_at_boot/icon_text/icon_url`), а не в каталоге приложений:
+> один и тот же APK используется в разных парках. Решение и отклонённые альтернативы —
+> `memory-bank/adr-020-app-shortcut-per-config.md`, спецификация — `memory-bank/plan-app-shortcut-per-config.md`.
+> В панели это раздел формы конфигурации **«Приложения и файлы»**; три одноимённых переключателя со страницы
+> «Приложения» **перенесены** — каталог хранит их только как значение по умолчанию для связей, где настройка
+> не задана (форма каталога их больше не редактирует).
+> **Клиент правок не требует:** поля `runAfterInstall`/`runAtBoot`/`showIcon`/`icon`/`iconText` в
+> `ServerConfig.applications[]` существуют давно (§3.1) — меняется только источник значений, поэтому
+> **форма маршрутов не менялась** (`api-surface.txt` без диффа).
+> **Приоритет значений:** `runAfterInstall`/`runAtBoot` — связь, при `NULL` — значение каталога (поведение уже
+> сохранённых конфигураций не меняется); `iconText`/`iconUrl` — **только** связь (`NULL` = системные название
+> и иконка; значения каталога намеренно не подставляются, иначе у развёрнутых устройств молча изменился бы
+> вид ярлыков); `iconUrl` принимается только со схемой `http(s)` (`util/AppIconPolicy`, недоверенный ввод §2
+> `04-security-mdm.md`), картинки загружаются существующим `POST /api/files/upload`.
 
 Полный список «плоских» полей (общий для Request/Response): `name`, `description`,
 `backgroundColor`, `textColor`, `backgroundImageUrl`, `lockScreenImageUrl`, `wallpaperChangeMode`,

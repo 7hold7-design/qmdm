@@ -405,9 +405,12 @@ export default function Applications() {
               </div>
               <div>
                 <Toggle checked={formData.systemApp} onChange={(v: boolean) => setFormData({...formData, systemApp: v})} label="Системное приложение" title="Системные приложения уже установлены на устройстве и не требуют файла." />
-                <Toggle checked={formData.runAfterInstall} onChange={(v: boolean) => setFormData({...formData, runAfterInstall: v})} label="Запуск после установки" />
-                <Toggle checked={formData.runAtBoot} onChange={(v: boolean) => setFormData({...formData, runAtBoot: v})} label="Запуск при загрузке" />
-                <Toggle checked={formData.showIcon} onChange={(v: boolean) => setFormData({...formData, showIcon: v})} label="Показать ярлык" />
+                {/* «Запуск после установки», «Запуск при загрузке» и «Показать ярлык» перенесены
+                    в раздел «Приложения и файлы» конфигурации: у одного и того же APK разные
+                    парки ведут себя по-разному, поэтому настройка принадлежит конфигурации
+                    (миграция V51, adr-020-app-shortcut-per-config.md). Значения этой карточки
+                    остаются только значением по умолчанию для конфигураций, где настройка
+                    не задана, и в интерфейсе больше не редактируются. */}
               </div>
               <InputField label="URL APK" value={formData.apkUrl} onChange={(v: string) => setFormData({...formData, apkUrl: v})} placeholder="https://... или file:///" title="URL нужно указывать, только если приложение размещено на внешнем ресурсе." />
               <p className="text-xs text-gray-500">Используйте file:///storage/emulated/0/... для ссылок на локальные файлы</p>

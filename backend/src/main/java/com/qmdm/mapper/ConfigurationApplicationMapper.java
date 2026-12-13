@@ -1,6 +1,7 @@
 package com.qmdm.mapper;
 
 import com.qmdm.dto.ApplicationInfo;
+import com.qmdm.model.Application;
 import com.qmdm.model.ConfigurationApplication;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -23,9 +24,14 @@ import org.mapstruct.factory.Mappers;
  *
  * <p>{@code action} вычисляется: {@code remove == true → "remove"}, иначе {@code "install"}.
  *
- * <p>Поля {@code packageName}, {@code version}, {@code versionCode}, {@code systemApp},
- * {@code runAfterInstall} в этом контракте панели не заполнялись и намеренно игнорируются
- * (контракт ответа сохранён бит-в-бит).
+ * <p>Поля {@code runAfterInstall}, {@code runAtBoot} — <b>эффективные</b> значения для панели:
+ * значение связи (per-config) приоритетнее каталога приложений; {@code null} в связи означает
+ * «не задано» и превращается в значение каталога — ровно то же уедет на устройство
+ * ({@code memory-bank/adr-020-app-shortcut-per-config.md}). {@code iconText}/{@code iconUrl}
+ * берутся из связи без подстановки: {@code null} — системное название/иконка.
+ *
+ * <p>Поля {@code packageName}, {@code version}, {@code versionCode}, {@code systemApp}
+ * в этом контракте панели не заполнялись и намеренно игнорируются.
  */
 @Mapper(componentModel = "default", unmappedTargetPolicy = ReportingPolicy.ERROR)
 public interface ConfigurationApplicationMapper {
@@ -49,6 +55,38 @@ public interface ConfigurationApplicationMapper {
     @Mapping(target = "version", ignore = true)
     @Mapping(target = "versionCode", ignore = true)
     @Mapping(target = "systemApp", ignore = true)
-    @Mapping(target = "runAfterInstall", ignore = true)
+    @Mapping(target = "runAfterInstall", expression = "java(effectiveRunAfterInstall(ca))")
+    @Mapping(target = "runAtBoot", expression = "java(effectiveRunAtBoot(ca))")
     ApplicationInfo toResponse(ConfigurationApplication ca);
+
+    /**
+     * Эффективное «запускать после установки»: значение связи приоритетнее каталога.
+     *
+     * @param ca связь конфигурация ↔ приложение
+     * @return значение для панели (то же уходит устройству); {@code false}, если не задано нигде
+     */
+    default Boolean effectiveRunAfterInstall(ConfigurationApplication ca) {
+        Boolean perConfig = ca != null ? ca.getRunAfterInstall() : null;
+        if (perConfig != null) {
+            return perConfig;
+        }
+        Application app = ca != null ? ca.getApplication() : null;
+        return app != null && app.getRunAfterInstall() != null ? app.getRunAfterInstall() : false;
+    }
+
+    /**
+     * Эффективное «запускать при загрузке» — правило то же, что у
+     * {@link #effectiveRunAfterInstall(ConfigurationApplication)}.
+     *
+     * @param ca связь конфигурация ↔ приложение
+     * @return значение для панели
+     */
+    default Boolean effectiveRunAtBoot(ConfigurationApplication ca) {
+        Boolean perConfig = ca != null ? ca.getRunAtBoot() : null;
+        if (perConfig != null) {
+            return perConfig;
+        }
+        Application app = ca != null ? ca.getApplication() : null;
+        return app != null && app.getRunAtBoot() != null ? app.getRunAtBoot() : false;
+    }
 }

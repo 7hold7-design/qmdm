@@ -14,6 +14,15 @@ public class ApplicationInfo {
     @JsonProperty("showIcon")
     private Boolean showIcon;
     private Boolean runAfterInstall;
+    private Boolean runAtBoot;
+    /**
+     * Своё название ярлыка (per-config). {@code null} — системное название приложения.
+     */
+    private String iconText;
+    /**
+     * Своя картинка ярлыка (per-config, http/https). {@code null} — системная иконка приложения.
+     */
+    private String iconUrl;
     private String pkg;
     @JsonProperty("remove")
     private Boolean remove;
