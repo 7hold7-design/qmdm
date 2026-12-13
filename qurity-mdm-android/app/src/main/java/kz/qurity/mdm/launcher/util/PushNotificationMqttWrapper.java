@@ -603,7 +603,13 @@ public class PushNotificationMqttWrapper {
         OneTimeWorkRequest queryRequest =
                 new OneTimeWorkRequest.Builder(PushNotificationMqttWrapper.ReconnectAfterFailureWorker.class)
                         .addTag(Const.WORK_TAG_COMMON)
-                        .setInitialDelay(delaySec, TimeUnit.SECONDS)
+                        // ВАЖНО: вычисленная задержка `delay`, а не исходный `delaySec`.
+                        // Здесь стоял `delaySec`, который из 6-аргументной перегрузки приходит как -1:
+                        // setInitialDelay(-1) = «повторить немедленно», поэтому при недоступном брокере
+                        // ReconnectAfterFailureWorker перезапускался без паузы (петля ~5 раз/с), а каждое
+                        // переподключение пересоздавало MQTT-клиент и пере-постило foreground-уведомление
+                        // (дефект на RF8N90KMN9J, 2026-12-13: поток «сообщений» и вибрации).
+                        .setInitialDelay(delay, TimeUnit.SECONDS)
                         .setInputData(data)
                         .build();
         WorkManager.getInstance(context.getApplicationContext()).enqueueUniqueWork(WORKER_TAG_MQTT_RECONNECT,

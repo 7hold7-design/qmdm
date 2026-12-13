@@ -8,6 +8,38 @@
 «изменение только в исходниках» задачу **не закрывает**. Порядок выкатки, бэкап/теги `pre_*`, пост-проверка
 и оговорка «нет доступа к контуру → выдать точные команды и **явно отметить, что выкатка НЕ выполнена**» —
 `.clinerules/00-project-rules.md` §3, п. 8.
+**Android-клиент: «в трее постоянно идут сообщения + работает вибро» — ИСПРАВЛЕНО (2026-12-13).**
+Диагностика на устройстве `RF8N90KMN9J` (`dumpsys notification`, `dumpsys vibrator_manager`, logcat):
+вибрация имела атрибуцию `reason: Notification (kz.qurity.mdm.launcher 10295)`, а система писала
+`NotificationService: Muting recently noisy …|113|…`. Причин оказалось **две независимые**:
+1. **Дефект ретрая (наш код).** `PushNotificationMqttWrapper.scheduleReconnectionAfterFailure()` передавал в
+   `OneTimeWorkRequest.setInitialDelay(...)` **исходный** `delaySec`, а он из 6-аргументной перегрузки приходит как
+   `-1` (вместо вычисленного `delay` из `MqttRetryPolicy`). `setInitialDelay(-1)` = «выполнить немедленно» →
+   `ReconnectAfterFailureWorker` перезапускался **без паузы** (≈5 раз/с), каждый раз пересоздавая MQTT-клиент
+   (`releaseClient()` → `MqttConnection disconnect()` → новое `Connecting`) — то есть **петля переподключений**.
+2. **Шумные каналы FGS.** Каналы `MqttService` (vendored Paho) и `LocationService` создавались с
+   `IMPORTANCE_DEFAULT` (звук + вибрация); каждое переподключение пере-постило foreground-уведомление → поток
+   «звоночков» и вибрации.
+**Исправлено:** `.setInitialDelay(delay, TimeUnit.SECONDS)` (лестница `MqttRetryPolicy` 15/30/60/120/300 с, после
+реального подключения — 900 с); каналы обоих сервисов → `IMPORTANCE_LOW` + `setSound(null)` +
+`enableVibration(false)` + `setShowBadge(false)`, уведомлениям — `setOnlyAlertOnce(true)`/`setSilent(true)`.
+Файлы: `util/PushNotificationMqttWrapper.java`, `service/LocationService.java`,
+`org/eclipse/paho/android/service/MqttService.java` (шапка `Modified by Qurity MDM … (see NOTICE)` уже была —
+требование §1.6.4 `.clinerules/01-android-client.md` соблюдено).
+**Прогон на устройстве:** release APK собран (подпись release-ключом `CN=Qurity MDM`, один `classes.dex`,
+`assets/dexopt/baseline.prof` внутри), поставлен `adb install -r` — **Device Owner сохранён**
+(`dpm list-owners` → `DeviceOwner,Affiliated`); в дампе каналы `mImportance=2` (`mOriginalImp=3`); в буфере
+8000 строк logcat — **1** `MqttConnection Connecting` и **1** сбой (было ≈5/с), **0** `Muting recently noisy`.
+Триггер, при котором дефект проявлялся, — недоступность брокера (см. следующий пункт).
+
+**Инфра-находка (НЕ закрыто): устройство не доходит до MQTT-брокера по порту 31000 (2026-12-13).**
+Клиент соединяется с `tcp://qmdm.qrity.kz:31000` (`BuildConfig.MQTT_PORT`), устройство (`10.80.14.73`) получает
+`ECONNREFUSED` от `10.79.6.195`. На прод-хосте контейнер `qmdm-mosquitto` публикует **только
+`1883/tcp -> 0.0.0.0:11883` и `9001/tcp -> 0.0.0.0:9001`** (`docker port qmdm-mosquitto`), порта **31000 в
+публикации нет**; сам брокер жив (в его логе — подключения backend'а через `::1`). Следствие: push-канал у
+устройства не поднимается (команды доходят только 15-минутным поллингом). Нужно решение владельца: согласовать
+`MQTT_PORT` клиента и публикацию порта брокера (или вернуть проброс 31000) и подтвердить `connect success!`.
+
 **Карта: «Открыть на карте» / «Открыть последнюю точку» — метка не показывалась; ИСПРАВЛЕНО (2026-12-13).**
 Обе ссылки строились `buildMapPointLink`, который для настроенного источника вёл во встроенный просмотрщик
 **TileServer GL** (`/styles/basic/?vector#16/<lat>/<lon>`). Он **центрирует карту по хэшу, но метку не рисует** —

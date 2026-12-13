@@ -117,7 +117,11 @@ public class LocationService extends Service {
         NotificationCompat.Builder builder;
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "Notification Channel", NotificationManager.IMPORTANCE_DEFAULT);
+            // Тихий канал: постоянное уведомление сервиса геолокации не должно «звонить».
+            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "Notification Channel", NotificationManager.IMPORTANCE_LOW);
+            channel.setSound(null, null);
+            channel.enableVibration(false);
+            channel.setShowBadge(false);
             NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             notificationManager.createNotificationChannel(channel);
             builder = new NotificationCompat.Builder(this, CHANNEL_ID);
@@ -128,6 +132,8 @@ public class LocationService extends Service {
                 .setContentTitle(ProUtils.getAppName(this))
                 .setTicker(ProUtils.getAppName(this))
                 .setContentText( getString( R.string.location_service_text ) )
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
                 .setSmallIcon( R.drawable.ic_location_service ).build();
 
         startForeground(NOTIFICATION_ID, notification );

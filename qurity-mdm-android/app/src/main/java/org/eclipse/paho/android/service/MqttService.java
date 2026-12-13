@@ -727,7 +727,14 @@ public class MqttService extends Service implements MqttTraceHandler {
         NotificationCompat.Builder builder;
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "Notification Channel", NotificationManager.IMPORTANCE_DEFAULT);
+            // Тихий канал: уведомление foreground-сервиса не должно «звонить» и вибрировать.
+            // При недоступном брокере клиент переподключается часто и пере-постит это
+            // уведомление — со звуковым каналом получался поток «дзыней» и вибрация
+            // (дефект на RF8N90KMN9J, 2026-12-13). IMPORTANCE_LOW — без звука и вибрации.
+            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "Notification Channel", NotificationManager.IMPORTANCE_LOW);
+            channel.setSound(null, null);
+            channel.enableVibration(false);
+            channel.setShowBadge(false);
             NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             notificationManager.createNotificationChannel(channel);
             builder = new NotificationCompat.Builder(this, CHANNEL_ID);
@@ -738,6 +745,8 @@ public class MqttService extends Service implements MqttTraceHandler {
                 .setContentTitle(ProUtils.getAppName(this))
                 .setTicker(ProUtils.getAppName(this))
                 .setContentText(getString(R.string.mqtt_service_text))
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
                 .setSmallIcon(R.drawable.ic_mqtt_service).build();
 
         startForeground(NOTIFICATION_ID, notification );
