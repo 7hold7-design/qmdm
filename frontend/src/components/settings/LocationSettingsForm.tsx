@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Save, Loader2, Gauge, Target, Timer, Ruler } from 'lucide-react';
+import { Save, Loader2, Gauge, Target, Timer, Ruler, Activity } from 'lucide-react';
 import type { LocationSettings } from '../../types';
 import { FIELD_CLS, LABEL_CLS, HINT_CLS } from '../geofence/formStyles';
 
@@ -35,6 +35,9 @@ export default function LocationSettingsForm({
   const [medianOutlier, setMedianOutlier] = useState(String(value.trackMedianOutlierM));
   const [trackAccuracy, setTrackAccuracy] = useState(String(value.trackMaxAccuracyM));
   const [gpsOnly, setGpsOnly] = useState(value.gpsOnly);
+  const [freezeWhenStill, setFreezeWhenStill] = useState(value.locationFreezeWhenStill ?? true);
+  const [stillnessSeconds, setStillnessSeconds] = useState(String(value.locationStillnessSeconds ?? 60));
+  const [smoothLevel, setSmoothLevel] = useState(String(value.trackSmoothLevel ?? 0));
 
   const parsedSpeed = Number.parseInt(speed, 10);
   const parsedAccuracy = Number.parseInt(accuracy, 10);
@@ -43,6 +46,8 @@ export default function LocationSettingsForm({
   const parsedSpike = Number.parseInt(spike, 10);
   const parsedMedianOutlier = Number.parseInt(medianOutlier, 10);
   const parsedTrackAccuracy = Number.parseInt(trackAccuracy, 10);
+  const parsedStillness = Number.parseInt(stillnessSeconds, 10);
+  const parsedSmooth = Number.parseInt(smoothLevel, 10);
   const speedValid = Number.isFinite(parsedSpeed) && parsedSpeed >= 0 && parsedSpeed <= 300;
   const accuracyValid = Number.isFinite(parsedAccuracy) && parsedAccuracy >= 0 && parsedAccuracy <= 10000;
   const intervalValid = Number.isFinite(parsedInterval) && parsedInterval >= 5 && parsedInterval <= 600;
@@ -50,7 +55,10 @@ export default function LocationSettingsForm({
   const spikeValid = Number.isFinite(parsedSpike) && parsedSpike >= 0 && parsedSpike <= 5000;
   const medianOutlierValid = Number.isFinite(parsedMedianOutlier) && parsedMedianOutlier >= 0 && parsedMedianOutlier <= 5000;
   const trackAccuracyValid = Number.isFinite(parsedTrackAccuracy) && parsedTrackAccuracy >= 0 && parsedTrackAccuracy <= 1000;
-  const valid = speedValid && accuracyValid && intervalValid && minDistanceValid && spikeValid && medianOutlierValid && trackAccuracyValid;
+  const stillnessValid = Number.isFinite(parsedStillness) && parsedStillness >= 10 && parsedStillness <= 600;
+  const smoothValid = Number.isFinite(parsedSmooth) && parsedSmooth >= 0 && parsedSmooth <= 3;
+  const valid = speedValid && accuracyValid && intervalValid && minDistanceValid && spikeValid
+    && medianOutlierValid && trackAccuracyValid && stillnessValid && smoothValid;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,6 +72,9 @@ export default function LocationSettingsForm({
       trackMedianOutlierM: parsedMedianOutlier,
       trackMaxAccuracyM: parsedTrackAccuracy,
       gpsOnly,
+      locationFreezeWhenStill: freezeWhenStill,
+      locationStillnessSeconds: parsedStillness,
+      trackSmoothLevel: parsedSmooth,
     });
   };
 
@@ -213,6 +224,66 @@ export default function LocationSettingsForm({
         </div>
       </div>
 
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div>
+          <label className={LABEL_CLS}>
+            <Activity className="h-3.5 w-3.5 inline mr-1 text-gray-400" />
+            Подтверждение покоя, с
+          </label>
+          <input
+            type="number"
+            min={10}
+            max={600}
+            value={stillnessSeconds}
+            disabled={!canEdit || !freezeWhenStill}
+            onChange={(e) => setStillnessSeconds(e.target.value)}
+            className={FIELD_CLS}
+          />
+          <p className={HINT_CLS}>
+            Сколько секунд покоя (по акселерометру) должно подтвердиться, прежде чем координата
+            «замрётся» (10..600, по умолчанию 60).
+          </p>
+        </div>
+
+        <div>
+          <label className={LABEL_CLS}>
+            <Activity className="h-3.5 w-3.5 inline mr-1 text-gray-400" />
+            Сглаживание трека
+          </label>
+          <select
+            value={smoothLevel}
+            disabled={!canEdit}
+            onChange={(e) => setSmoothLevel(e.target.value)}
+            className={FIELD_CLS}
+          >
+            <option value="0">Выключено</option>
+            <option value="1">Слабое</option>
+            <option value="2">Среднее</option>
+            <option value="3">Сильное</option>
+          </select>
+          <p className={HINT_CLS}>
+            α–β сглаживание линии трека на карте (только отображение; сырые точки в БД не меняются).
+          </p>
+        </div>
+      </div>
+
+      <label className="flex items-start space-x-3 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={freezeWhenStill}
+          disabled={!canEdit}
+          onChange={(e) => setFreezeWhenStill(e.target.checked)}
+          className="mt-0.5 rounded border-border-strong text-primary-600 focus:ring-indigo-500"
+        />
+        <span>
+          <span className="text-sm font-medium text-gray-800">Заморозка при покое (по акселерометру)</span>
+          <span className={HINT_CLS}>
+            Пока устройство стоит, новые фиксы не отправляются — координата не «дрожит» в помещении.
+            Датчик разрешений не требует; данные не подменяются.
+          </span>
+        </span>
+      </label>
+
       <label className="flex items-start space-x-3 cursor-pointer">
         <input
           type="checkbox"
@@ -234,7 +305,7 @@ export default function LocationSettingsForm({
         <p className="text-xs text-red-600 dark:text-red-300">
           Проверьте значения: скорость 0..300 м/с, точность на устройстве 0..10000 м, интервал 5..600 с,
           мин. смещение 0..1000 м, отброс выбросов 0..5000 м, робастный фильтр 0..5000 м,
-          точность на карте 0..1000 м.
+          точность на карте 0..1000 м, подтверждение покоя 10..600 с, сглаживание 0..3.
         </p>
       ) : null}
 

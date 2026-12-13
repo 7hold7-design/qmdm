@@ -116,5 +116,7 @@ public interface ServerConfigMapper {
     @Mapping(target = "locationIntervalSec", ignore = true)
     @Mapping(target = "locationMinDistanceM", ignore = true)
     @Mapping(target = "gpsOnly", ignore = true)
+    @Mapping(target = "locationFreezeWhenStill", ignore = true)
+    @Mapping(target = "locationStillnessSeconds", ignore = true)
     ServerConfig toServerConfig(Configuration config);
 }

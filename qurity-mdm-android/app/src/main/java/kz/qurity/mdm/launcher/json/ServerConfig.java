@@ -158,6 +158,15 @@ public class ServerConfig {
     /** Только GPS-провайдер (для устройств без интернета). */
     private Boolean gpsOnly;
 
+    /**
+     * Заморозка позиции при покое (акселерометр): пока устройство стоит, новые фиксы не ставятся
+     * в очередь — координата не «дрожит». {@code null} — трактуется как включено.
+     */
+    private Boolean locationFreezeWhenStill;
+
+    /** Сколько секунд покой подтверждается до включения заморозки ({@code null} → 60). */
+    private Integer locationStillnessSeconds;
+
     private List<Application> applications = new LinkedList();
 
     private List<ApplicationSetting> applicationSettings = new LinkedList();
@@ -359,6 +368,22 @@ public class ServerConfig {
 
     public void setGpsOnly(Boolean gpsOnly) {
         this.gpsOnly = gpsOnly;
+    }
+
+    public Boolean getLocationFreezeWhenStill() {
+        return locationFreezeWhenStill;
+    }
+
+    public void setLocationFreezeWhenStill(Boolean locationFreezeWhenStill) {
+        this.locationFreezeWhenStill = locationFreezeWhenStill;
+    }
+
+    public Integer getLocationStillnessSeconds() {
+        return locationStillnessSeconds;
+    }
+
+    public void setLocationStillnessSeconds(Integer locationStillnessSeconds) {
+        this.locationStillnessSeconds = locationStillnessSeconds;
     }
 
     public List< ApnSettings > getApnSettings() {

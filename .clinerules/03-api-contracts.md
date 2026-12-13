@@ -251,7 +251,7 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | Обновления | `systemUpdateType`, `systemUpdateFrom`, `systemUpdateTo`, `scheduleAppUpdate`, `appUpdateFrom`, `appUpdateTo`, `downloadUpdates`, `requestUpdates` |
 | Киоск | `kioskMode`, `mainApp`, `kioskHome`, `kioskRecents`, `kioskNotifications`, `kioskSystemInfo`, `kioskKeyguard`, `kioskLockButtons`, `kioskScreenOn`, `kioskExit`, `runDefaultLauncher`, `restrictions` |
 | Действия/сброс | `factoryReset`, `reboot`, `lock`, `lockMessage`, `passwordReset` |
-| Прочее | `pushOptions`, `keepaliveTime`, `newServerUrl`, `custom1`–`custom3`, **`apnOverrideEnabled`**, **`blockUnlistedApps`**, **`maxLocationAccuracyM`**, **`locationIntervalSec`**, **`locationMinDistanceM`**, **`gpsOnly`** |
+| Прочее | `pushOptions`, `keepaliveTime`, `newServerUrl`, `custom1`–`custom3`, **`apnOverrideEnabled`**, **`blockUnlistedApps`**, **`maxLocationAccuracyM`**, **`locationIntervalSec`**, **`locationMinDistanceM`**, **`gpsOnly`**, **`locationFreezeWhenStill`**, **`locationStillnessSeconds`** |
 | Коллекции | `applications: List<Application>`, `applicationSettings: List<ApplicationSetting>`, `files: List<RemoteFile>`, `actions: List<Action>`, **`apnSettings: List<ApnSettings>`** |
 
 > **Мобильная сеть (APN, миграция V39).** `apnOverrideEnabled` включает применение точек
@@ -1426,6 +1426,9 @@ OSM-дефолт; битое значение зума в БД → дефолт 
 | `locationIntervalSec` | 5..600, **60** | Интервал запроса фиксов **клиента** (`ServerConfig.locationIntervalSec`) |
 | `locationMinDistanceM` | 0..1000, **0** | Минимальное смещение между фиксами **клиента** (`ServerConfig.locationMinDistanceM`); `0` — без ограничения |
 | `gpsOnly` | Boolean, **false** | Только GPS-провайдер **клиента** (`ServerConfig.gpsOnly`) — для киосков без интернета |
+| `locationFreezeWhenStill` | Boolean, **true** | Заморозка позиции при покое (**клиент**, акселерометр): точка не ставится в очередь, пока устройство стоит (`ServerConfig.locationFreezeWhenStill`); `null` → включено |
+| `locationStillnessSeconds` | 10..600, **60** | Сколько секунд покой подтверждается до заморозки (**клиент**, `ServerConfig.locationStillnessSeconds`) |
+| `trackSmoothLevel` | 0..3, **0** | α–β сглаживание трека (**сервер**, только отображение): 0 — выкл, 1..3 — слабое/среднее/сильное |
 
 > **Серверные фильтры трека** (`maxPlausibleSpeedMps`, `trackSpikeMinDeviationM`, `trackMedianOutlierM`,
 > `trackMaxAccuracyM`) применяются в

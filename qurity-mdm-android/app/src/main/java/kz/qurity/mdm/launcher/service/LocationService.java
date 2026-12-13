@@ -40,6 +40,7 @@ import androidx.core.app.NotificationCompat;
 
 import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.R;
+import kz.qurity.mdm.launcher.helper.MotionStateProvider;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.ServerConfig;
 import kz.qurity.mdm.launcher.pro.ProUtils;
@@ -196,6 +197,8 @@ public class LocationService extends Service {
     public void onDestroy() {
         locationManager.removeUpdates(networkLocationListener);
         locationManager.removeUpdates(gpsLocationListener);
+        // Датчик движения нужен только пока работает сервис геолокации (экономия батареи).
+        MotionStateProvider.getInstance(this).stop();
         started = false;
 
         super.onDestroy();
@@ -242,6 +245,9 @@ public class LocationService extends Service {
         if (!started) {
             startAsForeground();
             started = true;
+            // Подписка на акселерометр: признак «стоит/движется» для заморозки координаты
+            // (см. MotionQualityPolicy / MotionStateProvider). Без разрешений и без GMS.
+            MotionStateProvider.getInstance(this).start();
         }
         return START_STICKY;
     }

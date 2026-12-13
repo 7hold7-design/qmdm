@@ -45,6 +45,13 @@ public class LocationSettingsService {
     /** Порог точности фикса для отображения трека (на сервере), метры (0 — фильтр отключён). */
     public static final String KEY_TRACK_MAX_ACCURACY_M = "locations.track.max.accuracy.m";
 
+    /** Заморозка позиции при покое на устройстве (акселерометр). */
+    public static final String KEY_FREEZE_WHEN_STILL = "locations.freeze.when.still";
+    /** Секунды подтверждения покоя перед заморозкой. */
+    public static final String KEY_STILLNESS_SECONDS = "locations.stillness.seconds";
+    /** Уровень α–β сглаживания трека (представление), 0 — выключено. */
+    public static final String KEY_TRACK_SMOOTH_LEVEL = "locations.track.smooth.level";
+
     static final int DEFAULT_MAX_PLAUSIBLE_SPEED_MPS = 55;
     static final int MAX_PLAUSIBLE_SPEED_LIMIT = 300;
     static final int DEFAULT_TRACK_SPIKE_MIN_DEVIATION_M = 150;
@@ -60,6 +67,11 @@ public class LocationSettingsService {
     static final int MAX_LOCATION_MIN_DISTANCE_M = 1_000;
     static final int DEFAULT_TRACK_MAX_ACCURACY_M = 0;
     static final int TRACK_MAX_ACCURACY_LIMIT = 1_000;
+    static final int DEFAULT_STILLNESS_SECONDS = 60;
+    static final int MIN_STILLNESS_SECONDS = 10;
+    static final int MAX_STILLNESS_SECONDS = 600;
+    static final int DEFAULT_TRACK_SMOOTH_LEVEL = 0;
+    static final int MAX_TRACK_SMOOTH_LEVEL = 3;
 
     private final AppSettingRepository repository;
 
@@ -74,6 +86,9 @@ public class LocationSettingsService {
         dto.setTrackSpikeMinDeviationM(getTrackSpikeMinDeviationM());
         dto.setTrackMedianOutlierM(getTrackMedianOutlierM());
         dto.setTrackMaxAccuracyM(getTrackMaxAccuracyM());
+        dto.setLocationFreezeWhenStill(isFreezeWhenStill());
+        dto.setLocationStillnessSeconds(getStillnessSeconds());
+        dto.setTrackSmoothLevel(getTrackSmoothLevel());
         return dto;
     }
 
@@ -108,6 +123,25 @@ public class LocationSettingsService {
     public int getTrackMaxAccuracyM() {
         return readInt(KEY_TRACK_MAX_ACCURACY_M, DEFAULT_TRACK_MAX_ACCURACY_M,
                 0, TRACK_MAX_ACCURACY_LIMIT);
+    }
+
+    /** Заморозка позиции при покое на устройстве (включена по умолчанию). */
+    @Transactional(readOnly = true)
+    public boolean isFreezeWhenStill() {
+        return readBoolean(KEY_FREEZE_WHEN_STILL, true);
+    }
+
+    /** Секунды подтверждения покоя перед заморозкой. */
+    @Transactional(readOnly = true)
+    public int getStillnessSeconds() {
+        return readInt(KEY_STILLNESS_SECONDS, DEFAULT_STILLNESS_SECONDS,
+                MIN_STILLNESS_SECONDS, MAX_STILLNESS_SECONDS);
+    }
+
+    /** Уровень α–β сглаживания трека для отображения (0 — выключено). */
+    @Transactional(readOnly = true)
+    public int getTrackSmoothLevel() {
+        return readInt(KEY_TRACK_SMOOTH_LEVEL, DEFAULT_TRACK_SMOOTH_LEVEL, 0, MAX_TRACK_SMOOTH_LEVEL);
     }
 
     /** Интервал запроса фиксов на устройстве, секунды. */
@@ -155,6 +189,14 @@ public class LocationSettingsService {
                 ? clamp(request.getLocationMinDistanceM(), 0, MAX_LOCATION_MIN_DISTANCE_M)
                 : current.getLocationMinDistanceM();
         boolean gpsOnly = request.getGpsOnly() != null ? request.getGpsOnly() : current.getGpsOnly();
+        boolean freezeWhenStill = request.getLocationFreezeWhenStill() != null
+                ? request.getLocationFreezeWhenStill() : current.getLocationFreezeWhenStill();
+        int stillnessSeconds = request.getLocationStillnessSeconds() != null
+                ? clamp(request.getLocationStillnessSeconds(), MIN_STILLNESS_SECONDS, MAX_STILLNESS_SECONDS)
+                : current.getLocationStillnessSeconds();
+        int trackSmoothLevel = request.getTrackSmoothLevel() != null
+                ? clamp(request.getTrackSmoothLevel(), 0, MAX_TRACK_SMOOTH_LEVEL)
+                : current.getTrackSmoothLevel();
 
         save(KEY_MAX_PLAUSIBLE_SPEED_MPS, String.valueOf(speed),
                 "Порог нереальной скорости между точками трека, м/с (0 — фильтр отключён)");
@@ -172,9 +214,16 @@ public class LocationSettingsService {
                 "Минимальное смещение между фиксами на устройстве, метры (0 — без ограничения)");
         save(KEY_GPS_ONLY, String.valueOf(gpsOnly),
                 "Только GPS-провайдер на устройстве (для киосков без интернета)");
+        save(KEY_FREEZE_WHEN_STILL, String.valueOf(freezeWhenStill),
+                "Заморозка позиции при покое на устройстве (акселерометр)");
+        save(KEY_STILLNESS_SECONDS, String.valueOf(stillnessSeconds),
+                "Секунды подтверждения покоя перед заморозкой");
+        save(KEY_TRACK_SMOOTH_LEVEL, String.valueOf(trackSmoothLevel),
+                "Уровень сглаживания трека для отображения (0 — выключено)");
 
-        log.info("Location settings updated: speed={} spike={} median={} trackAccuracy={} accuracy={} interval={} minDistance={} gpsOnly={}",
-                speed, spike, medianOutlier, trackMaxAccuracy, accuracy, interval, minDistance, gpsOnly);
+        log.info("Location settings updated: speed={} spike={} median={} trackAccuracy={} accuracy={} interval={} minDistance={} gpsOnly={} freeze={} stillness={} smooth={}",
+                speed, spike, medianOutlier, trackMaxAccuracy, accuracy, interval, minDistance, gpsOnly,
+                freezeWhenStill, stillnessSeconds, trackSmoothLevel);
 
         LocationSettingsDto saved = new LocationSettingsDto();
         saved.setMaxPlausibleSpeedMps(speed);
@@ -185,6 +234,9 @@ public class LocationSettingsService {
         saved.setLocationIntervalSec(interval);
         saved.setLocationMinDistanceM(minDistance);
         saved.setGpsOnly(gpsOnly);
+        saved.setLocationFreezeWhenStill(freezeWhenStill);
+        saved.setLocationStillnessSeconds(stillnessSeconds);
+        saved.setTrackSmoothLevel(trackSmoothLevel);
         return saved;
     }
 
@@ -199,6 +251,9 @@ public class LocationSettingsService {
         details.put("locationIntervalSec", dto.getLocationIntervalSec());
         details.put("locationMinDistanceM", dto.getLocationMinDistanceM());
         details.put("gpsOnly", dto.getGpsOnly());
+        details.put("locationFreezeWhenStill", dto.getLocationFreezeWhenStill());
+        details.put("locationStillnessSeconds", dto.getLocationStillnessSeconds());
+        details.put("trackSmoothLevel", dto.getTrackSmoothLevel());
         return details;
     }
 

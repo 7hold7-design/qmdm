@@ -1475,6 +1475,15 @@ export interface LocationSettings {
   trackMedianOutlierM: number;
   /** Порог точности фикса для ОТОБРАЖЕНИЯ трека (на сервере), метры (0 — фильтр отключён). */
   trackMaxAccuracyM: number;
+  /**
+   * Заморозка позиции при покое на устройстве (акселерометр): пока устройство стоит, новые фиксы
+   * не ставятся в очередь — координата не «дрожит». `null` трактуется как `true`.
+   */
+  locationFreezeWhenStill?: boolean | null;
+  /** Сколько секунд покой подтверждается до включения заморозки (10..600). */
+  locationStillnessSeconds?: number | null;
+  /** Уровень α–β сглаживания трека на карте: 0 — выкл, 1..3 — слабое/среднее/сильное. */
+  trackSmoothLevel?: number | null;
 }
 
 

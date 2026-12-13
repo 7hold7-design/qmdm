@@ -697,6 +697,8 @@ public class DeviceService {
         serverConfig.setLocationIntervalSec(locationSettingsService.getLocationIntervalSec());
         serverConfig.setLocationMinDistanceM(locationSettingsService.getLocationMinDistanceM());
         serverConfig.setGpsOnly(locationSettingsService.isGpsOnly());
+        serverConfig.setLocationFreezeWhenStill(locationSettingsService.isFreezeWhenStill());
+        serverConfig.setLocationStillnessSeconds(locationSettingsService.getStillnessSeconds());
 
         // G7: метрика enrollment — устройство, известное серверу, получило конфигурацию.
         metrics.enrollment();

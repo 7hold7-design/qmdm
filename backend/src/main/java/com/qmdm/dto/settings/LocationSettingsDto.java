@@ -81,4 +81,28 @@ public class LocationSettingsDto {
     @Min(value = 0, message = "trackMaxAccuracyM: минимум 0")
     @Max(value = 1000, message = "trackMaxAccuracyM: максимум 1000")
     private Integer trackMaxAccuracyM;
+
+    /**
+     * Заморозка позиции при подтверждённом покое на устройстве (по акселерометру). Пока устройство
+     * стоит, новые фиксы не ставятся в очередь — координата не «дрожит» ({@code null} → прежнее
+     * поведение, но с 2026-12-13 дефолт для нового контура — {@code true}). Передаётся устройству
+     * в {@code ServerConfig.locationFreezeWhenStill}.
+     */
+    private Boolean locationFreezeWhenStill;
+
+    /**
+     * Сколько секунд покой должен подтверждаться, прежде чем включится заморозка. Передаётся
+     * устройству в {@code ServerConfig.locationStillnessSeconds}.
+     */
+    @Min(value = 10, message = "locationStillnessSeconds: минимум 10")
+    @Max(value = 600, message = "locationStillnessSeconds: максимум 600")
+    private Integer locationStillnessSeconds;
+
+    /**
+     * Уровень α–β сглаживания трека <b>для отображения</b> (на сервере): 0 — выключено,
+     * 1 — слабое, 2 — среднее, 3 — сильное. Сырые точки в {@code device_locations} не меняются.
+     */
+    @Min(value = 0, message = "trackSmoothLevel: минимум 0")
+    @Max(value = 3, message = "trackSmoothLevel: максимум 3")
+    private Integer trackSmoothLevel;
 }

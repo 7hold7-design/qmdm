@@ -26,7 +26,11 @@ import android.location.Location;
 import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.db.DatabaseHelper;
 import kz.qurity.mdm.launcher.db.LocationTable;
+import kz.qurity.mdm.launcher.helper.MotionStateProvider;
+import kz.qurity.mdm.launcher.helper.SettingsHelper;
+import kz.qurity.mdm.launcher.json.ServerConfig;
 import kz.qurity.mdm.launcher.util.LocationFixPolicy;
+import kz.qurity.mdm.launcher.util.MotionQualityPolicy;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
 import kz.qurity.mdm.launcher.worker.LocationSenderWorker;
 
@@ -56,6 +60,10 @@ public class LocationSender {
     private long lastSentTime = 0;
     /** Самый точный фикс текущего интервала — ждёт отправки (см. javadoc класса). */
     private Location bestCandidate;
+    /** Последняя ОТПРАВЛЕННАЯ точка — база для сравнения «дрожания» и «прыжков». */
+    private Location lastSentLocation;
+    /** Прыжок, ждущий подтверждения следующим согласованным фиксом (см. MotionQualityPolicy). */
+    private Location pendingJump;
 
     public static LocationSender getInstance() {
         if (instance == null) {
@@ -73,9 +81,7 @@ public class LocationSender {
             // Интервал не задан (0/отрицательный — так настроено устройство): отправляем каждый фикс,
             // как и раньше, чтобы не менять поведение уже развёрнутых конфигураций.
             if (intervalSeconds <= 0) {
-                send(context, location);
-                lastSentTime = location.getTime();
-                bestCandidate = null;
+                trySend(context, location, location.getTime());
                 return;
             }
             long intervalMs = ((long) intervalSeconds) * 1000L;
@@ -83,8 +89,7 @@ public class LocationSender {
 
             if (lastSentTime == 0 || fixTime >= lastSentTime + intervalMs) {
                 // Интервал истёк (или это первый фикс): отправляем лучший из накопленных и текущего.
-                send(context, better(location));
-                lastSentTime = fixTime;
+                trySend(context, better(location), fixTime);
                 bestCandidate = null;
                 return;
             }
@@ -98,6 +103,76 @@ public class LocationSender {
         } catch (Exception e) {
             RemoteLogger.log(context, Const.LOG_WARN, "LocationSender: failed to queue location: " + e.getMessage());
         }
+    }
+
+    /**
+     * Отправка с учётом датчиков движения: в покое координата замораживается, одиночный «прыжок»
+     * не принимается без подтверждения. См. {@link MotionQualityPolicy}.
+     */
+    private void trySend(Context context, Location candidate, long fixTime) {
+        if (candidate == null) {
+            return;
+        }
+        if (!motionAllows(context, candidate)) {
+            // Держим лучший фикс, чтобы сразу отправить актуальную точку при возобновлении движения.
+            bestCandidate = candidate;
+            return;
+        }
+        send(context, candidate);
+        lastSentTime = fixTime;
+        lastSentLocation = candidate;
+        pendingJump = null;
+    }
+
+    /** Разрешают ли датчики движения отправить этот фикс (заморозка/прыжок). */
+    private boolean motionAllows(Context context, Location candidate) {
+        ServerConfig config = null;
+        try {
+            config = SettingsHelper.getInstance(context).getConfig();
+        } catch (Exception ignored) {
+            // Работаем по значениям по умолчанию.
+        }
+        Boolean freezeConfigured = config == null ? null : config.getLocationFreezeWhenStill();
+        if (!MotionQualityPolicy.freezeEnabled(freezeConfigured)) {
+            return true; // настройка выключена — прежнее поведение
+        }
+        Integer stillnessConfigured = config == null ? null : config.getLocationStillnessSeconds();
+        int stillnessSeconds = MotionQualityPolicy.stillnessSeconds(stillnessConfigured);
+
+        if (lastSentLocation == null) {
+            return true; // не с чем сравнивать — первая точка всегда проходит
+        }
+        long sinceLastSent = Math.abs(candidate.getTime() - lastSentLocation.getTime());
+        boolean still = MotionStateProvider.getInstance(context).isStationary(stillnessSeconds);
+        if (MotionQualityPolicy.shouldFreeze(still, sinceLastSent)) {
+            RemoteLogger.log(context, Const.LOG_VERBOSE,
+                    "Location frozen: device is still, keeping last position");
+            return false;
+        }
+        double distance = distanceMeters(lastSentLocation, candidate);
+        if (MotionQualityPolicy.isJump(distance, candidate.getAccuracy())) {
+            double fromPending = pendingJump == null
+                    ? Double.MAX_VALUE
+                    : distanceMeters(pendingJump, candidate);
+            if (MotionQualityPolicy.jumpConfirmed(pendingJump != null, fromPending, candidate.getAccuracy())) {
+                RemoteLogger.log(context, Const.LOG_VERBOSE,
+                        "Location jump confirmed: " + Math.round(distance) + " m");
+                return true;
+            }
+            pendingJump = candidate;
+            RemoteLogger.log(context, Const.LOG_VERBOSE,
+                    "Location jump held for confirmation: " + Math.round(distance) + " m");
+            return false;
+        }
+        return true;
+    }
+
+    /** Расстояние между точками в метрах. */
+    private double distanceMeters(Location from, Location to) {
+        float[] results = new float[1];
+        Location.distanceBetween(from.getLatitude(), from.getLongitude(),
+                to.getLatitude(), to.getLongitude(), results);
+        return results[0];
     }
 
     /** Какой фикс отправить: накопленный кандидат или текущий — что точнее. */

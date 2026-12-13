@@ -13,6 +13,7 @@ import com.qmdm.service.location.TrackSpeedFilter;
 import com.qmdm.service.location.TrackSpikeFilter;
 import com.qmdm.service.location.TrackMedianOutlierFilter;
 import com.qmdm.service.location.TrackAccuracyFilter;
+import com.qmdm.service.location.TrackSmoothingFilter;
 import com.qmdm.service.matching.MapMatchingService;
 import com.qmdm.service.matching.MatchedTrack;
 import lombok.RequiredArgsConstructor;
@@ -337,8 +338,11 @@ public class LocationService {
                 locationSettingsService.getTrackMedianOutlierM());
         // Фильтр грубых фиксов по точности (accuracy) — только для отображения (см. TrackAccuracyFilter).
         // Убирает «языки» от неточных фиксов, которые не ловят скоростной/spike/медианный фильтры.
-        return TrackAccuracyFilter.dropCoarseFixes(withoutOutliers,
+        List<DeviceLocation> withoutCoarse = TrackAccuracyFilter.dropCoarseFixes(withoutOutliers,
                 locationSettingsService.getTrackMaxAccuracyM());
+        // α–β сглаживание линии («дрожание» GPS) — только представление (см. TrackSmoothingFilter).
+        // Уровень из настроек панели (0 — выключено); сырые точки в БД не меняются.
+        return TrackSmoothingFilter.smooth(withoutCoarse, locationSettingsService.getTrackSmoothLevel());
     }
 
     /**

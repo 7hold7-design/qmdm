@@ -120,6 +120,16 @@ public class ServerConfig {
     /** Использовать только GPS-провайдер (для киосков без интернета). */
     private Boolean gpsOnly;
 
+    /**
+     * Заморозка позиции при подтверждённом покое (акселерометр): пока устройство стоит, новые
+     * фиксы не ставятся в очередь. {@code null} клиент трактует как <b>включено</b>
+     * (исправление «дрожания» координаты в помещении).
+     */
+    private Boolean locationFreezeWhenStill;
+
+    /** Сколько секунд покой должен подтверждаться до включения заморозки (по умолчанию 60). */
+    private Integer locationStillnessSeconds;
+
     private List<Application> applications = new LinkedList<>();
     private List<ApplicationSetting> applicationSettings = new LinkedList<>();
     private List<RemoteFile> files = new LinkedList<>();
