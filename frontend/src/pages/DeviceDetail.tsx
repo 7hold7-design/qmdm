@@ -19,7 +19,6 @@ import {
   KeyRound,
   Eraser,
   MapPin,
-  ExternalLink,
 } from 'lucide-react';
 import { formatDistanceToNow, format } from 'date-fns';
 import { ru } from 'date-fns/locale';
@@ -676,12 +675,10 @@ export default function DeviceDetail() {
                       : '—'}
                   </p>
                   <a
-                    href={buildPointMapHref(latestLocation.lat, latestLocation.lon, device?.name ?? device?.deviceId)}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                    href={buildPointMapHref(latestLocation.lat, latestLocation.lon, device?.name ?? device?.deviceId, `/devices/${id}`)}
                     className="mt-2 inline-flex items-center text-xs text-indigo-600 dark:text-indigo-300 hover:underline"
                   >
-                    Открыть на карте <ExternalLink className="h-3 w-3 ml-1" />
+                    Открыть на карте
                   </a>
                 </div>
 

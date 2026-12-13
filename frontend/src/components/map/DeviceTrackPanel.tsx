@@ -1,5 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
-import { MapPin, Route, ExternalLink, AlertTriangle, ShieldCheck, RefreshCw } from 'lucide-react';
+import { useParams } from 'react-router';
+import { MapPin, Route, AlertTriangle, ShieldCheck, RefreshCw } from 'lucide-react';
 import { useDeviceTrack, useSnappedTrack } from '../../api/locations';
 import { useMapConfig } from '../../api/settings';
 import { useTrackMatchingSettings } from '../../api/trackMatchingSettings';
@@ -128,6 +129,8 @@ export default function DeviceTrackPanel({
   const [profileOverride, setProfileOverride] = useState<TrackProfile | null>(null);
   /** Источник карты — из раздела «Настройки» (внешний OSM по умолчанию). */
   const mapConfig = useMapConfig();
+  /** UUID устройства (маршрут `/devices/:id`) — для возврата со страницы точки. */
+  const { id: deviceUuid } = useParams<{ id: string }>();
 
   const { data: track, isLoading, isError, error } = useDeviceTrack(deviceId, selection, maxPoints);
 
@@ -268,7 +271,7 @@ export default function DeviceTrackPanel({
   const last = points[points.length - 1] ?? null;
   // Ссылка «Открыть точку» — на собственную страницу панели `/map-point`
   // (`buildPointMapHref`): сторонний вьюер TileServer метку не рисует (см. `config/map.ts`).
-  const mapLink = last ? buildPointMapHref(last[1], last[0], deviceId) : null;
+  const mapLink = last ? buildPointMapHref(last[1], last[0], deviceId, deviceUuid ? `/devices/${deviceUuid}` : undefined) : null;
 
   return (
     <div className="space-y-3">
@@ -494,13 +497,10 @@ export default function DeviceTrackPanel({
       {mapLink ? (
         <a
           href={mapLink}
-          target="_blank"
-          rel="noopener noreferrer"
           className="inline-flex items-center text-xs text-indigo-600 dark:text-indigo-300 hover:underline"
         >
           <Route className="h-3 w-3 mr-1" />
           Открыть последнюю точку на карте
-          <ExternalLink className="h-3 w-3 ml-1" />
         </a>
       ) : null}
     </div>

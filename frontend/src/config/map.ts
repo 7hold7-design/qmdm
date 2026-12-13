@@ -128,9 +128,12 @@ export const buildTileServerStyleUrl = (base: string, style = 'basic'): string =
  * <p>Адрес относительный (same-origin): сессия панели (JWT в `localStorage`) действует,
  * страница защищена `ProtectedRoute`.
  */
-export function buildPointMapHref(lat: number, lon: number, label?: string): string {
+export function buildPointMapHref(lat: number, lon: number, label?: string, back?: string): string {
   const params = new URLSearchParams({ lat: String(lat), lon: String(lon) });
   const trimmed = label?.trim();
   if (trimmed) params.set('label', trimmed);
+  // `back` — путь возврата со страницы точки (обычно карточка устройства или «Тревоги»).
+  const backPath = back?.trim();
+  if (backPath) params.set('back', backPath);
   return `/map-point?${params.toString()}`;
 }

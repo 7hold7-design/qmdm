@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { ShieldAlert, CheckCircle2, MapPinned, ExternalLink, Filter } from 'lucide-react';
+import { ShieldAlert, CheckCircle2, MapPinned, Filter } from 'lucide-react';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import { useAlerts, useAcknowledgeAlert } from '../api/alerts';
@@ -266,13 +266,10 @@ export default function Alerts() {
                       <td className="px-4 py-3 text-xs font-mono text-gray-600 whitespace-nowrap">
                         {row.lat != null && row.lon != null ? (
                           <a
-                            href={buildPointMapHref(row.lat, row.lon, row.deviceId)}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                            href={buildPointMapHref(row.lat, row.lon, row.deviceId, '/alerts')}
                             className="inline-flex items-center text-indigo-600 dark:text-indigo-300 hover:underline"
                           >
                             {row.lat.toFixed(5)}, {row.lon.toFixed(5)}
-                            <ExternalLink className="h-3 w-3 ml-1" />
                           </a>
                         ) : (
                           '—'

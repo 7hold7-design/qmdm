@@ -11,7 +11,7 @@
 центрирует, **метку не рисует**. Теперь точка открывается на своей странице `/map-point`
 (`LocationMap` mode `pin`). Удалён `buildMapPointLink`, добавлен `buildPointMapHref`; правки в
 `LocationMap`/`DeviceTrackPanel`/`DeviceDetail`/`Alerts`/`App.tsx` + новая `PointMap.tsx`.
-Проверки: typecheck/lint/build — 0.
+Открытие — в том же окне + возврат «← Назад» (`back`). Проверки: typecheck/lint/build — 0; выкачено на прод.
 
 
 **Палитра темы (light/dark) — токен акцента, `accent-color`, контраст скроллбара, `prefers-contrast` (2026-12-13).**

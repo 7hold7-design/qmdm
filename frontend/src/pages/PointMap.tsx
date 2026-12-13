@@ -1,5 +1,5 @@
 import { useSearchParams, Link } from 'react-router';
-import { MapPin } from 'lucide-react';
+import { MapPin, ArrowLeft } from 'lucide-react';
 import LocationMap from '../components/map/LocationMap';
 import { useMapConfig } from '../api/settings';
 
@@ -20,6 +20,12 @@ export default function PointMap() {
   const [params] = useSearchParams();
   const config = useMapConfig();
 
+  // Куда вернуться по «← Назад». Принимаем только **внутренний** путь (защита от
+  // open-redirect: `//evil.com`, `https://…`); иначе — список устройств.
+  const backRaw = params.get('back');
+  const back =
+    backRaw && backRaw.startsWith('/') && !backRaw.startsWith('//') ? backRaw : '/devices';
+
   const latRaw = params.get('lat');
   const lonRaw = params.get('lon');
   const label = params.get('label')?.trim() || undefined;
@@ -34,6 +40,15 @@ export default function PointMap() {
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2">
+        <Link
+          to={back}
+          className="inline-flex items-center gap-1 text-sm text-indigo-600 dark:text-indigo-300 hover:underline"
+        >
+          <ArrowLeft className="h-4 w-4" /> Назад
+        </Link>
+        <span className="text-gray-300" aria-hidden="true">
+          |
+        </span>
         <MapPin className="h-5 w-5 text-indigo-600 dark:text-indigo-300" />
         <h1 className="text-xl font-semibold text-gray-800">Точка на карте</h1>
       </div>
@@ -61,9 +76,9 @@ export default function PointMap() {
         </>
       ) : (
         <p className="text-sm text-gray-600">
-          Некорректные координаты в ссылке. Вернитесь на{' '}
-          <Link to="/devices" className="text-indigo-600 dark:text-indigo-300 hover:underline">
-            список устройств
+          Некорректные координаты в ссылке. Вернитесь{' '}
+          <Link to={back} className="text-indigo-600 dark:text-indigo-300 hover:underline">
+            назад
           </Link>
           .
         </p>

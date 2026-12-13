@@ -18,7 +18,10 @@
 добавлен `buildPointMapHref`; в `LocationMap` — пропсы `pin`/`className`. Правки: `config/map.ts`,
 `components/map/LocationMap.tsx`, `components/map/DeviceTrackPanel.tsx`, `pages/DeviceDetail.tsx`,
 `pages/Alerts.tsx`, `App.tsx` (маршрут), новая `pages/PointMap.tsx`; в `DeviceDetail`/`Alerts` убран
-ставший ненужным `useMapConfig`. Проверки панели `typecheck:all`/`lint`/`build` — 0.
+ставший ненужным `useMapConfig`. **Открытие — в том же окне** (убран `target="_blank"`), добавлен
+возврат «← Назад» (параметр `back` — карточка устройства / «Тревоги»; принимается только внутренний путь —
+защита от open-redirect). Проверки панели `typecheck:all`/`lint`/`build` — 0; выкачено (chunk md5 совпал,
+`/` 200, `/api` 401).
 
 
 **Палитра темы (light/dark): токен акцента, `accent-color`, контраст скроллбара и `prefers-contrast` — реализовано (2026-12-13).**
