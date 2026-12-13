@@ -242,3 +242,10 @@ pwsh -File C:\qmdm\tools\telegram-connector.ps1 -Stop
 ```
 
 Проверка: отправить боту сообщение → агент отвечает в чат; `cline hub status` показывает демон.
+
+**Автозапуск и надзор:** задача `QMDM-TelegramConnector` (at logon, unlimited runtime, restart-on-failure)
+запускает `tools/telegram-supervisor.ps1` — цикл «нет коннектора → запустить обёртку» (интервал 60 с).
+**Hub коннектор НЕ перезапускает** (проверено: после `Stop-Process` коннектор не вернулся) — поэтому надзор
+реализован нами. Детектор коннектора обязан матчить **и** `cline.exe`, **и** `node.exe` по `connect telegram`:
+на старте сначала появляется `node … connect telegram`, потом `cline.exe …`; проверка «только cline.exe» раньше
+времени давала ложное «не работает» и вызывала цикл stop/start (найдено на прогоне).

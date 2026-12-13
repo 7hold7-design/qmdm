@@ -69,8 +69,10 @@ hub-daemon (`--restart`, восстановление инстансов); ми�
    (`/tools on`; авто-одобрение — `/yolo on`). `PreToolUse`-хук — **отложен** (вариант A, бэклог).
 3. **Режим:** дефолт **`plan`** (анализ без правок). Per-message переключение режима коннектором
    **не поддерживается** — в `act` переводит `tools/telegram-connector.ps1 -Mode act` (stop + старт).
-4. **Автозапуск/токен:** токен в `~/.cline/telegram.env` (или env `TELEGRAM_BOT_TOKEN`); пуск — задача
-   `QMDM-TelegramConnector` (at logon, hidden, restart-on-failure); обёртка **fail-closed** без токена.
+4. **Автозапуск/токен/надзор:** токен в `~/.cline/telegram.env` (или env `TELEGRAM_BOT_TOKEN`); пуск — задача
+   `QMDM-TelegramConnector` (at logon, hidden, restart-on-failure) → `tools/telegram-supervisor.ps1`
+   (цикл «нет коннектора → запустить», 60 с); обёртка **fail-closed** без токена. Hub коннектор **не**
+   перезапускает (проверено `Stop-Process`) — надзор наш.
 5. **Секреты:** токен не печатается/не логируется; `.clineignore` закрывает файлы-секреты (§1.1).
    Остаточный риск: `-k <token>` виден в командной строке процесса коннектора (single-user стенд).
 6. **Ротация логов:** задача `QMDM-ClineLogRotate` (ежедневно 03:00, `-Apply`); занятые файлы — `cline hub upgrade`.

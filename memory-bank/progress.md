@@ -1932,3 +1932,13 @@ APK или `PushNotificationWorker`; SQL на прод — файлом) — `me
 Гейт: --no-tools (хук PreToolUse отложен — jq нет). Осталось владельцу: setx TELEGRAM_BOT_TOKEN "<TOKEN>". 
 Спека обновлена (plan-telegram-autonomous.md §6.2/6.3/7/9/10/11, dr-017 §5).
 
+
+**Telegram: коннектор запущен, надзор реализован (2026-12-13).** 
+Токен заполнен владельцем в ~/.cline/telegram.env (формат проверен, значение не выводилось). Обёртка 	ools/telegram-connector.ps1 
+успешно подняла нативный коннектор: [telegram] connected as @qmdm_bot mode=polling, mode=plan, 	ools=off, 409 нет. 
+НАЙДЕНО и уточнено: (1) hub коннектор НЕ перезапускает (после Stop-Process он не вернулся) -> добавлен 	ools/telegram-supervisor.ps1 
+(цикл 'нет коннектора -> запустить', 60 с), задача QMDM-TelegramConnector переведена на супервизор (at logon, unlimited, restart-on-failure); 
+(2) детектор коннектора должен матчить и cline.exe, и 
+ode.exe по connect telegram — проверка 'только cline.exe' давала ложное 'не работает' и цикл stop/start (теперь флапа нет). 
+Состояние: коннектор жив, задача Running, ротация Ready. Осталось (открыто): изоляция учёткой/sandbox (вопрос №5). Тест inbound — за владельцем: написать боту.
+
