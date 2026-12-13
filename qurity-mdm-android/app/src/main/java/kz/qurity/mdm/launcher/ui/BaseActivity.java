@@ -47,6 +47,7 @@ import kz.qurity.mdm.launcher.databinding.DialogDeviceInfoBinding;
 import kz.qurity.mdm.launcher.databinding.DialogEnterDeviceIdBinding;
 import kz.qurity.mdm.launcher.databinding.DialogEnterServerBinding;
 import kz.qurity.mdm.launcher.databinding.DialogNetworkErrorBinding;
+import kz.qurity.mdm.launcher.helper.DialogStyleHelper;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.DeviceCreateOptions;
 import kz.qurity.mdm.launcher.json.ServerConfig;
@@ -90,6 +91,7 @@ public class BaseActivity extends AppCompatActivity {
     protected void createAndShowEnterDeviceIdDialog( boolean error, String deviceId ) {
         dismissDialog(enterDeviceIdDialog);
         enterDeviceIdDialog = new Dialog( this );
+        DialogStyleHelper.applyRoundedWindow(enterDeviceIdDialog);
         enterDeviceIdDialogBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),
                 R.layout.dialog_enter_device_id,
@@ -261,6 +263,7 @@ public class BaseActivity extends AppCompatActivity {
                                                    boolean showWifiButton) {
         dismissDialog(networkErrorDialog);
         networkErrorDialog = new Dialog( this );
+        DialogStyleHelper.applyRoundedWindow(networkErrorDialog);
         dialogNetworkErrorBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),
                 R.layout.dialog_network_error,
@@ -293,6 +296,7 @@ public class BaseActivity extends AppCompatActivity {
     protected void createAndShowServerDialog(boolean error, String serverName, String serverPath) {
         dismissDialog(enterServerDialog);
         enterServerDialog = new Dialog( this );
+        DialogStyleHelper.applyRoundedWindow(enterServerDialog);
         dialogEnterServerBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),
                 R.layout.dialog_enter_server,
@@ -353,6 +357,7 @@ public class BaseActivity extends AppCompatActivity {
     protected void createAndShowInfoDialog() {
         dismissDialog(deviceInfoDialog);
         deviceInfoDialog = new Dialog( this );
+        DialogStyleHelper.applyRoundedWindow(deviceInfoDialog);
         dialogDeviceInfoBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),
                 R.layout.dialog_device_info,
