@@ -30,8 +30,7 @@ import { parseServerDate } from '../utils/date';
 import { getEffectiveStatus } from '../utils/deviceStatus';
 import { usePushHistory } from '../api/push';
 import { useDeviceLocations, useLatestLocation } from '../api/locations';
-import { useMapConfig } from '../api/settings';
-import { buildMapPointLink } from '../config/map';
+import { buildPointMapHref } from '../config/map';
 import DeviceTrackPanel from '../components/map/DeviceTrackPanel';
 import RemoteSupportPanel from '../components/artifacts/RemoteSupportPanel';
 import InstalledAppsPanel from '../components/apps/InstalledAppsPanel';
@@ -93,8 +92,6 @@ export default function DeviceDetail() {
   const { data: latestLocation } = useLatestLocation(device?.deviceId);
   const { data: locationsPage } = useDeviceLocations(device?.deviceId, 0, 50);
   const locations = locationsPage?.content ?? [];
-  /** Источник карты из «Настройки → Карта геолокации» — для ссылки «Открыть на карте». */
-  const mapConfig = useMapConfig();
 
   const [selectedConfigId, setSelectedConfigId] = useState(device?.configurationId || '');
   const [selectedGroupId, setSelectedGroupId] = useState(device?.groupId ?? '');
@@ -679,7 +676,7 @@ export default function DeviceDetail() {
                       : '—'}
                   </p>
                   <a
-                    href={buildMapPointLink(mapConfig, latestLocation.lat, latestLocation.lon) ?? '#'}
+                    href={buildPointMapHref(latestLocation.lat, latestLocation.lon, device?.name ?? device?.deviceId)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="mt-2 inline-flex items-center text-xs text-indigo-600 dark:text-indigo-300 hover:underline"

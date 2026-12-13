@@ -3,7 +3,7 @@ import { MapPin, Route, ExternalLink, AlertTriangle, ShieldCheck, RefreshCw } fr
 import { useDeviceTrack, useSnappedTrack } from '../../api/locations';
 import { useMapConfig } from '../../api/settings';
 import { useTrackMatchingSettings } from '../../api/trackMatchingSettings';
-import { buildMapPointLink } from '../../config/map';
+import { buildPointMapHref } from '../../config/map';
 import { useGeofences } from '../../api/geofences';
 import { circleToPolygon, closeRing, polygonFeature } from '../../utils/geo';
 import TrackRangePicker from './TrackRangePicker';
@@ -266,9 +266,9 @@ export default function DeviceTrackPanel({
   );
 
   const last = points[points.length - 1] ?? null;
-  // Ссылка «Открыть точку» строится от **настроенного** источника карты (раздел
-  // «Настройки» → «Карта геолокации»), а не жёстко к openstreetmap.org.
-  const mapLink = last ? buildMapPointLink(mapConfig, last[1], last[0]) : null;
+  // Ссылка «Открыть точку» — на собственную страницу панели `/map-point`
+  // (`buildPointMapHref`): сторонний вьюер TileServer метку не рисует (см. `config/map.ts`).
+  const mapLink = last ? buildPointMapHref(last[1], last[0], deviceId) : null;
 
   return (
     <div className="space-y-3">

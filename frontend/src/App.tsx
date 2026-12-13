@@ -32,6 +32,7 @@ const Reports = lazy(() => import('./pages/Reports'));
 const SettingsPage = lazy(() => import('./pages/Settings'));
 const Geofences = lazy(() => import('./pages/Geofences'));
 const Alerts = lazy(() => import('./pages/Alerts'));
+const PointMap = lazy(() => import('./pages/PointMap'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -184,6 +185,14 @@ function AppRoutes() {
       <Route path="/alerts" element={
         <ProtectedRoute>
           <MainLayout><Alerts /></MainLayout>
+        </ProtectedRoute>
+      } />
+
+      {/* Отдельная точка на карте («Открыть на карте»): своя карта панели с маркером
+          (внешний просмотрщик TileServer метку не рисует — см. `config/map.ts`). */}
+      <Route path="/map-point" element={
+        <ProtectedRoute>
+          <MainLayout><PointMap /></MainLayout>
         </ProtectedRoute>
       } />
 

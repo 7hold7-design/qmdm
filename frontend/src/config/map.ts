@@ -115,68 +115,22 @@ export const buildTileServerUrl = (base: string, style = 'basic'): string =>
  */
 export const buildTileServerStyleUrl = (base: string, style = 'basic'): string =>
   `${base.replace(/\/+$/, '')}/styles/${style}/style.json`;
-
 /**
- * Извлекает путь просмотрщика TileServer GL из настроенного URL карт.
+ * Ссылка «Открыть точку на карте» — на **собственную** страницу панели `/map-point`.
  *
- * <p>TileServer GL отдаёт встроенный просмотрщик по адресу `<origin>/styles/<style>/`
- * (например `https://maps.qrity.kz/styles/basic/`). Тот же префикс присутствует и в
- * стиле (`VECTOR`: `/styles/basic/style.json`), и в шаблоне растровых тайлов
- * (`RASTER`: `/styles/streets/512/{z}/{x}/{y}.png`) — поэтому стиль вычисляется из
- * любого из настроенных URL. `null` — это не TileServer-разметка.
+ * <p><b>Почему не внешний просмотрщик.</b> Ранее точка открывалась во встроенном
+ * просмотрщике TileServer GL (`<origin>/styles/<style>/#z/lat/lon`). Он центрирует
+ * карту по хэшу, но **метку не рисует** — администратор видел область, а не точку
+ * (проверено на проде: карта `VECTOR` через `maps.qrity.kz`, метки нет). Своя страница
+ * использует тот же источник тайлов панели (`LocationMap`) и **гарантированно** ставит
+ * маркер, не завися от возможностей стороннего вьюера.
+ *
+ * <p>Адрес относительный (same-origin): сессия панели (JWT в `localStorage`) действует,
+ * страница защищена `ProtectedRoute`.
  */
-function tileServerViewerBase(url: URL): { base: string; style: string } | null {
-  const match = url.pathname.match(/\/styles\/([^/]+)\//);
-  if (!match) return null;
-  return { base: `${url.origin}/styles/${match[1]}/`, style: match[1] };
-}
-
-/** Хост официального OpenStreetMap (тайлсервер и просмотрщик). */
-function isOsmHost(hostname: string): boolean {
-  return hostname === 'tile.openstreetmap.org'
-    || hostname === 'www.openstreetmap.org'
-    || hostname === 'openstreetmap.org';
-}
-
-/**
- * Ссылка «Открыть точку на карте» для **настроенного** сервера карт.
- *
- * <p>Раньше ссылка была жёстко прибита к `openstreetmap.org`, затем — к корню своего
- * сервера (`https://maps.qrity.kz/`), но у TileServer GL просмотрщик живёт **по пути**
- * `/styles/<style>/`, поэтому корень показывал пустую страницу. Теперь адрес строится
- * под реальный сервер:
- *  * **TileServer GL** — `<origin>/styles/<style>/` + `?vector` (для `VECTOR`) +
- *    хеш `#<zoom>/<lat>/<lon>`; стиль берётся из настроенного URL (стиля или тайлов);
- *  * **OpenStreetMap** — `https://www.openstreetmap.org/?mlat=…&mlon=…#map=<zoom>/<lat>/<lon>`;
- *  * **иной сервер** — резервно просмотрщик OSM (гарантированно показывает точку),
- *    чтобы ссылка не вела на пустую страницу.
- *
- * `null` — источник не задан/некорректен (ссылка не строится; вызывающий скрывает элемент).
- */
-export function buildMapPointLink(config: MapConfig, lat: number, lon: number, zoom = 16): string | null {
-  const raw = config.kind === 'VECTOR' ? config.styleUrl : config.tilesUrl;
-  if (!raw) return null;
-
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return null;
-  }
-
-  const osmFallback = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=${zoom}/${lat}/${lon}`;
-
-  if (isOsmHost(url.hostname)) {
-    return osmFallback;
-  }
-
-  const viewer = tileServerViewerBase(url);
-  if (viewer) {
-    // Просмотрщик TileServer GL: для векторного стиля нужен параметр `?vector`.
-    const vectorParam = config.kind === 'VECTOR' ? '?vector' : '';
-    return `${viewer.base}${vectorParam}#${zoom}/${lat}/${lon}`;
-  }
-
-  // Неизвестный сервер: надёжнее показать точку в просмотрщике OSM, чем пустую страницу.
-  return osmFallback;
+export function buildPointMapHref(lat: number, lon: number, label?: string): string {
+  const params = new URLSearchParams({ lat: String(lat), lon: String(lon) });
+  const trimmed = label?.trim();
+  if (trimmed) params.set('label', trimmed);
+  return `/map-point?${params.toString()}`;
 }

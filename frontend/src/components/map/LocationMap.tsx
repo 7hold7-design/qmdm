@@ -78,6 +78,16 @@ export interface LocationMapProps {
    * (`utils/geofence.ts`), карта только рисует переданное.
    */
   zones?: GeofenceOverlay[];
+  /**
+   * Единичная точка (страница `/map-point`, «Открыть на карте»): рисуется один
+   * маркер и карта центрируется на нём; обычно передаётся при пустом `points`.
+   */
+  pin?: { lat: number; lon: number; label?: string } | null;
+  /**
+   * Классы контейнера карты (высота/скругление). По умолчанию `h-80 w-full rounded-lg`
+   * — единый вид во всех местах панели; отдельная страница точки просит выше.
+   */
+  className?: string;
 }
 
 /** Геозона для отрисовки поверх карты: геометрия + подпись подсказки. */
@@ -124,6 +134,9 @@ const FIRST_TRACK_LAYER = TRACK_GAP_LAYER;
 
 /** Имя собственного изображения-стрелки направления (спрайт стиля может отсутствовать). */
 const ARROW_IMAGE = 'qmdm-track-arrow';
+
+/** Зум для единичной точки («Открыть на карте») — «квартальный» масштаб. */
+const PIN_ZOOM = 16;
 
 /** Слои, по которым работает подсказка (порядок = приоритет при наложении). */
 const INTERACTIVE_LAYERS = [
@@ -645,6 +658,8 @@ export default function LocationMap({
   config,
   padding = 30,
   zones,
+  pin,
+  className,
 }: LocationMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -680,6 +695,7 @@ export default function LocationMap({
   const stopsRef = useRef(stops);
   const accuracyRef = useRef(accuracyCircle);
   const zonesRef = useRef(zones);
+  const pinRef = useRef(pin);
   const paddingRef = useRef(padding);
   useEffect(() => {
     configRef.current = config;
@@ -690,8 +706,9 @@ export default function LocationMap({
     stopsRef.current = stops;
     accuracyRef.current = accuracyCircle;
     zonesRef.current = zones;
+    pinRef.current = pin;
     paddingRef.current = padding;
-  }, [config, points, segments, snappedSegments, trackPoints, stops, accuracyCircle, zones, padding]);
+  }, [config, points, segments, snappedSegments, trackPoints, stops, accuracyCircle, zones, pin, padding]);
 
   // Создание карты — один раз (карта переживает смену настроек источника).
   useEffect(() => {
@@ -739,25 +756,43 @@ export default function LocationMap({
         fallbackPoints: currentPoints,
       });
 
-      // Маркеры A/B — DOM-элементы поверх канваса; пересоздаются на каждую отрисовку.
+      // Маркеры A/B (трек) и пин единичной точки — DOM-элементы поверх канваса;
+      // пересоздаются на каждую отрисовку.
       markersRef.current.forEach((marker) => marker.remove());
       markersRef.current = [];
       if (currentPoints.length > 0) {
-        markersRef.current = [
+        markersRef.current.push(
           new maplibregl.Marker({ element: markerElement('#059669', 'A', 'Начало трека') })
             .setLngLat(currentPoints[0])
             .addTo(current),
           new maplibregl.Marker({ element: markerElement('#dc2626', 'B', 'Конец трека') })
             .setLngLat(currentPoints[currentPoints.length - 1])
             .addTo(current),
-        ];
+        );
       }
 
-      if (currentPoints.length === 0) return;
+      // Единичная точка («Открыть на карте»): заметный синий маркер; подпись — в подсказке.
+      const pinPoint = pinRef.current;
+      const hasPin = !!pinPoint && Number.isFinite(pinPoint.lat) && Number.isFinite(pinPoint.lon);
+      if (hasPin && pinPoint) {
+        markersRef.current.push(
+          new maplibregl.Marker({ element: markerElement('#2563eb', '●', pinPoint.label ?? 'Отмеченная точка') })
+            .setLngLat([pinPoint.lon, pinPoint.lat])
+            .addTo(current),
+        );
+      }
 
       // Центрируем только при первом появлении данных: иначе каждое обновление
       // (в т.ч. по SSE) сбрасывало бы пользовательский зум/позицию.
       if (fittedRef.current) return;
+
+      if (hasPin && pinPoint) {
+        current.jumpTo({ center: [pinPoint.lon, pinPoint.lat], zoom: PIN_ZOOM });
+        fittedRef.current = true;
+        return;
+      }
+
+      if (currentPoints.length === 0) return;
 
       if (currentPoints.length === 1) {
         current.jumpTo({ center: currentPoints[0], zoom: 14 });
@@ -806,9 +841,11 @@ export default function LocationMap({
     drawRef.current();
   }, [points, segments, snappedSegments, trackPoints, stops, accuracyCircle, zones, padding]);
 
+  const boxClass = className ?? 'h-80 w-full rounded-lg';
+
   if (failed) {
     return (
-      <div className="h-80 w-full rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 flex items-center justify-center p-4">
+      <div className={`${boxClass} bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 flex items-center justify-center p-4`}>
         <p className="text-xs text-amber-800 dark:text-amber-300 text-center max-w-sm">
           Карта недоступна: браузер не смог создать графический контекст (WebGL). Проверьте,
           что аппаратное ускорение включено в настройках браузера. Данные трека в таблице ниже
@@ -818,5 +855,5 @@ export default function LocationMap({
     );
   }
 
-  return <div ref={containerRef} className="h-80 w-full rounded-lg" />;
+  return <div ref={containerRef} className={boxClass} />;
 }

@@ -5,8 +5,7 @@ import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import { useAlerts, useAcknowledgeAlert } from '../api/alerts';
 import { useGeofences } from '../api/geofences';
-import { useMapConfig } from '../api/settings';
-import { buildMapPointLink } from '../config/map';
+import { buildPointMapHref } from '../config/map';
 import { useAuth } from '../contexts/auth';
 import { getApiErrorMessage } from '../utils/apiError';
 import { parseServerDate } from '../utils/date';
@@ -80,8 +79,6 @@ export default function Alerts() {
 
   const { data: zones } = useGeofences();
   const acknowledgeMut = useAcknowledgeAlert();
-  /** Источник карты из «Настройки → Карта геолокации» — для ссылок «Открыть на карте». */
-  const mapConfig = useMapConfig();
 
   const filter = useMemo<AlertFilter>(
     () => ({ ...applied, page, size: PAGE_SIZE }),
@@ -269,7 +266,7 @@ export default function Alerts() {
                       <td className="px-4 py-3 text-xs font-mono text-gray-600 whitespace-nowrap">
                         {row.lat != null && row.lon != null ? (
                           <a
-                            href={buildMapPointLink(mapConfig, row.lat, row.lon) ?? '#'}
+                            href={buildPointMapHref(row.lat, row.lon, row.deviceId)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center text-indigo-600 dark:text-indigo-300 hover:underline"
