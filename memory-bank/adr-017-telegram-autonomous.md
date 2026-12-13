@@ -65,10 +65,11 @@ hub-daemon (`--restart`, восстановление инстансов); ми�
 
 1. **`--allowed-user-id <id>`** — единственный Telegram-пользователь, кому разрешено (докопрямо:
    «By default, anyone who finds your bot can message it and it will run tasks on your machine»).
-2. **Гейт — отсутствие инструментов:** старт с **`--no-tools`**; включение инструментов — осознанное
-   (`/tools on`; авто-одобрение — `/yolo on`). `PreToolUse`-хук — **отложен** (вариант A, бэклог).
-3. **Режим:** дефолт **`plan`** (анализ без правок). Per-message переключение режима коннектором
-   **не поддерживается** — в `act` переводит `tools/telegram-connector.ps1 -Mode act` (stop + старт).
+2. **Инструменты — ВКЛЮЧЕНЫ** (`--enable-tools`) и режим `act` по умолчанию: без них агент не выполняет
+   команды и не составляет отчёты (проверено на прогоне). Гейт — `--allowed-user-id`, `.clineignore`,
+   правила проекта; безопасный режим — `-Mode plan -NoTools`. `PreToolUse`-хук — **отложен** (нет `jq`).
+3. **Режим:** дефолт **`act`**. Выбор режима/инструментов сохраняется в `~/.cline/telegram-connector.cfg.json`
+   и используется супервизором при перезапуске (иначе супервизор возвращал `plan` и ломал работу).
 4. **Автозапуск/токен/надзор:** токен в `~/.cline/telegram.env` (или env `TELEGRAM_BOT_TOKEN`); пуск — задача
    `QMDM-TelegramConnector` (at logon, hidden, restart-on-failure) → `tools/telegram-supervisor.ps1`
    (цикл «нет коннектора → запустить», 60 с); обёртка **fail-closed** без токена. Hub коннектор **не**
