@@ -34,6 +34,7 @@
     android:paddingRight="@dimen/activity_horizontal_margin">
 
     <TextView
+        style="@style/DialogTitleText"
         android:id="@+id/totpTitle"
         android:layout_width="@dimen/dialog_enter_device_id_width"
         android:layout_height="wrap_content"
@@ -81,12 +82,14 @@
 
         <Button
             android:id="@+id/loginButton"
+            style="@style/QmdmPrimaryButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/dialog_enter_password_login"/>
 
         <Button
             android:id="@+id/cancelButton"
+            style="@style/QmdmSecondaryButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/dialog_enter_password_cancel"/>

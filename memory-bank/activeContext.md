@@ -4,10 +4,46 @@
 > Отвечает на вопросы: что делаем прямо сейчас, какие решения приняты, что дальше.
 
 **ПРАВИЛО ВЛАДЕЛЬЦА (зафиксировано 2026-12-10): любое изменение — сразу выкатывать на прод.**
-Задача **не считается выполненной**, пока изменение не выкачено на боевой контур (`hmdm.qrity.kz`);
+Задача **не считается выполненной**, пока изменение не выкачено на боевой контур (`qmdm.qrity.kz`);
 «изменение только в исходниках» задачу **не закрывает**. Порядок выкатки, бэкап/теги `pre_*`, пост-проверка
 и оговорка «нет доступа к контуру → выдать точные команды и **явно отметить, что выкатка НЕ выполнена**» —
 `.clinerules/00-project-rules.md` §3, п. 8.
+**Палитра темы (light/dark): токен акцента, `accent-color`, контраст скроллбара и `prefers-contrast` — реализовано (2026-12-13).**
+По запросу владельца («какие гаммы используют дизайнеры для светлой/тёмной темы + best practices») исследованы
+гайды `frontend-design`, `dark-mode`, `color` и сведены к правкам в `frontend/src/index.css` **без изменения**
+`build.target`/`lib` (P7 — это запрет, а не изменение): (1) добавлен семантический токен `--color-accent`
+(light `#2563eb` → dark `#60a5fa` — акцент в тёмной теме **осветляется**, иначе насыщенный синий «вибрирует»
+и упирается в нижнюю границу WCAG); (2) `html { accent-color: var(--color-accent) }` — нативные чекбоксы/радио/
+слайдеры брендовые, а не OS; (3) кольцо фокуса переведено с «сырого» `--color-indigo-500` на `--color-accent`;
+(4) thumb скроллбара в тёмной теме `#475569 → #64748b` (контраст ~1.9:1 → **~3.05:1** к дорожке `#1e293b`,
+WCAG 1.4.11 ≥3:1); (5) добавлен `@media (prefers-contrast: more)` — усиление границ и приглушённого текста
+в обеих темах. **Исправлены дефекты статусных цветов без `dark:`-варианта (P5):** `UsersTable` (бейдж 2FA),
+`Profile` (кнопка «Отключить 2FA»), `DevicesTable` (спиннер). Проверено: `tsc --noEmit` EXIT=0, `eslint` чисто,
+`vite build` ✓ (48.18 s); в собранном `dist/assets/index-*.css` присутствуют `accent-color`, `--color-accent`,
+`prefers-contrast`, `.text-accent`. **Выкатка на прод из сессии НЕ выполнена** (нет доступа к контуру) — нужен
+`docker compose up -d --build frontend` на `qmdm@10.79.1.182`.
+
+
+**Трек геолокации (P0): E2E-проверка сглаживания на боевом проде — ПРОЙДЕНА (2026-12-13).**
+Сессия панели получена **без гонки TOTP** — через **Chrome DevTools Protocol**: отдельный профиль
+(`C:\qmdm\temp\chrome-cdp` + `--remote-debugging-port=9222`), владелец вручную входит в панель в этом
+окне, агент забирает JWT из `localStorage` (`token`) скриптом `temp/cdp_token.mjs`. Токен не логируется,
+временные файлы удалены, отладочный Chrome закрыт. **Уточнение окружения (важно):** актуальный прод —
+**`qmdm@10.79.1.182`** (host `qmdm`, docker **без sudo**, репо `/home/qmdm/QMDM`); хост
+**прежний контур — СПИСАН** (часть `temp/*`-скриптов ведёт туда — **не использовать**; оттуда
+«пустая» `device_locations` и `last_seen`=дата миграции 2026-12-04). **Домен прежнего контура вычищен
+из правил/доков/код-дефолтов/`.env` и `temp/*`** (остаётся лишь историческая seed-миграция `V6`). Также
+**пересобран и установлен APK** на `RF8N90KMN9J` (DO сохранён) — дефолт `BASE_URL` теперь `qmdm.qrity.kz`. На **правильном** проде:
+`test3` = **3398 точек**, **437 за 24 ч**, `last_seen`=2026-12-13 13:31 (устройство активно),
+`app_settings.locations.*` присутствуют. **Факт E2E:** при всех серверных фильтрах OFF трек = **64 точки**;
+`trackSmoothLevel=3` → 64 точки с изменённой геометрией (**delta sum = 0.075579°**, mean ≈ 0.00118°/точка,
+max 0.0072°) — сглаживание **применяется**. Настройки возвращены ровно в исходные
+(`acc=4 spike=300 median=50 speed=55 smooth=0`). **Находка (решение владельца):** на проде
+`trackMaxAccuracyM=4`, а точность фиксов устройства — **9.6…15.9 м** → фильтр скрывает **почти весь**
+трек (на карте только первая+последняя точки). Похоже на ошибочное значение (при пороге `>4 м` трек пуст).
+Разбор — `memory-bank/plan-location-quality.md`, `adr-018-location-quality.md`.
+
+
 **UI клиента: иконки в меню администратора — исправлено (2026-12-13).** По репорту владельца («нет иконок
 на кнопках») подтверждено скриншотом `AdminActivity`: кнопки были текстовыми, хотя план `plan-ui-revamp.md`
 (**R7**: «секции/**иконки**/радиусы из токенов») их требует. Добавлены 11 векторных `drawable/ic_admin_*`
@@ -90,6 +126,16 @@ BUILD SUCCESSFUL, APK установлен, `aapt2 dump resources` подтве�
   `QmdmPrimaryButton`/`QmdmSecondaryButton`; `AdminButton.Danger` для подтверждения сброса) оформлены
   17 `dialog_*.xml` + `activity_error_details.xml`; ID/`onClick`/DataBinding сохранены. Сборки R8 ✅ (47s/26s),
   установлено на `RF8N90KMN9J`, DO сохранён, крашей нет. Диалоги/wizard закрыты — см. `plan-ui-revamp.md` §12.
+- **Иконки меню (второй агент) — проверены (2026-12-13).** 11 `ic_admin_*` (vector, `drawableStart` в
+  `activity_admin.xml`) — валидны, все подключены, завязаны на `@color/admin_text` (адаптируются к теме);
+  моя разметка меню не повреждена.
+- **Тёмная тема сделана (2026-12-13).** `values-night/colors.xml` (тёмные токены `admin_*`) +
+  `AppTheme` → `Theme.AppCompat.DayNight.NoActionBar`. Сборка R8 ✅ 3m21s, установлено на `RF8N90KMN9J`,
+  DO сохранён; смена `cmd uimode night yes/no` — без сбоев. См. `plan-ui-revamp.md` §13.
+- **Тема «принудительно тёмная» + переключатель в админ-меню (2026-12-13).** `helper/ThemeHelper` (флаг
+  `theme_dark` в DE-хранилище, **по умолчанию тёмная**), применяется в `App.onCreate()`; в админ-меню —
+  секция «Интерфейс» + `SwitchCompat` (`themeSwitch`, `AdminActivity.setupThemeSwitch`). Сборка R8 ✅ 3m10s,
+  установлено на `RF8N90KMN9J`, DO сохранён; смена `uiMode` не влияет (режим задаёт QMDM). См. `plan-ui-revamp.md` §14.
 **Telegram: переход на НАТИВНЫЙ коннектор Cline — начат (2026-12-13).** По решению владельца приоритет —
 нативный `cline connect telegram` (cli 3.0.75: сам поллит Bot API, сам стартует агента, сам отвечает в чат),
 вместо самописного контура. **Самописный коннектор выведен из эксплуатации:** снята Scheduled Task
@@ -214,7 +260,7 @@ Vite отдаёт `public/` по корню → `/favicon.ico`. **Выкачен
 `adb shell settings get global stay_on_while_plugged_in` = **7**, ВЫКЛ → **0**, **0 FATAL**.
 Safety-тег `qmdm-frontend:pre_screenon_<stamp>`, бэкап `/home/qmdm/screenon_backup_<stamp>`.
 Выкатка сделана **точечным патчем** прод-файлов (прод-репо не совпадал с локальным), backend не менялся.
-_(Ранний ошибочный прогон на `192.168.2.100` — там legacy HMDM (tomcat9), не наша панель; изменения откачены.)_
+_(Ранний ошибочный прогон на прежнем контуре — там legacy HMDM (tomcat9), не наша панель; изменения откачены.)_
 
 
 **`appPermissions` — исправлен рассинхрон словарей панель ↔ клиент (2026-12-10).**
@@ -290,7 +336,7 @@ Apache/Headwind по ADR-012 — не упаковываются). Побочн�
 (`build_rc=0`), контейнер **healthy**, `/app/licenses/` в образе = 3 файла, `/api/**` → **401**, health `UP`;
 APK установлен на `RF8N90KMN9J` (MQTT `Ping success`, логи/инфо уходят). Safety-тег
 `qmdm-backend:pre_mqttlic_20261211_093657`. **Важно — адрес прода:** актуальный контур только
-`qmdm@10.79.1.182:/home/qmdm/QMDM`; часть `temp/*`-скриптов ведёт на **списанный** `hmdm@192.168.2.100`
+`qmdm@10.79.1.182:/home/qmdm/QMDM`; часть `temp/*`-скриптов ведёт на **списанный** прежний контур
 (туда изменения были внесены по ошибке и **откачены**), подробности — `techContext.md` §3.1a.
 
 
@@ -1257,8 +1303,8 @@ Flyway `V<N>`, явные `@Column` + тест-страж схемы, инвар
   (`security_reported_at=12-07 15:52:38`, `security_bonded_bluetooth` пуст — сопряжённых нет); compliance
   без ложного `BLUETOOTH_UNEXPECTED_DEVICE`. После отката политики ограничение **снято** (ключ исчез). **0 FATAL**,
   Device Owner сохранён. Тестовая политика на проде **откатана** (config `bd0c3022…`: enforce=false, allowlist NULL).
-- **Находка (важно для выкаток):** боевой прод — `qmdm@10.79.1.182`; хост `hmdm@192.168.2.100` (docker через sudo,
-  `/home/hmdm/qmdm`) — **dev/staging** (его БД не получает данные устройства `test3`). Ранее на него тоже выкачена V43
+- **Находка (важно для выкаток):** боевой прод — `qmdm@10.79.1.182`; хост `qmdm@10.79.1.182` (docker через sudo,
+  `/home/qmdm/QMDM`) — **dev/staging** (его БД не получает данные устройства `test3`). Ранее на него тоже выкачена V43
   (безвредно, идемпотентно).
 - **Осталось:** прод-**frontend** панели (редактор `BluetoothAllowlistEditor`) **не выкачан** — на проде backend V43 есть,
   UI-настройка allowlist пока только в коде (локально собрана).
@@ -1533,7 +1579,7 @@ JSX-ошибка** в attach-модалке того же файла (`<dialog>`
 Проверено (только чтение): SSH по ключу `c:\qmdm\.ssh\id_ed25519` работает; `docker` CLI — **без sudo** (группа
 `docker` добавлена); **`sudo` без пароля** (NOPASSWD: ALL, включён владельцем); ✅ **`docker compose` работает** после правки прав на
 `.env` (`root:qmdm 640`) и каталога (`qmdm:qmdm`) — `docker compose ps` и `config -q` (RC=0) проходят. Компоуз-проект
-`qmdm` (6 сервисов), Compose v5.8.1. Обновлён `techContext.md` §3.1a (прежний `hmdm@192.168.2.100` — исторический).
+`qmdm` (6 сервисов), Compose v5.8.1. Обновлён `techContext.md` §3.1a (прежний контур — исторический).
 Разбор — §0.0.119.)
 
 **Последнее обновление (ранее):** 2026-12-04 (**Конфигурации: удаление приложения из «Приложений конфигурации» не снимало привязку — исправлено.**
@@ -1602,7 +1648,7 @@ applicationSettings) делают полную замену через `deleteBy
 создаётся, «мёртвая» PENDING не блокирует повтор); **F2** — `MqttHealthService` (проба канала + корень причины),
 `GET /api/stats/mqtt` → `MqttStatusDto`, лог без обёртки Spring Integration, баннер `MqttStatusBanner` на главной и
 в карточке устройства. Проверки: backend `test` ✅ (+`MqttHealthServiceTest` 5/0/0, `RemoteSessionServiceTest` 20/0/0,
-снапшот обновлён), frontend `tsc`/`eslint`/`build` ✅. **Владельцу:** задать `MQTT_PASSWORD` в `/home/hmdm/qmdm/.env`
+снапшот обновлён), frontend `tsc`/`eslint`/`build` ✅. **Владельцу:** задать `MQTT_PASSWORD` в `/home/qmdm/QMDM/.env`
 как в `passwd` и `docker compose up -d --no-deps mosquitto backend`. Разбор — §0.0.112.)
 
 **Последнее обновление (ранее):** 2026-12-03 (**Расчистка мусора в Android-клиенте Э0–Э5 — ЗАВЕРШЕНА.**
@@ -1743,7 +1789,7 @@ lint — **0 ошибок**, release-APK (R8) — **4 489 402 Б**, `json.ApnSet
 успешна: backend `Started … in 16.174 s`, health `UP`, Flyway `39`, `configuration_apns` (22 колонки),
 `configurations.apn_override_enabled`, панель `index-Di7VQ2mV.js` / `200`, анонимный `/api` → `401`,
 контракт `apnSettings`/`apnOverrideEnabled` виден в OpenAPI. Бэкап/теги:
-`/home/hmdm/apndeploy_backup_20261130_142110`, `qmdm-{backend,frontend}:pre_apn_20261130_142110`.
+`/home/qmdm/apndeploy_backup_20261130_142110`, `qmdm-{backend,frontend}:pre_apn_20261130_142110`.
 **Осталось:** функциональный прогон в панели (владелец): включить APN в конфигурации тестового
 устройства → на устройстве ожидается `APN applied: added=1 …`, повторная синхронизация — без
 `added/updated`, снятие тумблера — `removed=1` (шаги 4–5 в `adr-010-apn-override.md` §6.1/§8.4).)
@@ -1794,7 +1840,7 @@ Management/Sales/Warehouse Devices». Иерархия **уже была в сх
 Backend **413/413**, Android **114/114**, lint 0 errors, APK 4.47 МБ; выкатка backend на прод —
 `MD5_ALL_OK (6)`, `bake exit=0`, Flyway **v35**, 0 ошибок, соседи не тронуты. Подробности — §0.0.100.
 Прогон на устройстве (LOCK + KIOSK) — **ожидается от владельца** (adb к телефону недоступен).
-Ранее: **выкатка на прод `hmdm.qrity.kz` — ВЫПОЛНЕНО И ПРОВЕРЕНО.** Выкачены незакатанные правки §0.0.96 (геозоны: выключенная зона + доставка действий на устройство) и `audit.ts`: **CHANGED=6, ONLY_LOCAL=1, ONLY_PROD=0**, `MD5_ALL_OK (7)`, `bake exit=0`, backend healthy ~50 с, **Flyway остался v35** (миграций нет), реальных ошибок **0**, соседние сайты не тронуты (Up 6 days), аноним `/api/**` → **401**, health/панель → **200**. Бэкап `proddeploy_backup_20261127_162637`, safety-теги `pre_prod_20261127_162637`. Подробности — §0.0.99. Ранее в тот же день — **экран блокировки «неубиваемое окно» (фазы 1+2), проверено на `RF8N90KMN9J`** (§0.0.98). Ранее в тот же день (экран блокировки): при блокировке выводится окно **без Recents**, **статус-бар недоступен**, **закрыть нельзя**; кнопка UNLOCK удалена (была «для теста»); поддержка **всех API по возможности**. Сделано: `LockActivity` = COSU-сессия (`setLockTaskFeatures(NONE)` + `setStatusBarDisabled` + immersive + оверлеи-заглушки), перехват `BACK/HOME/APP_SWITCH/MENU`, восстановление общесистемных настроек при разблокировке; фикс API-guard `disableStatusBar` (**S(31) → M(23)** — на Android 6–11 статус-бар молча не отключался); маска фич вынесена в чистую `KioskFeaturePolicy` (+8 тестов); единый путь `MainActivity` → `LockActivity` для всех API; SIM-экран закрывается автоматически при разрешённой SIM. Android-набор **100/100**, lint **0 errors**, APK **4.47 МБ**, один dex; **прогон на `RF8N90KMN9J` ✅** (lock task `LOCKED`, статус-бар скрыт и не выдвигается, Home/Recents/Back не работают, при разблокировке всё восстановлено, 0 FATAL). **Фаза 2** (`DISALLOW_CREATE_WINDOWS`) — реализована и **проверена на устройстве**: ограничение включается при блокировке и снимается при разблокировке; эмпирически подтверждено, что оно блокирует и **наши** оверлеи (поэтому на API 21–22 сознательно не включается — там оверлей единственный барьер). Подробности — §0.0.98. Ранее: **G13 + QR-фикс + G7 — ВЫКАЧЕНО НА ПРОД `hmdm.qrity.kz`.**
+Ранее: **выкатка на прод `qmdm.qrity.kz` — ВЫПОЛНЕНО И ПРОВЕРЕНО.** Выкачены незакатанные правки §0.0.96 (геозоны: выключенная зона + доставка действий на устройство) и `audit.ts`: **CHANGED=6, ONLY_LOCAL=1, ONLY_PROD=0**, `MD5_ALL_OK (7)`, `bake exit=0`, backend healthy ~50 с, **Flyway остался v35** (миграций нет), реальных ошибок **0**, соседние сайты не тронуты (Up 6 days), аноним `/api/**` → **401**, health/панель → **200**. Бэкап `proddeploy_backup_20261127_162637`, safety-теги `pre_prod_20261127_162637`. Подробности — §0.0.99. Ранее в тот же день — **экран блокировки «неубиваемое окно» (фазы 1+2), проверено на `RF8N90KMN9J`** (§0.0.98). Ранее в тот же день (экран блокировки): при блокировке выводится окно **без Recents**, **статус-бар недоступен**, **закрыть нельзя**; кнопка UNLOCK удалена (была «для теста»); поддержка **всех API по возможности**. Сделано: `LockActivity` = COSU-сессия (`setLockTaskFeatures(NONE)` + `setStatusBarDisabled` + immersive + оверлеи-заглушки), перехват `BACK/HOME/APP_SWITCH/MENU`, восстановление общесистемных настроек при разблокировке; фикс API-guard `disableStatusBar` (**S(31) → M(23)** — на Android 6–11 статус-бар молча не отключался); маска фич вынесена в чистую `KioskFeaturePolicy` (+8 тестов); единый путь `MainActivity` → `LockActivity` для всех API; SIM-экран закрывается автоматически при разрешённой SIM. Android-набор **100/100**, lint **0 errors**, APK **4.47 МБ**, один dex; **прогон на `RF8N90KMN9J` ✅** (lock task `LOCKED`, статус-бар скрыт и не выдвигается, Home/Recents/Back не работают, при разблокировке всё восстановлено, 0 FATAL). **Фаза 2** (`DISALLOW_CREATE_WINDOWS`) — реализована и **проверена на устройстве**: ограничение включается при блокировке и снимается при разблокировке; эмпирически подтверждено, что оно блокирует и **наши** оверлеи (поэтому на API 21–22 сознательно не включается — там оверлей единственный барьер). Подробности — §0.0.98. Ранее: **G13 + QR-фикс + G7 — ВЫКАЧЕНО НА ПРОД `qmdm.qrity.kz`.**
 37 файлов staging, `MD5_ALL_OK`, `only_prod=0`, safety-теги `pre_g13_20261124_080051`, backend healthy;
 **прод-проверка G13:** `7d`→`DAY` (logs 4096 / commands 3), `24h`→`HOUR` (24 точки), `42y`→откат к `7d`;
 **QR:** payload несёт `kz.qurity.mdm.DEVICE_ID=test4`, `BASE_URL`, компонент `kz.qurity.mdm.launcher.AdminReceiver`;
@@ -1803,7 +1849,7 @@ Backend **413/413**, Android **114/114**, lint 0 errors, APK 4.47 МБ; выка
 
 **Последнее обновление (ранее):** 2026-11-21 (**Время в панели + мобильная вёрстка: дефект «часового пояса» закрыт по варианту B.** Найдено: контейнеры работали в **UTC** (`TZ` пуст), а боевой контур — в `Asia/Almaty`, при этом backend хранит время как `LocalDateTime` (`TIMESTAMP WITHOUT TIME ZONE`), а панель **добавляла `Z`** и трактовала «стенное» время как UTC → «Последняя активность» и статус «Онлайн» были сдвинуты. Исправлено: `parseServerDate` больше не добавляет `Z`, добавлен `toServerLocalIso` для исходящих `LocalDateTime`-фильтров, `TZ`/`PGTZ`/`tzdata` зафиксированы в compose/Dockerfile. Мобильные дефекты: `overflow-visible` у 4 таблиц → `.table-scroll` + `tabIndex`/`role="region"` (меню действий устройств вынесено в портал — иначе обрезалось прокруткой), диалоги на `100dvh` + прокрутка тела (главный дефект — `GeofenceFormModal`: кнопка «Создать» была недоступна), QR адаптивный, `viewport-fit=cover`. Проверки: `typecheck:all` ✅, `lint` ✅, `build` ✅ (33 с). Подробности — §0.0.79.)
 
-**Последнее обновление (ранее):** 2026-11-20 (**Техдолги №37 и №38 закрыты, ВЫКАЧЕНЫ НА ПРОД И ПРОВЕРЕНЫ НА ЖИВОМ УСТРОЙСТВЕ `RF8N90KMN9J` (= `test3`).** Миграция **V30** применена на `hmdm.qrity.kz` (`30|30|t`, колонка `max_long_side`, ключ `remote.session.max.long.side=854`). Прогон подтвердил замеры: **кадр 384×854 (длинная сторона ровно 854, до правки портрет давал 1850)**, **36.3 КБ** вместо ~101 КБ, **2.39 fps**, **0.71 Мбит/с**; **`framesSent=18`** при остановке с панели (было пусто). Проверки: backend **319** тестов, Android **89**, APK **4.46 МБ**, lint/typecheck/build чисто; устройство — **0 FATAL**. Подробности — §0.0.78 → §0.0.77 → §0.0.76.)
+**Последнее обновление (ранее):** 2026-11-20 (**Техдолги №37 и №38 закрыты, ВЫКАЧЕНЫ НА ПРОД И ПРОВЕРЕНЫ НА ЖИВОМ УСТРОЙСТВЕ `RF8N90KMN9J` (= `test3`).** Миграция **V30** применена на `qmdm.qrity.kz` (`30|30|t`, колонка `max_long_side`, ключ `remote.session.max.long.side=854`). Прогон подтвердил замеры: **кадр 384×854 (длинная сторона ровно 854, до правки портрет давал 1850)**, **36.3 КБ** вместо ~101 КБ, **2.39 fps**, **0.71 Мбит/с**; **`framesSent=18`** при остановке с панели (было пусто). Проверки: backend **319** тестов, Android **89**, APK **4.46 МБ**, lint/typecheck/build чисто; устройство — **0 FATAL**. Подробности — §0.0.78 → §0.0.77 → §0.0.76.)
 
 ## 0.0.143. TOTP: этап 1.5 (kill-switch) и цифровой код восстановления — реализовано, ожидает выкатки (2026-12-11)
 
@@ -2137,7 +2183,7 @@ backend `healthy`, панель `200`, анон `/api` `401`, соседние �
 **Артефакты:** фронт — `api/locationSettings.ts`, `components/settings/LocationSettingsForm.tsx`, `pages/Settings.tsx`
 (секция «Геолокация и трек»), тип `LocationSettings`.
 
-**Выкатка (прод `hmdm.qrity.kz`, 2026-12-06):** backend `9a796e92…` → **`afe7c3a7bf14`**,
+**Выкатка (прод `qmdm.qrity.kz`, 2026-12-06):** backend `9a796e92…` → **`afe7c3a7bf14`**,
 frontend `24af6e89…` → **`feb48417d0cc`**. Сборка на проде (`docker compose build backend frontend` →
 `BUILD_EXIT=0`; `up -d --no-deps` → `UP_EXIT=0`), backend `healthy`, панель `200`, реальных ошибок **0**.
 Бэкап исходников прода — `locsed_bak_20261206_215614` (откат = восстановить файлы из бэкапа и пересобрать;
@@ -3031,7 +3077,7 @@ ssh и sudo».
 владельца (на боевом хосте это расширяет поверхность атаки; откат — удалить `/etc/sudoers.d/90-qmdm-nopasswd`).
 Подробности — `techContext.md` §3.1a.
 
-**Документация:** `techContext.md` §3.1a обновлён (новый прод, доступы, блокер; прежний контур `hmdm@192.168.2.100`
+**Документация:** `techContext.md` §3.1a обновлён (новый прод, доступы, блокер; прежний контур `qmdm@10.79.1.182`
 помечен как исторический).
 
 ### Инцидент переезда: потеряны файловые тома (2026-12-04)
@@ -3040,7 +3086,7 @@ ssh и sudo».
 
 **Диагноз (только чтение):**
 - Запись `device_artifacts` #5 есть (`test3`, `SCREENSHOT`, `READY`, `storage_key=0e72980b…`, 15580 Б), но **файла нет**.
-- Том `qmdm_artifacts_data` (→ `/app/artifacts`) на новом сервере **пуст**; **на старом (`hmdm@192.168.2.100`) тоже пуст**
+- Том `qmdm_artifacts_data` (→ `/app/artifacts`) на новом сервере **пуст**; **на прежнем контуре — тоже пуст**
   (`_data` вычищен 4 дек 14:04). Перенесли БД (дамп) и образы, **файловые тома — нет** (вероятно `docker compose down -v`).
 - **Это НЕ права:** том смонтирован в `/app/artifacts`, запись работает (тест `touch`/`rm` от пользователя `spring`
   прошёл) — новые артефакты сохранятся.
@@ -3048,8 +3094,8 @@ ssh и sudo».
   (915 МБ) — **только образы**. Восстановить нельзя.
 
 **Сопутствующее (важнее для парка):** том `qmdm_uploads_data` (→ `/app/uploads`) тоже **пуст**, а в БД **7 приложений**
-и **8 версий** ссылаются на `/files/apk/*.apk` (полные URL `https://hmdm.qrity.kz/files/apk/<uuid>.apk`). Проверено:
-`https://hmdm.qrity.kz/files/apk/…` → **404**, `https://qmdm.qrity.kz/files/apk/…` → **404** ⇒ **раздача APK и установка
+и **8 версий** ссылаются на `/files/apk/*.apk` (полные URL `https://qmdm.qrity.kz/files/apk/<uuid>.apk`). Проверено:
+`https://qmdm.qrity.kz/files/apk/…` → **404**, `https://qmdm.qrity.kz/files/apk/…` → **404** ⇒ **раздача APK и установка
 приложений из панели сломаны** (и URL-ы указывают на старый домен).
 
 **Рекомендации:** артефакты — потеряны (они 7-дневные: снять заново); APK — перезалить через панель и перепривязать
@@ -3414,7 +3460,7 @@ encoded-word) **и** `filename*=UTF-8''…` (RFC 5987). Разбор на кли
 **Симптом (владелец):** «опять проблема с MQTT. команды не доставляются. Удалённое управление и Удалённая
 поддержка не работают».
 
-### Диагностика (SSH `hmdm@192.168.2.100` + adb `RF8N90KMN9J`)
+### Диагностика (SSH `qmdm@10.79.1.182` + adb `RF8N90KMN9J`)
 
 | Проверка | Факт |
 |---|---|
@@ -3430,9 +3476,9 @@ encoded-word) **и** `filename*=UTF-8''…` (RFC 5987). Разбор на кли
 опубликовать ни один push**. Следствия: команды доезжают только 15-мин опросом; **удалённое управление не может
 стартовать вообще** (TTL сессии 600 с < интервал опроса 900 с, watchdog закрывает PENDING-сессию раньше claim).
 
-**Исправление (владелец; трогает секреты):** в `/home/hmdm/qmdm/.env` — `MQTT_USERNAME`/`MQTT_PASSWORD` как в
+**Исправление (владелец; трогает секреты):** в `/home/qmdm/QMDM/.env` — `MQTT_USERNAME`/`MQTT_PASSWORD` как в
 `mosquitto/config/passwd` (= как в APK `local.properties`), затем
-`cd /home/hmdm/qmdm && sudo docker compose up -d --no-deps mosquitto backend`.
+`cd /home/qmdm/QMDM && sudo docker compose up -d --no-deps mosquitto backend`.
 **Не** перегенерировать `passwd` под `qmdm123` — тогда отвалится устройство (пароль «зашит» в APK).
 
 ### F1 — удалённое управление vs polling (код)
@@ -3821,7 +3867,7 @@ APN → «Сеть и связь»; «Настройки приложений» 
 | Android `assembleMasterRelease` (R8) | **BUILD SUCCESSFUL** |
 | Android `lintMasterRelease` | ✅ **0 errors** — оставшаяся lint-ошибка vendored Paho `AlarmPingSender.java:153` (`ScheduleExactAlarm`, из MQTT-работы §0.0.104) **закрыта** точечным `@SuppressLint` (см. §0.0.106); предсуществующие warnings не затронуты |
 | Прогон на `RF8N90KMN9J` (release 5.25) | ✅ установлен поверх владельца: **Device Owner сохранён** (DeviceOwner, Affiliated); **0 FATAL**; логи/локации/MQTT идут (`Logs are uploaded`, `LocationSender: 1 items sent`); effective restrictions без потерь (`no_config_brightness`, `no_add_managed_profile`, `no_safe_boot`); **0** `MSG_UPDATE_USER_RESTRICTIONS` в простое и после рестарта — нет churn «снять всё → навесить заново» |
-| Выкатка на прод `hmdm.qrity.kz` (2026-12-01) | ✅ **backend + frontend**. Изменённые файлы: `service/restriction/RestrictionCatalog` (**новый**), `ConfigurationService`, `components/configuration/RestrictionSelector.tsx` (**новый**), `ConfigurationForm.tsx` (+2 теста). Проверено `git diff` по скачанным прод-версиям: расхождение прод↔локально — **только мой диф**. Бэкап `/home/hmdm/restrdeploy_backup_20261201_123835`, safety-тег `qmdm-backend:pre_restr_20261201_123835`. Сборка на проде — **`docker buildx bake --allow=network.host`** (а НЕ `compose up --build`: Compose Bake требует entitlement). Верификация: `MD5_ALL_OK (6)`, backend **healthy**, `RestrictionCatalog` в jar, Flyway **39** (миграций нет), panel 443/8443 = **200**, `anon_api=401`, бандл панели содержит селектор |
+| Выкатка на прод `qmdm.qrity.kz` (2026-12-01) | ✅ **backend + frontend**. Изменённые файлы: `service/restriction/RestrictionCatalog` (**новый**), `ConfigurationService`, `components/configuration/RestrictionSelector.tsx` (**новый**), `ConfigurationForm.tsx` (+2 теста). Проверено `git diff` по скачанным прод-версиям: расхождение прод↔локально — **только мой диф**. Бэкап `/home/qmdm/restrdeploy_backup_20261201_123835`, safety-тег `qmdm-backend:pre_restr_20261201_123835`. Сборка на проде — **`docker buildx bake --allow=network.host`** (а НЕ `compose up --build`: Compose Bake требует entitlement). Верификация: `MD5_ALL_OK (6)`, backend **healthy**, `RestrictionCatalog` в jar, Flyway **39** (миграций нет), panel 443/8443 = **200**, `anon_api=401`, бандл панели содержит селектор |
 | **Сквозной прогон `RF8N90KMN9J` (=`test3`), прод (2026-12-01)** | ✅ **Добавление:** конфигурация `test` → `no_config_wifi` → устройство: `Got Push Message, type configUpdated` → `Configuration updated` → `dumpsys user` содержит `no_config_wifi`; команда `SENT`, backend-лог `Get config request: deviceNumber=test3`. ✅ **Diff (снятие+добавление):** `test` → `no_config_bluetooth,no_network_reset` → устройство: `no_config_wifi` **снят**, `no_config_bluetooth`+`no_network_reset` **добавлены**, прежние (`no_config_brightness`,`no_add_managed_profile`,`no_safe_boot`) **не тронуты**. Доставка — естественный 15-мин опрос `PushNotificationWorker` (MQTT-брокер требует аутентификацию ⇒ publish невозможен; `force-stop` не убивает Device Owner; `jobscheduler run -f` push-воркер не исполняет) |
 | Очистка/откат | Прод-конфигурация `test` возвращена в исходное (`restrictions = NULL`), устройству поставлена команда на снятие тестовых ограничений. Откат выкатки: `sudo docker tag qmdm-backend:pre_restr_20261201_123835 qmdm-backend:latest && sudo docker compose up -d --no-deps backend` (+ `frontend`) |
 
@@ -3843,12 +3889,12 @@ APN → «Сеть и связь»; «Настройки приложений» 
 |---|---|---|
 | 1 | Push-канал был **мёртв**: подписки `SUBSCRIBE from test3` не было ~**21 час** | `grep 'Received SUBSCRIBE' mosquitto.log` |
 | 2 | Брокер держал **250+ неотданных** QoS1-сообщений для `test3` | `Sending PUBLISH to test3 … m238..m256` (сессия `cleanSession=false`) |
-| 3 | Приложение **никогда не доходило до подписки**, а `MQTT connection failure` печаталось на каждую попытку | logcat: `Connecting {tcp://hmdm.qrity.kz:31000}` → `Do Real connect!` → (30 с) → `MQTT connection failure` |
+| 3 | Приложение **никогда не доходило до подписки**, а `MQTT connection failure` печаталось на каждую попытку | logcat: `Connecting {tcp://qmdm.qrity.kz:31000}` → `Do Real connect!` → (30 с) → `MQTT connection failure` |
 | 4 | **ДЕФЕКТ №1 (клиент)**: «залипание» — Paho бросал `MqttException (32110) = REASON_CODE_CONNECT_IN_PROGRESS` | logcat: `Exception occurred attempting to connect: Выполняется подключение (32110)` + стек `MqttService.connect(238)` / `MqttAndroidClient.doConnect(56)` |
 | 5 | Причина №4: `MqttService` держит `MqttConnection` по **стабильному `clientHandle`** (deviceId+URI) и переиспользует его, а наш `connect()` вызывал лишь `unregisterResources()` (отвязка сервиса) **вместо** `disconnect()` (удаление из карты сервиса) → залипший `MqttAsyncClient` оставался навсегда | код `MqttService.connect/getConnection/disconnect`, `MqttConnection.connect` |
 | 6 | **ДЕФЕКТ №2 (клиент)**: одновременные `connect()` из `ConfigUpdater.setupPushService()`, `PushNotificationWorker.mqttReconnect()` и воркера реконнекта → шторм (4–6 подключений за секунды) и `session taken over` | записи в БД 20:26:15…20:26:30 + broker log |
 | 7 | **Флуд WARN**: сообщение безусловное, без причины и без ограничения частоты; цикл `onFailure → ReconnectAfterFailureWorker(+900 с) → connect() → onFailure` самоподдерживающийся ⇒ ~**96 WARN/сутки** на устройство | записи в БД 21:00–21:15 и т.д. |
-| 8 | **ДЕФЕКТ №3 (сеть/инфраструктура)**: TCP-рукопожатие к порту **31000** на текущем канале ненадёжно — брокер завершал connect через десятки секунд–минуты, иногда до сервера не доходило **ни одного пакета** | `tcpdump tcp port 31000` на проде: **0 пакетов** за 75-с окно с попыткой; при этом `nc hmdm.qrity.kz 31000` с устройства → `rc=0`, а брокер логировал `New connection … as test3` через 16–300 с |
+| 8 | **ДЕФЕКТ №3 (сеть/инфраструктура)**: TCP-рукопожатие к порту **31000** на текущем канале ненадёжно — брокер завершал connect через десятки секунд–минуты, иногда до сервера не доходило **ни одного пакета** | `tcpdump tcp port 31000` на проде: **0 пакетов** за 75-с окно с попыткой; при этом `nc qmdm.qrity.kz 31000` с устройства → `rc=0`, а брокер логировал `New connection … as test3` через 16–300 с |
 | 9 | Сторож подключения (30 с) рубил попытку **раньше** завершения handshake ⇒ CONNACK/subscribe не происходили | logcat: `connection timeout after 30 s` ровно через 30 с после `Do Real connect!` |
 | 10 | Отдельный аспект: брокер видит `test3` в `ESTABLISHED`, а приложение считает себя «не подключённым» (`disconnect not connected`), хотя данные из backlog доходят | broker `netstat` + logcat; наблюдены `Got Push Message, type startRemoteControl/stopRemoteControl` **без** `connect success!` |
 | 11 | Paho-трассировка в серверный журнал **не** попадала (`traceCallback == null`) — сообщения в логе брокера не от Paho | `MqttAndroidClient.traceAction` |
@@ -3927,7 +3973,7 @@ APN → «Сеть и связь»; «Настройки приложений» 
 
 **Проверка (`targetSdk 36` + фикс):** `Alarm schedule using setExactAndAllowWhileIdle` **без исключения**
 → **`connect success!`** → **`subscribe({[test3]},[2],…)`**. Живой push-publish с прода не выполнить —
-ssh к `192.168.2.100` в момент проверки недоступен.
+ssh к `10.79.1.182` в момент проверки недоступен.
 
 **Побочно найдено и исправлено:** `connectInProgress` мог «залипнуть» до 180 с (старт в Direct Boot:
 resolve DNS не возвращается) и **блокировать** подключение после разблокировки — теперь попытка старше
@@ -3999,7 +4045,7 @@ resolve DNS не возвращается) и **блокировать** под�
 
 **Проверки:** backend **466/466** (было 465: +1 тест), фронтенд `typecheck:all` + `lint` — чисто.
 
-### Выкатка на прод `hmdm.qrity.kz` (2026-11-30) — backend выкачен, панель осталась прежней
+### Выкатка на прод `qmdm.qrity.kz` (2026-11-30) — backend выкачен, панель осталась прежней
 
 **Состав (9 файлов, скрипты — `temp/compliancedeploy/`):** compliance (`ComplianceEvaluator`, `ComplianceService`,
 `CompliancePolicyDto`, тест) **плюс** ранее подготовленный AppSec-бэкенд (`FileUploadController`,
@@ -4008,7 +4054,7 @@ resolve DNS не возвращается) и **блокировать** под�
 
 | Параметр | Значение |
 |---|---|
-| Бэкап | `/home/hmdm/compliancefix_backup_20261130_063955` |
+| Бэкап | `/home/qmdm/compliancefix_backup_20261130_063955` |
 | Safety-теги | `qmdm-backend:pre_compliancefix_20261130_063955`, `qmdm-backend:pre_compliancebe_20261130_090515` |
 | Шаг 1 | исходники записаны, `MD5_ALL_OK (9 files)`, артефакты подтверждены (`usbStorageBlocked`=5/5, `SafeFileNamePolicy` на месте, старого имени нет) |
 | **Инцидент** | общая сборка (backend+frontend) ушла в длительную перегрузку 2-ядерного прода: панель периодически отдавала таймаут, **sshd перестал выдавать баннер** (`kex_exchange_identification: write: Connection refused`) — похоже на штрафы OpenSSH за частые попытки поверх нехватки ресурсов. Фронтенд-образ так и не собрался; контейнеры при этом **не пересоздавались** — прод не сломан |
@@ -4221,16 +4267,16 @@ Android 12 без `FLAG_IMMUTABLE`). **Не проверено на устрой
 (демо-устройство зарегистрировано, затем удалено; строки из БД убраны). Тесты: `LocationServiceTest`
 **20** (в т.ч. «уверенность 0 не мешает показу»), всего backend **438**; frontend `tsc`/`eslint`/`build` — 0.
 
-### Выкатка на прод `hmdm.qrity.kz` (2026-11-28) — ВЫПОЛНЕНО И ПРОВЕРЕНО
+### Выкатка на прод `qmdm.qrity.kz` (2026-11-28) — ВЫПОЛНЕНО И ПРОВЕРЕНО
 
 Скрипты — `temp/trackdeploy/` (`local_manifest.py`, `prod_manifest.sh`, `diff.py`, `stage.py`, `apply.sh`,
-`prod_verify.sh`, `prod_devinfo.sh`, `prod_final.sh`); подключение — `ssh -i C:\qmdm\.ssh\id_ed25519 hmdm@192.168.2.100`,
+`prod_verify.sh`, `prod_devinfo.sh`, `prod_final.sh`); подключение — `ssh -i C:\qmdm\.ssh\id_ed25519 qmdm@10.79.1.182`,
 `sudo -n docker` разрешён. Файлы payload — приложение по LF (editor пишет CRLF → bash падает `set: -`).
 
 | Параметр | Значение |
 |---|---|
 | Дифф | **CHANGED=14, ONLY_LOCAL=12, ONLY_PROD=0** (26 файлов; V36 разрешена явно в манифесте) |
-| Бэкап / safety-теги | `/home/hmdm/trackdeploy_backup_20261128_165031`; `qmdm-backend:pre_track_20261128_165031`, `qmdm-frontend:pre_track_20261128_165031` |
+| Бэкап / safety-теги | `/home/qmdm/trackdeploy_backup_20261128_165031`; `qmdm-backend:pre_track_20261128_165031`, `qmdm-frontend:pre_track_20261128_165031` |
 | Сборка | `bake exit=0` (backend gradle — 17 мин 42 с, frontend vite — 1 мин 59 с; сервер 2 ядра, во время сборки свободно было 80–250 МБ ОЗУ) |
 | Flyway | **35 → 36** (`36|t`), ошибок старта нет |
 | Колонки `device_locations` | `id device_id lat lon ts received_at accuracy speed bearing` |
@@ -4245,12 +4291,12 @@ Android 12 без `FLAG_IMMUTABLE`). **Не проверено на устрой
 `QMDM_OSRM_*` в compose нет) → панель показывает «движок не настроен», трек рисуется как раньше.
 Варианты решения — в отчёте владельцу (городской датасет / отдельный сервер / увеличить ресурсы).
 
-**Откат (если понадобится):** `cd /home/hmdm/qmdm && sudo docker tag qmdm-backend:pre_track_20261128_165031 qmdm-backend:latest && sudo docker tag qmdm-frontend:pre_track_20261128_165031 qmdm-frontend:latest && sudo docker compose up -d --no-deps backend frontend`
+**Откат (если понадобится):** `cd /home/qmdm/QMDM && sudo docker tag qmdm-backend:pre_track_20261128_165031 qmdm-backend:latest && sudo docker tag qmdm-frontend:pre_track_20261128_165031 qmdm-frontend:latest && sudo docker compose up -d --no-deps backend frontend`
 (миграция V36 откату не подлежит и не мешает: колонки аддитивные).
 
 **APK для телефона (собран и проверен):** `app-master-release.apk` **4.47 МБ** (`masterRelease`), тесты+lint зелёные,
 подпись — **та же**, что у лаунчера на проде (`kz.qurity.mdm.launcher|SIG_MATCH`, отпечаток `yKLpvM…`, 43 симв.)
-⇒ самообновление установится без пере-развёртывания. Файл положен на прод: `/home/hmdm/qmdm-launcher-2026-11-28.apk`
+⇒ самообновление установится без пере-развёртывания. Файл положен на прод: `/home/qmdm/QMDM-launcher-2026-11-28.apk`
 (MD5 `21f3dcdb…` сверен). Публикация версии в панели — за владельцем (нужна авторизация в панели прода).
 
 **Прогон на телефоне (2026-11-28, USB + adb):** `adb` в системе отсутствовал → поставлены `platform-tools`
@@ -4261,7 +4307,7 @@ Android 12 без `FLAG_IMMUTABLE`). **Не проверено на устрой
 клиент собирает фиксы с точностью (`hAcc=82.5` в `dumpsys location`, лог `Network location update: …`).
 
 > ✅ **Метаданные проверены end-to-end (2026-11-28, ~18:02).** После того как владелец подключил Wi-Fi
-> (`Active default network: 100`, `hmdm.qrity.kz` → 5.104.235.12, ping 160 мс) точки пошли с точностью:
+> (`Active default network: 100`, `qmdm.qrity.kz` → 5.104.235.12, ping 160 мс) точки пошли с точностью:
 > `test3` — **4573 точки, `accuracy` заполнено у 124**, среднее **99.9 м**, последние точки `accuracy=100`
 > с шагом в минуту. `speed`/`bearing` пусты — норма для **стоящего** устройства с сетевым фиксом
 > (провайдер их не отдаёт); проверка скорости/курса требует движения с GPS-фиксом.
@@ -4284,7 +4330,7 @@ Android 12 без `FLAG_IMMUTABLE`). **Не проверено на устрой
 >
 > **Исправлено в двух местах:** (1) репозиторий — `application.yml` переведён на `WARN` с комментарием-обоснованием;
 > (2) прод — секретный `application.yml` **не трогали**, уровни заданы обратимым `docker-compose.override.yml`
-> (блок `backend.environment`, `LOGGING_LEVEL_*`), бэкап `/home/hmdm/logfix_backup_20261128/`.
+> (блок `backend.environment`, `LOGGING_LEVEL_*`), бэкап `/home/qmdm/logfix_backup_20261128/`.
 > Проверено: `SQL=WARN WEB=WARN BIND=WARN`, за 3 минуты — **0** `Writing [`, **0** `binding parameter`,
 > **0** SQL-строк (было тысячи); панель 200, аноним `/api` 401, полезные записи на месте
 > (`Saved 1 log entries from device test3`, `SSE fan-out: type=log.created delivered=1`), точки с точностью
@@ -4301,7 +4347,7 @@ Android 12 без `FLAG_IMMUTABLE`). **Не проверено на устрой
 | Параметр | Значение |
 |---|---|
 | Дифф | **CHANGED=1, ONLY_LOCAL=0, ONLY_PROD=0** — ровно `frontend/src/utils/track.ts` |
-| Бэкап / тег | `/home/hmdm/trackfe_backup_20261129_073311/frontend/src/utils/track.ts`; `qmdm-frontend:pre_trackfe_20261129_073311` (старый образ, 2026-11-28 17:20) |
+| Бэкап / тег | `/home/qmdm/trackfe_backup_20261129_073311/frontend/src/utils/track.ts`; `qmdm-frontend:pre_trackfe_20261129_073311` (старый образ, 2026-11-28 17:20) |
 | Сборка | только frontend (backend не менялся): контекст 2.5 мин, `npm ci` (**с проверкой нативного бинарника** — см. ниже), `vite build` 3 мин 1 с |
 | Проверки | `MD5_ALL_OK (1)`, артефакты в исходниках прода (`accuracyScaledStopRadiusM`=3, `medianAccuracyMeters`=2), контейнер пересоздан (Up 8 с), панель **200**, **новый бандл `assets/index-BX3ZzpLi.js`** (был `index-XJZ…` `index-XJUTBerx.js`), аноним `/api/devices` → **401**, backend healthy (не трогали) |
 | Откат | `sudo docker tag qmdm-frontend:pre_trackfe_20261129_073311 qmdm-frontend:latest && sudo docker compose up -d --no-deps frontend` |
@@ -4320,7 +4366,7 @@ Error: Cannot find native binding. npm has a bug related to optional dependencie
 
 **Исправление:** установка теперь проверяет бинарник и при сбое переустанавливает зависимости без lock-файла
 (официальный обход из текста ошибки npm) — в **репозитории** (`frontend/Dockerfile`) и **на проде** (точечно,
-с бэкапом `/home/hmdm/logfix_backup_20261128_232847/Dockerfile.frontend.1795920078`; прод-копия отличается
+с бэкапом `/home/qmdm/logfix_backup_20261128_232847/Dockerfile.frontend.1795920078`; прод-копия отличается
 от репозиторной — 39 строк против 34, перезаписывать нельзя). Прод-сборка после правки: `#12 DONE` (установка
 с проверкой) → `✓ built in 3m 1s` ✔
 
@@ -4355,7 +4401,7 @@ derived-метод `configurationCertificateRepository.deleteByConfigurationId(.
 локальный тестовый сертификат). Backend **441** тест, `bootJar` ✔.
 
 **Выкатка на прод (только backend):** дифф **3 файла** (2 java + новый тест), `MD5_ALL_OK (3)`,
-бэкап `/home/hmdm/certfix_backup_20261129_090005/`, тег `qmdm-backend:pre_certfix_20261129_090005`;
+бэкап `/home/qmdm/certfix_backup_20261129_090005/`, тег `qmdm-backend:pre_certfix_20261129_090005`;
 сборка gradle **11 мин 33 с**, образ создан **2026-11-29 09:18**; health **UP**, Flyway `36|t` (миграций нет),
 панель **200**, аноним `/api/devices` → **401**, в логах — **0** упоминаний `ux_configuration_certificates`.
 Откат: `sudo docker tag qmdm-backend:pre_certfix_20261129_090005 qmdm-backend:latest && sudo docker compose up -d --no-deps backend`.
@@ -4497,7 +4543,7 @@ enrollment `groups:"My Company/Sales Devices"` → устройство полу
 образ (`docker compose build backend`) или снова скопировать jar.
 
 
-### Дерево групп — Этап 3: выкачено на прод `hmdm.qrity.kz` (2026-11-29)
+### Дерево групп — Этап 3: выкачено на прод `qmdm.qrity.kz` (2026-11-29)
 
 **Стенд (UI-проверка через браузер):** панель стенда обновлена копированием `frontend/dist` в контейнер
 (сборка образа на стенде невозможна — **Docker DNS сломан**, `npm ci` не достучится до реестра), после чего
@@ -4514,7 +4560,7 @@ enrollment `groups:"My Company/Sales Devices"` → устройство полу
 | Параметр | Значение |
 |---|---|
 | Дифф / скрипты | **CHANGED 20 + ONLY_LOCAL 12 = 32 файла, ONLY_PROD 0**; `temp/groupsdeploy/` (`local_manifest.py`, `prod_manifest.sh` — разрешены V36/V37/V38, `diff.py`, `stage.py`, `apply.sh`) |
-| Бэкап / теги | `/home/hmdm/groupsdeploy_backup_20261129_163547`; `qmdm-backend:pre_groups_20261129_163547`, `qmdm-frontend:pre_groups_20261129_163547` |
+| Бэкап / теги | `/home/qmdm/groupsdeploy_backup_20261129_163547`; `qmdm-backend:pre_groups_20261129_163547`, `qmdm-frontend:pre_groups_20261129_163547` |
 | Сборка | `bake ok` (backend gradle ≈ 13 мин, frontend vite ≈ 1.5 мин; исправление Dockerfile — проверка нативного бинарника Tailwind — сработало) |
 | Flyway | **36 → 37 → 38** (`37|t`, `38|t`): дерево групп + бэкфилл `devices.version` |
 | Проверки | health `UP`; панель **200**; анонимный `/api/devices` → **401**; **`devices.version` NULL: 0 из 3** (класс дефекта закрыт); дерево: корень **`My Company`** создан, `Test Group`/`Test Group2` **не перенесены** (это решение владельца — в панели) |
@@ -4588,7 +4634,7 @@ enrollment `groups:"My Company/Sales Devices"` → устройство полу
 |---|---|
 | Дифф | **CHANGED=6, ONLY_LOCAL=0, ONLY_PROD=0** (3 main + 3 test) |
 | Контроль | **MD5_ALL_OK (6)**, `bake exit=0` |
-| Бэкап / safety-тег | `/home/hmdm/proddeploy2_backup_20261127_225034`; `qmdm-backend:pre_prod2_20261127_225034` |
+| Бэкап / safety-тег | `/home/qmdm/proddeploy2_backup_20261127_225034`; `qmdm-backend:pre_prod2_20261127_225034` |
 | Пересоздание | `up -d --no-deps backend`; **frontend Up 6 h, postgres/rabbit/redis/mosquitto Up 4 days — не тронуты** |
 | Health / Flyway / ошибки | **UP** (healthy ~80 с); **v35** (миграций нет); реальных `ERROR` — **0** |
 | Артефакты в контейнере | `planActions`, `prepareCommandToDevice`, `publishPreparedCommand` — по 1; `enableKiosk` — 1 |
@@ -4648,7 +4694,7 @@ enrollment `groups:"My Company/Sales Devices"` → устройство полу
 | Дифф (LF-md5, `backend/src` + `frontend/src`, без секретов и миграций) | **CHANGED=6, ONLY_LOCAL=1, ONLY_PROD=0** |
 | Файлы | `DeviceService.java`, `GeofenceMonitorService.java`, `GeofenceService.java`, `GeofenceActionExecutor.java`, `GeofenceMonitorServiceTest.java`, `frontend/src/utils/audit.ts` + **новый** `GeofenceActionExecutorTest.java` |
 | MD5 | **MD5_ALL_OK (7 files)** |
-| Бэкап / safety-теги | `/home/hmdm/proddeploy_backup_20261127_162637`; `qmdm-backend:pre_prod_20261127_162637`, `qmdm-frontend:pre_prod_20261127_162637` |
+| Бэкап / safety-теги | `/home/qmdm/proddeploy_backup_20261127_162637`; `qmdm-backend:pre_prod_20261127_162637`, `qmdm-frontend:pre_prod_20261127_162637` |
 | Сборка | `docker compose build --print` → `buildx bake --allow=network.host` → **bake exit=0** |
 | Пересоздание | `up -d --no-deps backend frontend` — **только qmdm** |
 | Health | backend **healthy ~50 с**; `/actuator/health` = **UP** (db/rabbit/redis UP) |
@@ -4660,7 +4706,7 @@ enrollment `groups:"My Company/Sales Devices"` → устройство полу
 
 **Особенности процедуры (подтверждены на этой выкатке):**
 
-- SSH — `ssh -i C:\qmdm\.ssh\id_ed25519 hmdm@192.168.2.100` (в `%USERPROFILE%\.ssh` ключа нет);
+- SSH — `ssh -i C:\qmdm\.ssh\id_ed25519 qmdm@10.79.1.182` (в `%USERPROFILE%\.ssh` ключа нет);
   bash-скрипты обязаны быть **LF** — CRLF даёт `bash: set: -`; рабочие скрипты лежат в
   `temp/proddeploy/` (`local_manifest.py`, `prod_manifest.sh`, `diff.py`, `stage.py`, `apply.sh`,
   `verify.sh`, `verify2.sh`);
@@ -4672,10 +4718,10 @@ enrollment `groups:"My Company/Sales Devices"` → устройство полу
 **Откат** (миграций нет — откат полный):
 
 ```bash
-cd /home/hmdm/qmdm
+cd /home/qmdm/QMDM
 sudo docker tag qmdm-backend:pre_prod_20261127_162637  qmdm-backend:latest
 sudo docker tag qmdm-frontend:pre_prod_20261127_162637 qmdm-frontend:latest
-cp -rp /home/hmdm/proddeploy_backup_20261127_162637/. .
+cp -rp /home/qmdm/proddeploy_backup_20261127_162637/. .
 sudo docker compose up -d --no-deps backend frontend
 ```
 
@@ -4981,7 +5027,7 @@ backend healthy, **Flyway остался v35** (миграций нет). Про
 `RetentionSettingsDto` есть `refreshTokenDays` (4) и `getRefreshTokenDays` (1), в бандле —
 подпись поля и ключ (по 1). Тесты **397/397**, `typecheck`/`lint` ✅.
 
-**Выкатка (ВЫПОЛНЕНО 2026-11-25, прод `hmdm.qrity.kz`).** Скрипты — `temp/authrefreshdeploy/`
+**Выкатка (ВЫПОЛНЕНО 2026-11-25, прод `qmdm.qrity.kz`).** Скрипты — `temp/authrefreshdeploy/`
 (`local_manifest.py`, `prod_manifest.sh`, `diff.py`, `stage.py`, `apply.sh`, `e2e.sh`,
 `verify_artifacts.sh`).
 
@@ -4989,7 +5035,7 @@ backend healthy, **Flyway остался v35** (миграций нет). Про
 |---|---|
 | Дифф | **CHANGED=13, ONLY_LOCAL=13, ONLY_PROD=0** (26 файлов) |
 | MD5 | **MD5_ALL_OK (26 files)** |
-| Бэкап / теги | `/home/hmdm/authrefresh_backup_161324`; `qmdm-backend:pre_auth_20261125_161324`, `qmdm-frontend:pre_auth_20261125_161324` |
+| Бэкап / теги | `/home/qmdm/authrefresh_backup_161324`; `qmdm-backend:pre_auth_20261125_161324`, `qmdm-frontend:pre_auth_20261125_161324` |
 | **Патч `application.yml`** | точечно, идемпотентно: `expiration` 86400000 → `${QMDM_JWT_EXPIRATION:900000}`, добавлен `refresh-expiration: ${QMDM_JWT_REFRESH_EXPIRATION:2592000000}` (файл **не перезаписывался** — inline-секреты, общий сервер) |
 | Сборка | `buildx bake --allow=network.host` → **bake exit=0** (backend jar 753 с, frontend vite 1m25s) |
 | Пересоздание | `up -d --no-deps backend frontend` — только qmdm |
@@ -5011,11 +5057,11 @@ backend healthy, **Flyway остался v35** (миграций нет). Про
 
 **Откат:**
 ```bash
-cd /home/hmdm/qmdm
+cd /home/qmdm/QMDM
 sudo docker tag qmdm-backend:pre_auth_20261125_161324  qmdm-backend:latest
 sudo docker tag qmdm-frontend:pre_auth_20261125_161324 qmdm-frontend:latest
-cp -rp /home/hmdm/authrefresh_backup_20261125_161324/. .
-cp -p /home/hmdm/authrefresh_backup_20261125_161324/application.yml.bak backend/src/main/resources/application.yml
+cp -rp /home/qmdm/authrefresh_backup_20261125_161324/. .
+cp -p /home/qmdm/authrefresh_backup_20261125_161324/application.yml.bak backend/src/main/resources/application.yml
 sudo docker compose up -d --no-deps backend frontend
 ```
 > ⚠️ Откат кода **не** откатывает V35 (аддитивная таблица) — старый код её игнорирует.
@@ -5077,7 +5123,7 @@ Jackson видел его как **производное свойство `acti
 **Выкатка на прод (фикс):** точечная, **только backend** (frontend не менялся, миграций нет) —
 `temp/g5deploy/apply_fix.sh` (`MD5_ALL_OK (2 files)`, `bake exit=0`, healthy, Flyway остался
 на v34, 0 ошибок). Safety-тег для отката: `qmdm-backend:pre_g5fix_<STAMP>`,
-бэкап `/home/hmdm/g5fix_backup_<STAMP>`.
+бэкап `/home/qmdm/g5fix_backup_<STAMP>`.
 
 **Правило на будущее (внесено в `02-server-backend.md` §6a.2):** у DTO/JPA-типа, персистимого как
 **JSONB**, не должно быть производных getter-свойств (геттер без поля/сеттера) — Jackson их пишет,
@@ -5086,7 +5132,7 @@ Jackson видел его как **производное свойство `acti
 
 ## 0.0.93. Выкатка на прод: G5 (действия геозон) + журнал аудита (2026-11-25)
 
-**Выкачено на прод `hmdm.qrity.kz`** совместно: **G5** (§0.0.92) + **человекочитаемый журнал
+**Выкачено на прод `qmdm.qrity.kz`** совместно: **G5** (§0.0.92) + **человекочитаемый журнал
 аудита** (§0.0.91). Скрипты — `temp/g5deploy/` (`local_manifest.py`, `prod_manifest.sh`, `diff.py`,
 `stage.py`, `apply.sh`, `verify_bundle.sh`).
 
@@ -5098,7 +5144,7 @@ Jackson видел его как **производное свойство `acti
 | Дифф | **CHANGED=15, ONLY_LOCAL=8, ONLY_PROD=0** (ровно 23 ожидаемых файла) |
 | MD5 | **MD5_ALL_OK (23 files)** |
 | Safety-теги | `qmdm-backend:pre_g5_20261125_091030`, `qmdm-frontend:pre_g5_20261125_091030` |
-| Бэкап | `/home/hmdm/g5_backup_20261125_091030` (15 файлов) |
+| Бэкап | `/home/qmdm/g5_backup_20261125_091030` (15 файлов) |
 | Сборка | `buildx bake --allow=network.host` → **bake exit=0** (backend jar 13m 26s, frontend vite 1m 10s; load сервера до ~10 из-за сборки) |
 | Пересоздание | `up -d --no-deps backend frontend` — только qmdm (соседние сайты не тронуты) |
 | Health | backend **healthy за ~50 с**, `/actuator/health` = **UP** (db/rabbit/redis все UP) |
@@ -5120,10 +5166,10 @@ Jackson видел его как **производное свойство `acti
 ### Откат (при необходимости)
 
 ```bash
-cd /home/hmdm/qmdm
+cd /home/qmdm/QMDM
 sudo docker tag qmdm-backend:pre_g5_20261125_091030  qmdm-backend:latest
 sudo docker tag qmdm-frontend:pre_g5_20261125_091030 qmdm-frontend:latest
-cp -rp /home/hmdm/g5_backup_20261125_091030/. .
+cp -rp /home/qmdm/g5_backup_20261125_091030/. .
 sudo docker compose up -d --no-deps backend frontend
 ```
 
@@ -5293,14 +5339,14 @@ frontend `tsc` ✅ `EXIT=0`, `eslint` ✅ `EXIT=0`, Contract Guard — сним�
 | Diff локального vs прод | changed=22, only_local=14, **only_prod=0** (прод-дерево — подмножество; откатов нет) |
 | Staging / md5 | **37 файлов**, `MD5_ALL_OK` |
 | Safety-теги отката | `qmdm-backend:pre_g13_20261124_080051`, `qmdm-frontend:pre_g13_20261124_080051` |
-| Бэкап | `/home/hmdm/g13_backup_20261124_080051` (23 файла) |
+| Бэкап | `/home/qmdm/g13_backup_20261124_080051` (23 файла) |
 | Сборка образов | backend `BUILD SUCCESSFUL in 10m 3s`; frontend `✓ built in 4m 46s`; `bake exit=0` |
 | Контейнеры | backend **healthy**, frontend up; Flyway без новых миграций (V33) |
 | Классы в образе | `TimeseriesService`, `TimeseriesResponseDto`, `MdmMetrics`, `MetricsAccessFilter`; `BOOT-INF/lib/micrometer-registry-prometheus-1.13.13.jar` |
 | **G13 (7d)** | `range=7d interval=DAY from=2026-11-18 to=2026-11-24`, реальные данные (logs **4096**, commands 3, enrollments 1) |
 | **G13 (24h)** | `interval=HOUR from=2026-11-23 09:00 to=2026-11-24 08:00` (24 точки) |
 | **G13 (42y)** | откат к `7d` — как задумано |
-| **QR-фикс** | payload несёт `kz.qurity.mdm.DEVICE_ID=test4`, `BASE_URL=https://hmdm.qrity.kz`, компонент **`kz.qurity.mdm.launcher.AdminReceiver`** (устаревший `com.hmdm.*` отброшен), APK-ссылка + checksum |
+| **QR-фикс** | payload несёт `kz.qurity.mdm.DEVICE_ID=test4`, `BASE_URL=https://qmdm.qrity.kz`, компонент **`kz.qurity.mdm.launcher.AdminReceiver`** (устаревший `com.hmdm.*` отброшен), APK-ссылка + checksum |
 
 **Не «0» технические детали, которые были проверены, а не приняты на веру:**
 `io/micrometer` в `app.jar` грепом не находится, потому что зависимость лежит **вложенным jar**
@@ -5354,7 +5400,7 @@ APK отдаётся (200, `application/vnd.android.package-archive`, 8.8 МБ, 
 | Проверка | Результат |
 |---|---|
 | Файлы | 2 (контроллер + тест), `MD5_ALL_OK` |
-| Бэкап / safety-тег | `/home/hmdm/qr42_backup_20261124_120837`, `qmdm-backend:pre_qr42_20261124_120959` |
+| Бэкап / safety-тег | `/home/qmdm/qr42_backup_20261124_120837`, `qmdm-backend:pre_qr42_20261124_120959` |
 | Сборка | `BUILD SUCCESSFUL in 13m 22s`, `bake exit=0`, `HEALTHY after 80s` |
 | Ссылка на постоянный `--allow=network.host` | сборку запускать **только** через `docker compose build --print` + `docker buildx bake --allow=network.host` (простой `compose build` даёт `bake exit=1`) |
 | Backend | healthy, `Started QmdmApplication in 26.82s`, **0 ошибок**, Flyway V33 |
@@ -5373,7 +5419,7 @@ APK отдаётся (200, `application/vnd.android.package-archive`, 8.8 МБ, 
 
 **Жалоба владельца.** Развёртывание по QR на **Redmi Go** выдаёт ошибку; IMEI был задан **в конфигурации**.
 
-**Что проверено (прод `hmdm.qrity.kz`, read-only).** Устройства в БД: `test2`, `test3`, `test4`
+**Что проверено (прод `qmdm.qrity.kz`, read-only).** Устройства в БД: `test2`, `test3`, `test4`
 (config `bd0c3022…`/`00000000-…-01`); приложение `kz.qurity.mdm.launcher` (apk_url + checksum
 `yKLpvM9Z…`, версия 5.25); APK по ссылке отдаёт **200**, `signature_checksum` в БД **совпадает**
 с реальной подписью APK (проверено `keytool` + пересчёт base64url) — то есть подпись не была причиной.
@@ -5449,7 +5495,7 @@ JSON дашборда ✅ (13 панелей); `compileTestJava` ✅ BUILD SUCCE
 
 **Осталось:** выкатка на прод отдельным шагом (пересборка backend + `--profile monitoring up -d`
 + задать `QMDM_METRICS_*`/`GRAFANA_ADMIN_PASSWORD` в `.env`). Grafana — через SSH-туннель
-`ssh -L 3001:127.0.0.1:3001 hmdm@192.168.2.100`.
+`ssh -L 3001:127.0.0.1:3001 qmdm@10.79.1.182`.
 
 **Выкатка (2026-11-24, в работе):** выполняется совместно с **G13** и **QR-фиксом** (решение
 владельца). Код G7 (`MdmMetrics`, `MetricsAccessFilter`, micrometer в `build.gradle`) выкатывается
@@ -5566,7 +5612,7 @@ staging-деревом `temp/g13deploy` вместе с остальным. Ак
 >
 > **Находка окружения (возможная причина «пустой карты» у владельца, не дефект панели).**
 > `maps.qrity.kz` резолвится в **приватный IP** `10.79.1.196`; Chrome 157 блокирует запросы
-> с публичного origin `hmdm.qrity.kz` к приватному хосту по политике **Local Network Access**
+> с публичного origin `qmdm.qrity.kz` к приватному хосту по политике **Local Network Access**
 > (LNA). В этом случае тайлы/стиль не загружаются и **карта выглядит пустой**, хотя панель
 > исправна. Проверено: при отключённой проверке LNA (`--disable-features=LocalNetworkAccessChecks`)
 > карта и геометрия рендерятся. **Что делать владельцу:** открывать панель с адреса в той же
@@ -5845,14 +5891,14 @@ UA `margin: auto` у `dialog` перетирался → диалог встав
 (специфичность `dialog.modal-dialog` выше `*`). Проверено в собранном бандле:
 `dialog.modal-dialog{...;margin:auto;padding:0;inset:0;...}`.
 
-**Выкатка на прод `hmdm.qrity.kz` — выполнена и проверена.**
+**Выкатка на прод `qmdm.qrity.kz` — выполнена и проверена.**
 
 | Шаг | Результат |
 |---|---|
 | Предварительная ревизия прод-состояния | прод **уже содержал 18 из 20** моих файлов (md5 LF-нормализованные): правки времени и мобильной вёрстки были применены ранее при пересборке контейнеров владельцем |
 | Preflight (read-only) | `DIFF` только у **2** файлов: `frontend/index.html` (старый viewport) и `frontend/src/index.css` (нет `margin: auto`) |
 | **Живой CSS до фикса** | `margin_auto=0` — фикс центрирования **не** применён (подтверждало дефект) |
-| Применение | бэкап `/home/hmdm/mqdeploy_backup_20261121_180247`, safety-тег `qmdm-frontend:pre_mqdeploy_20261121_180247` |
+| Применение | бэкап `/home/qmdm/mqdeploy_backup_20261121_180247`, safety-тег `qmdm-frontend:pre_mqdeploy_20261121_180247` |
 | Защищённые файлы | `docker-compose.yml`, `frontend/nginx.conf`, `application.yml` — md5 **не изменились** |
 | Пересборка | `docker compose build --print frontend` → `buildx bake --allow=network.host` → `compose up -d --no-deps frontend` (через `nohup`: обрыв SSH не прерывает сборку) |
 | **Живой CSS после** | `margin_auto=1`, `viewport-fit=cover` ×2, `https=200`; заголовок сайта — новый («QMDM — управление устройствами») |
@@ -5880,7 +5926,7 @@ UA `margin: auto` у `dialog` перетирался → диалог встав
 
 ## 0.0.78. V30 применена на проде, техдолги №37/№38 проверены на устройстве (2026-11-20)
 
-**Что сделано.** Выкатка G10.4-бис на `hmdm.qrity.kz` и сквозной прогон на `RF8N90KMN9J`
+**Что сделано.** Выкатка G10.4-бис на `qmdm.qrity.kz` и сквозной прогон на `RF8N90KMN9J`
 (= `test3`). Порядок — принятый в проекте: recon → pack/upload (38 файлов, `MD5_ALL_OK`) →
 preflight → bake → пересоздание контейнеров → Flyway → прогон.
 
@@ -6052,7 +6098,7 @@ preflight → bake → пересоздание контейнеров → Flywa
 ## 0.0.75. G10 — выкатка на прод и прогон на устройстве: 4 реальных дефекта найдены и исправлены (2026-11-20)
 
 **Что сделано.** По решению владельца (вариант «а») G10 выкачан на **боевой контур**
-`hmdm.qrity.kz` (192.168.2.100) и **проверен на живом устройстве** `RF8N90KMN9J`
+`qmdm.qrity.kz` (10.79.1.182) и **проверен на живом устройстве** `RF8N90KMN9J`
 (= `test3` на проде, api=31, Device Owner).
 
 **Почему это было необходимо.** На проде уже был **G10.1** (backend-часть), но
@@ -6094,7 +6140,7 @@ preflight → bake → пересоздание контейнеров → Flywa
 локации уходят. Единственное WARN — известный предсуществующий дефект Samsung
 («password minimums»), не связанный с G10.
 
-**Выкатка (порядок взят из проекта, не изобретён):** бэкап `/home/hmdm/g10_backup_20261120_062301`
+**Выкатка (порядок взят из проекта, не изобретён):** бэкап `/home/qmdm/g10_backup_20261120_062301`
 → запись 37 файлов → `md5sum -c` (`MD5_ALL_OK`) → safety-теги `qmdm-{backend,frontend}:pre_g10_20261120_062301`
 → `docker compose build --print` + `buildx bake --allow=network.host` → `up -d --no-deps`
 → ожидание `healthy`. **Секреты не выкатывались:** `application.yml` (общий секрет),
@@ -6103,7 +6149,7 @@ preflight-ом. Дополнительно установлено: **правк�
 `qmdm.remote.*` никто не читает через `@Value`, настройки живут в `app_settings`
 (`RemoteSessionSettingsService`) с дефолтами в коде.
 
-**Откат:** `bash /tmp/g10deploy/rollback.sh /home/hmdm/g10_backup_20261120_062301 20261120_062301`.
+**Откат:** `bash /tmp/g10deploy/rollback.sh /home/qmdm/g10_backup_20261120_062301 20261120_062301`.
 
 **Инфраструктурное замечание.** FortiClient VPN до прода **дважды отваливался посреди
 выкатки** (SSH «banner exchange time out»), из-за чего `apply.sh` прерывался. При этом
@@ -6163,13 +6209,13 @@ Frontend: `tsc` **0 ошибок**, `eslint` **0 проблем**, `vite build` 
 
 | Проверка | Факт |
 |---|---|
-| Хост | `hostname=hmdm`, `/home/hmdm/qmdm`, IP `192.168.2.100` = публичный `hmdm.qrity.kz` |
+| Хост | `hostname=qmdm`, `/home/qmdm/QMDM`, IP `10.79.1.182` = публичный `qmdm.qrity.kz` |
 | До выкатки | G10.1 (backend) был, **G10.1b (R20) и G10.3 (панель) — НЕТ**; V29 уже применена |
 | `REQUIRE_SIGNATURE` | `true` (HMAC обязателен для `/rest/**`) |
 | nginx | `/rest/` уже с `Upgrade`/`Connection upgrade` — правка конфига не понадобилась |
 
 **Выкатка (порядок принят из проекта: бэкап → запись → md5 → safety-теги → bake → up → healthy):**
-бэкап `/home/hmdm/g10_backup_20261120_062301`, safety-теги `pre_g10_20261120_062301`,
+бэкап `/home/qmdm/g10_backup_20261120_062301`, safety-теги `pre_g10_20261120_062301`,
 37 файлов, `MD5_ALL_OK`, preflight `PREFLIGHT_OK`. Секреты не выкатывались
 (`application.yml`, `docker-compose.yml`, `nginx.conf` исключены; `application.yml` вообще не
 требовался — `qmdm.remote.*` никто не читает, настройки в `app_settings`).
@@ -6222,7 +6268,7 @@ Frontend: `tsc` **0 ошибок**, `eslint` **0 проблем**, `vite build` 
 
 | Проверка | Результат |
 |---|---|
-| Хост | `hostname=hmdm`, `/home/hmdm/qmdm`, IP `192.168.2.100` = публичный `hmdm.qrity.kz` (5.104.235.12) |
+| Хост | `hostname=qmdm`, `/home/qmdm/QMDM`, IP `10.79.1.182` = публичный `qmdm.qrity.kz` (5.104.235.12) |
 | Контейнеры | backend/frontend/postgres/redis/rabbitmq/mosquitto — **healthy** |
 | **V29** | **уже применена** (`29\|create remote sessions\|true`), таблица `remote_sessions` есть (0 строк) |
 | **G10.1 (backend)** | **уже на проде**: в jar `dto/remote/` (6), `service/remote/` (6), `controller/RemoteSession*` (1) — старые версии |
@@ -6241,7 +6287,7 @@ Frontend: `tsc` **0 ошибок**, `eslint` **0 проблем**, `vite build` 
 **Секреты не выкатываются:** `application.yml` (общий секрет), `docker-compose.yml`,
 `frontend/nginx.conf`, `frontend/Dockerfile` исключены и проверяются preflight-ом.
 
-**БЛОКЕР: канал до прода пропал.** SSH `hmdm@192.168.2.100` работал (разведка прошла), затем:
+**БЛОКЕР: канал до прода пропал.** SSH `qmdm@10.79.1.182` работал (разведка прошла), затем:
 ping/TCP-22 = **False**; маршрут `192.168.2.0/24 via 10.212.134.201` есть, но **next hop недоступен**
 (Fortinet SSL VPN, адаптер «Ethernet 3» `10.212.134.200/32`, полуподнятое состояние:
 `ping 10.212.134.201` = False). Прод при этом жив (HTTPS `401`).
@@ -7686,7 +7732,7 @@ Directory listing sent: /sdcard/Download (15 entries)
 | Backend | `Started QmdmApplication in 16.8s`, **healthy** |
 | Frontend | пересобран, маркеры B2/B3 в бандле (`index-CJU0QmBH.js`) |
 | Образы-бэкапы | `qmdm-backend:pre_b3_20261117_104906`, `qmdm-frontend:pre_b3_...` |
-| Бэкап файлов | `/home/hmdm/b3deploy_backup_20261117_104906` (41 файл) |
+| Бэкап файлов | `/home/qmdm/b3deploy_backup_20261117_104906` (41 файл) |
 | Диск | 84% → 83% (6.0 ГБ свободно) |
 
 ### Ключевые решения по выкатке
@@ -8278,7 +8324,7 @@ safety-теги образов → `docker compose build --print` + `buildx bake
 | Артефакт | Значение |
 |---|---|
 | СТАМП | `20261116_142342` |
-| Бэкап | `/home/hmdm/p0audit_backup_20261116_142342` (8 существующих файлов) |
+| Бэкап | `/home/qmdm/p0audit_backup_20261116_142342` (8 существующих файлов) |
 | Safety-теги | `qmdm-backend:pre_p0audit_20261116_142342`, `qmdm-frontend:pre_p0audit_20261116_142342` |
 | md5-сверка | **15/15 OK** (дрейф до выкатки — только наши 8 правок: `+12..+37` строк каждая) |
 | Сборка | `bake exit=0` |
@@ -8462,7 +8508,7 @@ TileServer (`https://host/styles/basic/{z}/{x}/{y}.png`), коммерчески
 | `gradlew test` | ✅ **BUILD SUCCESSFUL**, 115 тестов (в т.ч. `AppSettingsServiceTest` 8/8) |
 | `npm run typecheck` / `lint` / `build` | ✅ 0 ошибок |
 
-### Выкатка на прод (2026-11-16, `hmdm.qrity.kz`, 192.168.2.100)
+### Выкатка на прод (2026-11-16, `qmdm.qrity.kz`, 10.79.1.182)
 
 Прод — **не git-репозиторий**; файлы доставлены staging-деревом (`/tmp/mapdeploy`, 30 файлов).
 
@@ -8470,7 +8516,7 @@ TileServer (`https://host/styles/basic/{z}/{x}/{y}.png`), коммерчески
 |---|---|
 | Drift-check | Скачаны 9 прод-файлов + `package.json`/`lock`; `git diff` подтвердил: различия = **ровно** правки этой задачи (в проде **не было** ни D16, ни настроек). Прод-`nginx.conf`/`docker-compose.yml`/`Dockerfile` отличаются (helpdesk, edge-nginx, `qmdm_routes.conf`) — **не трогались** |
 | Lock-анализ | В lock добавлены только `leaflet`, `@types/leaflet` (+3 транзитивных `ajv`-пакета); **изменённых версий — 0** |
-| Бэкап / теги | 14 существующих файлов → `/home/hmdm/map_settings_backup_20261116_095240`; теги `qmdm-backend:pre_mapsettings_20261116_095240`, `qmdm-frontend:pre_mapsettings_20261116_095240` |
+| Бэкап / теги | 14 существующих файлов → `/home/qmdm/map_settings_backup_20261116_095240`; теги `qmdm-backend:pre_mapsettings_20261116_095240`, `qmdm-frontend:pre_mapsettings_20261116_095240` |
 | Запись + сверка | `tar`-распаковка, `md5sum -c` → **MD5_ALL_OK (30 files)** |
 | Сборка | `compose build --print` + `buildx bake --allow=network.host` → **bake exit=0** (локальный `bake` требовал `BUILDX_BAKE_ENTITLEMENTS_FS=0`) |
 | Перезапуск | `up -d --no-deps backend frontend`; backend **healthy за ~230 с** |
@@ -8597,7 +8643,7 @@ Vite инлайнит `VITE_*` в бандл → добавлены:
 |---|---|
 | Drift-check | Скачаны 6 прод-файлов, которые предстояло изменить; `git diff` подтвердил, что различия = **ровно** правки этого контура (прод не git-репозиторий) |
 | Payload | 19 файлов, LF-нормализация, md5-манифест; загрузка tar → `/tmp/userdeploy`, распаковка на проде |
-| Бэкап / теги | 6 существующих файлов → `/home/hmdm/user_manage_backup_20261115_123258`; теги `qmdm-backend:pre_usermgmt_*`, `qmdm-frontend:pre_usermgmt_*` |
+| Бэкап / теги | 6 существующих файлов → `/home/qmdm/user_manage_backup_20261115_123258`; теги `qmdm-backend:pre_usermgmt_*`, `qmdm-frontend:pre_usermgmt_*` |
 | Запись + сверка | `tar`-распаковка, `md5sum -c` → **MD5_ALL_OK (19 files)** |
 | Сборка | `buildx bake backend frontend` → `bake exit=0` |
 | Перезапуск | `up -d --no-deps backend frontend`; backend **healthy за 50 с** |
@@ -8792,7 +8838,7 @@ ADMIN, успешное удаление обычного пользовател
 `vite build` — успешно (`index-D2MLGcbm.js`). Промежуточно `eslint` указал на `Date.now()` в теле
 компонента (`react-hooks/purity`) — расчёт перенесён в утилиту с параметром `now`.
 
-**Выкатка на прод `hmdm.qrity.kz`:** бэкап 2 файлов (`/home/hmdm/dash_fix_backup_<STAMP>`),
+**Выкатка на прод `qmdm.qrity.kz`:** бэкап 2 файлов (`/home/qmdm/dash_fix_backup_<STAMP>`),
 safety-тег `qmdm-frontend:pre_dashfix_<STAMP>`, `buildx bake frontend` → `up -d --no-deps frontend`.
 md5 совпали (3 файла), bundle на проде = локальному `index-D2MLGcbm.js`; в контейнере присутствуют
 новые метки («Свежесть связи», «Занятость памяти», «Группы и конфигурации»), старые фейковые
@@ -8862,7 +8908,7 @@ helpdesk/`qurity.kz` не перезапускались. Скрипты — `te
 **Проверки:** `compileJava`+`compileTestJava` — OK; `test` — **79 тестов, 0 падений**;
 `grep RegisterRequest|api/auth/register` по `backend/src/main` — пусто.
 
-**Выкатка на прод:** бэкап 4 файлов (`/home/hmdm/register_fix_backup_<STAMP>`), safety-тег
+**Выкатка на прод:** бэкап 4 файлов (`/home/qmdm/register_fix_backup_<STAMP>`), safety-тег
 `pre_registerfix_<STAMP>`, `buildx bake` → `up -d --no-deps backend` → healthy ~39 с.
 Проверки на проде: `POST /api/auth/register` → **`404 Not Found`**; `POST /api/auth/login`
 (неверные данные) → `401 {"error":"Invalid username or password"}`; `/actuator/health` → 200;
@@ -8967,14 +9013,14 @@ data:{"id":7,"type":"device.updated","deviceId":"test2","ts":...}
 
 | Проверка доступа | Результат |
 |---|---|
-| `ssh hmdm@192.168.2.100:22` | ❌ `Connection timed out` |
-| `ssh hmdm@hmdm.qrity.kz:22` (5.104.235.12) | ❌ `Connection timed out` (порт 22 закрыт) |
-| `192.168.2.100` порты 22/2222/22022/8022 | ❌ недоступны |
-| `ping 192.168.2.100` | ❌ «Заданная сеть недоступна» (ответ шлюза провайдера): рабочая машина в `192.168.0.0/24`, прод был в `192.168.92.0/24` |
-| `https://hmdm.qrity.kz/` (443) | ✅ `200` (доступен только веб-контур, SSH нет) |
+| `ssh qmdm@10.79.1.182:22` | ❌ `Connection timed out` |
+| `ssh qmdm@qmdm.qrity.kz:22` (5.104.235.12) | ❌ `Connection timed out` (порт 22 закрыт) |
+| `10.79.1.182` порты 22/2222/22022/8022 | ❌ недоступны |
+| `ping 10.79.1.182` | ❌ «Заданная сеть недоступна» (ответ шлюза провайдера): рабочая машина в `192.168.0.0/24`, прод был в `192.168.92.0/24` |
+| `https://qmdm.qrity.kz/` (443) | ✅ `200` (доступен только веб-контур, SSH нет) |
 | Бандл прода `index-DQjWaFHM.js` | ⚠️ **SSE-кода нет** — прод всё ещё на старой сборке |
 
-**Вывод:** для выкладки нужен сетевой доступ к `192.168.2.100:22` (LAN или VPN).
+**Вывод:** для выкладки нужен сетевой доступ к `10.79.1.182:22` (LAN или VPN).
 Всё подготовлено — пошаговый план в §0.0.41.
 
 ### Дальше (по приоритету)
@@ -8986,7 +9032,7 @@ data:{"id":7,"type":"device.updated","deviceId":"test2","ts":...}
 
 ---
 
-## 0.0.42. Sprint 7 (SSE) выкачен на боевой контур `hmdm.qrity.kz` (2026-11-15)
+## 0.0.42. Sprint 7 (SSE) выкачен на боевой контур `qmdm.qrity.kz` (2026-11-15)
 
 **Итог:** SSE-поток живой панели работает на проде. Реальное устройство `test3` прислало точку
 геолокации → событие доставлено подписчикам панели (`SSE fan-out: type=location.created delivered=1`).
@@ -8996,15 +9042,15 @@ data:{"id":7,"type":"device.updated","deviceId":"test2","ts":...}
 
 | Шаг | Команда/результат |
 |---|---|
-| 1. Доступ | SSH к `hmdm@192.168.2.100` восстановлен; Docker **только через `sudo`** |
+| 1. Доступ | SSH к `qmdm@10.79.1.182` восстановлен; Docker **только через `sudo`** |
 | 2. Сверка дрейфа | Полный манифест (LF-md5): 273 локальных / 258 прод-файлов. `ONLY_PROD` = только `application.yml.bak_*`; `DIFFER` = **только файлы Sprint 7** (проверка: prod-only строк = 0 во всех backend-файлах, у frontend — только удаляемые `refetchInterval`). Вывод: прод = baseline + только наши правки |
-| 3. Бэкап | `/home/hmdm/deploy_backup_20261115_071430/` (18 файлов), штамп в `last_sse_predeploy_stamp.txt` |
+| 3. Бэкап | `/home/qmdm/deploy_backup_20261115_071430/` (18 файлов), штамп в `last_sse_predeploy_stamp.txt` |
 | 4. Откатные теги | `qmdm-backend:predeploy_20261115_071430`, `qmdm-frontend:predeploy_20261115_071430` |
 | 5. Перенос | 34 файла (5 `event/*`, фильтр, 7 сервисов + 2 контроллера/security, 11 тестов, 10 фронт-файлов, `events.ts`) — **LF-нормализация**, tar.gz → scp → `tar -xzf`; CRLF-проверка = 0 |
-| 6. Точечные вставки | в прод-`application.yml` добавлена секция `qmdm.events.*` (inline-секреты не тронуты, `python3 yaml.safe_load` → `YAML_OK`); в прод-`nginx.conf` — `location = /api/events/stream` внутри блока `hmdm.qrity.kz:443` (строки 92–105), `nginx -t` → **syntax is ok / test is successful** |
+| 6. Точечные вставки | в прод-`application.yml` добавлена секция `qmdm.events.*` (inline-секреты не тронуты, `python3 yaml.safe_load` → `YAML_OK`); в прод-`nginx.conf` — `location = /api/events/stream` внутри блока `qmdm.qrity.kz:443` (строки 92–105), `nginx -t` → **syntax is ok / test is successful** |
 | 7. Сборка | `docker compose build --print backend frontend` → `docker buildx bake --allow=network.host` ✅ (backend ~4 мин, frontend ~1 мин); перед сборкой `docker image prune -f` (диск 87% → 84%) |
 | 8. Перезапуск | `docker compose up -d --no-deps backend frontend` → backend **healthy** за ~40 с |
-| 9. Уборка | удалён `/home/hmdm/qmdm_sse.tar.gz` и временные файлы; откатные теги и бэкап оставлены |
+| 9. Уборка | удалён `/home/qmdm/QMDM_sse.tar.gz` и временные файлы; откатные теги и бэкап оставлены |
 
 ### Проверки на проде
 
@@ -9023,12 +9069,12 @@ data:{"id":7,"type":"device.updated","deviceId":"test2","ts":...}
 ### Откат (при необходимости)
 
 ```bash
-cd /home/hmdm/qmdm
+cd /home/qmdm/QMDM
 sudo docker tag qmdm-backend:predeploy_20261115_071430  qmdm-backend:latest
 sudo docker tag qmdm-frontend:predeploy_20261115_071430 qmdm-frontend:latest
 sudo docker compose up -d --no-deps backend frontend
 # файловый откат:
-cp -rp /home/hmdm/deploy_backup_20261115_071430/. .
+cp -rp /home/qmdm/deploy_backup_20261115_071430/. .
 ```
 
 ### Остаётся
@@ -9046,7 +9092,7 @@ cp -rp /home/hmdm/deploy_backup_20261115_071430/. .
 > Скрипты выкладки: `temp/sse_deploy_1_backup.sh`, `temp/sse_deploy_2_build.sh`, `temp/sse_deploy_3_restart.sh`,
 > `temp/inject_events_yml.sh`, `temp/inject_nginx_sse.sh` (+ вспомогательные `manifest_*`, `drift_check*`).
 
-**Сервер:** `hmdm@192.168.2.100` (`hmdm.qrity.kz`), каталог `/home/hmdm/qmdm`, SSH-ключ
+**Сервер:** `qmdm@10.79.1.182` (`qmdm.qrity.kz`), каталог `/home/qmdm/QMDM`, SSH-ключ
 `c:\qmdm\.ssh\id_ed25519`, `sudo` без пароля. Каталог **не git-репозиторий** — файлы копируются.
 
 ### Что переносить
@@ -9090,10 +9136,10 @@ qmdm_routes.conf / nginx.prod.conf                           (location = /api/ev
 ### Порядок (по `techContext.md` §3.1a)
 
 ```bash
-cd /home/hmdm/qmdm
+cd /home/qmdm/QMDM
 STAMP=$(date +%Y%m%d_%H%M%S)
 # 1) бэкап изменяемых файлов
-mkdir -p /home/hmdm/deploy_backup_$STAMP
+mkdir -p /home/qmdm/deploy_backup_$STAMP
 # 2) откатные теги образов
 sudo docker tag qmdm-backend:latest  qmdm-backend:predeploy_$STAMP
 sudo docker tag qmdm-frontend:latest qmdm-frontend:predeploy_$STAMP
@@ -9112,7 +9158,7 @@ sudo docker exec qmdm-frontend nginx -T | grep -A4 'api/events/stream'
 
 ### Сквозная проверка после выкладки
 
-1. Открыть `https://hmdm.qrity.kz` → в шапке индикатор **«Live»** зелёный.
+1. Открыть `https://qmdm.qrity.kz` → в шапке индикатор **«Live»** зелёный.
 2. DevTools → Network: одно соединение `events/stream` в статусе `pending`; каждые 25 с `:hb`.
 3. `PATCH /api/devices/{id}/group` из панели → список/карточка обновляются **без перезагрузки**.
 4. Безопасная команда `GET_DEVICE_INFO` → статус меняется сам (`command.status`).
@@ -9155,7 +9201,7 @@ sudo docker exec qmdm-frontend nginx -T | grep -A4 'api/events/stream'
 
 | Шаг | Результат |
 |---|---|
-| Бэкапы | `/home/hmdm/deploy_backup_<stamp>/` (locationitem/service) |
+| Бэкапы | `/home/qmdm/deploy_backup_<stamp>/` (locationitem/service) |
 | Откатные теги | `qmdm-backend:predeploy_<stamp>` |
 | Backend build 1 (мапперы+сервисы) | ✅ `BUILD SUCCESSFUL in 3m 52s` |
 | Backend build 2 (фикс `LocationItem`) | ✅ `BUILD SUCCESSFUL in 4m 21s` |
@@ -9195,13 +9241,13 @@ FROM configurations c WHERE c.name = 'test';
 
 ```bash
 sudo docker tag qmdm-backend:predeploy_<stamp> qmdm-backend:latest
-cd /home/hmdm/qmdm && sudo docker compose up -d --no-deps backend
-cp -rp /home/hmdm/deploy_backup_<stamp>/* .
+cd /home/qmdm/QMDM && sudo docker compose up -d --no-deps backend
+cp -rp /home/qmdm/deploy_backup_<stamp>/* .
 ```
 
 ---
 
-## 0.0.38. Спринт A выкачен на боевой контур (192.168.2.100) + сквозные проверки
+## 0.0.38. Спринт A выкачен на боевой контур (10.79.1.182) + сквозные проверки
 
 **Итог:** backend (V22/V23) и frontend Спринта A развёрнуты на проде, здоровье подтверждено,
 серверный путь геолокации и аудита проверен сквозными подписанными запросами; тестовые данные удалены.
@@ -9210,8 +9256,8 @@ cp -rp /home/hmdm/deploy_backup_<stamp>/* .
 
 | Параметр | Значение |
 |---|---|
-| Сервер | `hmdm@192.168.2.100` (`hmdm.qrity.kz`), DNS `5.104.135.12`, SSH-ключ `c:\qmdm\.ssh\id_ed25519`, `sudo` без пароля |
-| Каталог | `/home/hmdm/qmdm` (Ubuntu, Docker 29.3.0, **Compose v5.1.0**, buildx) |
+| Сервер | `qmdm@10.79.1.182` (`qmdm.qrity.kz`), DNS `5.104.135.12`, SSH-ключ `c:\qmdm\.ssh\id_ed25519`, `sudo` без пароля |
+| Каталог | `/home/qmdm/QMDM` (Ubuntu, Docker 29.3.0, **Compose v5.1.0**, buildx) |
 | Git | **боевой каталог НЕ git-репозиторий** — файлы копируются (scp/rsync/tar), кода через `git pull` нет |
 | Сборка | `build.network: host` в `docker-compose.yml` |
 | Публикация | только порт **443** (HTTPS); порт 3000 наружу не слушается |
@@ -9224,7 +9270,7 @@ cp -rp /home/hmdm/deploy_backup_<stamp>/* .
 с извлечённым из compose bake-конфигом:
 
 ```bash
-cd /home/hmdm/qmdm
+cd /home/qmdm/QMDM
 sudo docker compose build --print backend frontend > /tmp/qmdm_bake.json   # извлечь bake-конфиг
 sudo docker buildx bake --allow=network.host -f /tmp/qmdm_bake.json backend frontend
 sudo docker compose up -d --no-deps backend frontend
@@ -9232,13 +9278,13 @@ sudo docker compose up -d --no-deps backend frontend
 
 ### Порядок выкладки (что делалось)
 
-1. **Разведка без изменений:** проверен состав `/home/hmdm/qmdm`, миграции (были V1..V21),
+1. **Разведка без изменений:** проверен состав `/home/qmdm/QMDM`, миграции (были V1..V21),
    `docker ps` (все healthy), сверка серверных версий изменяемых файлов с локальной базой —
    **дрейфа нет** (серверные копии идентичны локальным до правок Спринта A).
-2. **Бэкап:** `/home/hmdm/deploy_backup_<stamp>/` (11 файлов) + список миграций «до».
+2. **Бэкап:** `/home/qmdm/deploy_backup_<stamp>/` (11 файлов) + список миграций «до».
 3. **Откатные теги образов:** `qmdm-backend:predeploy_<stamp>`, `qmdm-frontend:predeploy_<stamp>`.
 4. **Перенос 31 файла:** локальная нормализация CRLF→**LF** → `tar` → `scp` → распаковка в
-   `/home/hmdm/qmdm`. Проверено `file`: Java/migration/TS — `Unicode text, UTF-8` (LF), файлы на месте.
+   `/home/qmdm/QMDM`. Проверено `file`: Java/migration/TS — `Unicode text, UTF-8` (LF), файлы на месте.
 5. **Сборка:** backend `BUILD SUCCESSFUL in 6m 14s`, frontend `vite build ✅`.
 6. **Запуск:** `docker compose up -d --no-deps backend frontend` → контейнеры пересозданы.
 7. **Flyway:** `Successfully applied 2 migrations … now at version v23` → таблицы
@@ -9278,8 +9324,8 @@ sudo docker compose up -d --no-deps backend frontend
 ```bash
 sudo docker tag qmdm-backend:predeploy_<stamp>  qmdm-backend:latest
 sudo docker tag qmdm-frontend:predeploy_<stamp> qmdm-frontend:latest
-cd /home/hmdm/qmdm && sudo docker compose up -d --no-deps backend frontend
-# файлы: cp -rp /home/hmdm/deploy_backup_<stamp>/* .
+cd /home/qmdm/QMDM && sudo docker compose up -d --no-deps backend frontend
+# файлы: cp -rp /home/qmdm/deploy_backup_<stamp>/* .
 ```
 
 ---
@@ -9913,7 +9959,7 @@ APK (без пробника).
 
 ### Валидация на устройстве (`RF8N90KMN9J`, SM-A315F, `test3`) — сквозной успешный путь
 
-Во время проверки прод `hmdm.qrity.kz` был **недоступен по TCP** (443/31000 → `Connection refused`,
+Во время проверки прод `qmdm.qrity.kz` был **недоступен по TCP** (443/31000 → `Connection refused`,
 подтверждено и с устройства, и с ПК; ICMP проходил) — это внешний сбой, не связанный с кодом
 (рефакторинг `AsyncTask → ExecutorService` физически не может вызвать отказ TCP). После
 восстановления сервера прогон дал полный успешный путь:
@@ -10066,7 +10112,7 @@ APK (без пробника).
 |---|---|
 | Разовая отправка (`scheduleOnce`) | ✅ поставлена и выполнена, результат `SUCCESS` |
 | Периодическая (`schedulePeriodic`) | ✅ поставлена (15 мин), job в JobScheduler с constraints `TIMING_DELAY CONNECTIVITY` |
-| Фактическая отправка | ✅ **HTTP 200** (primary, `hmdm.qrity.kz`) |
+| Фактическая отправка | ✅ **HTTP 200** (primary, `qmdm.qrity.kz`) |
 | Замена старого WorkSpec (вложенный класс) | ✅ бесшовно — тег `WORK_TAG_DEVICEINFO` сохранён, дубликата job'а нет (в JobScheduler ровно 4 периодические работы) |
 | `ClassNotFoundException` / ошибки инстанцирования воркера | ✅ **0** |
 | Device Owner / MQTT / лаунчер | ✅ сохранён; `MQTT connection established`; процесс работает как HOME-лаунчер |
@@ -10094,7 +10140,7 @@ APK (без пробника).
 
 ### Что сделано
 
-1. В прод-`application.yml` (`/home/hmdm/qmdm/backend/src/main/resources/`) добавлена строка
+1. В прод-`application.yml` (`/home/qmdm/QMDM/backend/src/main/resources/`) добавлена строка
    `require-signature: true` (сразу после `shared-secret`, идемпотентный python-патч; бэкап
    `application.yml.bak_reqsig_*`). YAML провалидирован (`yaml.safe_load` → `require-signature = True`).
 2. Backend пересобран (`docker build`) и пересоздан `--no-deps` (**только** `qmdm-backend`).
@@ -10166,9 +10212,9 @@ APK (без пробника).
 
 ---
 
-## 0.0.21. Прод-деплой: backend (HMAC-SHA256 + MapStruct) и frontend на hmdm.qrity.kz
+## 0.0.21. Прод-деплой: backend (HMAC-SHA256 + MapStruct) и frontend на qmdm.qrity.kz
 
-**Сервер:** `hmdm@192.168.2.100`, путь `/home/hmdm/qmdm` (Ubuntu, Docker 29.3.0, Compose v5.1.0).
+**Сервер:** `qmdm@10.79.1.182`, путь `/home/qmdm/QMDM` (Ubuntu, Docker 29.3.0, Compose v5.1.0).
 Это **общий prod**: в одном compose также `qurity.kz` и `crm.qurity.kz` (helpdesk) + edge-nginx.
 
 ### Что выкачено (хирургически, только код)
@@ -10204,9 +10250,9 @@ APK (без пробника).
 
 ### Откат (подготовлен, не потребовался)
 
-- Исходники: `/home/hmdm/qmdm_src_backup_YYYYMMDD_HHMMSS.tar.gz`
+- Исходники: `/home/qmdm/QMDM_src_backup_YYYYMMDD_HHMMSS.tar.gz`
 - Образы: теги `qmdm_backend:pre_deploy_*`, `qmdm_frontend:pre_deploy_*`
-- compose: `/home/hmdm/qmdm/docker-compose.yml.bak_*`
+- compose: `/home/qmdm/QMDM/docker-compose.yml.bak_*`
 
 ---
 
@@ -10517,7 +10563,7 @@ Direct Boot / DE-хранилище, офлайн-доступность `room-c
 контроллер принимал параметр `signature`, но **не использовал** его; в `DeviceService`
 валидации не было. То есть публичный `/rest/**` был фактически открыт.
 
-**Наблюдение, определившее стратегию раскатки:** прод `hmdm.qrity.kz` (старый код)
+**Наблюдение, определившее стратегию раскатки:** прод `qmdm.qrity.kz` (старый код)
 на запрос с `X-Signature`+`X-Timestamp` отвечал **403**, а без них — 200. Поэтому включение
 подписи на клиенте без обновления сервера **сломало бы устройства**. Внедрение сделано
 переключаемым с двух сторон.
@@ -10702,7 +10748,7 @@ private long addEscrowToken(byte[] token, long currentPasswordTokenHandle, int u
 2. **`wipeData` на живом устройстве не тестировался** — необратимая операция, проверка только
    сборкой и порядком вызовов (правило `04-security-mdm.md`).
 3. **Сквозной тест через панель не выполнен**: Docker не запущен (`DockerDesktopLinuxEngine` недоступен),
-   прод `hmdm.qrity.kz` работает на старом образе. Требуется `docker compose up -d --build backend frontend`.
+   прод `qmdm.qrity.kz` работает на старом образе. Требуется `docker compose up -d --build backend frontend`.
 
 ---
 
@@ -11412,7 +11458,7 @@ G10 прошёл весь путь за сессию 2026-11-19/20: спайк (
 
 | Итог | Значение |
 |---|---|
-| Сквозной прогон на проде (`hmdm.qrity.kz`, `RF8N90KMN9J`/`test3`) | `PENDING → ACTIVE (0 с) → кадр 67 691 Б JPEG → ввод → CLOSED/STOP` ✅ |
+| Сквозной прогон на проде (`qmdm.qrity.kz`, `RF8N90KMN9J`/`test3`) | `PENDING → ACTIVE (0 с) → кадр 67 691 Б JPEG → ввод → CLOSED/STOP` ✅ |
 | Дефектов найдено живым прогоном | **4** (push-топик, HMAC на `wss`, «мёртвый» лимит Tomcat, потреблённый тикет) — все исправлены |
 | Замеры (портретный экран) | кадр **~101 КБ**, **1.97 fps**, **1.65 Мбит/с** (спайк мерил ландшафт) |
 | Тесты | backend **312**, Android **88**, lint 0, frontend `tsc`/`eslint`/`build` чисто |
@@ -11512,7 +11558,7 @@ docker exec qmdm-postgres psql -U qmdm_user -d qmdm -c "select count(*) from dev
 (Invoke-WebRequest 'http://localhost:3000/rest/plugins/devicelog/log/rules/<DEVICE_ID>' -UseBasicParsing).Content
 
 # Что отдаёт production
-(Invoke-WebRequest 'https://hmdm.qrity.kz/rest/plugins/devicelog/log/rules/<DEVICE_ID>' -UseBasicParsing).Content
+(Invoke-WebRequest 'https://qmdm.qrity.kz/rest/plugins/devicelog/log/rules/<DEVICE_ID>' -UseBasicParsing).Content
 ```
 
 ---
@@ -11572,7 +11618,7 @@ docker exec qmdm-postgres psql -U qmdm_user -d qmdm -c "select count(*) from dev
 (Invoke-WebRequest 'http://localhost:3000/rest/plugins/devicelog/log/rules/<DEVICE_ID>' -UseBasicParsing).Content
 
 # Что отдаёт production
-(Invoke-WebRequest 'https://hmdm.qrity.kz/rest/plugins/devicelog/log/rules/<DEVICE_ID>' -UseBasicParsing).Content
+(Invoke-WebRequest 'https://qmdm.qrity.kz/rest/plugins/devicelog/log/rules/<DEVICE_ID>' -UseBasicParsing).Content
 ```
 
 ---

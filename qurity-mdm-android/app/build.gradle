@@ -85,12 +85,12 @@ android {
         multiDexEnabled true
 
         // Default URL of the web panel (scheme + host!)
-        buildConfigField("String", "BASE_URL", "\"${localProps.getProperty('QMDM_BASE_URL') ?: 'https://hmdm.qrity.kz'}\"")
+        buildConfigField("String", "BASE_URL", "\"${localProps.getProperty('QMDM_BASE_URL') ?: 'https://qmdm.qrity.kz'}\"")
         // Провенанс: git-commit, из которого собран APK (см. gitCommitShort выше).
         buildConfigField("String", "GIT_COMMIT", "\"${gitCommitShort}\"")
         // URL of the secondary address of your web panel, called when the primary host is not available.
         // Could be equal to the BASE_URL parameter
-        buildConfigField("String", "SECONDARY_BASE_URL", "\"${localProps.getProperty('QMDM_SECONDARY_BASE_URL') ?: (localProps.getProperty('QMDM_BASE_URL') ?: 'https://hmdm.qrity.kz')}\"")
+        buildConfigField("String", "SECONDARY_BASE_URL", "\"${localProps.getProperty('QMDM_SECONDARY_BASE_URL') ?: (localProps.getProperty('QMDM_BASE_URL') ?: 'https://qmdm.qrity.kz')}\"")
         // Relative path of the web panel on the server. Keep it empty if installed in the root
         buildConfigField("String", "SERVER_PROJECT", "\"\"")
         // This parameter manages how the device ID should be set up at first start
@@ -278,6 +278,9 @@ dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'
     testImplementation 'junit:junit:4.13.2'
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
+    // UI-ревамп (plan-ui-revamp.md §11): ConstraintLayout для адаптивных лайоутов
+    // (экран блокировки). Добавлено отдельным шагом; MotionLayout — при необходимости позже.
+    implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
     implementation 'androidx.localbroadcastmanager:localbroadcastmanager:1.1.0'
 
     // Baseline Profile — ускорение холодного старта киоска.

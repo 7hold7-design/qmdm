@@ -1,0 +1,37 @@
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <!-- Анимация загрузки Qurity MDM (plan-ui-revamp.md §7): бесконечное вращение.
+         Используется как android:indeterminateDrawable у ProgressBar (он сам стартует AVD). -->
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="48dp"
+            android:height="48dp"
+            android:viewportWidth="48"
+            android:viewportHeight="48">
+            <group
+                android:name="loader_grp"
+                android:pivotX="24"
+                android:pivotY="24">
+                <path
+                    android:pathData="M24,6 A18,18 0 1,1 6,24"
+                    android:strokeColor="@color/qmdm_accent"
+                    android:strokeWidth="5"
+                    android:strokeLineCap="round"
+                    android:fillColor="#00000000" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="loader_grp">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:propertyName="rotation"
+                android:duration="1000"
+                android:valueFrom="0"
+                android:valueTo="360"
+                android:valueType="floatType"
+                android:interpolator="@android:anim/linear_interpolator"
+                android:repeatCount="infinite"
+                android:repeatMode="restart" />
+        </aapt:attr>
+    </target>
+</animated-vector>

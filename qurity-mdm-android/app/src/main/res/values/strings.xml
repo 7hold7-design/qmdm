@@ -195,4 +195,12 @@
     <string name="separator_slash" translatable="false">/</string>
     <string name="iccid" translatable="false">ICCID</string>
 
+    <!-- UI-ревамп: заголовки секций меню администратора (plan-ui-revamp.md §6). -->
+    <string name="admin_section_device" translatable="false">Device</string>
+    <string name="admin_section_network" translatable="false">Network and server</string>
+    <string name="admin_section_security" translatable="false">Security</string>
+    <string name="admin_section_danger" translatable="false">Dangerous actions</string>
+    <string name="admin_section_interface" translatable="false">Interface</string>
+    <string name="admin_theme_dark" translatable="false">Dark theme</string>
+
 </resources>

@@ -125,7 +125,7 @@ cd qurity-mdm-android
 
 1. ✅ `androidx.constraintlayout:2.1.4` добавлен (2026-12-13, отдельным шагом); `MotionLayout` — только при
    необходимости сложных переходов (решение **открыто**).
-2. Нужна ли `values-night` (тёмная тема отдельно от `AppTheme`)? — по запросу.
+2. ✅ Тёмная тема сделана: `values-night` + `AppTheme` → `Theme.AppCompat.DayNight` (см. §13).
 3. Анимация: AVD (по умолчанию) или Lottie (дизайнерский JSON, +зависимость+лицензия)? — решить перед меню.
 
 ---
@@ -148,3 +148,30 @@ cd qurity-mdm-android
 `totp_enroll`, `device_info`, `file_downloading_failed`, `history_settings`, `network_error`
 и `activity_error_details`. Заголовки — `DialogTitleText`, действия — `QmdmPrimaryButton`/`QmdmSecondaryButton`;
 **ID/`onClick`/DataBinding сохранены**. Сборка R8 ✅, установлено на `RF8N90KMN9J`, DO сохранён, крашей нет.
+
+---
+
+## 13. Тёмная тема (2026-12-13)
+
+- **`values-night/colors.xml`** — ночные значения токенов «светлых» поверхностей:
+  `admin_window_bg` `#121821`, `admin_button_bg` `#1E2530`, `admin_button_danger_bg` `#3A1A1A`,
+  `admin_section_text` `#9AA6B2`, `admin_text` `#E6EAF0`.
+- **`AppTheme` → `Theme.AppCompat.DayNight.NoActionBar`**; сам режим задаётся явно (см. §14) — **по умолчанию тёмный**.
+  Токены и иконки меню (`@color/admin_text`) адаптируются автоматически.
+- Экран блокировки/загрузки уже тёмные (`lock_*`, `qmdm_accent`) — общих значений достаточно.
+- **Иконки меню** (сделал второй агент, 11 шт. `ic_admin_*`, `drawableStart`) используют `@color/admin_text`
+  → автоматически контрастны в обеих темах (проверено: валидные vector, все подключены).
+- **Проверка:** `adb shell cmd uimode night yes/no` — приложение переживает смену `uiMode` без сбоя (background re-create).
+- Визуальная приёмка обоих режимов — за владельцем (AdminActivity/диалоги: вход по секретному жесту+паролю).
+
+---
+
+## 14. Переключатель темы + «принудительно тёмная» (2026-12-13)
+
+- **`helper/ThemeHelper`**: несекретный флаг `theme_dark` в DE-хранилище (`qmdm_ui_prefs`, доступно и в Direct Boot);
+  **по умолчанию — `true`** («принудительно тёмная»). `apply()` → `AppCompatDelegate.setDefaultNightMode(MODE_NIGHT_YES|NO)`.
+- **`App.onCreate()`** применяет тему **до** создания активностей ⇒ приложение всегда тёмное, пока админ не снял тумблер
+  (системный `uiMode` на режим не влияет).
+- **Админ-меню**: секция «Интерфейс» + `SwitchCompat` (`@+id/themeSwitch`, метка «Тёмная тема»);
+  `AdminActivity.setupThemeSwitch()` сохраняет выбор и переключает режим. Строки `admin_section_interface`/`admin_theme_dark` (+RU).
+- **Проверка:** `adb shell cmd uimode night yes/no` — процесс жив, крашей нет; режим задаётся флагом QMDM, а не системой.

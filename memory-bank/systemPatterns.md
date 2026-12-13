@@ -349,7 +349,7 @@ checkArgument(deviceAdminPackageName != null || deviceAdminComponentName != null
 | `signature_checksum` в QR vs подпись APK | ✅ совпадает (`yKLpvM9ZfC-…`, SHA-256 по нормализованному PEM/DER сертификата) |
 | Padding в checksum (43 симв. без `=`) | ✅ не нужен: Android `Base64.decode(str, URL_SAFE)` — «padding … considered optional» |
 | APK по URL | ✅ 200, `application/vnd.android.package-archive`, 8.8 МБ, v5.25, `kz.qurity.mdm.launcher` |
-| TLS-цепочка `hmdm.qrity.kz` | ✅ валидна (Sectigo DV, `Verify return code: 0`) |
+| TLS-цепочка `qmdm.qrity.kz` | ✅ валидна (Sectigo DV, `Verify return code: 0`) |
 | `AdminReceiver` в APK | ✅ `kz.qurity.mdm.launcher.AdminReceiver`, `BIND_DEVICE_ADMIN`, `DEVICE_ADMIN_ENABLED` |
 | Устройство в БД | ✅ `test4` (PENDING) — enrollment нашёл бы запись |
 
@@ -612,7 +612,7 @@ JOB: RemoteSessionWatchdogJob — раз в минуту закрывает се
 и проверены на устройстве.**
 Backend R17–R20 + RT1–RT4, клиент (`kz.qurity.mdm.launcher.remote`, FGS id 114),
 панель (`components/remote/**`), SSE `remote.session`. Сквозной прогон на боевом контуре
-`hmdm.qrity.kz` с реальным устройством `RF8N90KMN9J`: `PENDING → ACTIVE (0 с) → 12 кадров
+`qmdm.qrity.kz` с реальным устройством `RF8N90KMN9J`: `PENDING → ACTIVE (0 с) → 12 кадров
 (384×854 / 36.3 КБ) → ввод → CLOSED/STOP`, `framesSent=18`, устройство **0 FATAL**.
 Тесты: backend **319**, Android **89**, APK 4.46 МБ.
 

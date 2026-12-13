@@ -37,6 +37,14 @@
         android:layout_height="match_parent"
         tools:context="kz.qurity.mdm.launcher.ui.MainActivity">
 
+        <!-- Брендированный фон экрана загрузки/старта (plan-ui-revamp.md §7).
+             Виден только в состоянии loading; при показе контента скрыт. -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/lock_screen_background"
+            bind:boolToVisible="@{loading}" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -48,10 +56,25 @@
             android:layout_centerInParent="true"
             android:gravity="center">
 
-            <ProgressBar
+            <!-- Логотип бренда на экране загрузки (plan-ui-revamp.md §7); виден только при loading. -->
+            <ImageView
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_height="@dimen/lock_logo_height"
                 android:layout_marginBottom="@dimen/activity_vertical_margin"
+                android:adjustViewBounds="true"
+                android:contentDescription="@string/app_name"
+                android:src="@drawable/logoqrity"
+                bind:boolToVisible="@{loading}" />
+
+            <!-- Брендированный индикатор загрузки (plan-ui-revamp.md §7): ProgressBar сам
+                 запускает AnimatedVectorDrawable из indeterminateDrawable. -->
+            <ProgressBar
+                style="?android:attr/progressBarStyle"
+                android:layout_width="@dimen/loader_size"
+                android:layout_height="@dimen/loader_size"
+                android:layout_marginBottom="@dimen/activity_vertical_margin"
+                android:indeterminateDrawable="@drawable/ic_qmdm_loader_animated"
+                android:indeterminateTint="@color/loader_tint"
                 bind:boolToVisible="@{loading}"/>
 
             <TextView

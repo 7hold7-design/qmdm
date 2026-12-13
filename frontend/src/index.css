@@ -28,6 +28,16 @@
   --color-surface: #ffffff;
 
   /*
+   * Акцент (кнопки, ссылки, активные состояния, кольцо фокуса, `accent-color` у нативных
+   * контролов). В светлой теме — насыщенный primary-600 (читается на белом); в тёмной
+   * (см. `:root.dark`) — ОСВЕТЛЁННЫЙ primary-400: насыщенный синий на тёмной поверхности
+   * «вибрирует» и даёт контраст у нижней границы WCAG. Десатурация/осветление акцентов
+   * в тёмной теме — общепринятая практика (Material 3, IBM Carbon, Apple HIG).
+   * Генерирует утилиты: `bg-accent`, `text-accent`, `border-accent`, `ring-accent`.
+   */
+  --color-accent: #2563eb;
+
+  /*
    * Границы (обводки карточек, полей, разделителей строк). Отдельный семантический
    * токен, а НЕ `gray-100/200/300`: в тёмной теме серая шкала инвертируется, и её
    * «светлые» значения (gray-100 = #0f172a) на карточке (#1e293b) давали обводку
@@ -68,6 +78,11 @@
     height: 100%;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    /* Цвет НАТИВНЫХ контролов (чекбоксы, радио, `<progress>`, `<input type=range>`) —
+       брендовый, а не OS-акцент. Значение следует теме через токен `--color-accent`
+       (гайд `dark-mode`: «Use `accent-color` to apply the page's accent color to any
+       browser-generated UI»). */
+    accent-color: var(--color-accent);
   }
 
   body {
@@ -111,7 +126,9 @@
   input:focus,
   select:focus,
   textarea:focus {
-    outline: 2px solid var(--color-indigo-500);
+    /* Кольцо фокуса — из семантического токена акцента (а не «сырого» `indigo-500`):
+       в тёмной теме он осветляется вместе с остальными акцентами. */
+    outline: 2px solid var(--color-accent);
     outline-offset: 1px;
   }
 }
@@ -342,6 +359,10 @@ filter: invert(27%) sepia(51%) saturate(2878%) hue-rotate(346deg) brightness(104
 
   --color-surface: #1e293b;
 
+  /* Акцент в тёмной теме ОСВЕТЛЁН (primary-400): насыщенный primary-600 на поверхности
+     `#1e293b` даёт контраст у нижней границы, а насыщенные цвета на тёмном «вибрируют». */
+  --color-accent: #60a5fa;
+
   /* Границы: СВЕТЛЕЕ поверхности (WCAG 1.4.11 — ≥ 3:1 для границы компонента). */
   --color-border: #334155;
   --color-border-strong: #475569;
@@ -358,9 +379,39 @@ filter: invert(27%) sepia(51%) saturate(2878%) hue-rotate(346deg) brightness(104
   --color-gray-900: #f8fafc;
   --color-gray-950: #ffffff;
 
-  /* Скроллбар (перекрывает базовый `:root` выше по тексту — специально размещено после). */
-  --scrollbar-thumb: #475569;
-  --scrollbar-thumb-hover: #64748b;
+  /* Скроллбар (перекрывает базовый `:root` выше по тексту — специально размещено после).
+     Thumb взят светлее прежнего `#475569`: он давал контраст ~1.9:1 к дорожке `#1e293b`,
+     то есть НИЖЕ требуемых WCAG 1.4.11 3:1 (гайд `dark-mode`: «keep the thumb visibly
+     distinct from the track (contrast ≥3:1)»). `#64748b` даёт ~3.05:1, hover — ~5.7:1. */
+  --scrollbar-thumb: #64748b;
+  --scrollbar-thumb-hover: #94a3b8;
   --scrollbar-track: #1e293b;
+}
+
+/*
+ * ВЫСОКАЯ КОНТРАСТНОСТЬ (Windows «High Contrast» / настройки ОС).
+ *
+ * Гайд `color`: «Reach for `@media (prefers-contrast: more)` when the design uses
+ * low-contrast accents (e.g. subtle borders, muted secondary text) that need to be
+ * reinforced». Здесь усиливаются ровно эти две группы: границы и приглушённый текст.
+ *
+ * Это НЕ «починка» базовых значений — они уже соответствуют минимумам; это усиление
+ * для тех, кто явно включил высокую контрастность.
+ * Значения подобраны под целевой порог 3:1 (границы против поверхности) и 4.5:1 (текст).
+ * Специфичность `:root.dark` (0,2,0) выше `:root` (0,1,0), поэтому оба блока заданы явно;
+ * размещение ПОСЛЕ `:root.dark` выше по файлу даёт выигрыш по каскаду.
+ */
+@media (prefers-contrast: more) {
+  :root {
+    --color-border: #6b7280;        /* к белому ~4.8:1 (было #e5e7eb) */
+    --color-border-strong: #4b5563; /* к белому ~7.6:1 (было #d1d5db) */
+    --color-gray-500: #4b5563;      /* приглушённый текст темнее */
+  }
+
+  :root.dark {
+    --color-border: #64748b;        /* светлее поверхности #1e293b — ~3.05:1 */
+    --color-border-strong: #94a3b8; /* ~5.7:1 */
+    --color-gray-500: #cbd5e1;      /* приглушённый текст светлее */
+  }
 }
 

@@ -29,4 +29,19 @@
     <color name="wizardPrimaryDark">#ff254FAE</color>
     <color name="wizardPrimary">#ff3367d6</color>
     <color name="wizardAccent">#ff3367d6</color>
+
+    <!-- UI-ревамп клиента (plan-ui-revamp.md §4): токены экрана блокировки и загрузки. -->
+    <color name="lock_screen_background">#39424B</color>
+    <color name="lock_message_text">#FFFFFF</color>
+    <color name="lock_supervisor_title">#FF5A67</color>
+    <color name="qmdm_accent">#87D3E1</color>
+    <color name="loader_tint">#87D3E1</color>
+
+    <!-- UI-ревамп: меню администратора (plan-ui-revamp.md §6). -->
+    <color name="admin_window_bg">#F4F6F8</color>
+    <color name="admin_button_bg">#FFFFFF</color>
+    <color name="admin_button_danger_bg">#FDECEC</color>
+    <color name="admin_section_text">#6B7280</color>
+    <color name="admin_text">#1F2937</color>
+    <color name="admin_ripple">#1F87D3E1</color>
 </resources>

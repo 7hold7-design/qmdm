@@ -271,7 +271,7 @@ qmdm:
     # одноразовый токен в пути (см. ArtifactService.storeUpload).
     signature-exempt-paths: ${QMDM_SIGNATURE_EXEMPT_PATHS:/actuator/health/**,/rest/public/sync/configuration/**,/rest/artifacts/upload/**}
   hmdm:
-    server-url: ${SERVER_URL:https://hmdm.qrity.kz} # URL, который пропишется в QR-коде
+    server-url: ${SERVER_URL:https://qmdm.qrity.kz} # URL, который пропишется в QR-коде
     project-name: qmdm
     provisioning:
       # Параметры DPC-приложения для QR-кода развертывания (Android Enterprise).
@@ -291,7 +291,7 @@ qmdm:
     upload-dir: /app/uploads   # для Docker; для локальной разработки можно uploads
     # Базовый URL для раздачи файлов. По умолчанию — тот же хост, что и SERVER_URL,
     # иначе устройство получит недоступный localhost (см. активный контекст, техдолг).
-    base-url: ${FILE_BASE_URL:${SERVER_URL:https://hmdm.qrity.kz}/files}
+    base-url: ${FILE_BASE_URL:${SERVER_URL:https://qmdm.qrity.kz}/files}
 
   # Артефакты удалённой поддержки (B3): снимки экрана и файлы с устройств.
   #

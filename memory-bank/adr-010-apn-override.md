@@ -226,7 +226,7 @@ health) → `verify.sh` (read-only). Скрипты партии — `temp/apnde
 |---|---|
 | Файлов в партии | **21** (17 backend: 15 main + 2 test; 2 панель + миграция V39) |
 | Дифф против прода | `CHANGED 12 + ONLY_LOCAL 1`, **`ONLY_PROD 0`** (дрейфа нет) |
-| Бэкап / safety-теги | `/home/hmdm/apndeploy_backup_20261130_142110`; `qmdm-backend:pre_apn_20261130_142110`, `qmdm-frontend:pre_apn_20261130_142110` |
+| Бэкап / safety-теги | `/home/qmdm/apndeploy_backup_20261130_142110`; `qmdm-backend:pre_apn_20261130_142110`, `qmdm-frontend:pre_apn_20261130_142110` |
 | Откат (первая попытка) | `temp/apndeploy/rollback.sh 20261130_115519` — вернул исходники и образы за ~1 мин |
 | Flyway | **39** (`39|t`), применена первой попыткой, при повторной — пропущена (checksum совпал) |
 

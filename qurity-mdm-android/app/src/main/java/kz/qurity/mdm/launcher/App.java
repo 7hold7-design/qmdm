@@ -28,6 +28,7 @@ import androidx.work.Configuration;
 
 import kz.qurity.mdm.launcher.db.DatabaseHelper;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
+import kz.qurity.mdm.launcher.helper.ThemeHelper;
 import kz.qurity.mdm.launcher.util.CrashLoopProtection;
 import kz.qurity.mdm.launcher.util.StorageHelper;
 
@@ -51,6 +52,10 @@ public class App extends Application implements Configuration.Provider {
     @Override
     public void onCreate() {
         super.onCreate();
+
+        // Тема: по умолчанию принудительно тёмная (plan-ui-revamp.md §13/§14); светлая —
+        // только явным переключателем в админ-панели. Применяем до создания активностей.
+        ThemeHelper.apply(this);
 
         // Direct Boot: переносим настройки и локальную БД в device-protected storage.
         // Операция идемпотентна и выполняется только при разблокированном пользователе.

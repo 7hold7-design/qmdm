@@ -37,6 +37,7 @@
           tools:context="kz.qurity.mdm.launcher.ui.MainActivity">
 
         <TextView
+            style="@style/DialogTitleText"
             android:layout_width="@dimen/dialog_enter_device_id_width"
             android:layout_height="wrap_content"
             android:text="@{message}"/>
@@ -51,6 +52,7 @@
 
             <Button
                 android:id="@+id/continueButton"
+                style="@style/QmdmPrimaryButton"
                 android:layout_width="0dp"
                 android:layout_weight="1"
                 android:layout_height="wrap_content"

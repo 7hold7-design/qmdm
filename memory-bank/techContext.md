@@ -147,8 +147,8 @@ docker compose up -d --build backend                      # пересобрат
 
 ### 3.1a. Боевой контур (прод) — развёртывание
 
-> 🔁 **Прод-сервер переехал 2026-12-04 (проверено):** было `hmdm@192.168.2.100` / `hmdm.qrity.kz`,
-> стало **`qmdm@10.79.1.182`** (он же **`qmdm.qrity.kz`**, A-запись → `10.79.1.182`).
+> 🔁 **Прод-сервер переехал 2026-12-04 (проверено):** прежний контур списан; актуальный —
+> **`qmdm@10.79.1.182`** (он же **`qmdm.qrity.kz`**, A-запись → `10.79.1.182`).
 > Скрипты откатов **ниже** относятся к **прежнему** контуру — это исторические записи.
 
 | Параметр | Значение |
@@ -173,10 +173,8 @@ docker compose up -d --build backend                      # пересобрат
 > Ранее падало (`open …/.env: permission denied`: `.env` был `root:root 600`) — вылечено `chgrp qmdm`+`chmod 640`
 > на `.env` и `chown qmdm:qmdm` на каталог.
 > ⚠️ **Актуальный прод — только `qmdm@10.79.1.182:/home/qmdm/QMDM` (проверено 2026-12-11).**
-> Часть скриптов в `temp/*.ps1`/`temp/*.sh` (напр. `gen_root_deploy.ps1`, `poll_prod.ps1`, `cfpoll.ps1`)
-> указывает на **списанный** контур **`hmdm@192.168.2.100`** — там остался старый каталог `/home/hmdm/qmdm`
-> (Docker, Compose v5.1.0, прод не обслуживается). **Деплой делать только на `10.79.1.182`**; перед запуском
-> чужого скрипта сверять хост.
+> **Деплой делать только сюда**; перед запуском чужого скрипта сверять хост (признак — ниже).
+> _(Прежний контур (до 2026-12-04) списан и не обслуживается; ссылки на него из правил/доков/`temp/*` вычищены.)_
 > ⚠️ **Признак «не того» хоста:** там `docker` доступен **только через `sudo`**, и `sudo docker compose build`
 > падает (`buildx bake`: `failed to execute bake: exit status 1`, `use_pty`) — на актуальном прод-контуре
 > сборка идёт **как `qmdm`, без sudo** (пользователь в группе `docker`).
@@ -253,19 +251,19 @@ safety-теги `qmdm-backend:pre_totp_20261211_173022` / `qmdm-frontend:pre_tot
 (`SM-A315F`, ключ `RF8N90KMN9J`), конфигурация `test_geozone`.
 
 
-> 📜 **Прежний контур (до 2026-12-04, исторические записи):** `hmdm@192.168.2.100` (`hmdm.qrity.kz`),
-> каталог `/home/hmdm/qmdm` (Compose v5.1.0), Docker — только через `sudo` (`hmdm` не в группе `docker`).
+> 📜 **Прежний контур (до 2026-12-04, исторические записи):** списан (прежний прод),
+> каталог прежнего прода (Compose v5.1.0), Docker — только через `sudo`.
 > Выкатки SSE (§0.0.42), env-централизация и удаление `POST /api/auth/register` (§0.0.43) — 2026-11-15.
 
 **Откат фикса `register` (2026-11-15):**
 
 ```bash
-cd /home/hmdm/qmdm
-STAMP=<префикс из /home/hmdm/register_fix_backup_*>
+cd /home/qmdm/QMDM
+STAMP=<префикс из /home/qmdm/register_fix_backup_*>
 sudo docker tag qmdm-backend:pre_registerfix_$STAMP qmdm-backend:latest
 sudo docker compose up -d --no-deps backend
 # файловый откат (3 файла + RegisterRequest.java):
-cp -rp /home/hmdm/register_fix_backup_$STAMP/. .
+cp -rp /home/qmdm/register_fix_backup_$STAMP/. .
 sudo docker compose up -d --no-deps backend
 ```
 
@@ -275,12 +273,12 @@ sudo docker compose up -d --no-deps backend
 **Управление пользователями панели (2026-11-15):** контур `/api/admin/users` (только ADMIN).
 Локальная проверка — `.\gradlew.bat test` (**161 тест**) + `npx tsc --noEmit` + `npx eslint .`
 + `npm run build`. ✅ **Выкачено на прод 2026-11-15** (§0.0.46): пересобраны backend и frontend,
-бэкап `/home/hmdm/user_manage_backup_20261115_123258`, откат — тег `qmdm-*:pre_usermgmt_*`.
+бэкап `/home/qmdm/user_manage_backup_20261115_123258`, откат — тег `qmdm-*:pre_usermgmt_*`.
 
 **Откат выкатки пользователей панели (2026-11-15):**
 
 ```bash
-cd /home/hmdm/qmdm
+cd /home/qmdm/QMDM
 sudo docker tag qmdm-backend:pre_usermgmt_20261115_123258  qmdm-backend:latest
 sudo docker tag qmdm-frontend:pre_usermgmt_20261115_123258 qmdm-frontend:latest
 # файловый откат + удаление НОВЫХ файлов контура:
@@ -290,9 +288,9 @@ bash /tmp/userdeploy/rollback.sh 20261115_123258
 **Откат исправления кодов ответов (2026-11-15):**
 
 ```bash
-cd /home/hmdm/qmdm
+cd /home/qmdm/QMDM
 sudo docker tag qmdm-backend:pre_gexh_20261115_141326 qmdm-backend:latest
-cp -p /home/hmdm/gexh_fix_backup_20261115_141326/backend/src/main/java/com/qmdm/exception/GlobalExceptionHandler.java \
+cp -p /home/qmdm/gexh_fix_backup_20261115_141326/backend/src/main/java/com/qmdm/exception/GlobalExceptionHandler.java \
       backend/src/main/java/com/qmdm/exception/GlobalExceptionHandler.java
 sudo docker compose up -d --no-deps backend
 ```
@@ -300,12 +298,12 @@ sudo docker compose up -d --no-deps backend
 
 
 ```bash
-cd /home/hmdm/qmdm
-STAMP=<префикс из /home/hmdm/dash_fix_backup_*>
+cd /home/qmdm/QMDM
+STAMP=<префикс из /home/qmdm/dash_fix_backup_*>
 sudo docker tag qmdm-frontend:pre_dashfix_$STAMP qmdm-frontend:latest
 sudo docker compose up -d --no-deps frontend
 # файловый откат (2 файла):
-cp -rp /home/hmdm/dash_fix_backup_$STAMP/frontend/. frontend/
+cp -rp /home/qmdm/dash_fix_backup_$STAMP/frontend/. frontend/
 sudo docker compose up -d --no-deps frontend
 ```
 
@@ -313,12 +311,12 @@ sudo docker compose up -d --no-deps frontend
 **Откат выкладки SSE (2026-11-15):**
 
 ```bash
-cd /home/hmdm/qmdm
+cd /home/qmdm/QMDM
 sudo docker tag qmdm-backend:predeploy_20261115_071430  qmdm-backend:latest
 sudo docker tag qmdm-frontend:predeploy_20261115_071430 qmdm-frontend:latest
 sudo docker compose up -d --no-deps backend frontend
 # файловый откат (18 исходников + yml + nginx.conf):
-cp -rp /home/hmdm/deploy_backup_20261115_071430/. .
+cp -rp /home/qmdm/deploy_backup_20261115_071430/. .
 sudo docker compose up -d --no-deps backend frontend
 ```
 
@@ -330,7 +328,7 @@ sudo docker compose up -d --no-deps backend frontend
 > требованием `--allow=network.host` (а у `compose build` такого флага нет). Собирать через `buildx bake`:
 
 ```bash
-cd /home/hmdm/qmdm
+cd /home/qmdm/QMDM
 sudo docker compose build --print backend frontend > /tmp/qmdm_bake.json
 sudo docker buildx bake --allow=network.host -f /tmp/qmdm_bake.json backend frontend
 sudo docker compose up -d --no-deps backend frontend        # Flyway применит миграции
@@ -359,7 +357,7 @@ bash /tmp/p0deploy/rollback.sh 20261116_142342
 
 > ⚠️ **Три инфраструктурных файла прода НЕ перезаписываются никогда:**
 > `docker-compose.yml`, `frontend/nginx.conf`, `backend/.../application.yml`.
-> Причина: хост обслуживает **три домена** — `hmdm.qrity.kz`, `qurity.kz`,
+> Причина: хост обслуживает **три домена** — `qmdm.qrity.kz`, `qurity.kz`,
 > `crm.qrity.kz` (helpdesk), а nginx — единый edge с SSL и letsencrypt. Локальные
 > версии одно-доменные; перезапись уронила бы соседние сайты. Для них — только
 > `patch_prod.py`. Проверка после выкатки: `qurity-web`, `quirty-helpdesk-*` должны
@@ -412,7 +410,7 @@ bash /tmp/p0deploy/rollback.sh 20261116_142342
    удалять самому (`04-security-mdm.md` §9). Теневые ссылки Cline
    (`refs/cline/checkpoints/**`) **могут** содержать снимки untracked-файлов и не являются
    ветками проекта.
-5. **Прод — не репозиторий.** Код на `192.168.2.100` копируется (scp/rsync/tar, §3.1a);
+5. **Прод — не репозиторий.** Код на `10.79.1.182` копируется (scp/rsync/tar, §3.1a);
    `git push` прод не обновляет.
 
 ```powershell
@@ -587,7 +585,7 @@ adb shell pm grant kz.qurity.mdm.launcher android.permission.WRITE_SECURE_SETTIN
 
 > Полные данные и разбор — `memory-bank/adr-004-remote-control-transport.md` §«Спайк G10.0».
 
-**Замеры БОЕВОГО прогона G10 (2026-11-20, `RF8N90KMN9J` = `test3`, прод `hmdm.qrity.kz`) —
+**Замеры БОЕВОГО прогона G10 (2026-11-20, `RF8N90KMN9J` = `test3`, прод `qmdm.qrity.kz`) —
 цифры, которые следует использовать как рабочие, а не спайковые:**
 
 | Метрика | Спайк (план) | Боевой прогон G10.4 | **После №38 (этот прогон)** |
@@ -918,3 +916,4 @@ Backend читает параметры из `application.yml` с подстан
 (установка), `... update` (обновление). Скиллы `krutikJain/*` — **без LICENSE**: использовать
 как чек-лист, код оттуда в проект не переносить. См. `.clinerules/01-android-client.md` §1.5
 и `.clinerules/04-security-mdm.md` §3a.
+ty-mdm.md` §3a.

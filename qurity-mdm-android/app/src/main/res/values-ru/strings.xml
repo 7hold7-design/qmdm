@@ -178,4 +178,12 @@
     <string name="admin_totp_store_storage">секрет в Keystore устройства</string>
     <string name="admin_totp_store_blob">секрет зашифрован ключом устройства</string>
     <string name="admin_totp_ok_button">ОК</string>
+
+    <!-- UI-ревамп: заголовки секций меню администратора (plan-ui-revamp.md §6). -->
+    <string name="admin_section_device">Устройство</string>
+    <string name="admin_section_network">Сеть и сервер</string>
+    <string name="admin_section_security">Безопасность</string>
+    <string name="admin_section_danger">Опасные действия</string>
+    <string name="admin_section_interface">Интерфейс</string>
+    <string name="admin_theme_dark">Тёмная тема</string>
 </resources>

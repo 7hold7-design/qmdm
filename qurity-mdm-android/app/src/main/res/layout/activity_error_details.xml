@@ -53,29 +53,21 @@
 
                 <Button
                     android:id="@+id/resetButton"
+                    style="@style/QmdmPrimaryButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/main_activity_reset"
                     android:layout_margin="@dimen/activity_vertical_margin"
-                    android:background="@color/wizardPrimary"
-                    android:textColor="@color/white"
                     android:onClick="resetClicked"
-                    android:paddingLeft="@dimen/activity_horizontal_margin"
-                    android:paddingRight="@dimen/activity_horizontal_margin"
-                    ></Button>
+                    android:text="@string/main_activity_reset" />
 
                 <Button
                     android:id="@+id/closeButton"
+                    style="@style/QmdmSecondaryButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/close"
                     android:layout_margin="@dimen/activity_vertical_margin"
-                    android:background="@color/wizardPrimary"
-                    android:textColor="@color/white"
                     android:onClick="closeClicked"
-                    android:paddingLeft="@dimen/activity_horizontal_margin"
-                    android:paddingRight="@dimen/activity_horizontal_margin"
-                    ></Button>
+                    android:text="@string/close" />
 
             </LinearLayout>
 

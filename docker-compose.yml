@@ -1,4 +1,4 @@
-﻿# Ротация логов контейнеров (ретеншен, Ф3).
+# Ротация логов контейнеров (ретеншен, Ф3).
 #
 # Без явного драйвера Docker использует json-file БЕЗ лимита: файлы логов растут
 # до заполнения диска — это реальный риск отказа контура. Якорь применяется ко всем
@@ -170,9 +170,9 @@ services:
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://frontend:3000}
       SPRING_PROFILES_ACTIVE: docker
       # Базовый URL раздачи файлов (APK/иконки). Если пусто — берётся ${SERVER_URL}/files.
-      QMDM_FILES_BASE_URL: ${FILE_BASE_URL:-https://hmdm.qrity.kz/files}
+      QMDM_FILES_BASE_URL: ${FILE_BASE_URL:-https://qmdm.qrity.kz/files}
       # QR-код развертывания (Android Enterprise provisioning)
-      SERVER_URL: ${SERVER_URL:-https://hmdm.qrity.kz}
+      SERVER_URL: ${SERVER_URL:-https://qmdm.qrity.kz}
       PROVISIONING_DPC_PACKAGE: ${PROVISIONING_DPC_PACKAGE:-kz.qurity.mdm.launcher}
       PROVISIONING_DPC_COMPONENT: ${PROVISIONING_DPC_COMPONENT:-}
       PROVISIONING_SIGNATURE_CHECKSUM: ${PROVISIONING_SIGNATURE_CHECKSUM:-}

@@ -34,7 +34,7 @@ export function ThemeToggle() {
             aria-label={label}
             title={label}
             className={`touch-target rounded-md p-1.5 transition-colors ${
-              active ? 'bg-surface text-primary-600 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+              active ? 'bg-surface text-accent shadow-sm' : 'text-gray-500 hover:text-gray-700'
             }`}
           >
             <Icon className="w-4 h-4" />

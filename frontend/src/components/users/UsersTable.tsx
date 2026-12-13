@@ -79,8 +79,8 @@ export default function UsersTable({
                     <span
                       className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ring-1 ring-inset ${
                         u.totpEnabled
-                          ? 'bg-emerald-50 text-emerald-700 ring-emerald-600/20'
-                          : 'bg-amber-50 text-amber-700 ring-amber-600/20'
+                          ? 'bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30'
+                          : 'bg-amber-50 text-amber-700 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30'
                       }`}
                       title={u.totpEnabled
                         ? 'Второй фактор (TOTP) включён'

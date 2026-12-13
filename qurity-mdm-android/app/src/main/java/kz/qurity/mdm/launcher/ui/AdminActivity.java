@@ -49,6 +49,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AppCompatDelegate;
 import androidx.databinding.DataBindingUtil;
 import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 
@@ -67,6 +68,7 @@ import java.security.SecureRandom;
 import kz.qurity.mdm.launcher.helper.CryptoHelper;
 import kz.qurity.mdm.launcher.helper.OfflinePasswordStore;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
+import kz.qurity.mdm.launcher.helper.ThemeHelper;
 import kz.qurity.mdm.launcher.json.ServerConfig;
 import kz.qurity.mdm.launcher.pro.ProUtils;
 import kz.qurity.mdm.launcher.server.ServerServiceKeeper;
@@ -119,6 +121,25 @@ public class AdminActivity extends BaseActivity {
             public void onClick(View v) {
                 createAndShowInfoDialog();
             }
+        });
+
+        setupThemeSwitch();
+    }
+
+    /**
+     * Переключатель темы (plan-ui-revamp.md §14). Тема по умолчанию — тёмная;
+     * светлая включается только здесь. Выбор хранится несекретно ({@link ThemeHelper}).
+     */
+    private void setupThemeSwitch() {
+        if (binding.themeSwitch == null) {
+            return;
+        }
+        binding.themeSwitch.setChecked(ThemeHelper.isDark(this));
+        binding.themeSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            ThemeHelper.setDark(this, isChecked);
+            AppCompatDelegate.setDefaultNightMode(isChecked
+                    ? AppCompatDelegate.MODE_NIGHT_YES
+                    : AppCompatDelegate.MODE_NIGHT_NO);
         });
     }
 

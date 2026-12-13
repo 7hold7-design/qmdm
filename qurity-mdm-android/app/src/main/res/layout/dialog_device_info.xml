@@ -44,6 +44,7 @@
           tools:context="kz.qurity.mdm.launcher.ui.MainActivity">
 
         <TextView
+            style="@style/DialogTitleText"
             android:layout_width="@dimen/device_info_width"
             android:layout_height="wrap_content"
             android:gravity="center_horizontal"
@@ -163,6 +164,7 @@
         </LinearLayout>
 
         <Button
+            style="@style/QmdmSecondaryButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/close"

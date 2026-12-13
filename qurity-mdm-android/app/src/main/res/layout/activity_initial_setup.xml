@@ -44,10 +44,21 @@
             android:layout_centerInParent="true"
             android:gravity="center">
 
-            <ProgressBar
+            <ImageView
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_height="@dimen/lock_logo_height"
                 android:layout_marginBottom="@dimen/activity_vertical_margin"
+                android:adjustViewBounds="true"
+                android:contentDescription="@string/app_name"
+                android:src="@drawable/logoqrity" />
+
+            <ProgressBar
+                style="?android:attr/progressBarStyle"
+                android:layout_width="@dimen/loader_size"
+                android:layout_height="@dimen/loader_size"
+                android:layout_marginBottom="@dimen/activity_vertical_margin"
+                android:indeterminateDrawable="@drawable/ic_qmdm_loader_animated"
+                android:indeterminateTint="@color/loader_tint"
                 bind:boolToVisible="@{loading}"/>
 
             <TextView
