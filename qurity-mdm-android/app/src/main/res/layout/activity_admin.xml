@@ -37,14 +37,23 @@
         android:orientation="vertical"
         tools:context="kz.qurity.mdm.launcher.ui.AdminActivity">
 
+        <!--
+          Шапка в цвет ТЕЛА панели (решение владельца 2026-12-13). Прежде фон был
+          @color/lock_screen_background (#39424B — тёмная полоса поверх светлой темы), а цвет
+          подзаголовка (копирайт `ProUtils.getCopyright` -> "(c) 2026 qurity.kz") не задавался
+          вовсе: в светлой теме он брал тёмный цвет темы и «сливался» с тёмной шапкой — копирайт
+          не читался. Теперь фон = admin_window_bg, заголовок = admin_text, подзаголовок =
+          admin_section_text, стрелка «назад» — тематическая (ic_admin_back, admin_text).
+        -->
         <androidx.appcompat.widget.Toolbar
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@color/lock_screen_background"
-            app:navigationIcon="@drawable/ic_arrow_back_white_24dp"
+            android:background="@color/admin_window_bg"
+            app:navigationIcon="@drawable/ic_admin_back"
             app:title="@string/admin_title"
-            app:titleTextColor="@color/white" />
+            app:titleTextColor="@color/admin_text"
+            app:subtitleTextColor="@color/admin_section_text" />
 
         <ScrollView
             android:layout_width="match_parent"

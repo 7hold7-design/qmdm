@@ -73,6 +73,20 @@
     -->
     <color name="admin_icon_knockout">#FFFFFF</color>
 
+    <!--
+      Разноцветные иконки меню администратора (2026-12-13). Каждая иконка — своим цветом,
+      семантика: параметры/сеть — teal, разблокировка/пароль — green, ID/сервер — blue,
+      лаунчер/TOTP — violet, разрешения/перезагрузка — amber; «стереть данные» остаётся
+      @color/red. Цвета подобраны по контрасту к фону карточки: день — к #FFFFFF (>=4.5:1),
+      ночь — к #1E2530 (>=5:1), см. values-night/colors.xml. Двухцветные иконки сохраняют
+      «выбивающий» глиф @color/admin_icon_knockout (белый днём / тёмный ночью).
+    -->
+    <color name="admin_icon_teal">#0E7490</color>
+    <color name="admin_icon_green">#047857</color>
+    <color name="admin_icon_blue">#1D4ED8</color>
+    <color name="admin_icon_violet">#6D28D9</color>
+    <color name="admin_icon_amber">#B45309</color>
+
     <!-- Текст опасного действия (AdminButton.Danger): 5.02:1 на admin_button_danger_bg (#FDECEC). -->
     <color name="danger_text">#C81E1E</color>
 

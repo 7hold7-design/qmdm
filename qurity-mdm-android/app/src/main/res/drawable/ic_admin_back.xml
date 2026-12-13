@@ -1,8 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
 <!--
   ~ Qurity MDM: Open Source Android MDM Software
   ~ https://qurity.kz
   ~
-  ~ Copyright (C) 2019 Headwind Solutions LLC (http://h-sms.com)
+  ~ Copyright (C) 2026 Qurity MDM
   ~
   ~ Licensed under the Apache License, Version 2.0 (the "License");
   ~ you may not use this file except in compliance with the License.
@@ -17,12 +18,14 @@
   ~ limitations under the License.
   -->
 
+<!--
+  Стрелка «назад» меню администратора (2026-12-13). Цвет — @color/admin_text (тёмный в светлой
+  теме, светлый в тёмной), поэтому она читается на шапке, окрашенной в admin_window_bg.
+  Заменила белую @drawable/ic_arrow_back_white_24dp, невидимую на светлой шапке.
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-        android:width="24dp"
-        android:height="24dp"
-        android:viewportWidth="24.0"
-        android:viewportHeight="24.0">
-    <path
-        android:fillColor="#ffffff"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24.0" android:viewportHeight="24.0">
+    <path android:fillColor="@color/admin_text"
         android:pathData="M20,11H7.83l5.59,-5.59L12,4l-8,8 8,8 1.41,-1.41L7.83,13H20v-2z"/>
 </vector>

@@ -44,6 +44,16 @@
     <!-- Глиф внутри двухцветных иконок: в тёмной теме admin_text светлый → глиф тёмный. -->
     <color name="admin_icon_knockout">#1E2530</color>
 
+    <!--
+      Разноцветные иконки меню администратора (2026-12-13) — ночные значения: светлее дневных,
+      чтобы читались на тёмной карточке (#1E2530, >=5:1). См. values/colors.xml.
+    -->
+    <color name="admin_icon_teal">#67C7DC</color>
+    <color name="admin_icon_green">#6EE7B7</color>
+    <color name="admin_icon_blue">#7EA8F0</color>
+    <color name="admin_icon_violet">#C4B5FD</color>
+    <color name="admin_icon_amber">#FBBF24</color>
+
     <!-- Опасное действие: 5.64:1 на admin_button_danger_bg (#3A1A1A) вместо 3.52:1 у #EA1E31. -->
     <color name="danger_text">#FF6B6B</color>
 

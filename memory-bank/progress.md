@@ -122,6 +122,23 @@ lock-событии; Фаза 2 (меню админа). adb-MCP (`@mobilenext/m
 `theme_dark`, дефолт тёмная) применяется в `App.onCreate()`; в админ-меню — секция «Интерфейс» + `SwitchCompat`.
 Сборка R8 ✅ 3m10s, установлено на `RF8N90KMN9J`, DO сохранён, `uiMode` не влияет. См. `plan-ui-revamp.md` §14.
 
+**UI-ревамп — шапка в цвет панели, видимый копирайт, цветные иконки, надёжный тумблер темы (2026-12-13).**
+По репорту владельца («в светлой теме не видно копирайт `2026 qurity.kz`; фон у всех одинаковый; иконки
+разноцветные?»). Причина невидимого копирайта — **подзаголовок Toolbar** (`AdminActivity:110` →
+`ProUtils.getCopyright`): у Toolbar не был задан `app:subtitleTextColor`, а фон был `lock_screen_background`
+(#39424B) → в светлой теме тёмный текст на тёмной шапке. Решение: фон Toolbar → `@color/admin_window_bg`
+(в цвет тела панели, обе темы), заголовок → `admin_text`, подзаголовок → `admin_section_text`, стрелка «назад» →
+новый `drawable/ic_admin_back` (`admin_text`; белая `ic_arrow_back_white_24dp` удалена — использовалась только
+здесь). Иконки: 5 новых day/night-токенов `admin_icon_{teal,green,blue,violet,amber}` (settings/network — teal,
+unlock/password — green, device_id/server — blue, home/totp — violet, permissions — amber; reboot/warning
+оставлены красными — семантика угрозы + красная карточка). Дополнительно исправлен **предсуществующий** дефект:
+тумблер темы срабатывал не с первого нажатия (восстановление состояния `SwitchCompat` при пересоздании
+активности → слушатель откатывал выбор) — слушатель сделан идемпотентным. Сборка R8 ✅ 2m56s, unit-тесты
+**280/0/0**, lint **0 ошибок**; `aapt2` — 12 `drawable/ic_admin_*` в APK, `ic_arrow_back_white_24dp`
+отсутствует. Прогон на `RF8N90KMN9J`: снимки светлой и тёмной темы — шапка в один цвет с телом, копирайт
+читается, иконки цветные; тема переключается одним нажатием и **сохраняется** (`qmdm_ui_prefs.xml`) через
+перезапуск и `adb install -r`; DO сохранён. См. `plan-ui-revamp.md` §16.
+
 
 **Favicon панели (`favicon.ico` 64×64) — ✅ добавлен и выкачен (2026-12-10).** Из `frontend/src/assets/Qurity_without_fon.png` → `frontend/public/favicon.ico` (PNG-in-ICO, `System.Drawing`) + `<link rel="icon">` в `index.html`; на проде `/favicon.ico` → 200 `image/x-icon` (md5 совпадает с локальным). Коммит `1042e4b`.
 

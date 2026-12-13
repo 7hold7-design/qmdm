@@ -136,6 +136,14 @@ public class AdminActivity extends BaseActivity {
         }
         binding.themeSwitch.setChecked(ThemeHelper.isDark(this));
         binding.themeSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            // Идемпотентность (2026-12-13): система восстанавливает сохранённое состояние
+            // переключателя при пересоздании активности (смена uiMode). Если восстановленное
+            // значение совпадает с уже сохранённым выбором — это НЕ действие пользователя, и
+            // реагировать нельзя, иначе повторный setDefaultNightMode() откатывает выбор
+            // (переключатель «не срабатывает» с первого нажатия).
+            if (isChecked == ThemeHelper.isDark(this)) {
+                return;
+            }
             ThemeHelper.setDark(this, isChecked);
             AppCompatDelegate.setDefaultNightMode(isChecked
                     ? AppCompatDelegate.MODE_NIGHT_YES
