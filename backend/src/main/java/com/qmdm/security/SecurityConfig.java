@@ -171,6 +171,25 @@ public class SecurityConfig {
               //  .requestMatchers(HttpMethod.PUT, "/api/configurations/**").authenticated()
                 .requestMatchers(HttpMethod.DELETE, "/api/configurations/**").hasRole("ADMIN")
                 
+                // Профили устройств (SOTI-подобная модель): профиль приоритетнее конфигурации.
+                // Чтение — все роли (администратор должен видеть, почему на устройстве именно так),
+                // изменение — ADMIN/OPERATOR, удаление — ADMIN: удаление профиля разом меняет
+                // настройки всех устройств, где он назначен (дублирует @PreAuthorize контроллера).
+                .requestMatchers(HttpMethod.GET, "/api/profiles", "/api/profiles/**")
+                        .hasAnyRole("ADMIN", "OPERATOR", "VIEWER")
+                .requestMatchers(HttpMethod.POST, "/api/profiles", "/api/profiles/**")
+                        .hasAnyRole("ADMIN", "OPERATOR")
+                .requestMatchers(HttpMethod.PUT, "/api/profiles", "/api/profiles/**")
+                        .hasAnyRole("ADMIN", "OPERATOR")
+                .requestMatchers(HttpMethod.DELETE, "/api/profiles", "/api/profiles/**")
+                        .hasRole("ADMIN")
+                // Назначение профилей на узел дерева: политика парка — ADMIN/OPERATOR,
+                // чтение доступно всем ролям (наследование видно в карточке устройства).
+                .requestMatchers(HttpMethod.GET, "/api/groups/*/profiles")
+                        .hasAnyRole("ADMIN", "OPERATOR", "VIEWER")
+                .requestMatchers(HttpMethod.PUT, "/api/groups/*/profiles")
+                        .hasAnyRole("ADMIN", "OPERATOR")
+
                 .requestMatchers(HttpMethod.GET, "/api/applications/**").hasAnyRole("ADMIN", "OPERATOR", "VIEWER")
                 .requestMatchers(HttpMethod.POST, "/api/applications/**").hasAnyRole("ADMIN", "OPERATOR")
                 .requestMatchers(HttpMethod.PUT, "/api/applications/**").hasAnyRole("ADMIN", "OPERATOR")

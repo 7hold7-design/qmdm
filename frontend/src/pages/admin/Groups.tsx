@@ -7,6 +7,7 @@ import {
   FolderInput,
   FolderPlus,
   Layers,
+  ListTree,
   Plus,
   Search,
   Settings2,
@@ -31,6 +32,7 @@ import { useConfigurations } from '../../api/configurations';
 import GroupFormDialog from '../../components/groups/GroupFormDialog';
 import MoveGroupDialog from '../../components/groups/MoveGroupDialog';
 import DeleteGroupDialog from '../../components/groups/DeleteGroupDialog';
+import GroupProfilesDialog from '../../components/groups/GroupProfilesDialog';
 import type { Group, GroupRequest } from '../../types';
 import { flattenGroupTree, groupPathLabel } from '../../utils/groupTree';
 import { getApiErrorMessage } from '../../utils/apiError';
@@ -49,6 +51,8 @@ interface GroupRowProps {
   onEdit: (group: Group) => void;
   onMove: (group: Group) => void;
   onDelete: (group: Group) => void;
+  /** Профили узла (наследуются поддеревом) — доступно всем ролям: наследование нужно и для чтения. */
+  onProfiles: (group: Group) => void;
 }
 
 /**
@@ -70,6 +74,7 @@ function GroupRow({
   onEdit,
   onMove,
   onDelete,
+  onProfiles,
 }: GroupRowProps) {
   const path = groupPathLabel(group);
   const isCompany = depth === 0;
@@ -183,6 +188,16 @@ function GroupRow({
           </button>
         </div>
       )}
+      {/* Профили узла: видны всем ролям — наследование нужно понимать и без права записи. */}
+      <button
+        type="button"
+        onClick={() => onProfiles(group)}
+        className={ROW_BTN_CLS}
+        title="Профили узла (наследуются поддеревом)"
+        aria-label={`Профили узла «${group.name}»`}
+      >
+        <ListTree className="w-4 h-4" />
+      </button>
     </div>
   );
 }
@@ -206,6 +221,13 @@ function GroupRow({
 export default function Groups() {
   const { user } = useAuth();
   const isAdmin = user?.roles?.includes('ROLE_ADMIN') ?? false;
+  /**
+   * Профили узлов меняют настройки поддерева — сервер разрешает это ADMIN и OPERATOR
+   * (`hasAnyRole('ADMIN','OPERATOR')`). Структурные операции дерева при этом остаются ADMIN-only.
+   */
+  const canEditProfiles = Boolean(
+    user?.roles?.some((role) => role === 'ROLE_ADMIN' || role === 'ROLE_OPERATOR'),
+  );
 
   const [search, setSearch] = useState('');
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set<string>());
@@ -216,6 +238,8 @@ export default function Groups() {
   } | null>(null);
   const [moveTarget, setMoveTarget] = useState<Group | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Group | null>(null);
+  /** Узел, для которого открыт список профилей (наследуются поддеревом). */
+  const [profilesTarget, setProfilesTarget] = useState<Group | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const { data: groups = [], isLoading } = useGroups();
@@ -452,6 +476,7 @@ export default function Groups() {
               onEdit={(target) => setFormState({ mode: 'edit', group: target, parent: null })}
               onMove={setMoveTarget}
               onDelete={setDeleteTarget}
+              onProfiles={setProfilesTarget}
             />
           ))
         )}
@@ -492,6 +517,13 @@ export default function Groups() {
           saving={deleteMut.isPending}
           onClose={() => setDeleteTarget(null)}
           onConfirm={handleDelete}
+        />
+      )}
+      {profilesTarget && (
+        <GroupProfilesDialog
+          group={profilesTarget}
+          canWrite={canEditProfiles}
+          onClose={() => setProfilesTarget(null)}
         />
       )}
     </div>

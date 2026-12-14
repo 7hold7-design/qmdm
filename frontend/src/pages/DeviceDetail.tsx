@@ -33,6 +33,8 @@ import { buildPointMapHref } from '../config/map';
 import DeviceTrackPanel from '../components/map/DeviceTrackPanel';
 import RemoteSupportPanel from '../components/artifacts/RemoteSupportPanel';
 import InstalledAppsPanel from '../components/apps/InstalledAppsPanel';
+import DeviceProfilesCard from '../components/profiles/DeviceProfilesCard';
+import EffectiveSettingsCard from '../components/profiles/EffectiveSettingsCard';
 import MqttStatusBanner from '../components/ui/MqttStatusBanner';
 import Collapsible from '../components/ui/Collapsible';
 import RemoteControlPanel from '../components/remote/RemoteControlPanel';
@@ -469,6 +471,16 @@ export default function DeviceDetail() {
             canRequestSensitive={canWrite}
             canDelete={canWrite}
           />
+        </div>
+      )}
+
+      {/* ПРОФИЛИ УСТРОЙСТВА (SOTI-подобная модель): профиль имеет приоритет над конфигурацией.
+          Слева — что применено (включая унаследованное от групп) и редактор уровня устройства,
+          справа — «эффективные настройки»: что уедет на устройство и откуда взято каждое значение. */}
+      {device.deviceId && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6 items-start">
+          <DeviceProfilesCard deviceId={device.deviceId} canWrite={canWrite} />
+          <EffectiveSettingsCard deviceId={device.deviceId} />
         </div>
       )}
 

@@ -1566,3 +1566,106 @@ export interface TotpCodeRequest {
   code: string;
 }
 
+// ================= Профили устройств (SOTI-подобная модель) =================
+//
+// Профиль — набор настроек-ПЕРЕОПРЕДЕЛЕНИЙ, назначенный на группу или на устройство и
+// применяемый ПОВЕРХ конфигурации. Приоритет: устройство > более глубокая группа >
+// priority внутри уровня > конфигурация. Соответствует com.qmdm.dto.profile.* (Java).
+
+/** Тип поля профиля (как в реестре белого списка на сервере). */
+export type ProfileFieldType = 'BOOL' | 'INT' | 'STRING' | 'ENUM';
+
+/** Уровень назначения профиля: узел дерева либо конкретное устройство. */
+export type ProfileScope = 'GROUP' | 'DEVICE';
+
+/** Источник значения в «эффективных настройках»: конфигурация или профиль. */
+export type EffectiveSettingSource = 'CONFIG' | 'PROFILE';
+
+/** Описание разрешённого поля профиля (схема редактора приходит с сервера). */
+export interface DeviceProfileField {
+  key: string;
+  label: string;
+  section: string;
+  type: ProfileFieldType;
+  /** Опасное поле (Phase 2): в Phase 1 сервер таких не объявляет. */
+  dangerous: boolean;
+  min?: number | null;
+  max?: number | null;
+  maxLength?: number | null;
+  allowed: string[];
+  hint?: string | null;
+  /** Поле — адрес: принимается только http(s). */
+  url: boolean;
+}
+
+/** Профиль устройства: метаданные, переопределения и счётчики назначений. */
+export interface DeviceProfile {
+  id: string;
+  name: string;
+  description?: string | null;
+  enabled: boolean;
+  createdBy?: string | null;
+  createdAt: string;
+  updatedAt?: string | null;
+  /** Только заданные переопределения: `fieldKey` → значение. */
+  settings: Record<string, string>;
+  /** Сколько узлов дерева используют профиль. */
+  groupCount: number;
+  /** Сколько устройств используют профиль. */
+  deviceCount: number;
+}
+
+/** Запрос создания/изменения профиля. */
+export interface DeviceProfileRequest {
+  name: string;
+  description?: string | null;
+  enabled?: boolean;
+  settings: Record<string, string>;
+}
+
+/** Строка «профили цели»: порядок строк = порядок применения (первая — сильнее). */
+export interface ProfileAssignment {
+  profileId: string;
+  profileName?: string | null;
+  scope: ProfileScope;
+  targetId: string;
+  targetName?: string | null;
+  priority?: number | null;
+  enabled?: boolean | null;
+  settingsCount?: number | null;
+}
+
+/** Новый порядок профилей на цели (от сильнейшего к слабейшему). */
+export interface ProfileAssignOrderRequest {
+  profileIds: string[];
+}
+
+/** Эффективное значение поля на устройстве + источник («откуда взято»). */
+export interface EffectiveSetting {
+  key: string;
+  label: string;
+  section: string;
+  type: ProfileFieldType;
+  value?: string | null;
+  source: EffectiveSettingSource;
+  profileId?: string | null;
+  profileName?: string | null;
+  scope?: ProfileScope | null;
+  /** Значение из конфигурации до наложения профилей. */
+  baseValue?: string | null;
+  /** Поле реально переопределено профилем (значение отличается от базового). */
+  overridden: boolean;
+}
+
+/** «Эффективные настройки» устройства: что уедет на устройство и откуда. */
+export interface EffectiveSettings {
+  deviceId: string;
+  deviceName?: string | null;
+  configurationId?: string | null;
+  configurationName?: string | null;
+  /** Применимые профили в порядке применения (сильнейший — первым). */
+  profiles: ProfileAssignment[];
+  settings: EffectiveSetting[];
+}
+
+

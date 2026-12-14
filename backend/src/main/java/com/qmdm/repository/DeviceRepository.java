@@ -61,6 +61,9 @@ public interface DeviceRepository extends JpaRepository<Device, String>, JpaSpec
 
     List<Device> findByGroupId(String groupId);
 
+    /** Устройства нескольких узлов одним запросом (профили: всё поддерево группы). */
+    List<Device> findByGroupIdIn(Collection<String> groupIds);
+
     /** Для фильтра «без группы» (URL: /api/devices?groupId=__none__) */
     List<Device> findByGroupIdIsNull();
 

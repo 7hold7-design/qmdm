@@ -2095,7 +2095,73 @@ MDM выключен, а политика «запрет приложений в
 
 ---
 
-## 5. Соглашения по синхронизации TS ↔ Java DTO
+### 4.13. Профили устройств — `ProfileController` (`/api/profiles`) и назначения (2026-12-14)
+
+**SOTI-подобная модель.** Профиль — набор настроек-**переопределений**, который назначается на
+узел дерева групп или на конкретное устройство и применяется **поверх конфигурации**, имея
+**приоритет над ней**. Разбор решений — `memory-bank/adr-022-device-profiles.md`, спецификация —
+`memory-bank/plan-device-profiles.md`.
+
+**Правила приоритета (обязательны к соблюдению во всех слоях):**
+
+1. `DEVICE` сильнее `GROUP`;
+2. среди групповых сильнее более **глубокий** узел;
+3. внутри одного уровня — `priority` (**меньше = сильнее**; он равен порядку в панели);
+4. при равенстве — по `profileId` (детерминизм);
+5. конфигурация — база (низший приоритет);
+6. слияние **по полям**: побеждает сильнейший профиль, задающий **это** поле.
+
+| # | Метод | Путь | Запрос | Ответ | Доступ |
+|---|---|---|---|---|---|
+| PR1 | GET | `/api/profiles` | query `search` (имя/описание) | `List<DeviceProfileDto>` | `device:read` (все роли) |
+| PR2 | GET | `/api/profiles/fields` | — | `List<ProfileFieldDto>` (схема формы) | `device:read` |
+| PR3 | GET | `/api/profiles/{id}` | — | `DeviceProfileDto` | `device:read`; нет → `404` |
+| PR4 | GET | `/api/profiles/{id}/assignments` | — | `List<ProfileAssignmentDto>` | `device:read` |
+| PR5 | POST | `/api/profiles` | `DeviceProfileRequest` (`@Valid`) | `DeviceProfileDto` | `device:write` (ADMIN/OPERATOR); дубликат имени → `409` |
+| PR6 | PUT | `/api/profiles/{id}` | `DeviceProfileRequest` | `DeviceProfileDto` | `device:write`; нет → `404`; дубликат → `409` |
+| PR7 | DELETE | `/api/profiles/{id}` | — | `204` | `device:delete` (**ADMIN**) + аудит |
+| PR8 | GET | `/api/groups/{id}/profiles` | — | `List<ProfileAssignmentDto>` | все роли; нет узла → `404` |
+| PR9 | PUT | `/api/groups/{id}/profiles` | `ProfileAssignOrderRequest` | `List<ProfileAssignmentDto>` | ADMIN/OPERATOR; нет узла → `404` |
+| PR10 | GET | `/api/devices/{deviceId}/profiles` | — | `List<ProfileAssignmentDto>` (включая групповые и унаследованные) | `device:read` |
+| PR11 | PUT | `/api/devices/{deviceId}/profiles` | `ProfileAssignOrderRequest` | `List<ProfileAssignmentDto>` | `device:write` |
+| PR12 | GET | `/api/devices/{deviceId}/effective-settings` | — | `EffectiveSettingsDto` | `device:read`; нет устройства → `404` |
+
+**Коды ошибок:** `400` — неизвестное поле профиля, значение вне границ/шаблона, пустое имя, профиль
+не найден в списке назначений, не указана цель; `403` — нет прав (VIEWER на запись, не-ADMIN на
+удаление); `404` — профиль/устройство/узел не найдены; `409` — имя профиля занято.
+`ResponseStatusException` сохраняет свой статус (обработчик в `GlobalExceptionHandler`).
+
+**Мутации:** `PUT` назначений — **полная замена** набора на цели (порядок списка = порядок
+применения, он же сохраняется в `priority`); профили, которых нет в списке, снимаются. После любого
+изменения профиля/назначения сервер публикует `configUpdated` всем затронутым устройствам
+(для узла — всему поддереву) и пишет аудит `PROFILE` (`entityId` — профиль/узел/устройство;
+`details` — имя, число переопределений, цель; **значений полей в аудите нет**).
+
+**`DeviceProfileDto`**: `id`, `name`, `description`, `enabled`, `createdBy`, `createdAt`,
+`updatedAt`, `settings` (`Map<String,String>` — только заданные переопределения), `groupCount`,
+`deviceCount`.
+**`DeviceProfileRequest`**: `name` (`@NotBlank`, ≤255), `description` (≤1000), `enabled`,
+`settings` (пустое значение = снятие переопределения).
+**`ProfileFieldDto`**: `key`, `label`, `section`, `type` (`BOOL|INT|STRING|ENUM`), `dangerous`,
+`min`, `max`, `maxLength`, `allowed`, `hint`, `url`.
+**`ProfileAssignmentDto`**: `profileId`, `profileName`, `scope` (`GROUP|DEVICE`), `targetId`,
+`targetName`, `priority`, `enabled`, `settingsCount`.
+**`ProfileAssignOrderRequest`**: `profileIds` (порядок от сильнейшего; ≤100).
+**`EffectiveSettingsDto`**: `deviceId`, `deviceName`, `configurationId`, `configurationName`,
+`profiles` (применимые, в порядке применения), `settings: List<EffectiveSettingDto>`.
+**`EffectiveSettingDto`**: `key`, `label`, `section`, `type`, `value`, `baseValue`,
+`source` (`CONFIG|PROFILE`), `profileId`, `profileName`, `scope`, `overridden`.
+
+> **Контур устройства (`/rest/**`) НЕ изменился.** Профили накладываются на уже собранный
+> `ServerConfig` в `DeviceService.getHmdmConfigForDevice`; Android-клиент правок не требует, форма
+> ответа прежняя. Поэтому в `api-surface.txt` дифф — **только новые маршруты панели** (PR1–PR12).
+>
+> **Безопасность.** Профиль может задавать **только** поля из белого списка
+> (`ProfileFieldRegistry`); неразрешённое поле → `400`. Опасные поля (смена сервера `newServerUrl`,
+> VPN-lockdown, `restrictions`, `adminTotpAllowed`, необратимые команды) в Phase 1 **не принимаются
+> вовсе**; их включение — Phase 2 и только на уровне отдельного устройства (ADR-022 §2.5).
+
+
 
 
 1. Одному Java-полю соответствует одно TS-поле с тем же именем.

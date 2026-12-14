@@ -33,6 +33,8 @@ const SettingsPage = lazy(() => import('./pages/Settings'));
 const Geofences = lazy(() => import('./pages/Geofences'));
 const Alerts = lazy(() => import('./pages/Alerts'));
 const PointMap = lazy(() => import('./pages/PointMap'));
+const DeviceProfiles = lazy(() => import('./pages/DeviceProfiles'));
+const DeviceProfileForm = lazy(() => import('./pages/DeviceProfileForm'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -121,6 +123,28 @@ function AppRoutes() {
   <ProtectedRoute>
     <MainLayout>
       <ConfigurationForm />
+    </MainLayout>
+  </ProtectedRoute>
+} />
+{/* Профили устройств (SOTI-подобная модель): профиль приоритетнее конфигурации. */}
+<Route path="/profiles" element={
+  <ProtectedRoute>
+    <MainLayout>
+      <DeviceProfiles />
+    </MainLayout>
+  </ProtectedRoute>
+} />
+<Route path="/profiles/new" element={
+  <ProtectedRoute>
+    <MainLayout>
+      <DeviceProfileForm />
+    </MainLayout>
+  </ProtectedRoute>
+} />
+<Route path="/profiles/:id" element={
+  <ProtectedRoute>
+    <MainLayout>
+      <DeviceProfileForm />
     </MainLayout>
   </ProtectedRoute>
 } />

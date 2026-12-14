@@ -1,5 +1,6 @@
 package com.qmdm.service;
 
+import com.qmdm.dto.hmdm.ServerConfig;
 import com.qmdm.dto.settings.LocationSettingsDto;
 import com.qmdm.model.AppSetting;
 import com.qmdm.repository.AppSettingRepository;
@@ -162,6 +163,26 @@ public class LocationSettingsService {
     @Transactional(readOnly = true)
     public boolean isGpsOnly() {
         return readBoolean(KEY_GPS_ONLY, false);
+    }
+
+    /**
+     * Переносит глобальные настройки геолокации в конфигурацию устройства.
+     *
+     * <p>Единственная точка: и сборка конфигурации для устройства ({@code DeviceService}), и
+     * предпросмотр «Эффективные настройки» (профили) обязаны видеть один и тот же набор, иначе
+     * в предпросмотре поля геолокации выглядели бы пустыми.
+     */
+    @Transactional(readOnly = true)
+    public void applyTo(ServerConfig target) {
+        if (target == null) {
+            return;
+        }
+        target.setMaxLocationAccuracyM(getMaxAccuracyM());
+        target.setLocationIntervalSec(getLocationIntervalSec());
+        target.setLocationMinDistanceM(getLocationMinDistanceM());
+        target.setGpsOnly(isGpsOnly());
+        target.setLocationFreezeWhenStill(isFreezeWhenStill());
+        target.setLocationStillnessSeconds(getStillnessSeconds());
     }
 
     @Transactional

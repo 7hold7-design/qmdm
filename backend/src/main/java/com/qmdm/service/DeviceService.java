@@ -18,6 +18,7 @@ import com.qmdm.mqtt.MqttPublisher;
 import com.qmdm.repository.*;
 import com.qmdm.service.deviceinfo.DeviceReportedSettingsPolicy;
 import com.qmdm.service.group.GroupTreePolicy;
+import com.qmdm.service.profile.DeviceProfileService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -56,6 +57,12 @@ public class DeviceService {
     private final DeviceDetailedInfoRepository deviceDetailedInfoRepository;
     private final LoggingRuleRepository loggingRuleRepository;
     private final ApplicationVersionService applicationVersionService;
+
+    /**
+     * Профили устройств (SOTI-подобная модель): наборы настроек-переопределений на группы и
+     * устройства. Применяются в конце сборки конфигурации — профиль приоритетнее конфигурации.
+     */
+    private final DeviceProfileService deviceProfileService;
 
     /** Публичные CA-сертификаты (G9) — раздаются устройству вместе с конфигурацией. */
     private final CertificateService certificateService;
@@ -700,15 +707,16 @@ public class DeviceService {
                 .collect(Collectors.toList());
         serverConfig.setApnSettings(apnsForResponse);
 
-        // Порог точности фикса (панель «Настройки → Геолокация и трек»): устройство не отправляет
-        // точки грубее порога (грубые сетевые фиксы «прыгают» на километры). 0 — не фильтровать.
-        serverConfig.setMaxLocationAccuracyM(locationSettingsService.getMaxAccuracyM());
-        // Сэмплинг геолокации и режим «только GPS» — те же настройки (app_settings), уходят устройству.
-        serverConfig.setLocationIntervalSec(locationSettingsService.getLocationIntervalSec());
-        serverConfig.setLocationMinDistanceM(locationSettingsService.getLocationMinDistanceM());
-        serverConfig.setGpsOnly(locationSettingsService.isGpsOnly());
-        serverConfig.setLocationFreezeWhenStill(locationSettingsService.isFreezeWhenStill());
-        serverConfig.setLocationStillnessSeconds(locationSettingsService.getStillnessSeconds());
+        // Порог точности фикса и сэмплинг геолокации (панель «Настройки → Геолокация и трек»):
+        // единая точка — LocationSettingsService.applyTo, чтобы предпросмотр профилей
+        // («Эффективные настройки») видел ровно тот же набор значений.
+        locationSettingsService.applyTo(serverConfig);
+
+        // ПРОФИЛИ УСТРОЙСТВА (SOTI-подобная модель): накладываются в САМОМ КОНЦЕ сборки, поэтому
+        // перекрывают и значения конфигурации, и глобальные настройки панели. Приоритет:
+        // устройство > более глубокая группа > priority внутри уровня > конфигурация (см.
+        // EffectiveSettingsResolver). Без назначенных профилей результат не меняется.
+        deviceProfileService.applyProfiles(device, serverConfig);
 
         // G7: метрика enrollment — устройство, известное серверу, получило конфигурацию.
         metrics.enrollment();

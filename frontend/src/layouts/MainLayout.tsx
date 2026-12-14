@@ -23,7 +23,8 @@ import {
   MapPinned,
   BellRing,
   ShieldCheck,
-  LineChart
+  LineChart,
+  SlidersHorizontal
 } from 'lucide-react';
 import { useAuth } from '../contexts/auth';
 import { useServerEvents } from '../api/events';
@@ -74,6 +75,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
     { name: 'Дашборд', path: '/', icon: LayoutDashboard },
     { name: 'Устройства', path: '/devices', icon: Smartphone },
     { name: 'Конфигурации', path: '/configurations', icon: Layers },
+    { name: 'Профили', path: '/profiles', icon: SlidersHorizontal },
     { name: 'Приложения', path: '/applications', icon: Package },
     { name: 'Геозоны', path: '/geofences', icon: MapPinned },
     { name: 'Оповещения', path: '/alerts', icon: BellRing },

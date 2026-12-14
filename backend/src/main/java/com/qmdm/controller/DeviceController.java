@@ -68,6 +68,8 @@ public class DeviceController {
     private final LocationService locationService;
     private final com.qmdm.service.AuditService auditService;
     private final com.qmdm.service.RemoteSupportService remoteSupportService;
+    /** Профили устройства (SOTI-подобная модель): назначение и «эффективные настройки». */
+    private final com.qmdm.service.profile.DeviceProfileService deviceProfileService;
     /** Применение значения «Настройки приложения», сообщённого устройством, в конфигурацию (№45.2). */
     private final DeviceAppSettingsService deviceAppSettingsService;
     private final ObjectMapper objectMapper;
@@ -402,6 +404,70 @@ public class DeviceController {
                         "name", request.getName(),
                         "appliedFrom", "device"));
         return ResponseEntity.ok(response);
+    }
+
+    // ============================================================
+    // Профили устройства (SOTI-подобная модель): профиль приоритетнее конфигурации
+    // ============================================================
+
+    /**
+     * Применимые к устройству профили в порядке применения (сильнейший — первым).
+     * Список включает и групповые профили (по дереву), поэтому администратор видит полную картину.
+     */
+    @GetMapping("/{deviceId}/profiles")
+    @PreAuthorize("hasAuthority('device:read')")
+    public ResponseEntity<List<com.qmdm.dto.profile.ProfileAssignmentDto>> getDeviceProfiles(
+            @PathVariable String deviceId) {
+        Device device = deviceRepository.findByDeviceId(deviceId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Устройство не найдено"));
+        List<com.qmdm.dto.profile.ProfileAssignmentDto> rows = new ArrayList<>();
+        for (com.qmdm.service.profile.EffectiveSettingsResolver.Applicable profile
+                : com.qmdm.service.profile.EffectiveSettingsResolver.ordered(
+                        deviceProfileService.applicableProfiles(device))) {
+            com.qmdm.dto.profile.ProfileAssignmentDto row = new com.qmdm.dto.profile.ProfileAssignmentDto();
+            row.setProfileId(profile.profileId());
+            row.setProfileName(profile.profileName());
+            row.setScope(profile.scope() == null ? null : profile.scope().name());
+            row.setTargetId(profile.targetId());
+            row.setTargetName(profile.scope() == com.qmdm.model.DeviceProfileAssignment.Scope.DEVICE
+                    ? device.getName() : null);
+            row.setPriority(profile.priority());
+            row.setEnabled(Boolean.TRUE);
+            row.setSettingsCount(profile.settings().size());
+            rows.add(row);
+        }
+        return ResponseEntity.ok(rows);
+    }
+
+    /**
+     * Назначение профилей <b>на само устройство</b> (порядок = порядок применения).
+     * Групповые профили здесь не меняются — они принадлежат узлу дерева.
+     */
+    @PutMapping("/{deviceId}/profiles")
+    @PreAuthorize("hasAuthority('device:write')")
+    public ResponseEntity<List<com.qmdm.dto.profile.ProfileAssignmentDto>> setDeviceProfiles(
+            @PathVariable String deviceId,
+            @RequestBody com.qmdm.dto.profile.ProfileAssignOrderRequest request) {
+        List<com.qmdm.dto.profile.ProfileAssignmentDto> rows = deviceProfileService.setAssignments(
+                com.qmdm.model.DeviceProfileAssignment.Scope.DEVICE, deviceId, request);
+        auditService.record(com.qmdm.service.AuditService.ACTION_UPDATE,
+                com.qmdm.service.AuditService.ENTITY_PROFILE, deviceId,
+                Map.of("scope", "DEVICE",
+                        "profiles", request != null && request.getProfileIds() != null
+                                ? request.getProfileIds().size() : 0));
+        eventPublisher.deviceUpdated(deviceId);
+        return ResponseEntity.ok(rows);
+    }
+
+    /**
+     * «Эффективные настройки»: что именно уедет на устройство и <b>откуда</b> взято каждое значение
+     * (конфигурация либо конкретный профиль). Это и есть прозрачность модели «профиль выше конфигурации».
+     */
+    @GetMapping("/{deviceId}/effective-settings")
+    @PreAuthorize("hasAuthority('device:read')")
+    public ResponseEntity<com.qmdm.dto.profile.EffectiveSettingsDto> getEffectiveSettings(
+            @PathVariable String deviceId) {
+        return ResponseEntity.ok(deviceProfileService.effectiveSettings(deviceId));
     }
 
     // ============================================================

@@ -6,6 +6,26 @@
 **Правило владельца (2026-12-10): после любых изменений — выкатывать на прод.** Изменение в исходниках
 без выкатки задачу не закрывает; порядок и оговорка — `.clinerules/00-project-rules.md` §3, п. 8.
 
+**Профили устройств (SOTI-подобная модель) — Phase 1 реализована, выкатка НЕ выполнена (2026-12-14).**
+Миграция **V52** + белый список полей `ProfileFieldRegistry` + ядро `EffectiveSettingsResolver`
+(«устройство > глубокая группа > priority > конфигурация», слияние по полям) + `DeviceProfileService`
+(CRUD, назначения на группу/устройство, `configUpdated` затронутым) + API `/api/profiles`,
+`/api/groups/{id}/profiles`, `/api/devices/{deviceId}/profiles`, `/api/devices/{deviceId}/effective-settings`
++ панель (раздел «Профили», редактор из серверной схемы, «Эффективные настройки» с провенансом,
+назначение на узел дерева). Клиент Android **не меняется**. Документы: `plan-device-profiles.md`,
+`adr-022-device-profiles.md`, контракты §4.13. Проверено: backend `test` BUILD SUCCESSFUL (10+5+3 новых
+теста, снимок API — только добавления), панель `typecheck:all`/`lint`/`build` чисто.
+**Выкатка на прод и прогон на `RF8N90KMN9J` не выполнены** (нет Docker-демона локально и нет SSH-ключа к
+контуру). Готово к выкатке: `temp/profiles_p1.tar` + `temp/deploy_profiles.ps1`.
+
+**AGPS без интернета (закрытая сеть с релеем) — спецификация подготовлена (2026-12-13).** Сценарий: сеть с релеем,
+преобладающее устройство — **Samsung A31** (`RF8N90KMN9J`; по логам стек GNSS — MediaTek, AGPS = EPO). Решение —
+`memory-bank/adr-021-agps-offline-supl-relay.md`; Tech Spec — `memory-bank/plan-agps-offline.md`. Состав:
+сетевой релей (L4 SUPL passthrough + HTTP-кэш AGPS) → backend/панель (`suplEnabled`/`suplHost`/`suplPort` в
+`app_settings`, уходит в `ServerConfig`) → клиент (`Settings.Global supl_host/supl_port` через `WRITE_SECURE_SETTINGS`).
+`api-surface.txt` — без диффа; миграций нет. **Задача — только документы; реализации/выкатки не было.**
+
+
 **Карта: «Открыть на карте»/«Открыть последнюю точку» без метки — ИСПРАВЛЕНО (2026-12-13).** Причина:
 `buildMapPointLink` для `VECTOR`-источника вёл в просмотрщик **TileServer GL**, который по хэшу только
 центрирует, **метку не рисует**. Теперь точка открывается на своей странице `/map-point`

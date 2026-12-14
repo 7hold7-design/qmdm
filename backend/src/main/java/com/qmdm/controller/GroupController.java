@@ -34,6 +34,8 @@ public class GroupController {
 
     private final GroupService groupService;
     private final com.qmdm.service.AuditService auditService;
+    /** Профили узлов дерева (SOTI-подобная модель): наследуются всеми устройствами поддерева. */
+    private final com.qmdm.service.profile.DeviceProfileService deviceProfileService;
 
     @GetMapping
     public List<GroupDTO> list(@RequestParam(required = false) String search) {
@@ -127,5 +129,37 @@ public class GroupController {
     @PreAuthorize("hasRole('ADMIN')")
     public Map<String, Integer> importAll(@RequestBody List<GroupRequest> groups) {
         return groupService.importAll(groups);
+    }
+
+    // ==================== Профили узла (SOTI-подобная модель) ====================
+    //
+    // Профиль, назначенный на узел, применяется ко ВСЕМ устройствам узла и его поддерева,
+    // перекрывая конфигурацию. Это политика парка, поэтому изменение — ADMIN/OPERATOR,
+    // чтение — все роли (иначе нельзя понять, откуда на устройстве настройка).
+
+    /** Профили, назначенные на узел (порядок = порядок применения: первый — сильнейший). */
+    @GetMapping("/{id}/profiles")
+    public List<com.qmdm.dto.profile.ProfileAssignmentDto> profiles(@PathVariable String id) {
+        // Узел обязан существовать: иначе панель «работала бы» с опечаткой в id.
+        groupService.findById(id);
+        return deviceProfileService.assignments(com.qmdm.model.DeviceProfileAssignment.Scope.GROUP, id);
+    }
+
+    /** Полная замена набора профилей на узле (порядок приходит из панели). */
+    @PutMapping("/{id}/profiles")
+    @PreAuthorize("hasAnyRole('ADMIN','OPERATOR')")
+    public List<com.qmdm.dto.profile.ProfileAssignmentDto> setProfiles(
+            @PathVariable String id,
+            @RequestBody com.qmdm.dto.profile.ProfileAssignOrderRequest request) {
+        List<com.qmdm.dto.profile.ProfileAssignmentDto> rows = deviceProfileService.setAssignments(
+                com.qmdm.model.DeviceProfileAssignment.Scope.GROUP, id, request);
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("scope", "GROUP");
+        details.put("groupId", id);
+        details.put("profiles", request != null && request.getProfileIds() != null
+                ? request.getProfileIds().size() : 0);
+        auditService.record(com.qmdm.service.AuditService.ACTION_UPDATE,
+                com.qmdm.service.AuditService.ENTITY_PROFILE, id, details);
+        return rows;
     }
 }
