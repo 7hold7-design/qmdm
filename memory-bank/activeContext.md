@@ -26,12 +26,22 @@ API `/api/profiles` (+ `fields`, `assignments`), `/api/groups/{id}/profiles`,
 перегенерирован — дифф только добавления); панель `typecheck:all` / `lint` / `build` — без ошибок
 (новые чанки `DeviceProfiles`, `DeviceProfileForm`, `ProfilePriorityEditor`).
 
-**ПРОФИЛИ — ВЫКАТКА НА ПРОД НЕ ВЫПОЛНЕНА (2026-12-14: нет доступа к контуру).** В этой сессии недоступны ни
-Docker-демон (локально остановлен), ни SSH к `qmdm@10.79.1.182` (ключа нет; пароль в чат не переносится —
-`04-security-mdm.md` §1, §9). Подготовлено: архив `temp/profiles_p1.tar` (32 файла) и скрипт
-`temp/deploy_profiles.ps1` (бэкап исходников → теги `pre_deviceprofiles_<stamp>` → выкатка → проверка
-V52/health/панель `200`/`/api` `401` → чек-лист прогона на `RF8N90KMN9J`). Задача **остаётся
-незавершённой** до выкатки (`00-project-rules.md` §3, п. 8).
+**ПРОФИЛИ — ВЫКАЧЕНО НА ПРОД И ПРОВЕРЕНО НА УСТРОЙСТВЕ (2026-12-14).** Выкатка: бэкап исходников
+`~/profiles_backup_20261214-120802-{backend,frontend}`, safety-теги `pre_deviceprofiles_20261214-120802-{backend,frontend}`,
+архив 32 файлов → `docker compose up -d --build backend|frontend`. Пост-проверки: `Successfully applied 1 migration to
+schema "public", now at version v52`, `Started QmdmApplication`, `qmdm-backend` **healthy**, 0 `ERROR`/`Schema-validation`
+за 20 минут; панель `200`, новые маршруты `/api/profiles` и `/api/profiles/fields` → `401`; чанки
+`DeviceProfiles-Cj83xEBd.js` и `profiles-8ayLdvSF.js` отдаются панелью и совпадают с локальной сборкой по **md5**.
+Прогон на `RF8N90KMN9J` (MDM-id **`test3`**, Device Owner сохранён, 0 FATAL):
+(1) профиль на **устройство** (`kioskScreenOn=true`) → `stay_on_while_plugged_in = 7`;
+(2) добавлен конфликтующий **групповой** профиль (`false`) → значение **осталось 7** — профиль устройства сильнее группового;
+(3) профиль устройства снят (остался групповой) → **0** — наследование от группы работает;
+(4) полная очистка → baseline **0**, `profiles=0`, `assignments=none`.
+Доставка выполнялась перезапуском клиента (`kill -9` + старт активности): push по MQTT из сессии недоступен
+(нет креденшелов брокера), а сам канал push этим изменением не затрагивался. HTTP-негативы (`400` на неизвестное поле,
+`403` для VIEWER) **не прогонялись** — нет доступа к панели по JWT; они покрыты юнит-тестами
+(`ProfileFieldRegistryTest.validationRules`) и снимком `api-surface.txt` (`hasAuthority('device:write')`).
+
 
 **AGPS без интернета в закрытой сети — СПЕЦИФИКАЦИЯ ГОТОВА (2026-12-13).** Сценарий владельца: «как передавать
 телефону координаты спутников без интернета; **сеть с релеем**; преобладающее устройство — **Samsung A31**».
