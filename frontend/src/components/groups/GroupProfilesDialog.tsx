@@ -29,17 +29,17 @@ export default function GroupProfilesDialog({ group, canWrite, onClose }: GroupP
 
   return (
     <dialog ref={dialogRef} aria-labelledby={titleId} className="modal-dialog is-card max-w-2xl w-full">
-      <h2 id={titleId} className="text-lg font-semibold text-gray-900 dark:text-gray-100">
+      <h2 id={titleId} className="text-lg font-semibold text-gray-900">
         Профили узла «{group.name}»
       </h2>
-      <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
+      <p className="mt-1 text-sm text-gray-600">
         Наследуются всеми устройствами узла и его подгрупп. Профиль имеет приоритет над
         конфигурацией; профиль устройства сильнее любого группового.
       </p>
 
       <div className="mt-4">
         {isLoading ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">Загрузка…</p>
+          <p className="text-sm text-gray-500">Загрузка…</p>
         ) : canWrite ? (
           <ProfilePriorityEditor
             targetLabel="на этот узел"
@@ -51,7 +51,7 @@ export default function GroupProfilesDialog({ group, canWrite, onClose }: GroupP
             }}
           />
         ) : assignedIds.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">
+          <p className="text-sm text-gray-500">
             На узел не назначено ни одного профиля.
           </p>
         ) : (
@@ -59,13 +59,13 @@ export default function GroupProfilesDialog({ group, canWrite, onClose }: GroupP
             {(assignments ?? []).map((row, index) => (
               <li
                 key={row.profileId}
-                className="flex items-center gap-3 rounded-md border border-gray-100 px-3 py-2 dark:border-gray-700"
+                className="flex items-center gap-3 rounded-md border border-gray-100 px-3 py-2"
               >
                 <span className="w-5 text-xs font-semibold text-gray-400">{index + 1}</span>
-                <span className="flex-1 truncate text-sm text-gray-800 dark:text-gray-100">
+                <span className="flex-1 truncate text-sm text-gray-800">
                   {row.profileName ?? row.profileId}
                 </span>
-                <span className="text-xs text-gray-500 dark:text-gray-400">
+                <span className="text-xs text-gray-500">
                   {row.settingsCount ?? 0} переопределений
                 </span>
               </li>
@@ -77,7 +77,7 @@ export default function GroupProfilesDialog({ group, canWrite, onClose }: GroupP
       <div className="mt-6 flex justify-end">
         <button
           type="button"
-          className="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-700 dark:border-gray-700 dark:text-gray-200"
+          className="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-700"
           onClick={onClose}
         >
           Закрыть

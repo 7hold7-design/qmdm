@@ -95,7 +95,7 @@ export default function ProfileToolsPanel({ canWrite, isAdmin }: ProfileToolsPan
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 dark:text-gray-200"
+          className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
           onClick={() => setDialog('templates')}
         >
           <Sparkles size={16} />
@@ -104,7 +104,7 @@ export default function ProfileToolsPanel({ canWrite, isAdmin }: ProfileToolsPan
         <button
           type="button"
           disabled={!canWrite}
-          className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:text-gray-200"
+          className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50"
           onClick={() => setDialog('import')}
         >
           <FileUp size={16} />
@@ -112,7 +112,7 @@ export default function ProfileToolsPanel({ canWrite, isAdmin }: ProfileToolsPan
         </button>
         <button
           type="button"
-          className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 dark:text-gray-200"
+          className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
           onClick={() => {
             setSimulation(null);
             setDialog('simulate');
@@ -121,8 +121,8 @@ export default function ProfileToolsPanel({ canWrite, isAdmin }: ProfileToolsPan
           <FlaskConical size={16} />
           Проверить результат
         </button>
-        <div className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm text-gray-700 dark:text-gray-200">
-          <label htmlFor="export-profile" className="text-gray-500 dark:text-gray-400">
+        <div className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm text-gray-700">
+          <label htmlFor="export-profile" className="text-gray-500">
             Выгрузить:
           </label>
           <select
@@ -239,17 +239,17 @@ function TemplatesDialog({ templates, canWrite, isAdmin, saving, onApply, onClos
   const dialogRef = useModalDialog(onClose);
   return (
     <dialog ref={dialogRef} className="modal-dialog is-card max-w-2xl" aria-labelledby="profile-templates-title">
-      <h3 id="profile-templates-title" className="text-lg font-semibold text-gray-900 dark:text-gray-100">
+      <h3 id="profile-templates-title" className="text-lg font-semibold text-gray-900">
         Профиль из шаблона
       </h3>
-      <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
+      <p className="mt-1 text-sm text-gray-600">
         Шаблон создаёт обычный профиль: поля потом можно править и назначать как обычно.
       </p>
       <ul className="mt-4 space-y-2">
         {templates.map((template) => (
           <li key={template.key} className="flex items-start justify-between gap-3 rounded-lg border border-border p-3">
             <div className="min-w-0">
-              <p className="text-sm font-medium text-gray-800 dark:text-gray-100">
+              <p className="text-sm font-medium text-gray-800">
                 {template.name}
                 {template.dangerous && (
                   <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
@@ -257,7 +257,7 @@ function TemplatesDialog({ templates, canWrite, isAdmin, saving, onApply, onClos
                   </span>
                 )}
               </p>
-              <p className="text-xs text-gray-500 dark:text-gray-400">{template.description}</p>
+              <p className="text-xs text-gray-500">{template.description}</p>
               <p className="mt-1 font-mono text-xs text-gray-400">
                 {Object.keys(template.settings).join(', ')}
               </p>
@@ -276,7 +276,7 @@ function TemplatesDialog({ templates, canWrite, isAdmin, saving, onApply, onClos
       <div className="mt-4 flex justify-end">
         <button
           type="button"
-          className="rounded-lg border border-border px-4 py-2 text-sm text-gray-700 dark:text-gray-200"
+          className="rounded-lg border border-border px-4 py-2 text-sm text-gray-700"
           onClick={onClose}
         >
           Закрыть
@@ -327,17 +327,17 @@ function SimulateDialog({
   return (
     <dialog ref={dialogRef} className="modal-dialog max-w-4xl w-full" aria-labelledby="profile-simulate-title">
       <div className="rounded-xl bg-surface p-6">
-        <h3 id="profile-simulate-title" className="text-lg font-semibold text-gray-900 dark:text-gray-100">
+        <h3 id="profile-simulate-title" className="text-lg font-semibold text-gray-900">
           Проверить результат
         </h3>
-        <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
+        <p className="mt-1 text-sm text-gray-600">
           Ничего не сохраняется: сервер считает итог тем же способом, что и выдачу конфигурации
           устройству. Профили считаются профилями <b>устройства</b> (первый — сильнейший).
         </p>
 
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
-            <label htmlFor="simulate-config" className="block text-sm font-medium text-gray-800 dark:text-gray-100">
+            <label htmlFor="simulate-config" className="block text-sm font-medium text-gray-800">
               Конфигурация (база)
             </label>
             <select
@@ -354,11 +354,11 @@ function SimulateDialog({
               ))}
             </select>
 
-            <p className="pt-2 text-sm font-medium text-gray-800 dark:text-gray-100">Профили</p>
+            <p className="pt-2 text-sm font-medium text-gray-800">Профили</p>
             <ul className="max-h-48 space-y-1 overflow-auto rounded-lg border border-border p-2">
               {profiles.map((profile) => (
                 <li key={profile.id}>
-                  <label className="flex items-center gap-2 rounded px-1 py-1 text-sm text-gray-700 dark:text-gray-200">
+                  <label className="flex items-center gap-2 rounded px-1 py-1 text-sm text-gray-700">
                     <input
                       type="checkbox"
                       className="h-4 w-4 rounded border-gray-300"
@@ -377,7 +377,7 @@ function SimulateDialog({
             </ul>
 
             {ordered.length > 0 && (
-              <ol className="space-y-1 text-xs text-gray-600 dark:text-gray-300">
+              <ol className="space-y-1 text-xs text-gray-600">
                 {ordered.map((profile, index) => (
                   <li key={profile.id}>
                     {index + 1}. {profile.name}
@@ -398,17 +398,17 @@ function SimulateDialog({
 
           <div className="space-y-2">
             {!simulation ? (
-              <p className="text-sm text-gray-500 dark:text-gray-400">
+              <p className="text-sm text-gray-500">
                 Результат появится здесь: какие поля и коллекции изменятся.
               </p>
             ) : (
               <>
-                <p className="text-sm font-medium text-gray-800 dark:text-gray-100">
+                <p className="text-sm font-medium text-gray-800">
                   Изменённые поля ({overridden.length})
                 </p>
                 <ul className="max-h-40 space-y-1 overflow-auto rounded-lg border border-border p-2 text-xs">
                   {overridden.map((setting) => (
-                    <li key={setting.key} className="text-gray-700 dark:text-gray-200">
+                    <li key={setting.key} className="text-gray-700">
                       <span className="font-medium">{setting.label || setting.key}</span>:{' '}
                       <span className="font-mono">{setting.baseValue ?? '—'}</span> →{' '}
                       <span className="font-mono text-indigo-700 dark:text-indigo-300">
@@ -426,10 +426,10 @@ function SimulateDialog({
                   )}
                 </ul>
 
-                <p className="pt-2 text-sm font-medium text-gray-800 dark:text-gray-100">
+                <p className="pt-2 text-sm font-medium text-gray-800">
                   Коллекции ({simulation.collections.length})
                 </p>
-                <ul className="space-y-1 text-xs text-gray-700 dark:text-gray-200">
+                <ul className="space-y-1 text-xs text-gray-700">
                   {simulation.collections.map((collection) => (
                     <li key={`${collection.kind}-${collection.profileId ?? ''}`}>
                       {collection.label}: {collection.strategy} — {collection.count} элемент(ов)
@@ -472,10 +472,10 @@ function ImportDialog({
   const dialogRef = useModalDialog(onClose);
   return (
     <dialog ref={dialogRef} className="modal-dialog is-card max-w-xl" aria-labelledby="profile-import-title">
-      <h3 id="profile-import-title" className="text-lg font-semibold text-gray-900 dark:text-gray-100">
+      <h3 id="profile-import-title" className="text-lg font-semibold text-gray-900">
         Импорт профиля
       </h3>
-      <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
+      <p className="mt-1 text-sm text-gray-600">
         Принимается файл, выгруженный кнопкой «Выгрузить». Опасные поля импортируются только с
         правами администратора — иначе сервер отклонит запрос.
       </p>
@@ -492,7 +492,7 @@ function ImportDialog({
         }}
       />
       {fileError && <p className="mt-2 text-sm text-red-600 dark:text-red-400">{fileError}</p>}
-      <label className="mt-3 flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+      <label className="mt-3 flex items-center gap-2 text-sm text-gray-700">
         <input
           type="checkbox"
           className="h-4 w-4 rounded border-gray-300"
@@ -504,7 +504,7 @@ function ImportDialog({
       <div className="mt-4 flex justify-end gap-2">
         <button
           type="button"
-          className="rounded-lg border border-border px-4 py-2 text-sm text-gray-700 dark:text-gray-200"
+          className="rounded-lg border border-border px-4 py-2 text-sm text-gray-700"
           onClick={onClose}
         >
           {saving ? 'Импорт…' : 'Закрыть'}

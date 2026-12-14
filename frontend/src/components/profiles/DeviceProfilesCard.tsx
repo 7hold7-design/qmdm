@@ -36,15 +36,15 @@ export default function DeviceProfilesCard({ deviceId, canWrite }: DeviceProfile
       defaultOpen={applied.length > 0}
     >
       <div className="space-y-4">
-        <p className="text-xs text-gray-500 dark:text-gray-400">
+        <p className="text-xs text-gray-500">
           Профиль имеет приоритет над конфигурацией: устройство &gt; более глубокая группа &gt;
           порядок внутри уровня. Итоговые значения — в разделе «Эффективные настройки».
         </p>
 
         {isLoading ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">Загрузка…</p>
+          <p className="text-sm text-gray-500">Загрузка…</p>
         ) : applied.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">
+          <p className="text-sm text-gray-500">
             К устройству не применён ни один профиль — действует только конфигурация.
           </p>
         ) : (
@@ -52,7 +52,7 @@ export default function DeviceProfilesCard({ deviceId, canWrite }: DeviceProfile
             {applied.map((row, index) => (
               <li
                 key={`${row.scope}-${row.profileId}-${row.targetId}`}
-                className="flex items-center gap-3 rounded-md border border-gray-100 px-3 py-2 dark:border-gray-700"
+                className="flex items-center gap-3 rounded-md border border-gray-100 px-3 py-2"
               >
                 <span className="w-5 text-xs font-semibold text-gray-400">{index + 1}</span>
                 <span className="min-w-0 flex-1">
@@ -62,7 +62,7 @@ export default function DeviceProfilesCard({ deviceId, canWrite }: DeviceProfile
                   >
                     {row.profileName ?? row.profileId}
                   </Link>
-                  <span className="block text-xs text-gray-500 dark:text-gray-400">
+                  <span className="block text-xs text-gray-500">
                     {row.scope === 'DEVICE'
                       ? 'Назначен на устройство'
                       : `Унаследован от группы${row.targetName ? `: ${row.targetName}` : ''}`}
@@ -74,7 +74,7 @@ export default function DeviceProfilesCard({ deviceId, canWrite }: DeviceProfile
                   className={
                     row.scope === 'DEVICE'
                       ? 'rounded-full bg-indigo-50 px-2 py-0.5 text-xs text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300'
-                      : 'rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-700 dark:text-gray-200'
+                      : 'rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600'
                   }
                 >
                   {row.scope === 'DEVICE' ? 'Устройство' : 'Группа'}
@@ -85,14 +85,14 @@ export default function DeviceProfilesCard({ deviceId, canWrite }: DeviceProfile
         )}
 
         {canWrite && (
-          <div className="space-y-3 border-t border-gray-100 pt-3 dark:border-gray-700">
+          <div className="space-y-3 border-t border-gray-100 pt-3">
             <div className="flex items-center justify-between">
-              <h4 className="text-sm font-medium text-gray-800 dark:text-gray-100">
+              <h4 className="text-sm font-medium text-gray-800">
                 Профили, назначенные на это устройство
               </h4>
               <button
                 type="button"
-                className="inline-flex items-center gap-1 rounded-md border border-gray-200 px-2 py-1 text-xs text-gray-700 dark:border-gray-700 dark:text-gray-200"
+                className="inline-flex items-center gap-1 rounded-md border border-gray-200 px-2 py-1 text-xs text-gray-700"
                 onClick={() => setEditing((value) => !value)}
               >
                 <Pencil size={14} />

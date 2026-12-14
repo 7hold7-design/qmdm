@@ -224,7 +224,7 @@ function KindRow({
             <Package size={15} />
             {meta.label}
             {selectedKeys.size > 0 && (
-              <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-xs text-indigo-700">
+              <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-xs text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">
                 {selectedKeys.size}
               </span>
             )}
@@ -259,7 +259,7 @@ function KindRow({
       </div>
 
       {blockedByRole && (
-        <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
+        <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
           Вид содержит учётные данные точки доступа: правка доступна только администратору и требует
           подтверждения при сохранении.
         </p>

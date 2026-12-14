@@ -41,10 +41,10 @@ function ConfirmDeleteProfileDialog({ profile, onClose }: ConfirmDeleteProfileDi
 
   return (
     <dialog ref={dialogRef} aria-labelledby={titleId} className="modal-dialog is-card max-w-lg w-full">
-      <h2 id={titleId} className="text-lg font-semibold text-gray-900 dark:text-gray-100">
+      <h2 id={titleId} className="text-lg font-semibold text-gray-900">
         Удалить профиль «{profile.name}»?
       </h2>
-      <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
+      <p className="mt-2 text-sm text-gray-600">
         Профиль перестанет применяться: устройства получат значения конфигурации. Назначено на
         групп: {profile.groupCount}, устройств: {profile.deviceCount}
         {affected > 0 ? ' — всем им сразу уйдёт обновление конфигурации.' : '.'}
@@ -52,7 +52,7 @@ function ConfirmDeleteProfileDialog({ profile, onClose }: ConfirmDeleteProfileDi
       <div className="mt-4 flex justify-end gap-2">
         <button
           type="button"
-          className="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-700 dark:border-gray-700 dark:text-gray-200"
+          className="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-700"
           onClick={onClose}
           autoFocus
         >
@@ -125,8 +125,8 @@ export default function DeviceProfiles() {
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       <div className="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">Профили устройств</h1>
-          <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
+          <h1 className="text-3xl font-bold text-gray-900">Профили устройств</h1>
+          <p className="mt-2 text-sm text-gray-600">
             Набор настроек, который назначается на группу или устройство и имеет приоритет над
             конфигурацией. Одно исключение — без копирования всей конфигурации.
           </p>
@@ -168,7 +168,7 @@ export default function DeviceProfiles() {
         </div>
 
         {filtered.length === 0 ? (
-          <p className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">
+          <p className="py-8 text-center text-sm text-gray-500">
             {profiles && profiles.length > 0
               ? 'Ничего не найдено — измените запрос.'
               : 'Профилей пока нет. Профиль меняет только то, что в нём задано, — остальное берётся из конфигурации.'}
@@ -177,7 +177,7 @@ export default function DeviceProfiles() {
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead>
-                <tr className="text-left text-xs uppercase text-gray-500 dark:text-gray-400">
+                <tr className="text-left text-xs uppercase text-gray-500">
                   <th className="px-3 py-2">Профиль</th>
                   <th className="px-3 py-2">Переопределений</th>
                   <th className="px-3 py-2">Групп</th>
@@ -188,33 +188,33 @@ export default function DeviceProfiles() {
               </thead>
               <tbody>
                 {filtered.map((profile) => (
-                  <tr key={profile.id} className="border-t border-gray-100 dark:border-gray-700">
+                  <tr key={profile.id} className="border-t border-gray-100">
                     <td className="px-3 py-2">
                       <span className="flex items-center gap-2">
                         <Layers size={16} className="text-gray-400" aria-hidden="true" />
                         <span className="min-w-0">
-                          <span className="block font-medium text-gray-800 dark:text-gray-100">
+                          <span className="block font-medium text-gray-800">
                             {profile.name}
                           </span>
                           {profile.description && (
-                            <span className="block text-xs text-gray-500 dark:text-gray-400">
+                            <span className="block text-xs text-gray-500">
                               {profile.description}
                             </span>
                           )}
                         </span>
                       </span>
                     </td>
-                    <td className="px-3 py-2 text-gray-700 dark:text-gray-200">
+                    <td className="px-3 py-2 text-gray-700">
                       {Object.keys(profile.settings).length}
                     </td>
-                    <td className="px-3 py-2 text-gray-700 dark:text-gray-200">{profile.groupCount}</td>
-                    <td className="px-3 py-2 text-gray-700 dark:text-gray-200">{profile.deviceCount}</td>
+                    <td className="px-3 py-2 text-gray-700">{profile.groupCount}</td>
+                    <td className="px-3 py-2 text-gray-700">{profile.deviceCount}</td>
                     <td className="px-3 py-2">
                       <span
                         className={
                           profile.enabled
                             ? 'rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
-                            : 'rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-700 dark:text-gray-200'
+                            : 'rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600'
                         }
                       >
                         {profile.enabled ? 'включён' : 'выключен'}

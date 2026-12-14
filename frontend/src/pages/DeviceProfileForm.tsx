@@ -31,7 +31,7 @@ function ProfileFieldInput({ field, value, onChange }: ProfileFieldInputProps) {
 
   return (
     <div className="space-y-1">
-      <label htmlFor={inputId} className="block text-sm font-medium text-gray-800 dark:text-gray-100">
+      <label htmlFor={inputId} className="block text-sm font-medium text-gray-800">
         {field.label}
       </label>
 
@@ -90,7 +90,7 @@ function ProfileFieldInput({ field, value, onChange }: ProfileFieldInputProps) {
       )}
 
       {(field.hint || field.type === 'INT') && (
-        <p className="text-xs text-gray-500 dark:text-gray-400">
+        <p className="text-xs text-gray-500">
           {field.hint}
           {field.type === 'INT' && field.min !== null && field.min !== undefined
             ? ` (${field.min}…${field.max ?? '∞'})`
@@ -237,17 +237,17 @@ export default function DeviceProfileForm() {
       <div className="flex items-center gap-3">
         <button
           type="button"
-          className="rounded-lg border border-border p-2 text-gray-600 hover:text-gray-900 dark:text-gray-300"
+          className="rounded-lg border border-border p-2 text-gray-600 hover:text-gray-900"
           aria-label="Назад к списку профилей"
           onClick={() => navigate('/profiles')}
         >
           <ArrowLeft size={18} />
         </button>
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">
+          <h1 className="text-2xl font-bold text-gray-900">
             {isNew ? 'Новый профиль' : `Профиль «${profile?.name ?? ''}»`}
           </h1>
-          <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
+          <p className="mt-1 text-sm text-gray-600">
             Профиль переопределяет только заполненные поля. Незаполненные берутся из конфигурации
             устройства — поэтому профиль не «переписывает» парк целиком.
           </p>
@@ -259,7 +259,7 @@ export default function DeviceProfileForm() {
           <div className="space-y-1">
             <label
               htmlFor="profile-name"
-              className="block text-sm font-medium text-gray-800 dark:text-gray-100"
+              className="block text-sm font-medium text-gray-800"
             >
               Название профиля
             </label>
@@ -275,7 +275,7 @@ export default function DeviceProfileForm() {
           <div className="space-y-1">
             <label
               htmlFor="profile-description"
-              className="block text-sm font-medium text-gray-800 dark:text-gray-100"
+              className="block text-sm font-medium text-gray-800"
             >
               Описание (необязательно)
             </label>
@@ -288,7 +288,7 @@ export default function DeviceProfileForm() {
             />
           </div>
         </div>
-        <label className="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+        <label className="inline-flex items-center gap-2 text-sm text-gray-700">
           <input
             type="checkbox"
             className="h-4 w-4 rounded border-gray-300"
@@ -320,7 +320,7 @@ export default function DeviceProfileForm() {
             className={
               tab === value
                 ? 'rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white'
-                : 'rounded-lg px-4 py-1.5 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200'
+                : 'rounded-lg px-4 py-1.5 text-sm text-gray-700 hover:bg-gray-100'
             }
             onClick={() => setTab(value)}
           >
@@ -337,7 +337,7 @@ export default function DeviceProfileForm() {
       >
       {sections.map(([section, sectionFields]) => (
         <section key={section} className="bg-surface p-6 rounded-xl shadow-sm border border-border">
-          <h2 className="text-base font-semibold text-gray-800 dark:text-gray-100">{section}</h2>
+          <h2 className="text-base font-semibold text-gray-800">{section}</h2>
           {section.startsWith('Опасные поля') && (
             <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
               Эти настройки меняют контур, политику безопасности или вызывают необратимые операции.
@@ -381,13 +381,13 @@ export default function DeviceProfileForm() {
         hidden={tab !== 'collections'}
         className="space-y-4"
       >
-        <p className="text-sm text-gray-600 dark:text-gray-300">
+        <p className="text-sm text-gray-600">
           Профиль может менять списки устройства: добавить элементы к конфигурации, исключить их или
           заменить список целиком. Элементы берутся из конфигурации — приложения, файлы и точки
           доступа создаются в своих разделах панели, а профиль на них ссылается.
         </p>
         {isNew ? (
-          <p className="rounded-xl border border-border bg-surface px-4 py-3 text-sm text-gray-600 dark:text-gray-300">
+          <p className="rounded-xl border border-border bg-surface px-4 py-3 text-sm text-gray-600">
             Коллекции появятся после первого сохранения профиля.
           </p>
         ) : (
@@ -406,7 +406,7 @@ export default function DeviceProfileForm() {
       </div>
 
       <div className="sticky bottom-0 flex items-center justify-between gap-4 rounded-xl border border-border bg-surface px-6 py-4 shadow-sm">
-        <p className="text-sm text-gray-600 dark:text-gray-300">
+        <p className="text-sm text-gray-600">
           Заполнено полей: <span className="font-semibold">{overridesCount}</span>
         </p>
         <button

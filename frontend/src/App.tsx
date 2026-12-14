@@ -4,6 +4,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { Toaster } from 'react-hot-toast';
+import ScrollToTop from './components/ScrollToTop';
 import { AuthProvider } from './contexts/AuthContext';
 import { useAuth } from './contexts/auth';
 import { MainLayout } from './layouts/MainLayout';
@@ -231,6 +232,9 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <AuthProvider>
+          {/* Сброс прокрутки при клиентском переходе: без него прокрученный список «прячет»
+              следующую страницу (лечилось только F5 — см. components/ScrollToTop). */}
+          <ScrollToTop />
           <AppRoutes />
           <Toaster 
             position="top-right"

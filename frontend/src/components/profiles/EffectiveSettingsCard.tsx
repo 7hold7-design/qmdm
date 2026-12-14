@@ -40,13 +40,13 @@ export default function EffectiveSettingsCard({ deviceId }: EffectiveSettingsCar
       persistKey="profile-effective-settings"
     >
       <div className="space-y-3">
-        <p className="text-xs text-gray-500 dark:text-gray-400">
+        <p className="text-xs text-gray-500">
           Значения, которые получит устройство. «Было» — значение конфигурации до наложения
           профилей; источник показывает, чей профиль победил.
         </p>
 
         <div className="flex flex-wrap items-center gap-3">
-          <label className="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+          <label className="inline-flex items-center gap-2 text-sm text-gray-700">
             <input
               type="checkbox"
               className="h-4 w-4 rounded border-gray-300"
@@ -57,7 +57,7 @@ export default function EffectiveSettingsCard({ deviceId }: EffectiveSettingsCar
           </label>
           <input
             type="search"
-            className="min-w-48 flex-1 rounded-md border border-gray-200 px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800"
+            className="min-w-48 flex-1 rounded-md border border-gray-200 px-3 py-2 text-sm"
             placeholder="Поиск по настройке или значению…"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -65,16 +65,16 @@ export default function EffectiveSettingsCard({ deviceId }: EffectiveSettingsCar
         </div>
 
         {isLoading ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">Загрузка…</p>
+          <p className="text-sm text-gray-500">Загрузка…</p>
         ) : rows.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">
+          <p className="text-sm text-gray-500">
             {onlyOverridden ? 'Профили ничего не переопределяют.' : 'Нет данных для отображения.'}
           </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead>
-                <tr className="text-left text-xs uppercase text-gray-500 dark:text-gray-400">
+                <tr className="text-left text-xs uppercase text-gray-500">
                   <th className="px-2 py-1">Настройка</th>
                   <th className="px-2 py-1">Значение</th>
                   <th className="px-2 py-1">Было (конфигурация)</th>
@@ -83,17 +83,17 @@ export default function EffectiveSettingsCard({ deviceId }: EffectiveSettingsCar
               </thead>
               <tbody>
                 {rows.map((setting) => (
-                  <tr key={setting.key} className="border-t border-gray-100 dark:border-gray-700">
+                  <tr key={setting.key} className="border-t border-gray-100">
                     <td className="px-2 py-1">
-                      <span className="block text-gray-800 dark:text-gray-100">{setting.label}</span>
+                      <span className="block text-gray-800">{setting.label}</span>
                       <span className="block text-xs text-gray-400">
                         {setting.section} · {setting.key}
                       </span>
                     </td>
-                    <td className="px-2 py-1 font-medium text-gray-800 dark:text-gray-100">
+                    <td className="px-2 py-1 font-medium text-gray-800">
                       {setting.value === null || setting.value === '' ? '—' : setting.value}
                     </td>
-                    <td className="px-2 py-1 text-gray-500 dark:text-gray-400">
+                    <td className="px-2 py-1 text-gray-500">
                       {setting.baseValue === null || setting.baseValue === ''
                         ? '—'
                         : setting.baseValue}
@@ -105,7 +105,7 @@ export default function EffectiveSettingsCard({ deviceId }: EffectiveSettingsCar
                           {setting.scope === 'DEVICE' ? ' (устройство)' : ' (группа)'}
                         </span>
                       ) : (
-                        <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-700 dark:text-gray-200">
+                        <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">
                           Конфигурация
                         </span>
                       )}
