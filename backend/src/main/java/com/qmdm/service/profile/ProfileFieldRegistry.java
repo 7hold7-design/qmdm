@@ -1,6 +1,8 @@
 package com.qmdm.service.profile;
 
 import com.qmdm.dto.hmdm.ServerConfig;
+import com.qmdm.service.restriction.BluetoothAllowlist;
+import com.qmdm.service.restriction.RestrictionCatalog;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -10,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 /**
  * Белый список полей, которые <b>профиль</b> может переопределять (Phase 1 — настройки,
@@ -43,6 +46,13 @@ public final class ProfileFieldRegistry {
     public static final String SECTION_LOCATION = "Геолокация и трек";
     public static final String SECTION_UPDATES = "Обновления";
     public static final String SECTION_CUSTOM = "Поля компании";
+    /**
+     * Опасные поля (Phase 2): меняют контур (смена сервера), политику безопасности (VPN,
+     * {@code restrictions}, требования к паролю, TOTP) или вызывают необратимые операции.
+     * Разрешаются <b>только</b> в профилях, назначенных на <b>отдельное устройство</b>, требуют
+     * роли ADMIN и явного подтверждения (см. {@code DeviceProfileService}).
+     */
+    public static final String SECTION_DANGEROUS = "Опасные поля (только отдельное устройство)";
 
     /** Разрешённое поле профиля: метаданные (для валидации и UI) + доступ к значению в конфигурации. */
     public record Field(
@@ -59,7 +69,11 @@ public final class ProfileFieldRegistry {
             String pattern,
             String hint,
             Function<ServerConfig, String> getter,
-            BiConsumer<ServerConfig, String> setter) {
+            BiConsumer<ServerConfig, String> setter,
+            /** Дополнительная проверка по каталогам проекта; {@code null} — общих правил достаточно. */
+            Function<String, String> validator,
+            /** Канонизация перед записью; {@code null} — общая (см. {@link #normalize}). */
+            Function<String, String> normalizer) implements ProfileFieldSpec {
 
         /** Текущее значение поля в конфигурации устройства; {@code null} — не задано. */
         public String read(ServerConfig target) {
@@ -109,6 +123,7 @@ public final class ProfileFieldRegistry {
         f.addAll(locationFields());
         f.addAll(updateFields());
         f.addAll(customFields());
+        f.addAll(dangerousFields());
         return f;
     }
 
@@ -123,7 +138,8 @@ public final class ProfileFieldRegistry {
                     Boolean v = getter.apply(target);
                     return v == null ? null : v.toString();
                 },
-                (target, raw) -> setter.accept(target, Boolean.parseBoolean(raw)));
+                (target, raw) -> setter.accept(target, Boolean.parseBoolean(raw)),
+                null, null);
     }
 
     private static Field bool(String key, String label, String section,
@@ -141,7 +157,8 @@ public final class ProfileFieldRegistry {
                     Integer v = getter.apply(target);
                     return v == null ? null : v.toString();
                 },
-                (target, raw) -> setter.accept(target, Integer.valueOf(raw)));
+                (target, raw) -> setter.accept(target, Integer.valueOf(raw)),
+                null, null);
     }
 
     private static Field number(String key, String label, String section, int min, int max,
@@ -154,7 +171,7 @@ public final class ProfileFieldRegistry {
                               Function<ServerConfig, String> getter,
                               BiConsumer<ServerConfig, String> setter) {
         return new Field(key, label, section, Type.STRING, false, false, null, null, maxLength,
-                List.of(), null, hint, getter, setter);
+                List.of(), null, hint, getter, setter, null, null);
     }
 
     private static Field text(String key, String label, String section, int maxLength,
@@ -162,21 +179,21 @@ public final class ProfileFieldRegistry {
                               Function<ServerConfig, String> getter,
                               BiConsumer<ServerConfig, String> setter) {
         return new Field(key, label, section, Type.STRING, false, false, null, null, maxLength,
-                List.of(), pattern, patternHint, getter, setter);
+                List.of(), pattern, patternHint, getter, setter, null, null);
     }
 
     private static Field url(String key, String label, String section,
                              Function<ServerConfig, String> getter,
                              BiConsumer<ServerConfig, String> setter) {
         return new Field(key, label, section, Type.STRING, false, true, null, null, 1024,
-                List.of(), null, "Полный адрес, http:// или https://", getter, setter);
+                List.of(), null, "Полный адрес, http:// или https://", getter, setter, null, null);
     }
 
     private static Field choice(String key, String label, String section, List<String> allowed, String hint,
                                 Function<ServerConfig, String> getter,
                                 BiConsumer<ServerConfig, String> setter) {
         return new Field(key, label, section, Type.ENUM, false, false, null, null, 64,
-                allowed, null, hint, getter, setter);
+                allowed, null, hint, getter, setter, null, null);
     }
 
     private static Map<String, Field> indexByKey(List<Field> fields) {
@@ -360,6 +377,190 @@ public final class ProfileFieldRegistry {
         return f;
     }
 
+    /**
+     * Опасные поля (Phase 2). Меняют контур (смена сервера), политику безопасности (VPN,
+     * {@code restrictions}, требования к паролю, TOTP), канал команд или вызывают необратимые
+     * операции ({@code factoryReset}/{@code reboot}/{@code lock}).
+     *
+     * <p><b>Почему они всё-таки в реестре.</b> Без них исключение «одному устройству сменить
+     * сервер / снять TOTP / включить VPN-lockdown» снова требовало бы копии конфигурации, то есть
+     * задача профилей не решалась бы. Защита перенесена в момент записи и назначения
+     * (ADMIN + подтверждение + только уровень устройства), а не в отсутствие поля.
+     */
+    private static List<Field> dangerousFields() {
+        List<Field> f = new ArrayList<>();
+        f.add(dangerousUrl("newServerUrl", "Новый адрес сервера",
+                "Смена сервера: устройство уйдёт на другой контур. Вернуть управление можно только новым адресом или физически",
+                ServerConfig::getNewServerUrl, ServerConfig::setNewServerUrl));
+        f.add(dangerousBool("vpnEnabled", "VPN: включить",
+                "Требует установленного VPN-приложения на устройстве",
+                ServerConfig::getVpnEnabled, ServerConfig::setVpnEnabled));
+        f.add(dangerousPackage("vpnPackage", "VPN: пакет приложения",
+                "packageId VPN-клиента, например kz.qurity.vpn",
+                ServerConfig::getVpnPackage, ServerConfig::setVpnPackage));
+        f.add(dangerousBool("vpnAlwaysOn", "VPN: постоянный (always-on)", null,
+                ServerConfig::getVpnAlwaysOn, ServerConfig::setVpnAlwaysOn));
+        f.add(dangerousBool("vpnLockdown", "VPN: блокировать трафик без VPN",
+                "При недоступном VPN устройство теряет связь — вернуть управление можно только физически",
+                ServerConfig::getVpnLockdown, ServerConfig::setVpnLockdown));
+        f.add(dangerousTextChecked("restrictions", "Ограничения устройства (UserManager)",
+                1000, "CSV имён ограничений, например no_config_wifi,no_install_apps",
+                ProfileFieldRegistry::validateRestrictions, RestrictionCatalog::normalize,
+                ServerConfig::getRestrictions, ServerConfig::setRestrictions));
+        f.add(dangerousBool("apnOverrideEnabled", "Применять точки доступа (APN) из конфигурации",
+                "Неверная точка доступа может оборвать мобильную связь (Device Owner, Android 9+)",
+                ServerConfig::getApnOverrideEnabled, ServerConfig::setApnOverrideEnabled));
+        f.add(dangerousBool("adminTotpAllowed", "Разрешить второй фактор админ-доступа (TOTP)",
+                "false — снять второй фактор (утеря телефона администратора); true — «не мешать»",
+                ServerConfig::getAdminTotpAllowed, ServerConfig::setAdminTotpAllowed));
+        f.add(dangerousBool("disableScreenshots", "Запретить снимки экрана и удалённую поддержку",
+                "Запрещает и сессии удалённого управления: политика становится действующей",
+                ServerConfig::getDisableScreenshots, ServerConfig::setDisableScreenshots));
+        f.add(dangerousBool("permissive", "Разрешительный режим (ослабить политики)", null,
+                ServerConfig::getPermissive, ServerConfig::setPermissive));
+        f.add(dangerousBool("requireEncryption", "Требовать шифрование хранилища",
+                "На новых устройствах шифрование уже включено: поле усиливает контроль, а не меняет ОС",
+                ServerConfig::getRequireEncryption, ServerConfig::setRequireEncryption));
+        f.add(dangerousChoice("passwordMode", "Требования к паролю экрана",
+                List.of("none", "present", "simple", "medium", "strong", "easy", "moderate"),
+                "none — снять требования; simple/easy — цифровой; medium — буквы и цифры; strong — сложный",
+                ServerConfig::getPasswordMode, ServerConfig::setPasswordMode));
+        f.add(dangerousNumber("passwordMinLength", "Минимальная длина пароля", 0, 64,
+                "0 — не задавать (требует режима не ниже simple)",
+                ServerConfig::getPasswordMinLength, ServerConfig::setPasswordMinLength));
+        f.add(dangerousNumber("passwordExpirationDays", "Срок действия пароля, дней", 0, 3650,
+                "0 — бессрочно",
+                ServerConfig::getPasswordExpirationDays, ServerConfig::setPasswordExpirationDays));
+        f.add(dangerousNumber("keyguardTimeoutSecs", "Тайм-аут блокировки экрана, сек", 0, 86400,
+                "0 — снять требование",
+                ServerConfig::getKeyguardTimeoutSecs, ServerConfig::setKeyguardTimeoutSecs));
+        f.add(dangerousBool("factoryReset", "Стереть данные устройства (factory reset)",
+                "НЕОБРАТИМО: полное уничтожение данных. Срабатывает при смене флага на устройстве",
+                ServerConfig::getFactoryReset, ServerConfig::setFactoryReset));
+        f.add(dangerousBool("reboot", "Перезагрузить устройство", null,
+                ServerConfig::getReboot, ServerConfig::setReboot));
+        f.add(dangerousBool("lock", "Заблокировать экран", null,
+                ServerConfig::getLock, ServerConfig::setLock));
+        f.add(dangerousText("lockMessage", "Сообщение на экране блокировки", 255, null,
+                ServerConfig::getLockMessage, ServerConfig::setLockMessage));
+        f.add(dangerousText("passwordReset", "Сбросить экранный секрет (reset-token)", 64,
+                "Непустое значение — снять экранный PIN/пароль (сам секрет не передаётся)",
+                ServerConfig::getPasswordReset, ServerConfig::setPasswordReset));
+        f.add(dangerousChoice("pushOptions", "Канал доставки команд",
+                List.of("mqttWorker", "mqttAlarm", "polling"),
+                "polling — без push: команды только 15-минутным опросом",
+                ServerConfig::getPushOptions, ServerConfig::setPushOptions));
+        f.add(dangerousNumber("keepaliveTime", "Интервал keep-alive, сек", 0, 86400, null,
+                ServerConfig::getKeepaliveTime, ServerConfig::setKeepaliveTime));
+        f.add(dangerousBool("bluetoothEnforceAllowlist", "Bluetooth: только разрешённые устройства",
+                "Пустой список при включённом режиме означает строгий запрет сопряжения",
+                ServerConfig::getBluetoothEnforceAllowlist, ServerConfig::setBluetoothEnforceAllowlist));
+        f.add(dangerousTextChecked("bluetoothAllowedDevices", "Bluetooth: разрешённые устройства",
+                2000, "Строки «метка|MAC», например Сканер|AA:BB:CC:DD:EE:FF",
+                ProfileFieldRegistry::validateBluetoothAllowlist, BluetoothAllowlist::normalize,
+                ServerConfig::getBluetoothAllowedDevices, ServerConfig::setBluetoothAllowedDevices));
+        f.add(dangerousChoice("appPermissions", "Разрешения для других приложений",
+                List.of("askall", "asklocation", "denylocation"),
+                "Словарь клиента: askall — спрашивать всё, denylocation — отклонять геолокацию. "
+                        + "«Выдать всё» задаётся снятием переопределения",
+                ServerConfig::getAppPermissions, ServerConfig::setAppPermissions));
+        return f;
+    }
+
+    // ============================ Опасные поля: фабрики ============================
+
+    /** Шаблон packageId (как в конфигурации: `ConfigurationService.PACKAGE_ID_PATTERN`). */
+    private static final String PACKAGE_ID_PATTERN = "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$";
+
+    private static Field dangerousBool(String key, String label, String hint,
+                                       Function<ServerConfig, Boolean> getter,
+                                       BiConsumer<ServerConfig, Boolean> setter) {
+        return dangerous(bool(key, label, SECTION_DANGEROUS, hint, getter, setter));
+    }
+
+    private static Field dangerousBool(String key, String label,
+                                       Function<ServerConfig, Boolean> getter,
+                                       BiConsumer<ServerConfig, Boolean> setter) {
+        return dangerousBool(key, label, null, getter, setter);
+    }
+
+    private static Field dangerousNumber(String key, String label, int min, int max, String hint,
+                                         Function<ServerConfig, Integer> getter,
+                                         BiConsumer<ServerConfig, Integer> setter) {
+        return dangerous(number(key, label, SECTION_DANGEROUS, min, max, hint, getter, setter));
+    }
+
+    private static Field dangerousText(String key, String label, int maxLength, String hint,
+                                       Function<ServerConfig, String> getter,
+                                       BiConsumer<ServerConfig, String> setter) {
+        return dangerous(text(key, label, SECTION_DANGEROUS, maxLength, hint, getter, setter));
+    }
+
+    private static Field dangerousUrl(String key, String label, String hint,
+                                      Function<ServerConfig, String> getter,
+                                      BiConsumer<ServerConfig, String> setter) {
+        return dangerous(new Field(key, label, SECTION_DANGEROUS, Type.STRING, true, true,
+                null, null, 1024, List.of(), null, hint, getter, setter, null, null));
+    }
+
+    private static Field dangerousPackage(String key, String label, String hint,
+                                          Function<ServerConfig, String> getter,
+                                          BiConsumer<ServerConfig, String> setter) {
+        return dangerous(text(key, label, SECTION_DANGEROUS, 255, PACKAGE_ID_PATTERN, hint,
+                getter, setter));
+    }
+
+    private static Field dangerousChoice(String key, String label, List<String> allowed, String hint,
+                                         Function<ServerConfig, String> getter,
+                                         BiConsumer<ServerConfig, String> setter) {
+        return dangerous(choice(key, label, SECTION_DANGEROUS, allowed, hint, getter, setter));
+    }
+
+    /** Опасное поле-строка с проверкой по каталогу проекта и канонизацией значения. */
+    private static Field dangerousTextChecked(String key, String label, int maxLength, String hint,
+                                              Function<String, String> validator,
+                                              Function<String, String> normalizer,
+                                              Function<ServerConfig, String> getter,
+                                              BiConsumer<ServerConfig, String> setter) {
+        return new Field(key, label, SECTION_DANGEROUS, Type.STRING, true, false, null, null, maxLength,
+                List.of(), null, hint, getter, setter, validator, normalizer);
+    }
+
+    /** Копия поля с флагом {@code dangerous = true} (метаданные не дублируются). */
+    private static Field dangerous(Field field) {
+        return new Field(field.key(), field.label(), field.section(), field.type(), true, field.url(),
+                field.min(), field.max(), field.maxLength(), field.allowed(), field.pattern(),
+                field.hint(), field.getter(), field.setter(), field.validator(), field.normalizer());
+    }
+
+    /**
+     * Проверка CSV ограничений по каталогу проекта ({@code RestrictionCatalog}): значения вне
+     * каталога допустимы (режим «Дополнительно»), а <b>неверный формат ключа</b> — нет
+     * (§4.3 {@code 03-api-contracts.md}).
+     */
+    private static String validateRestrictions(String value) {
+        List<String> rejected = RestrictionCatalog.rejectedValues(value);
+        if (rejected.isEmpty()) {
+            return null;
+        }
+        List<String> shown = rejected.size() > 3 ? rejected.subList(0, 3) : rejected;
+        return "Поле «Ограничения устройства»: неверный формат значений: " + String.join(", ", shown);
+    }
+
+    /** Проверка списка разрешённых Bluetooth-устройств (формат «метка|MAC», лимит записей). */
+    private static String validateBluetoothAllowlist(String value) {
+        int rejected = BluetoothAllowlist.rejectedCount(value);
+        if (rejected > 0) {
+            return "Поле «Bluetooth: разрешённые устройства»: неверный формат (ожидается «метка|MAC»), "
+                    + "отклонено записей: " + rejected;
+        }
+        if (BluetoothAllowlist.parse(value).size() > BluetoothAllowlist.MAX_ENTRIES) {
+            return "Поле «Bluetooth: разрешённые устройства»: не более "
+                    + BluetoothAllowlist.MAX_ENTRIES + " устройств";
+        }
+        return null;
+    }
+
     /** Числовое поле, которое в {@link ServerConfig} хранится строкой ({@code iconSize}). */
     private static Field numberText(String key, String label, String section, int min, int max, String hint,
                                     Function<ServerConfig, String> getter,
@@ -370,7 +571,7 @@ public final class ProfileFieldRegistry {
                     String v = getter.apply(target);
                     return (v == null || v.isBlank()) ? null : v.trim();
                 },
-                setter);
+                setter, null, null);
     }
 
     // ============================ Валидация ============================
@@ -382,21 +583,32 @@ public final class ProfileFieldRegistry {
      *         (панель покажет её как {@code 400}: администратор должен понять, что не так)
      */
     public static String validate(String key, String raw) {
-        Optional<Field> found = find(key);
-        if (found.isEmpty()) {
-            return "Неизвестное поле профиля: " + key;
+        return validateSpec(find(key).orElse(null), raw);
+    }
+
+    /**
+     * Общая проверка значения по метаданным поля — используется <b>обоими</b> реестрами
+     * ({@link ProfileFieldRegistry} для полей устройства и {@code PolicyFieldRegistry} для
+     * серверных политик), чтобы правила не расходились.
+     *
+     * @param spec поле (или {@code null} — неизвестный ключ: отказ)
+     * @return {@code null}, если значение допустимо; иначе — причина отказа словами
+     */
+    public static String validateSpec(ProfileFieldSpec spec, String raw) {
+        if (spec == null) {
+            return "Неизвестное поле профиля";
         }
+        Field field = spec instanceof Field f ? f : null;
         // Пустое значение — это не ошибка, а снятие переопределения (ключ в профиль не пишется).
         if (raw == null || raw.isBlank()) {
             return null;
         }
-        Field field = found.get();
         String value = raw.trim();
 
-        switch (field.type()) {
+        switch (spec.type()) {
             case BOOL -> {
                 if (!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value)) {
-                    return "Поле «" + field.label() + "»: ожидается true или false";
+                    return "Поле «" + spec.label() + "»: ожидается true или false";
                 }
             }
             case INT -> {
@@ -404,41 +616,43 @@ public final class ProfileFieldRegistry {
                 try {
                     number = Integer.parseInt(value);
                 } catch (NumberFormatException e) {
-                    return "Поле «" + field.label() + "»: ожидается целое число";
+                    return "Поле «" + spec.label() + "»: ожидается целое число";
                 }
-                if (field.min() != null && number < field.min()) {
-                    return "Поле «" + field.label() + "»: минимум " + field.min();
+                if (spec.min() != null && number < spec.min()) {
+                    return "Поле «" + spec.label() + "»: минимум " + spec.min();
                 }
-                if (field.max() != null && number > field.max()) {
-                    return "Поле «" + field.label() + "»: максимум " + field.max();
+                if (spec.max() != null && number > spec.max()) {
+                    return "Поле «" + spec.label() + "»: максимум " + spec.max();
                 }
             }
             case ENUM -> {
-                boolean known = field.allowed().stream().anyMatch(a -> a.equalsIgnoreCase(value));
+                boolean known = spec.allowed().stream().anyMatch(a -> a.equalsIgnoreCase(value));
                 if (!known) {
-                    return "Поле «" + field.label() + "»: допустимые значения — "
-                            + String.join(", ", field.allowed());
+                    return "Поле «" + spec.label() + "»: допустимые значения — "
+                            + String.join(", ", spec.allowed());
                 }
             }
             case STRING -> {
-                if (field.maxLength() != null
-                        && value.codePointCount(0, value.length()) > field.maxLength()) {
-                    return "Поле «" + field.label() + "»: слишком длинное (максимум "
-                            + field.maxLength() + " символов)";
+                if (spec.maxLength() != null
+                        && value.codePointCount(0, value.length()) > spec.maxLength()) {
+                    return "Поле «" + spec.label() + "»: слишком длинное (максимум "
+                            + spec.maxLength() + " символов)";
                 }
                 if (value.chars().anyMatch(Character::isISOControl)) {
-                    return "Поле «" + field.label() + "»: содержит управляющие символы";
+                    return "Поле «" + spec.label() + "»: содержит управляющие символы";
                 }
-                if (field.url() && !value.matches("^https?://\\S+$")) {
-                    return "Поле «" + field.label() + "»: укажите полный адрес http:// или https://";
+                if (spec.url() && !value.matches("^https?://\\S+$")) {
+                    return "Поле «" + spec.label() + "»: укажите полный адрес http:// или https://";
                 }
-                if (field.pattern() != null && !value.matches(field.pattern())) {
-                    return "Поле «" + field.label() + "»: "
-                            + (field.hint() != null ? field.hint() : "неверный формат значения");
+                if (spec.pattern() != null && !value.matches(spec.pattern())) {
+                    return "Поле «" + spec.label() + "»: "
+                            + (spec.hint() != null ? spec.hint() : "неверный формат значения");
                 }
             }
         }
-        return null;
+        // Дополнительные проверки по каталогам проекта (restrictions, Bluetooth allowlist):
+        // формат этих значений задаёт не тип, а справочник (`RestrictionCatalog`, `BluetoothAllowlist`).
+        return field != null && field.validator() != null ? field.validator().apply(value) : null;
     }
 
     /**
@@ -447,23 +661,35 @@ public final class ProfileFieldRegistry {
      * получало ровно то, что ожидает клиент).
      */
     public static String normalize(String key, String raw) {
+        return normalizeSpec(find(key).orElse(null), raw);
+    }
+
+    /**
+     * Канонизация значения по метаданным поля — общая для обоих реестров.
+     * Неизвестный ключ: значение возвращается обрезанным (запись всё равно отклонит валидация).
+     */
+    public static String normalizeSpec(ProfileFieldSpec spec, String raw) {
         if (raw == null) {
             return null;
         }
         String value = raw.trim();
-        Optional<Field> found = find(key);
-        if (found.isEmpty()) {
+        if (spec == null) {
             return value;
         }
-        Field field = found.get();
-        return switch (field.type()) {
+        Field field = spec instanceof Field f ? f : null;
+        String normalized = switch (spec.type()) {
             case BOOL -> value.toLowerCase(Locale.ROOT);
-            case ENUM -> field.allowed().stream()
+            case ENUM -> spec.allowed().stream()
                     .filter(a -> a.equalsIgnoreCase(value))
                     .findFirst()
                     .orElse(value);
             default -> value;
         };
+        // Канонизация по каталогу проекта (restrictions → RestrictionCatalog, allowlist → BluetoothAllowlist):
+        // устройство должно получить ровно ту форму, которую ожидает клиент.
+        return field != null && field.normalizer() != null
+                ? field.normalizer().apply(normalized)
+                : normalized;
     }
 
 

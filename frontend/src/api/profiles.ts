@@ -6,6 +6,13 @@ import type {
   DeviceProfileRequest,
   EffectiveSettings,
   ProfileAssignment,
+  ProfileCollectionCatalogItem,
+  ProfileCollectionItem,
+  ProfileCollectionKind,
+  ProfileExport,
+  ProfileImportRequest,
+  ProfileSimulation,
+  ProfileTemplate,
 } from '../types';
 
 /**
@@ -190,5 +197,136 @@ export const useEffectiveSettings = (deviceId: string) => {
       return data;
     },
     enabled: !!deviceId,
+  });
+};
+
+// ==================== Коллекции профиля (Phase 3) ====================
+
+/** Текущие элементы коллекций профиля. */
+export const useProfileCollections = (id: string) => {
+  return useQuery({
+    queryKey: ['profile-collections', id],
+    queryFn: async () => {
+      const { data } = await apiClient.get<ProfileCollectionItem[]>(
+        `/api/profiles/${id}/collections`,
+      );
+      return data;
+    },
+    enabled: !!id,
+  });
+};
+
+/**
+ * Кандидаты из конфигурации для выбора в профиль (PC3).
+ * Профиль не заводит свои формы: APK, файлы и точки доступа создаются штатными разделами панели.
+ */
+export const useProfileCollectionCatalog = (
+  id: string,
+  configurationId: string,
+  kind: ProfileCollectionKind | null,
+) => {
+  return useQuery({
+    queryKey: ['profile-collections-catalog', id, configurationId, kind ?? ''],
+    queryFn: async () => {
+      const { data } = await apiClient.get<ProfileCollectionCatalogItem[]>(
+        `/api/profiles/${id}/collections/catalog`,
+        { params: { configurationId, kind } },
+      );
+      return data;
+    },
+    enabled: !!id && !!configurationId && !!kind,
+  });
+};
+
+/** Полная замена коллекций профиля (сервер сам рассылает устройствам `configUpdated`). */
+export const useSetProfileCollections = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      id,
+      items,
+      confirmDangerous,
+    }: {
+      id: string;
+      items: ProfileCollectionItem[];
+      confirmDangerous?: boolean;
+    }) => {
+      const { data } = await apiClient.put<ProfileCollectionItem[]>(
+        `/api/profiles/${id}/collections`,
+        { items, confirmDangerous },
+      );
+      return data;
+    },
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['profile-collections', variables.id] });
+      queryClient.invalidateQueries({ queryKey: ['profiles', variables.id] });
+      queryClient.invalidateQueries({ queryKey: ['effective-settings'] });
+    },
+  });
+};
+
+// ==================== Шаблоны, экспорт/импорт, симулятор ====================
+
+/** Готовые шаблоны профилей (типовые задачи). */
+export const useProfileTemplates = () => {
+  return useQuery({
+    queryKey: ['profile-templates'],
+    queryFn: async () => {
+      const { data } = await apiClient.get<ProfileTemplate[]>('/api/profiles/templates');
+      return data;
+    },
+    staleTime: 30 * 60_000,
+  });
+};
+
+/** Создать профиль из шаблона. Опасный шаблон требует ADMIN и подтверждения. */
+export const useApplyProfileTemplate = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ key, confirmDangerous }: { key: string; confirmDangerous?: boolean }) => {
+      const { data } = await apiClient.post<DeviceProfile>(
+        `/api/profiles/templates/${key}/apply`,
+        null,
+        { params: confirmDangerous ? { confirmDangerous: true } : undefined },
+      );
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['profiles'] });
+    },
+  });
+};
+
+/** Выгрузка профиля (поля + коллекции) — для переноса на другой контур. */
+export const useExportProfile = () => {
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { data } = await apiClient.get<ProfileExport>(`/api/profiles/${id}/export`);
+      return data;
+    },
+  });
+};
+
+/** Импорт профиля: `overwrite` перезаписывает профиль с тем же именем. */
+export const useImportProfile = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: ProfileImportRequest) => {
+      const { data } = await apiClient.post<DeviceProfile>('/api/profiles/import', payload);
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['profiles'] });
+    },
+  });
+};
+
+/** «Симулятор результата»: эффективные настройки и коллекции без изменения данных. */
+export const useSimulateProfiles = () => {
+  return useMutation({
+    mutationFn: async (payload: { configurationId?: string | null; profileIds: string[] }) => {
+      const { data } = await apiClient.post<ProfileSimulation>('/api/profiles/simulate', payload);
+      return data;
+    },
   });
 };

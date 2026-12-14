@@ -3,9 +3,12 @@ import type { FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { ArrowLeft, Save } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useConfigurations } from '../api/configurations';
 import { useCreateProfile, useProfile, useProfileFields, useUpdateProfile } from '../api/profiles';
+import CollectionsEditor from '../components/profiles/CollectionsEditor';
+import { useAuth } from '../contexts/auth';
 import { getApiErrorMessage } from '../utils/apiError';
-import type { DeviceProfile, DeviceProfileField } from '../types';
+import type { DeviceProfile, DeviceProfileField, ProfileCollectionItem } from '../types';
 
 /** Значения формы: ключ → строка. Пустая строка означает «поле не задано» (нет переопределения). */
 type FormSettings = Record<string, string>;
@@ -119,6 +122,13 @@ export default function DeviceProfileForm() {
   const [description, setDescription] = useState('');
   const [enabled, setEnabled] = useState(true);
   const [settings, setSettings] = useState<FormSettings>({});
+  const [collections, setCollections] = useState<ProfileCollectionItem[]>([]);
+  const [confirmDangerous, setConfirmDangerous] = useState(false);
+  const [tab, setTab] = useState<'settings' | 'collections'>('settings');
+
+  const { user } = useAuth();
+  const isAdmin = Boolean(user?.roles?.some((role) => role === 'ROLE_ADMIN'));
+  const { data: configurations } = useConfigurations();
 
   // Сервер — источник истины: заполняем форму загруженным профилем. Guard в рендере, а не
   // setState в эффекте (правило `react-hooks/set-state-in-effect`).
@@ -129,17 +139,32 @@ export default function DeviceProfileForm() {
     setDescription(profile.description ?? '');
     setEnabled(profile.enabled);
     setSettings({ ...profile.settings });
+    setCollections(profile.collections ?? []);
   }
 
   const sections = useMemo(() => {
     const grouped = new Map<string, DeviceProfileField[]>();
     for (const field of fields ?? []) {
+      // Опасные поля (смена сервера, VPN, ограничения, TOTP, стирание данных) — только для
+      // администратора: без прав запись всё равно отклоняется сервером (`403`).
+      if (field.dangerous && !isAdmin) {
+        continue;
+      }
       const list = grouped.get(field.section) ?? [];
       list.push(field);
       grouped.set(field.section, list);
     }
     return Array.from(grouped.entries());
-  }, [fields]);
+  }, [fields, isAdmin]);
+
+  /** Заданные «опасные» поля: без подтверждения сервер ответит 403. */
+  const dangerousKeys = useMemo(
+    () =>
+      Object.keys(settings).filter(
+        (key) => (fields ?? []).find((field) => field.key === key)?.dangerous,
+      ),
+    [settings, fields],
+  );
 
   const setValue = (key: string, value: string) => {
     setSettings((previous) => {
@@ -155,11 +180,21 @@ export default function DeviceProfileForm() {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (dangerousKeys.length > 0 && !confirmDangerous) {
+      // Сервер всё равно ответит 403 — предупреждаем до запроса, чтобы не терять введённое.
+      toast.error('Отметьте подтверждение: профиль содержит опасные поля');
+      setTab('settings');
+      return;
+    }
     const payload = {
       name: name.trim(),
       description: description.trim() === '' ? null : description.trim(),
       enabled,
       settings,
+      // Подтверждение опасно только вместе с ролью ADMIN — сервер проверяет обе части.
+      confirmDangerous: dangerousKeys.length > 0 ? confirmDangerous : undefined,
+      // Коллекции можно задать только существующему профилю (каталог строится по его id).
+      collections: isNew ? undefined : collections,
     };
     try {
       if (isNew) {
@@ -264,9 +299,52 @@ export default function DeviceProfileForm() {
         </label>
       </section>
 
+      {/* Вкладки: переключение по стрелкам и правильные роли даёт браузер (`focusgroup="tablist"`),
+          поэтому roving tabindex и обработчики стрелок не нужны. Панели скрыты атрибутом `hidden`
+          (состояние отрисовано сразу — иначе до первого рендера показались бы обе). */}
+      <div
+        {...({ focusgroup: 'tablist' } as React.HTMLAttributes<HTMLDivElement>)}
+        aria-label="Разделы профиля"
+        className="flex gap-1 rounded-xl border border-border bg-surface p-1"
+      >
+        {(
+          [
+            ['settings', 'Настройки'],
+            ['collections', 'Коллекции и списки'],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            aria-selected={tab === value}
+            className={
+              tab === value
+                ? 'rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white'
+                : 'rounded-lg px-4 py-1.5 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200'
+            }
+            onClick={() => setTab(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div
+        role="tabpanel"
+        aria-label="Настройки"
+        hidden={tab !== 'settings'}
+        className="space-y-6"
+      >
       {sections.map(([section, sectionFields]) => (
         <section key={section} className="bg-surface p-6 rounded-xl shadow-sm border border-border">
           <h2 className="text-base font-semibold text-gray-800 dark:text-gray-100">{section}</h2>
+          {section.startsWith('Опасные поля') && (
+            <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+              Эти настройки меняют контур, политику безопасности или вызывают необратимые операции.
+              Их можно назначить <b>только на отдельное устройство</b>, запись требует прав
+              администратора и подтверждения ниже.
+            </p>
+          )}
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             {sectionFields.map((field) => (
               <ProfileFieldInput
@@ -279,6 +357,53 @@ export default function DeviceProfileForm() {
           </div>
         </section>
       ))}
+
+        {dangerousKeys.length > 0 && (
+          <label className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 rounded border-gray-300"
+              checked={confirmDangerous}
+              onChange={(event) => setConfirmDangerous(event.target.checked)}
+            />
+            <span>
+              Подтверждаю применение опасных полей ({dangerousKeys.length}): {dangerousKeys.join(', ')}.
+              Такой профиль можно назначить только на отдельное устройство — назначение на группу
+              сервер отклонит.
+            </span>
+          </label>
+        )}
+      </div>
+
+      <div
+        role="tabpanel"
+        aria-label="Коллекции и списки"
+        hidden={tab !== 'collections'}
+        className="space-y-4"
+      >
+        <p className="text-sm text-gray-600 dark:text-gray-300">
+          Профиль может менять списки устройства: добавить элементы к конфигурации, исключить их или
+          заменить список целиком. Элементы берутся из конфигурации — приложения, файлы и точки
+          доступа создаются в своих разделах панели, а профиль на них ссылается.
+        </p>
+        {isNew ? (
+          <p className="rounded-xl border border-border bg-surface px-4 py-3 text-sm text-gray-600 dark:text-gray-300">
+            Коллекции появятся после первого сохранения профиля.
+          </p>
+        ) : (
+          <CollectionsEditor
+            profileId={id ?? ''}
+            configurationId={(configurations ?? [])[0]?.id ?? ''}
+            configurations={(configurations ?? []).map((config) => ({
+              id: config.id,
+              name: config.name,
+            }))}
+            items={collections}
+            onChange={setCollections}
+            canDangerous={isAdmin}
+          />
+        )}
+      </div>
 
       <div className="sticky bottom-0 flex items-center justify-between gap-4 rounded-xl border border-border bg-surface px-6 py-4 shadow-sm">
         <p className="text-sm text-gray-600 dark:text-gray-300">

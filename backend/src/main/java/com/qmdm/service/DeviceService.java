@@ -18,7 +18,9 @@ import com.qmdm.mqtt.MqttPublisher;
 import com.qmdm.repository.*;
 import com.qmdm.service.deviceinfo.DeviceReportedSettingsPolicy;
 import com.qmdm.service.group.GroupTreePolicy;
+import com.qmdm.service.profile.DeviceProfileCollectionService;
 import com.qmdm.service.profile.DeviceProfileService;
+import com.qmdm.service.profile.EffectiveSettingsResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -63,6 +65,8 @@ public class DeviceService {
      * устройства. Применяются в конце сборки конфигурации — профиль приоритетнее конфигурации.
      */
     private final DeviceProfileService deviceProfileService;
+    /** Коллекции профилей (Phase 3) — накладываются вместе с полями, в самом конце сборки. */
+    private final DeviceProfileCollectionService profileCollectionService;
 
     /** Публичные CA-сертификаты (G9) — раздаются устройству вместе с конфигурацией. */
     private final CertificateService certificateService;
@@ -606,9 +610,82 @@ public class DeviceService {
                         ? deviceLockMessage
                         : config.getLockMessage());
 
-        // ---------- Приложения с резолвом версии по архитектуре ----------
-        List<com.qmdm.dto.hmdm.Application> appsForResponse = new ArrayList<>();
+        serverConfig.setApplications(buildApplicationsForConfig(configApps, cpuArch));
 
+        // Настройки приложений
+        List<ApplicationSetting> settingsForResponse = appSettings.stream()
+                .map(ApplicationSettingMapper.INSTANCE::toDto)
+                .collect(Collectors.toList());
+        serverConfig.setApplicationSettings(settingsForResponse);
+
+        // Файлы
+        List<RemoteFile> filesForResponse = files.stream()
+                .map(RemoteFileMapper.INSTANCE::toDto)
+                .collect(Collectors.toList());
+        serverConfig.setFiles(filesForResponse);
+
+        // Actions
+        List<Action> actionsForResponse = actions.stream()
+                .map(ActionMapper.INSTANCE::toDto)
+                .collect(Collectors.toList());
+        serverConfig.setActions(actionsForResponse);
+
+        // CA-сертификаты (G9): публичные CA, привязанные к конфигурации. Устройство
+        // скачивает их, сверяет sha256 и устанавливает через installCaCert.
+        serverConfig.setCaCertificates(certificateService.findByConfiguration(config.getId()));
+
+        // APN (V39): точки доступа конфигурации. Устройство применяет их как override APN
+        // (Device Owner, API 28+) только если apnOverrideEnabled = true. Пароль APN —
+        // учётные данные: передаётся по подписанному каналу и не логируется.
+        List<ApnSettings> apnsForResponse = apns.stream()
+                .map(ApnSettingsMapper.INSTANCE::toDto)
+                .collect(Collectors.toList());
+        serverConfig.setApnSettings(apnsForResponse);
+
+        // Порог точности фикса и сэмплинг геолокации (панель «Настройки → Геолокация и трек»):
+        // единая точка — LocationSettingsService.applyTo, чтобы предпросмотр профилей
+        // («Эффективные настройки») видел ровно тот же набор значений.
+        locationSettingsService.applyTo(serverConfig);
+
+        // ПРОФИЛИ УСТРОЙСТВА (SOTI-подобная модель): накладываются в САМОМ КОНЦЕ сборки, поэтому
+        // перекрывают и значения конфигурации, и глобальные настройки панели. Приоритет:
+        // устройство > более глубокая группа > priority внутри уровня > конфигурация (см.
+        // EffectiveSettingsResolver). Без назначенных профилей результат не меняется.
+        // Профили вычисляются один раз: их используют и поля, и коллекции (Phase 3).
+        List<EffectiveSettingsResolver.Applicable> applicableProfiles =
+                deviceProfileService.applicableProfiles(device);
+        deviceProfileService.applyProfiles(serverConfig, applicableProfiles, device);
+        // Коллекции (Phase 3): приложения, файлы, APN, действия, настройки приложений —
+        // стратегии ADD / EXCLUDE / REPLACE (CollectionMergePolicy).
+        profileCollectionService.applyCollections(serverConfig, applicableProfiles);
+
+        // G7: метрика enrollment — устройство, известное серверу, получило конфигурацию.
+        metrics.enrollment();
+
+        ServerConfigResponse response = new ServerConfigResponse();
+        response.setStatus("OK");
+        response.setData(serverConfig);
+        return response;
+    }
+
+    /**
+     * Приложения конфигурации в том виде, в каком они уходят устройству: резолв версии по
+     * архитектуре, «запуск после установки/при загрузке» с fallback на каталог (ADR-020),
+     * данные APK (url/checksum/размер) — или данные системного приложения.
+     *
+     * <p>Вынесено из сборки конфигурации, чтобы <b>редактор коллекций профиля</b> (Phase 3)
+     * выбирал элементы ровно теми же значениями: профиль, добавленный «на глаз», установил бы
+     * приложение без url/контрольной суммы.
+     *
+     * @param configApps связи приложения с конфигурацией
+     * @param cpuArch    архитектура устройства ({@code null} — универсальная версия)
+     */
+    public List<com.qmdm.dto.hmdm.Application> buildApplicationsForConfig(
+            List<ConfigurationApplication> configApps, String cpuArch) {
+        List<com.qmdm.dto.hmdm.Application> appsForResponse = new ArrayList<>();
+        if (configApps == null) {
+            return appsForResponse;
+        }
         for (ConfigurationApplication ca : configApps) {
             com.qmdm.model.Application appEntity = ca.getApplication();
             if (appEntity == null) {
@@ -675,56 +752,7 @@ public class DeviceService {
 
             appsForResponse.add(dto);
         }
-        serverConfig.setApplications(appsForResponse);
-
-        // Настройки приложений
-        List<ApplicationSetting> settingsForResponse = appSettings.stream()
-                .map(ApplicationSettingMapper.INSTANCE::toDto)
-                .collect(Collectors.toList());
-        serverConfig.setApplicationSettings(settingsForResponse);
-
-        // Файлы
-        List<RemoteFile> filesForResponse = files.stream()
-                .map(RemoteFileMapper.INSTANCE::toDto)
-                .collect(Collectors.toList());
-        serverConfig.setFiles(filesForResponse);
-
-        // Actions
-        List<Action> actionsForResponse = actions.stream()
-                .map(ActionMapper.INSTANCE::toDto)
-                .collect(Collectors.toList());
-        serverConfig.setActions(actionsForResponse);
-
-        // CA-сертификаты (G9): публичные CA, привязанные к конфигурации. Устройство
-        // скачивает их, сверяет sha256 и устанавливает через installCaCert.
-        serverConfig.setCaCertificates(certificateService.findByConfiguration(config.getId()));
-
-        // APN (V39): точки доступа конфигурации. Устройство применяет их как override APN
-        // (Device Owner, API 28+) только если apnOverrideEnabled = true. Пароль APN —
-        // учётные данные: передаётся по подписанному каналу и не логируется.
-        List<ApnSettings> apnsForResponse = apns.stream()
-                .map(ApnSettingsMapper.INSTANCE::toDto)
-                .collect(Collectors.toList());
-        serverConfig.setApnSettings(apnsForResponse);
-
-        // Порог точности фикса и сэмплинг геолокации (панель «Настройки → Геолокация и трек»):
-        // единая точка — LocationSettingsService.applyTo, чтобы предпросмотр профилей
-        // («Эффективные настройки») видел ровно тот же набор значений.
-        locationSettingsService.applyTo(serverConfig);
-
-        // ПРОФИЛИ УСТРОЙСТВА (SOTI-подобная модель): накладываются в САМОМ КОНЦЕ сборки, поэтому
-        // перекрывают и значения конфигурации, и глобальные настройки панели. Приоритет:
-        // устройство > более глубокая группа > priority внутри уровня > конфигурация (см.
-        // EffectiveSettingsResolver). Без назначенных профилей результат не меняется.
-        deviceProfileService.applyProfiles(device, serverConfig);
-
-        // G7: метрика enrollment — устройство, известное серверу, получило конфигурацию.
-        metrics.enrollment();
-
-        ServerConfigResponse response = new ServerConfigResponse();
-        response.setStatus("OK");
-        response.setData(serverConfig);
-        return response;
+        return appsForResponse;
     }
 
     // ==================== Info / config ====================

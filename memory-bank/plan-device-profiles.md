@@ -131,5 +131,181 @@
 | Фаза | Содержание | Статус |
 |---|---|---|
 | P1 | Схема V52, реестр (device-facing поля), резолвер, CRUD, назначения на группу/устройство, push, страница «Профили», карточка устройства («Профили», «Эффективные настройки»), назначение на узел дерева | **реализовано** |
-| P2 | Серверные политики (compliance, геозоны, инвентарь приложений, ретеншен) + **опасные поля только на уровне отдельного устройства** с подтверждением и ролью ADMIN | план |
-| P3 | Коллекции (приложения/файлы/APN/действия/настройки приложений) со стратегией «добавить/исключить/переопределить», шаблоны и экспорт-импорт профилей, «симулятор» результата | план |
+| P2 | Серверные политики (compliance, ретеншен, настройки приложений) + **опасные поля только на уровне отдельного устройства** с подтверждением и ролью ADMIN | **реализовано** (§7) |
+| P3 | Коллекции (приложения/файлы/APN/действия/настройки приложений) со стратегией «добавить/исключить/заменить», шаблоны и экспорт-импорт профилей, «симулятор» результата | **реализовано** (§8) |
+
+---
+
+## 7. Phase 2 — серверные политики и опасные поля
+
+### 7.1. Задача
+
+Phase 1 дала профилям власть только над тем, что **уходит устройству** (`ServerConfig`).
+Остались несимметричности:
+
+| Несимметричность | Следствие (наблюдаемое) |
+|---|---|
+| Профиль задал `blockUnlistedApps=true`, а compliance читает **флаг конфигурации** напрямую | панель не видит требование мониторинга (`MONITORING_INACTIVE` не срабатывает), хотя на устройстве запрет действует |
+| Ретеншен логов/`detailed info` берётся **из конфигурации**, профиль на него не влияет | исключение «хранить логи транспорта дольше» невозможно без копии конфигурации |
+| **Опасные поля** (смена сервера, VPN-lockdown, `restrictions`, TOTP-флаг, стирание данных) в реестре отсутствуют | то же исключение нельзя задать одной настройкой — только копией конфигурации (ADR-022 §2.5) |
+
+### 7.2. Решения
+
+1. **`PolicyFieldRegistry`** — второй белый список: поля, которые читает **только сервер**
+   (`Configuration`): `logRetentionDays`, `detailedInfoRetentionDays`, `complianceEnabled`,
+   `complianceMinApiLevel`, `complianceRequireGps`, `complianceRequireWifi`,
+   `complianceForbidBluetooth`, `complianceForbidUsbStorage`, `complianceMinBatteryLevel`,
+   `complianceMaxStaleHours`. Раздел формы — «Политики сервера (оценка и хранение)».
+2. **`ServerPolicyView`** (чистый класс) — **эффективные серверные значения** устройства:
+   `base(Configuration)` + `merge(base, appliedOverrides)`. Источники — уже известные проекту
+   поля `Configuration` (`blockUnlistedApps`, `restrictions`, `requireEncryption`, `vpnEnabled`,
+   `vpnAlwaysOn`, `bluetoothEnforceAllowlist`, `bluetoothAllowedDevices`, `adminTotpAllowed`,
+   ретеншен) и поля `PolicyFieldRegistry`. `usbStorageBlocked` — **производное**
+   (`RestrictionCatalog.blocksUsbStorage`), как в `ConfigurationService` (§4.3 контрактов):
+   отдельного «тумблера» нет.
+3. **`DevicePolicyService`** (Spring) — построение вида: точечно (`effective(device)`) и
+   **пакетно** (`effectiveAll(devices)`: по 1 запросу на группы/назначения/профили/настройки,
+   без N+1 — джобы обходят весь парк).
+4. **Сущности не мутируются.** Серверные значения **не записываются** в управляемую JPA-сущность
+   `Configuration` (иначе dirty-check/flush записал бы исключение в конфигурацию всего парка).
+   Потребители читают **вид значений**, а не сущность.
+5. **Опасные поля разрешены только на уровне `DEVICE`** (ADR-022 §2.5). Три уровня защиты:
+   1. запись в профиль — только `ROLE_ADMIN` (authority `device:delete`) **и** явное
+      подтверждение `confirmDangerous=true`; иначе `403`;
+   2. назначение профиля с опасными полями на **группу** → `400` (и при назначении, и при правке
+      уже назначенного профиля);
+   3. применение — резолвер **пропускает** опасные поля профилей уровня `GROUP` (защита от данных,
+      попавших в БД в обход API) и сообщает ключи в `Result.blockedFields` (в лог — без значений).
+6. **Опасные поля (реестр):** `newServerUrl`, `vpnEnabled`, `vpnPackage`, `vpnAlwaysOn`,
+   `vpnLockdown`, `restrictions`, `apnOverrideEnabled`, `adminTotpAllowed`, `disableScreenshots`,
+   `permissive`, `requireEncryption`, `passwordMode`, `passwordMinLength`, `passwordExpirationDays`,
+   `keyguardTimeoutSecs`, `factoryReset`, `reboot`, `lock`, `lockMessage`, `passwordReset`,
+   `pushOptions`, `keepaliveTime`, `bluetoothEnforceAllowlist`, `bluetoothAllowedDevices`,
+   `appPermissions`. Раздел формы — «Опасные поля (только отдельное устройство)».
+   Проверка по каталогам проекта: `restrictions` — `RestrictionCatalog` (невалидный формат →
+   отказ + канонизация), `bluetoothAllowedDevices` — формат `<метка>|<MAC>`, `vpnPackage` —
+   шаблон `packageId`, `appPermissions` — словарь **клиента** (`askall|asklocation|denylocation`).
+7. **`GeofenceMonitorService` не меняется** (осознанно): зона привязана к `groupId`/
+   `configurationId`, а профиль не меняет ни группу, ни конфигурацию — «эффективной области зоны»
+   не существует. Зафиксировано здесь, чтобы отсутствие правок не читалось как пропуск.
+
+### 7.3. Что меняется у потребителей
+
+| Потребитель | Было | Стало |
+|---|---|---|
+| `ComplianceService` | `toPolicy(Configuration)`; `config.getBlockUnlistedApps()` / `getUsbStorage()` / `getBluetooth*()` напрямую | `toPolicy(ServerPolicyView)`; значения **вида** (профиль учитывается, `usbStorageBlocked` — из эффективных `restrictions`) |
+| `DeviceLogRetentionJob` | цикл по конфигурациям, `config.getLogRetentionDays()` | цикл по устройствам, **эффективный** срок; устройства группируются по сроку (удалений столько, сколько разных сроков) |
+| `DetailedInfoRetentionJob` | то же для `detailedInfoRetentionDays` | то же, эффективный срок (фильтр «собирать detailed info» — по-прежнему из конфигурации) |
+| `DeviceService.getHmdmConfigForDevice` | `applyProfiles(device, serverConfig)` | плюс наложение коллекций — одна точка наложения (§8) |
+
+### 7.4. Примеры (проверяемые)
+
+| Задача | Профиль | Ожидаемый результат |
+|---|---|---|
+| «Транспорту хранить логи 7 дней» | `logRetentionDays=7` на узле «Транспорт» | джоб удаляет логи этих устройств старше 7 дней; остальные — по конфигурации |
+| «Киоскам запретить приложения вне списка» | `blockUnlistedApps=true` на узле | compliance видит требование мониторинга активным, хотя в конфигурации флаг снят |
+| «Одному устройству снять TOTP» (утеря телефона) | `adminTotpAllowed=false` **на устройство**, ADMIN + подтверждение | клиент пишет `Admin TOTP: disabled by server flag` |
+| Пользователь без ADMIN задаёт `newServerUrl` | — | `403` (опасное поле) |
+| ADMIN назначает профиль с `vpnLockdown` на группу | — | `400` («опасные поля — только отдельное устройство») |
+
+---
+
+## 8. Phase 3 — коллекции, шаблоны, экспорт/импорт, симулятор
+
+### 8.1. Коллекции профиля
+
+Профиль может задавать **списки** устройства (приложения, файлы, APN, действия, настройки
+приложений). Модель — «одна стратегия на вид, применяется в порядке приоритета профилей»:
+
+| Стратегия | Смысл |
+|---|---|
+| `ADD` | элементы профиля **добавляются** к базовым; элемент с тем же ключом идентичности — переопределяется профилем |
+| `EXCLUDE` | из базовых удаляются элементы с указанными ключами (элемент несёт только ключ, без payload) |
+| `REPLACE` | база по этому виду **отбрасывается** — остаются только элементы профиля |
+
+Порядок: `base` (конфигурация) → профили от сильнейшего к слабейшему; каждый профиль, у которого
+есть элементы вида, применяет **свою** стратегию к текущему результату. Композиция предсказуема:
+«профиль компании добавил приложение, профиль киоска исключил его» даёт исключение.
+
+| Вид | Ключ идентичности | Элемент (payload) |
+|---|---|---|
+| `APPLICATIONS` | `pkg` | `ServerConfig.Application` |
+| `FILES` | `path` | `ServerConfig.RemoteFile` |
+| `APN` | `entryName` | `ServerConfig.ApnSettings` |
+| `ACTIONS` | `action` + `packageId` | `ServerConfig.Action` |
+| `APPLICATION_SETTINGS` | `packageId` + `name` | `ServerConfig.ApplicationSetting` |
+
+**Хранение — `device_profile_collections`** (V53): `profile_id`, `kind`, `strategy`, `item_key`,
+`payload` (JSONB), `position`; уникальность `(profile_id, kind, item_key)` — повторный импорт не
+плодит дубли. Payload — **JSON существующего контракта клиента** (`ServerConfig.*`), поэтому
+«вторая конфигурация» не заводится; правила round-trip JSONB (§6a.2.7 `02-server-backend.md`)
+соблюдаются (`@JsonIgnoreProperties(ignoreUnknown = true)` + тест строгим `ObjectMapper`).
+
+**Слияние — чистый `CollectionMergePolicy`** (JVM-тесты): `LinkedHashMap<ключ, payload>` по видам,
+без Spring и БД.
+
+### 8.2. Редактор коллекций в панели (без дублирования форм каталога)
+
+Профиль **не переписывает** загрузку APK, каталог приложений и файлы: элементы **выбираются из
+конфигурации** (приём уже есть — «импорт приложений из инвентаря», §4.8c контрактов).
+
+| Метод | Путь | Смысл |
+|---|---|---|
+| PC1 | GET | `/api/profiles/{id}/collections` | текущие элементы профиля (вид, стратегия, ключ, payload) |
+| PC2 | PUT | `/api/profiles/{id}/collections` | полная замена набора (лимит 200 элементов на вид) |
+| PC3 | GET | `/api/profiles/{id}/collections/catalog` | кандидаты из конфигурации (`configurationId`, `kind`) |
+
+### 8.3. Шаблоны, экспорт/импорт, симулятор
+
+| Метод | Путь | Смысл |
+|---|---|---|
+| PT1 | GET | `/api/profiles/templates` | готовые профили (имя, описание, поля, `dangerous`) |
+| PT2 | POST | `/api/profiles/templates/{key}/apply` | создать профиль из шаблона (опасные шаблоны — те же правила, что при создании) |
+| PE1 | GET | `/api/profiles/{id}/export` | выгрузка профиля (поля + коллекции) — перенос между контурами |
+| PI1 | POST | `/api/profiles/import` | импорт: `overwrite` (по имени), `confirmDangerous`; неизвестное поле/вид → `400` |
+| PS1 | POST | `/api/profiles/simulate` | **симулятор результата**: `{deviceId \| configurationId, profileIds}` → эффективные настройки и коллекции **без записи в БД** |
+
+Симулятор отвечает на вопрос «что получит группа, если назначить эти профили» до изменения данных:
+используется **тот же** резолвер и то же слияние коллекций, что при выдаче конфигурации, —
+расхождение исключено конструктивно.
+
+## 9. Проверка Phase 2/3
+
+| Уровень | Проверка |
+|---|---|
+| Логика полей | `ProfileFieldRegistryTest` (+ опасные поля: уникальность, валидация `restrictions`/allowlist, round-trip), `PolicyFieldRegistryTest` (границы, чтение из `Configuration`) |
+| Резолвер | `EffectiveSettingsResolverTest` (+ опасное поле **группового** профиля не применяется → `blockedFields`) |
+| Вид значений | `ServerPolicyViewTest` (база из конфигурации, перекрытие профилем, производный `usbStorageBlocked`, дефолт `adminTotpAllowed=true`) |
+| Коллекции | `CollectionMergePolicyTest` (ADD/EXCLUDE/REPLACE, порядок профилей, переопределение по ключу, база не мутируется) |
+| Схема | `DeviceProfilesSchemaTest` (+ V53: колонки, уникальный индекс `(profile_id, kind, item_key)`) |
+| JSONB | round-trip payload **строгим** `ObjectMapper` (§6a.2.7) |
+| Контракт | `ApiSurfaceSnapshotTest` — снимок перегенерирован, дифф **только добавления** (PC1–PC3, PT1–PT2, PE1, PI1, PS1) |
+| Безопасность | `403` без ADMIN/подтверждения на опасное поле, `400` при назначении на группу (тесты сервиса); в аудите — только имена и ключи |
+| Панель | `typecheck:all`, `lint`, `build` |
+| Устройство `RF8N90KMN9J` | §9.1 |
+
+### 9.1. Прогон на устройстве (обязательный)
+
+1. Профиль-**политика** (`logRetentionDays`) на устройство → `GET …/effective-settings` показывает
+   источник `PROFILE`; эффективный срок проверяется запросом к БД (без ожидания 04:30 UTC).
+2. Профиль с **опасным полем** (`adminTotpAllowed=false`) на устройство → клиент применяет
+   (лог `Admin TOTP: disabled by server flag`), затем значение возвращается.
+3. Опасное поле на **группу** → `400` (негативная проверка сервиса/HTTP).
+4. Коллекции: `ADD` приложения на устройство → в конфигурации приходит расширенный список;
+   `EXCLUDE` → приложение отсутствует; `REPLACE` → только элементы профиля.
+5. Симулятор: `/api/profiles/simulate` совпадает с фактически выданной конфигурацией устройства.
+6. Снятие профилей возвращает конфигурацию (контрольная проверка, как в Phase 1).
+
+## 10. Выкатка и откат Phase 2/3
+
+1. Бэкап исходников на контуре + safety-тег образов `pre_deviceprofiles_p23_<timestamp>`.
+2. `docker compose up -d --build backend` → `Successfully applied 1 migration … v53`,
+   `Started QmdmApplication`, контейнер `healthy`, 0 `ERROR`/`Schema-validation` за 10 минут.
+3. `docker compose up -d --build frontend` → панель `200`, чанки профилей совпадают с локальной
+   сборкой (md5), `/api/profiles/**` → `401` без токена.
+4. Прогон §9.1 на `RF8N90KMN9J` (MDM-id `test3`).
+5. Откат: образы по тегам `pre_*`; миграция V53 **аддитивна** (новая таблица) — откат кода её
+   не требует.
+
+
+

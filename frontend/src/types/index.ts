@@ -1613,6 +1613,12 @@ export interface DeviceProfile {
   groupCount: number;
   /** Сколько устройств используют профиль. */
   deviceCount: number;
+  /** Элементы коллекций профиля (Phase 3) — возвращаются вместе с профилем. */
+  collections: ProfileCollectionItem[];
+  /** Профиль содержит опасные поля: назначается только на отдельное устройство. */
+  dangerous: boolean;
+  /** Сколько элементов коллекций задано. */
+  collectionCount: number;
 }
 
 /** Запрос создания/изменения профиля. */
@@ -1621,6 +1627,90 @@ export interface DeviceProfileRequest {
   description?: string | null;
   enabled?: boolean;
   settings: Record<string, string>;
+  /** Явное подтверждение опасных полей (смена сервера, VPN, ограничения, TOTP, стирание данных). */
+  confirmDangerous?: boolean;
+  /** Коллекции профиля (Phase 3): полная замена набора при сохранении. */
+  collections?: ProfileCollectionItem[];
+}
+
+// ================= Коллекции профиля (Phase 3) =================
+
+/** Вид коллекции: список устройства, которым управляет профиль. */
+export type ProfileCollectionKind =
+  | 'APPLICATIONS'
+  | 'FILES'
+  | 'APN'
+  | 'ACTIONS'
+  | 'APPLICATION_SETTINGS';
+
+/** Стратегия сочетания коллекции профиля с конфигурацией. */
+export type ProfileCollectionStrategy = 'ADD' | 'EXCLUDE' | 'REPLACE';
+
+/** Элемент коллекции профиля: ключ идентичности + payload (JSON DTO конфигурации). */
+export interface ProfileCollectionItem {
+  kind: ProfileCollectionKind;
+  strategy: ProfileCollectionStrategy;
+  /** Заполняется сервером (pkg, path, entryName, action|packageId, packageId|name). */
+  itemKey?: string | null;
+  /** Для EXCLUDE не требуется: нужен только ключ. */
+  payload?: Record<string, unknown> | null;
+  position?: number | null;
+}
+
+/** Кандидат для выбора из конфигурации (то, что уже есть в её списках). */
+export interface ProfileCollectionCatalogItem {
+  kind: ProfileCollectionKind;
+  itemKey: string;
+  label: string;
+  payload: Record<string, unknown>;
+}
+
+/** Замена коллекций профиля (отдельный запрос PC2). */
+export interface ProfileCollectionsRequest {
+  items: ProfileCollectionItem[];
+  confirmDangerous?: boolean;
+}
+
+/** Готовый шаблон профиля. */
+export interface ProfileTemplate {
+  key: string;
+  name: string;
+  description?: string | null;
+  dangerous: boolean;
+  settings: Record<string, string>;
+  collections: ProfileCollectionItem[];
+}
+
+/** Описание применённой коллекции в «симуляторе». */
+export interface SimulatedCollection {
+  kind: ProfileCollectionKind;
+  label: string;
+  strategy: ProfileCollectionStrategy;
+  count: number;
+  profileId?: string | null;
+  profileName?: string | null;
+}
+
+/** Результат «симулятора»: что получат устройства при таком наборе профилей. */
+export interface ProfileSimulation {
+  profiles: ProfileAssignment[];
+  settings: EffectiveSetting[];
+  collections: SimulatedCollection[];
+}
+
+/** Выгрузка профиля для переноса на другой контур (то же, что принимает импорт). */
+export interface ProfileExport {
+  name: string;
+  description?: string | null;
+  enabled?: boolean | null;
+  settings: Record<string, string>;
+  collections: ProfileCollectionItem[];
+}
+
+/** Импорт профиля. */
+export interface ProfileImportRequest extends ProfileExport {
+  overwrite?: boolean;
+  confirmDangerous?: boolean;
 }
 
 /** Строка «профили цели»: порядок строк = порядок применения (первая — сильнее). */
@@ -1633,6 +1723,8 @@ export interface ProfileAssignment {
   priority?: number | null;
   enabled?: boolean | null;
   settingsCount?: number | null;
+  /** Профиль содержит опасные поля: назначается только на отдельное устройство. */
+  dangerous?: boolean | null;
 }
 
 /** Новый порядок профилей на цели (от сильнейшего к слабейшему). */
@@ -1655,6 +1747,10 @@ export interface EffectiveSetting {
   baseValue?: string | null;
   /** Поле реально переопределено профилем (значение отличается от базового). */
   overridden: boolean;
+  /** Опасное поле (Phase 2): только уровень устройства, ADMIN + подтверждение. */
+  dangerous?: boolean;
+  /** Значение задано профилем, но не применено: опасное поле из профиля уровня группы. */
+  blocked?: boolean | null;
 }
 
 /** «Эффективные настройки» устройства: что уедет на устройство и откуда. */
@@ -1666,6 +1762,8 @@ export interface EffectiveSettings {
   /** Применимые профили в порядке применения (сильнейший — первым). */
   profiles: ProfileAssignment[];
   settings: EffectiveSetting[];
+  /** Ключи, которые профиль задаёт, но применить нельзя (опасное поле на группе). */
+  blockedFields: string[];
 }
 
 

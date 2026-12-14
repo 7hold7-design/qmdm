@@ -64,30 +64,51 @@ class DeviceLogRetentionJobTest {
     /** Глобальные сроки (устройства без конфигурации) — добавлено с единым разделом «Хранение данных». */
     @Mock
     private RetentionSettingsService retentionSettingsService;
+    /** Эффективные серверные значения (конфигурация + профили, Phase 2) — источник срока. */
+    @Mock
+    private com.qmdm.service.profile.DevicePolicyService devicePolicyService;
 
     @InjectMocks
     private DeviceLogRetentionJob job;
 
-    private static Configuration config(String id, String name, Integer retentionDays) {
+    /** Конфигурации по id — источник эффективного срока в тестах (профилей нет). */
+    private final java.util.Map<String, Configuration> configs = new java.util.HashMap<>();
+
+    private Configuration config(String id, Integer retentionDays) {
         Configuration c = new Configuration();
         c.setId(id);
-        c.setName(name);
+        c.setName(id);
         c.setLogRetentionDays(retentionDays);
+        configs.put(id, c);
         return c;
     }
 
-    private static Device device(String deviceId) {
+    private static Device device(String deviceId, String configurationId) {
         Device d = new Device();
         d.setDeviceId(deviceId);
+        d.setConfigurationId(configurationId);
         return d;
+    }
+
+    /** Устройства в БД + эффективные сроки: значения конфигурации (профилей в тестах нет). */
+    private void given(String configurationId, Integer retentionDays, Device... devices) {
+        config(configurationId, retentionDays);
+        when(deviceRepository.findAll()).thenReturn(new java.util.ArrayList<>(List.of(devices)));
+
+        java.util.Map<String, com.qmdm.service.profile.ServerPolicyView> views = new java.util.LinkedHashMap<>();
+        for (Device device : devices) {
+            Configuration source = device.getConfigurationId() == null
+                    ? null : configs.get(device.getConfigurationId());
+            views.put(device.getDeviceId(), com.qmdm.service.profile.ServerPolicyView.merge(
+                    device.getConfigurationId(), com.qmdm.service.profile.ServerPolicyView.base(source), null));
+        }
+        when(devicePolicyService.effectiveAll(anyList())).thenReturn(views);
     }
 
     @Test
     @DisplayName("Политика 30 дней: удаляются логи, принятые раньше cutoff (окно ~30 суток)")
     void deletesOlderThanConfiguredWindow() {
-        when(configurationRepository.findAll()).thenReturn(List.of(config("c1", "Основная", 30)));
-        when(deviceRepository.findAllByConfigurationId("c1"))
-                .thenReturn(List.of(device("dev-1"), device("dev-2")));
+        given("c1", 30, device("dev-1", "c1"), device("dev-2", "c1"));
         when(deviceLogRepository.deleteByDeviceNumberInAndReceivedAtBefore(anyList(), any()))
                 .thenReturn(7);
 
@@ -108,7 +129,7 @@ class DeviceLogRetentionJobTest {
     @Test
     @DisplayName("Политика 0: удаление выключено — репозиторий не вызывается (данные не теряются)")
     void zeroDaysDisablesDeletion() {
-        when(configurationRepository.findAll()).thenReturn(List.of(config("c1", "Основная", 0)));
+        given("c1", 0, device("dev-1", "c1"));
 
         job.deleteExpiredData();
 
@@ -119,7 +140,7 @@ class DeviceLogRetentionJobTest {
     @Test
     @DisplayName("Политика null: не задана — не удаляем (безопасный дефолт), аудита нет")
     void nullDaysSkipsDeletion() {
-        when(configurationRepository.findAll()).thenReturn(List.of(config("c1", "Без политики", null)));
+        given("c1", null, device("dev-1", "c1"));
 
         job.deleteExpiredData();
 
@@ -130,7 +151,7 @@ class DeviceLogRetentionJobTest {
     @Test
     @DisplayName("Отрицательное значение: трактуем как выключено, а не как «удалить за прошлое»")
     void negativeDaysDisablesDeletion() {
-        when(configurationRepository.findAll()).thenReturn(List.of(config("c1", "Опечатка", -5)));
+        given("c1", -5, device("dev-1", "c1"));
 
         job.deleteExpiredData();
 
@@ -140,11 +161,8 @@ class DeviceLogRetentionJobTest {
     @Test
     @DisplayName("Устройства без конфигурации не чистятся, другие конфигурации обрабатываются")
     void devicesWithoutConfigurationSkipped() {
-        when(configurationRepository.findAll()).thenReturn(List.of(
-                config("c1", "Пустая", 10),
-                config("c2", "Рабочая", 10)));
-        when(deviceRepository.findAllByConfigurationId("c1")).thenReturn(List.of());
-        when(deviceRepository.findAllByConfigurationId("c2")).thenReturn(List.of(device("dev-9")));
+        // Устройство без конфигурации не чистится; устройство с конфигурацией — чистится.
+        given("c2", 10, device("dev-0", null), device("dev-9", "c2"));
         when(deviceLogRepository.deleteByDeviceNumberInAndReceivedAtBefore(anyList(), any()))
                 .thenReturn(3);
 
@@ -157,8 +175,7 @@ class DeviceLogRetentionJobTest {
     @Test
     @DisplayName("Факт удаления пишется в аудит типа DELETE/DEVICE_LOG (scope=retention)")
     void deletionIsAudited() {
-        when(configurationRepository.findAll()).thenReturn(List.of(config("c1", "Основная", 14)));
-        when(deviceRepository.findAllByConfigurationId("c1")).thenReturn(List.of(device("dev-1")));
+        given("c1", 14, device("dev-1", "c1"));
         when(deviceLogRepository.deleteByDeviceNumberInAndReceivedAtBefore(anyList(), any()))
                 .thenReturn(42);
 
@@ -177,8 +194,7 @@ class DeviceLogRetentionJobTest {
     @Test
     @DisplayName("Нет удалённых строк — аудит не пишется (журнал не засоряется ежедневными «нулями»)")
     void noAuditWhenNothingDeleted() {
-        when(configurationRepository.findAll()).thenReturn(List.of(config("c1", "Основная", 30)));
-        when(deviceRepository.findAllByConfigurationId("c1")).thenReturn(List.of(device("dev-1")));
+        given("c1", 30, device("dev-1", "c1"));
         when(deviceLogRepository.deleteByDeviceNumberInAndReceivedAtBefore(anyList(), any()))
                 .thenReturn(0);
 
@@ -190,7 +206,7 @@ class DeviceLogRetentionJobTest {
     @Test
     @DisplayName("Нет конфигураций — джоб завершается тихо (без обращений к БД и аудита)")
     void noConfigurationsIsSafe() {
-        when(configurationRepository.findAll()).thenReturn(List.of());
+        given("c1", 30);   // конфигурация есть, устройств нет
 
         job.deleteExpiredData();
 

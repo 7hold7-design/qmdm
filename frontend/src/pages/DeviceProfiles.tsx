@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { Layers, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useDeleteProfile, useProfiles } from '../api/profiles';
+import ProfileToolsPanel from '../components/profiles/ProfileToolsPanel';
 import { useAuth } from '../contexts/auth';
 import { useModalDialog } from '../hooks/useModalDialog';
 import { getApiErrorMessage } from '../utils/apiError';
@@ -140,6 +141,10 @@ export default function DeviceProfiles() {
             Создать профиль
           </button>
         )}
+      </div>
+
+      <div className="mb-6">
+        <ProfileToolsPanel canWrite={canWrite} isAdmin={isAdmin} />
       </div>
 
       <div className="bg-surface p-6 rounded-xl shadow-sm border border-border overflow-hidden">

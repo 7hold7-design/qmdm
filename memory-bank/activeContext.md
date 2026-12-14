@@ -26,21 +26,50 @@ API `/api/profiles` (+ `fields`, `assignments`), `/api/groups/{id}/profiles`,
 перегенерирован — дифф только добавления); панель `typecheck:all` / `lint` / `build` — без ошибок
 (новые чанки `DeviceProfiles`, `DeviceProfileForm`, `ProfilePriorityEditor`).
 
-**ПРОФИЛИ — ВЫКАЧЕНО НА ПРОД И ПРОВЕРЕНО НА УСТРОЙСТВЕ (2026-12-14).** Выкатка: бэкап исходников
-`~/profiles_backup_20261214-120802-{backend,frontend}`, safety-теги `pre_deviceprofiles_20261214-120802-{backend,frontend}`,
-архив 32 файлов → `docker compose up -d --build backend|frontend`. Пост-проверки: `Successfully applied 1 migration to
-schema "public", now at version v52`, `Started QmdmApplication`, `qmdm-backend` **healthy**, 0 `ERROR`/`Schema-validation`
-за 20 минут; панель `200`, новые маршруты `/api/profiles` и `/api/profiles/fields` → `401`; чанки
-`DeviceProfiles-Cj83xEBd.js` и `profiles-8ayLdvSF.js` отдаются панелью и совпадают с локальной сборкой по **md5**.
-Прогон на `RF8N90KMN9J` (MDM-id **`test3`**, Device Owner сохранён, 0 FATAL):
-(1) профиль на **устройство** (`kioskScreenOn=true`) → `stay_on_while_plugged_in = 7`;
-(2) добавлен конфликтующий **групповой** профиль (`false`) → значение **осталось 7** — профиль устройства сильнее группового;
-(3) профиль устройства снят (остался групповой) → **0** — наследование от группы работает;
-(4) полная очистка → baseline **0**, `profiles=0`, `assignments=none`.
-Доставка выполнялась перезапуском клиента (`kill -9` + старт активности): push по MQTT из сессии недоступен
-(нет креденшелов брокера), а сам канал push этим изменением не затрагивался. HTTP-негативы (`400` на неизвестное поле,
-`403` для VIEWER) **не прогонялись** — нет доступа к панели по JWT; они покрыты юнит-тестами
-(`ProfileFieldRegistryTest.validationRules`) и снимком `api-surface.txt` (`hasAuthority('device:write')`).
+**ПРОФИЛИ — PHASE 2/3 ВЫКАЧЕНЫ НА ПРОД (2026-12-14).** Вариант владельца «продолжить P2/P3» выполнен:
+серверные политики, **опасные поля (только уровень устройства)**, коллекции, шаблоны, экспорт/импорт и
+«симулятор». Спецификация — `plan-device-profiles.md` §7–§10, контракты — §4.13 (PC1–PC3, PT1–PT2,
+PE1, PI1, PS1).
+
+**Что сделано (backend).** `PolicyFieldRegistry` (поля, которые читает только сервер:
+`logRetentionDays`, `detailedInfoRetentionDays`, `compliance*`) + `ProfileFieldCatalog` (объединение с
+полями устройства) + `ServerPolicyView` (эффективные **серверные** значения: конфигурация + профили,
+**без мутации сущности** `Configuration`) + `DevicePolicyService` (пакетно, без N+1). Потребители
+переведены: `ComplianceService` (включая требование «мониторинг активен» и `usbStorageBlocked` из
+эффективных `restrictions`), `DeviceLogRetentionJob`, `DetailedInfoRetentionJob` (эффективный срок,
+группировка устройств по сроку). Опасные поля: 25 полей с флагом `dangerous` — запись только ADMIN
+(`device:delete`) **и** `confirmDangerous` (иначе `403`), назначение на группу → `400`, резолвер
+пропускает опасное поле группового профиля (`Result.blockedFields` → `effective-settings.blockedFields`).
+Коллекции: `device_profile_collections` (**V53**), `ProfileCollectionRegistry` (виды и ключи
+идентичности; `APN` — опасный вид), чистый `CollectionMergePolicy` (ADD/EXCLUDE/REPLACE; судьбу элемента
+решает **сильнейший** профиль), `DeviceProfileCollectionService` (payload — JSON DTO конфигурации,
+round-trip проверен строгим Jackson), `ProfileCollectionCatalogService` (кандидаты из конфигурации;
+приложения строятся **тем же** методом `DeviceService.buildApplicationsForConfig`), `ProfileTemplates`
+(5 шаблонов, один опасный). Панель: типы + хуки, вкладки «Настройки»/«Коллекции» (гайд `tabs`:
+`focusgroup="tablist"`, `aria-selected`, `hidden`-панели, начальное состояние в HTML), редактор
+коллекций, подтверждение опасных полей, панель инструментов (шаблоны, импорт/выгрузка, симулятор).
+
+**Проверки.** Backend `test` **BUILD SUCCESSFUL** (новые тесты: `PolicyFieldRegistryTest`,
+`ServerPolicyViewTest`, `DangerousFieldGuardTest`, `CollectionMergePolicyTest`,
+`ProfileCollectionSchemaJsonTest` — включая V53 и шаблоны; обновлены `ProfileFieldRegistryTest`,
+`DeviceLogRetentionJobTest`). `api-surface.txt` перегенерирован (только добавления). Панель:
+`typecheck` чисто.
+**Выкатка (stamp `20261214-153640`):** бэкап `~/profiles_p23_backup_*-{backend,frontend}`, теги
+`pre_deviceprofiles_p23_*-{backend,frontend}`; в логе `Migrating schema "public" to version "53 - device
+profile collections"` → `Successfully applied 1 migration … now at version v53` → `Started
+QmdmApplication`, `qmdm-backend` **healthy**, **0** `ERROR`/`Schema-validation`; панель и backend
+пересобраны.
+
+**Прогон на `RF8N90KMN9J` (MDM-id `test3`, Device Owner сохранён).** Опасное поле из профиля
+**устройства** (`restrictions=no_config_wifi`) применилось на устройстве: `dumpsys user` показывает
+`no_config_wifi` в ограничениях пользователя (профиль → assignment DEVICE → резолвер → `ServerConfig` →
+клиент → UserManager). После очистки probe-профилей ограничение осталось — оно приходит **из
+конфигурации** устройства (значит, проверка «опасное поле на группе игнорируется» на устройстве
+**неинформативна**: значение совпадает с базовым). Остальные шаги §9.1 (профиль-политика в
+`effective-settings`, коллекции ADD/EXCLUDE/REPLACE, симулятор) **не прогонялись**: нужен вход в
+панель (JWT) для создания коллекций и просмотра трассировки; покрыты юнит-тестами и схемным тестом.
+Оставшийся профиль `Test_profile` (DEVICE, `location*`, `showWifi`) — **не мой артефакт**, не удалялся.
+
 
 
 **AGPS без интернета в закрытой сети — СПЕЦИФИКАЦИЯ ГОТОВА (2026-12-13).** Сценарий владельца: «как передавать

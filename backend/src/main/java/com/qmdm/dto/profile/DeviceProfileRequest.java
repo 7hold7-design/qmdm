@@ -5,6 +5,7 @@ import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -30,4 +31,14 @@ public class DeviceProfileRequest {
 
     /** field_key → значение; пустое значение = переопределение снимается. */
     private Map<String, String> settings = new LinkedHashMap<>();
+
+    /**
+     * Явное подтверждение для <b>опасных</b> полей (смена сервера, VPN-lockdown,
+     * {@code restrictions}, TOTP, стирание данных): без него запись с опасным полем — {@code 403}.
+     * Дополнительно требуется роль ADMIN (ADR-022 §2.5).
+     */
+    private Boolean confirmDangerous;
+
+    /** Коллекции профиля (Phase 3): полная замена набора при сохранении профиля. */
+    private List<ProfileCollectionItemDto> collections;
 }

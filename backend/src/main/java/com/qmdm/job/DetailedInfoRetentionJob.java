@@ -13,7 +13,10 @@ import org.springframework.stereotype.Component;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -35,28 +38,48 @@ public class DetailedInfoRetentionJob {
     private final DeviceDetailedInfoRepository deviceDetailedInfoRepository;
     private final RetentionSettingsService retentionSettingsService;
 
+    /** Эффективные серверные значения (конфигурация + профили) — сроки хранения. */
+    private final com.qmdm.service.profile.DevicePolicyService devicePolicyService;
+
     /** Каждый день в 03:30 UTC. */
     @Scheduled(cron = "0 30 3 * * *")
     public void deleteExpiredData() {
-        // 1) Per-config политика (приоритет). 0/null — «не удалять» (как было).
-        List<Configuration> configs = configurationRepository.findAll().stream()
-                .filter(c -> Boolean.TRUE.equals(c.getDetailedInfoEnabled()))
+        // 1) Эффективный срок: конфигурация + профили (Phase 2). Фильтр «собирать detailed info»
+        //    остаётся из конфигурации: это признак сбора, а не срок хранения.
+        List<Device> devices = deviceRepository.findAll().stream()
+                .filter(device -> device.getConfigurationId() != null)
+                .filter(device -> configurationRepository.findById(device.getConfigurationId())
+                        .map(config -> Boolean.TRUE.equals(config.getDetailedInfoEnabled()))
+                        .orElse(false))
                 .collect(Collectors.toList());
 
-        for (Configuration config : configs) {
-            int days = config.getDetailedInfoRetentionDays() != null
-                    ? config.getDetailedInfoRetentionDays() : 7;
-            if (days <= 0) continue; // осознанное «не удалять» для этой конфигурации
+        Map<String, com.qmdm.service.profile.ServerPolicyView> policies =
+                devicePolicyService.effectiveAll(devices);
 
+        // Устройства группируются по сроку: удалений столько, сколько разных сроков.
+        Map<Integer, List<String>> byDays = new LinkedHashMap<>();
+        for (Device device : devices) {
+            if (device.getDeviceId() == null) {
+                continue;
+            }
+            com.qmdm.service.profile.ServerPolicyView policy =
+                    policies.getOrDefault(device.getDeviceId(), com.qmdm.service.profile.ServerPolicyView.empty());
+            Integer effective = policy.detailedInfoRetentionDays();
+            int days = effective != null ? effective : 7;   // исторический дефолт
+            if (days <= 0) {
+                continue;   // осознанное «не удалять» для этой конфигурации/профиля
+            }
+            byDays.computeIfAbsent(days, key -> new ArrayList<>()).add(device.getDeviceId());
+        }
+
+        for (Map.Entry<Integer, List<String>> bucket : byDays.entrySet()) {
+            Integer days = bucket.getKey();
+            List<String> deviceIds = bucket.getValue();
             OffsetDateTime cutoff = OffsetDateTime.now(ZoneOffset.UTC).minusDays(days);
-            List<String> deviceIds = deviceRepository.findAllByConfigurationId(config.getId())
-                    .stream().map(Device::getDeviceId).collect(Collectors.toList());
-            if (deviceIds.isEmpty()) continue;
-
             int deleted = deviceDetailedInfoRepository
                     .deleteByDeviceIdInAndTsBefore(deviceIds, cutoff);
-            log.info("DetailedInfo retention [{}]: deleted {} rows older than {} ({} days)",
-                     config.getName(), deleted, cutoff, days);
+            log.info("DetailedInfo retention: deleted {} rows older than {} ({} days, {} devices)",
+                    deleted, cutoff, days, deviceIds.size());
         }
 
         // 2) Устройства без конфигурации — глобальный срок (закрывает пробел).

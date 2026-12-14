@@ -55,9 +55,16 @@ public final class EffectiveSettingsResolver {
     /**
      * Результат наложения: применённые значения по полям + ключи, которые применить не удалось
      * (неизвестное поле или некорректное значение — возможно только при ручной правке БД;
-     * вызывающий код пишет об этом {@code WARN}, чтобы «тихая» потеря настройки была видна).
+     * вызывающий код пишет об этом {@code WARN}, чтобы «тихая» потеря настройки была видна)
+     * + ключи, заблокированные защитой (опасное поле из профиля уровня {@code GROUP}).
      */
-    public record Result(Map<String, Applied> applied, List<String> skippedFields) {
+    public record Result(Map<String, Applied> applied, List<String> skippedFields,
+                         List<String> blockedFields) {
+
+        /** Совместимый конструктор: без заблокированных полей. */
+        public Result(Map<String, Applied> applied, List<String> skippedFields) {
+            this(applied, skippedFields, List.of());
+        }
 
         public boolean hasOverrides() {
             return !applied.isEmpty();
@@ -98,8 +105,9 @@ public final class EffectiveSettingsResolver {
     public static Result apply(ServerConfig target, List<Applicable> profiles) {
         Map<String, Applied> applied = new LinkedHashMap<>();
         List<String> skipped = new ArrayList<>();
-        if (target == null || profiles == null || profiles.isEmpty()) {
-            return new Result(applied, skipped);
+        List<String> blocked = new ArrayList<>();
+        if (profiles == null || profiles.isEmpty()) {
+            return new Result(applied, skipped, blocked);
         }
 
         for (Applicable profile : ordered(profiles)) {
@@ -109,18 +117,30 @@ public final class EffectiveSettingsResolver {
                 String value = entry.getValue();
                 if (value == null || value.isBlank()) continue;          // «поле не задано»
 
-                String problem = ProfileFieldRegistry.validate(key, value);
+                // Опасные поля (смена сервера, VPN-lockdown, restrictions, TOTP, стирание данных)
+                // допустимы ТОЛЬКО в профиле уровня устройства (ADR-022 §2.5). Профиль на группе
+                // изменил бы весь парк, поэтому поле пропускается — даже если попало в БД в обход API.
+                if (profile.scope() != Scope.DEVICE && ProfileFieldCatalog.isDangerous(key)) {
+                    blocked.add(key);
+                    continue;
+                }
+
+                String problem = ProfileFieldCatalog.validate(key, value);
                 if (problem != null) {
                     skipped.add(key);
                     continue;
                 }
-                String normalized = ProfileFieldRegistry.normalize(key, value);
-                ProfileFieldRegistry.apply(target, key, normalized);
+                String normalized = ProfileFieldCatalog.normalize(key, value);
+                // target == null — значения нужны только как «источники» (серверные политики и
+                // предпросмотр): записывать нечего, конфигурация устройства не мутируется.
+                if (target != null) {
+                    ProfileFieldCatalog.apply(target, key, normalized);
+                }
                 applied.put(key, new Applied(key, normalized, profile.profileId(),
                         profile.profileName(), profile.scope()));
             }
         }
-        return new Result(applied, skipped);
+        return new Result(applied, skipped, blocked);
     }
 
     private static int scopeRank(Scope scope) {

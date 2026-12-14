@@ -24,40 +24,49 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ProfileFieldRegistryTest {
 
-    /** Поля, которые в Phase 1 запрещены: меняют контур/безопасность или необратимы. */
-    private static final List<String> PHASE2_FIELDS = List.of(
-            "newServerUrl", "factoryReset", "reboot", "lock", "lockMessage", "passwordReset",
-            "restrictions", "usbStorage", "vpnEnabled", "vpnPackage", "vpnAlwaysOn", "vpnLockdown",
-            "requireEncryption", "passwordMinLength", "passwordExpirationDays", "keyguardTimeoutSecs",
-            "passwordMode", "adminTotpAllowed", "disableScreenshots", "permissive",
-            "apnOverrideEnabled", "pushOptions", "keepaliveTime", "appPermissions",
-            "bluetoothAllowedDevices", "bluetoothEnforceAllowlist", "allowedClasses", "orientation");
+    /** Поля, которые профиль не управляет вовсе: производные или не относящиеся к устройству. */
+    private static final List<String> NOT_IN_REGISTRY = List.of("usbStorage", "allowedClasses", "orientation");
 
     /** Примеры значений для полей с шаблоном (остальные собираются автоматически). */
-    private static final Map<String, String> SAMPLES = Map.of(
-            "mainApp", "kz.qurity.shumomer",
-            "backgroundColor", "#1E88E5",
-            "textColor", "#FFFFFF",
-            "systemUpdateFrom", "02:00",
-            "systemUpdateTo", "05:00",
-            "appUpdateFrom", "01:00",
-            "appUpdateTo", "06:00",
-            "timeZone", "Asia/Almaty");
+    private static final Map<String, String> SAMPLES = Map.ofEntries(
+            Map.entry("mainApp", "kz.qurity.shumomer"),
+            Map.entry("backgroundColor", "#1E88E5"),
+            Map.entry("textColor", "#FFFFFF"),
+            Map.entry("systemUpdateFrom", "02:00"),
+            Map.entry("systemUpdateTo", "05:00"),
+            Map.entry("appUpdateFrom", "01:00"),
+            Map.entry("appUpdateTo", "06:00"),
+            Map.entry("timeZone", "Asia/Almaty"),
+            // Опасные поля (Phase 2) с проверкой по каталогам проекта.
+            Map.entry("restrictions", "no_usb_file_transfer,no_physical_media"),
+            Map.entry("bluetoothAllowedDevices", "Сканер|AA:BB:CC:DD:EE:FF"),
+            Map.entry("newServerUrl", "https://qmdm.qrity.kz/rest"),
+            Map.entry("vpnPackage", "kz.qurity.vpn"));
 
     @Test
-    @DisplayName("Phase 1: ключи уникальны, опасных полей нет, нет dangerous-полей")
-    void phase1SetIsSafe() {
+    @DisplayName("Phase 2: ключи уникальны, опасные поля только в своём разделе и под флагом")
+    void keysAreUniqueAndDangerousFieldsAreGuarded() {
         List<String> keys = ProfileFieldRegistry.keys();
         assertEquals(keys.size(), new HashSet<>(keys).size(), "ключи полей должны быть уникальны");
-        assertTrue(keys.size() >= 40, "ожидается полный набор device-facing полей, а не заглушка");
+        assertTrue(keys.size() >= 60, "ожидается полный набор полей, а не заглушка");
         assertTrue(keys.contains("kioskScreenOn"), "поле kioskScreenOn обязано быть в реестре");
 
-        for (String forbidden : PHASE2_FIELDS) {
-            assertFalse(keys.contains(forbidden),
-                    "поле " + forbidden + " нельзя переопределять профилем в Phase 1");
+        // Опасные поля разрешены (Phase 2) — но только помеченными и в отдельном разделе, иначе
+        // защита «ADMIN + подтверждение + только уровень устройства» не сработает.
+        List<ProfileFieldRegistry.Field> dangerous = ProfileFieldRegistry.allFields().stream()
+                .filter(ProfileFieldRegistry.Field::dangerous).toList();
+        assertTrue(dangerous.size() >= 20, "опасные поля Phase 2 должны быть объявлены");
+        assertTrue(dangerous.stream().allMatch(field ->
+                        ProfileFieldRegistry.SECTION_DANGEROUS.equals(field.section())),
+                "опасное поле обязано быть в разделе «Опасные поля»");
+        assertTrue(ProfileFieldCatalog.isDangerous("newServerUrl"), "смена сервера — опасное поле");
+        assertTrue(ProfileFieldCatalog.isDangerous("adminTotpAllowed"), "TOTP-флаг — опасное поле");
+        assertTrue(ProfileFieldCatalog.isDangerous("factoryReset"), "стирание данных — опасное поле");
+        assertFalse(ProfileFieldCatalog.isDangerous("kioskScreenOn"), "киоск-настройки не опасны");
+
+        for (String excluded : NOT_IN_REGISTRY) {
+            assertFalse(keys.contains(excluded), "поле " + excluded + " профилем не управляется");
         }
-        assertTrue(ProfileFieldRegistry.allFields().stream().noneMatch(field -> field.dangerous()),
-                "в Phase 1 не должно быть полей с флагом dangerous");
     }
 
     @Test
@@ -108,6 +117,21 @@ class ProfileFieldRegistryTest {
 
         assertNull(ProfileFieldRegistry.validate("kioskMode", "   "),
                 "пустое значение = снятие переопределения, а не ошибка");
+
+        // Опасные поля: проверка по каталогам проекта (Phase 2).
+        assertNull(ProfileFieldRegistry.validate("restrictions", "no_config_wifi"),
+                "корректное ограничение допустимо");
+        assertNotNull(ProfileFieldRegistry.validate("restrictions", "no config wifi"),
+                "неверный формат ключа ограничения — отказ");
+        assertNull(ProfileFieldRegistry.validate("bluetoothAllowedDevices", "Сканер|AA:BB:CC:DD:EE:FF"));
+        assertNull(ProfileFieldRegistry.validate("bluetoothAllowedDevices", "AA:BB:CC:DD:EE:FF"),
+                "MAC без метки допустим (метка необязательна)");
+        assertNotNull(ProfileFieldRegistry.validate("bluetoothAllowedDevices", "AA:BB"),
+                "битый MAC отклоняется");
+        assertNull(ProfileFieldRegistry.validate("newServerUrl", "https://qmdm.qrity.kz/rest"));
+        assertNotNull(ProfileFieldRegistry.validate("newServerUrl", "ftp://host/rest"));
+        assertNotNull(ProfileFieldRegistry.validate("vpnPackage", "VpnPackage"), "нужен packageId");
+        assertNotNull(ProfileFieldRegistry.validate("factoryReset", "sometimes"), "ожидается true/false");
     }
 
     @Test

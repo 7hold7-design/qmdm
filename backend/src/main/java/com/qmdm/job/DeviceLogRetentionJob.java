@@ -13,6 +13,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -44,7 +46,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class DeviceLogRetentionJob {
 
-    private final ConfigurationRepository configurationRepository;
     private final DeviceRepository deviceRepository;
     private final DeviceLogRepository deviceLogRepository;
     /** Аудит удаления телеметрии: факт уничтожения данных должен быть восстановим (§7). */
@@ -52,33 +53,46 @@ public class DeviceLogRetentionJob {
     /** Глобальные сроки «Хранения данных» (для устройств без конфигурации). */
     private final RetentionSettingsService retentionSettingsService;
 
+    /** Эффективные серверные значения (конфигурация + профили) — сроки хранения. */
+    private final com.qmdm.service.profile.DevicePolicyService devicePolicyService;
+
     /** Каждый день в 04:30 UTC (после detailed info 03:30 и локаций 04:00). */
     @Scheduled(cron = "0 30 4 * * *")
     public void deleteExpiredData() {
         int totalDeleted = 0;
 
-        // 1) Per-config политика (приоритет). null/0/отрицательное — «не удалять».
-        List<Configuration> configs = configurationRepository.findAll();
-        for (Configuration config : configs) {
-            Integer configuredDays = config.getLogRetentionDays();
+        // 1) Эффективный срок хранения: конфигурация + профили (Phase 2). Профиль позволяет
+        //    задать исключение («транспорту хранить логи 7 дней») без копии конфигурации.
+        List<Device> devices = deviceRepository.findAll();
+        Map<String, com.qmdm.service.profile.ServerPolicyView> policies =
+                devicePolicyService.effectiveAll(devices);
+
+        // Устройства группируются по сроку: удалений столько, сколько разных сроков, а не устройств.
+        Map<Integer, List<String>> byDays = new LinkedHashMap<>();
+        for (Device device : devices) {
+            if (device.getConfigurationId() == null || device.getDeviceId() == null) {
+                continue;   // без конфигурации — глобальный срок ниже
+            }
+            com.qmdm.service.profile.ServerPolicyView policy =
+                    policies.getOrDefault(device.getDeviceId(), com.qmdm.service.profile.ServerPolicyView.empty());
+            Integer days = policy.logRetentionDays();
             // null/отрицательное — политика не задана: НЕ удаляем (безопасный дефолт).
-            if (configuredDays == null || configuredDays <= 0) continue;
+            if (days == null || days <= 0) {
+                continue;
+            }
+            byDays.computeIfAbsent(days, key -> new ArrayList<>()).add(device.getDeviceId());
+        }
 
-            LocalDateTime cutoff = LocalDateTime.now().minusDays(configuredDays);
-
-            // {number} в device_log — это deviceId устройства, поэтому берём его же.
-            List<String> deviceNumbers = deviceRepository.findAllByConfigurationId(config.getId())
-                    .stream().map(Device::getDeviceId).collect(Collectors.toList());
-
-            if (deviceNumbers.isEmpty()) continue;
-
+        for (Map.Entry<Integer, List<String>> bucket : byDays.entrySet()) {
+            Integer days = bucket.getKey();
+            List<String> deviceNumbers = bucket.getValue();
+            LocalDateTime cutoff = LocalDateTime.now().minusDays(days);
             int deleted = deviceLogRepository
                     .deleteByDeviceNumberInAndReceivedAtBefore(deviceNumbers, cutoff);
             totalDeleted += deleted;
-
             if (deleted > 0) {
-                log.info("Device log retention [{}]: deleted {} rows received before {} ({} days)",
-                         config.getName(), deleted, cutoff, configuredDays);
+                log.info("Device log retention: deleted {} rows received before {} ({} days, {} devices)",
+                        deleted, cutoff, days, deviceNumbers.size());
             }
         }
 

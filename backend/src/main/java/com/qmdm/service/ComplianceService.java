@@ -42,6 +42,8 @@ public class ComplianceService {
 
     private final DeviceRepository deviceRepository;
     private final ConfigurationRepository configurationRepository;
+    /** Эффективные серверные значения (конфигурация + профили) — политика оценки. */
+    private final com.qmdm.service.profile.DevicePolicyService devicePolicyService;
     private final DeviceDetailedInfoRepository deviceDetailedInfoRepository;
     /** Привязки CA-сертификатов (G9): сколько CA требует конфигурация устройства. */
     private final ConfigurationCertificateRepository configurationCertificateRepository;
@@ -166,13 +168,33 @@ public class ComplianceService {
      * оценка не применяется ({@code null}).
      */
     private CompliancePolicyDto buildPolicyForDevice(Device device) {
-        if (device.getConfigurationId() == null) return null;
-        Optional<Configuration> config = configurationRepository.findById(device.getConfigurationId());
-        if (config.isEmpty()) return null;
-        return toPolicy(config.get());
+        // Политика читается из ЭФФЕКТИВНЫХ значений (конфигурация + профили): иначе профиль,
+        // включивший, например, «запрет приложений вне списка», не был бы виден оценке
+        // (панель показывала бы одно, устройство делало другое).
+        return toPolicy(devicePolicyService.effective(device));
     }
 
-    /** Переносит поля политики из сущности конфигурации в DTO. */
+    /** Переносит поля политики из эффективных значений устройства в DTO. */
+    public CompliancePolicyDto toPolicy(com.qmdm.service.profile.ServerPolicyView view) {
+        CompliancePolicyDto dto = new CompliancePolicyDto();
+        dto.setEnabled(view.complianceEnabled());
+        dto.setMinApiLevel(view.complianceMinApiLevel());
+        dto.setRequireGps(view.complianceRequireGps());
+        dto.setRequireWifi(view.complianceRequireWifi());
+        dto.setForbidBluetooth(view.complianceForbidBluetooth());
+        dto.setForbidUsbStorage(view.complianceForbidUsbStorage());
+        dto.setMinBatteryLevel(view.complianceMinBatteryLevel());
+        dto.setMaxStaleHours(view.complianceMaxStaleHours());
+        // G9: требования безопасности. VPN-требование действует, если включён always-on VPN.
+        dto.setRequireEncryption(view.requireEncryption());
+        dto.setRequireVpn(view.requireVpn());
+        // P3: требование «мониторинг активен» выводится из запрета приложений вне списка —
+        // именно он опирается на accessibility-сервис (контроль foreground + снимок экрана).
+        dto.setRequireMonitoring(view.blockUnlistedApps());
+        return dto;
+    }
+
+    /** Политика «как в конфигурации» (без профилей) — для административных нужд и тестов. */
     public CompliancePolicyDto toPolicy(Configuration c) {
         CompliancePolicyDto dto = new CompliancePolicyDto();
         dto.setEnabled(Boolean.TRUE.equals(c.getComplianceEnabled()));
@@ -225,21 +247,13 @@ public class ComplianceService {
 
         // Конфигурацию берём из того же персистентного контекста — повторный findById
         // обслуживается кэшем первого уровня (лишнего SQL нет).
-        // usbStorageBlocked: конфигурация реально запрещает USB («Блокировка USB диска»).
-        // null — блокировка не применяется/неизвестна → требование считать невыполненным.
-        Boolean usbStorageBlocked = null;
-        Boolean bluetoothAllowlistEnforced = null;
-        List<String> allowedBluetoothDevices = null;
-        if (device.getConfigurationId() != null) {
-            Configuration config = configurationRepository.findById(device.getConfigurationId())
-                    .orElse(null);
-            if (config != null) {
-                usbStorageBlocked = Boolean.TRUE.equals(config.getUsbStorage());
-                bluetoothAllowlistEnforced = Boolean.TRUE.equals(config.getBluetoothEnforceAllowlist());
-                allowedBluetoothDevices =
-                        com.qmdm.service.restriction.BluetoothAllowlist.macs(config.getBluetoothAllowedDevices());
-            }
-        }
+        // usbStorageBlocked: ЭФФЕКТИВНЫЕ ограничения реально запрещают USB («Блокировка USB диска»,
+        // в том числе через профиль). null — блокировка не применяется/неизвестна → требование
+        // считать невыполненным.
+        com.qmdm.service.profile.ServerPolicyView policy = devicePolicyService.effective(device);
+        Boolean usbStorageBlocked = policy.usbStorageBlocked();
+        Boolean bluetoothAllowlistEnforced = policy.bluetoothEnforceAllowlist();
+        List<String> allowedBluetoothDevices = policy.allowedBluetoothDevices();
 
         // Сопряжённые Bluetooth-устройства (V43): CSV из отчёта → список для сверки с allowlist.
         List<String> bondedBluetooth = null;

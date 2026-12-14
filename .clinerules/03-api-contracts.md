@@ -2126,6 +2126,43 @@ MDM выключен, а политика «запрет приложений в
 | PR11 | PUT | `/api/devices/{deviceId}/profiles` | `ProfileAssignOrderRequest` | `List<ProfileAssignmentDto>` | `device:write` |
 | PR12 | GET | `/api/devices/{deviceId}/effective-settings` | — | `EffectiveSettingsDto` | `device:read`; нет устройства → `404` |
 
+**Phase 2/3 (2026-12-14): серверные политики, опасные поля, коллекции, шаблоны, экспорт/импорт, симулятор.**
+Форма уже существующих маршрутов не менялась (аддитивные поля DTO). Новые маршруты:
+
+| # | Метод | Путь | Запрос | Ответ | Доступ / коды |
+|---|---|---|---|---|---|
+| PC1 | GET | `/api/profiles/{id}/collections` | — | `List<ProfileCollectionItemDto>` | `device:read`; нет профиля → `404` |
+| PC2 | PUT | `/api/profiles/{id}/collections` | `ProfileCollectionsRequest` (`items`, `confirmDangerous`) | `List<ProfileCollectionItemDto>` | `device:write`; коллекция `APN` без подтверждения/ADMIN → `403`; неизвестный вид/стратегия, превышение лимита (200 на вид), битый payload → `400`. Сервер рассылает `configUpdated` затронутым устройствам |
+| PC3 | GET | `/api/profiles/{id}/collections/catalog` | query `configurationId`, `kind` | `List<ProfileCollectionCatalogItemDto>` | `device:read`; неизвестная конфигурация → `404`, неизвестный вид → `400` |
+| PT1 | GET | `/api/profiles/templates` | — | `List<ProfileTemplateDto>` | `device:read` |
+| PT2 | POST | `/api/profiles/templates/{key}/apply` | query `confirmDangerous` (опц.) | `DeviceProfileDto` | `device:write`; опасный шаблон без ADMIN/подтверждения → `403`; нет шаблона → `404` |
+| PE1 | GET | `/api/profiles/{id}/export` | — | `ProfileExportDto` | `device:read`; аудит `EXPORT`/`PROFILE` |
+| PI1 | POST | `/api/profiles/import` | `ProfileImportRequest` (`overwrite`, `confirmDangerous`) | `DeviceProfileDto` | `device:write`; дубликат имени без `overwrite` → `409`; неизвестное поле → `400`; опасное поле без ADMIN/подтверждения → `403` |
+| PS1 | POST | `/api/profiles/simulate` | `ProfileSimulateRequest` (`configurationId`, `profileIds`) | `ProfileSimulationDto` | `device:read`; **ничего не сохраняется** |
+
+**Серверные политики в профиле (Phase 2).** `ProfileFieldRegistry` дополнен **опасными** полями
+(`newServerUrl`, `vpn*`, `restrictions`, `usbStorage`-источники, `adminTotpAllowed`,
+`disableScreenshots`, `permissive`, требования к паролю, `factoryReset`/`reboot`/`lock`/
+`lockMessage`/`passwordReset`, `pushOptions`, `keepaliveTime`, Bluetooth allowlist,
+`appPermissions`) и объединён с новым `PolicyFieldRegistry` (поля, которые читает **только сервер**:
+`logRetentionDays`, `detailedInfoRetentionDays`, `compliance*`) в `ProfileFieldCatalog`.
+Правила опасных полей: только уровень `DEVICE` (`400` при назначении на группу), запись — ADMIN
+(authority `device:delete`) **и** `confirmDangerous=true` (иначе `403`), а резолвер дополнительно
+пропускает опасное поле группового профиля (`effective-settings.blockedFields`).
+Серверные значения читаются **видом** (`ServerPolicyView`), сущность `Configuration` не мутируется:
+`ComplianceService` (включая требование «мониторинг активен» и `usbStorageBlocked`),
+`DeviceLogRetentionJob`, `DetailedInfoRetentionJob`.
+Контур устройства (`/rest/**`, `ServerConfig`) **не менялся** — клиент правок не требует.
+
+**Коллекции профиля (Phase 3).** `device_profile_collections` (V53): `kind` (`APPLICATIONS`,
+`FILES`, `APN`, `ACTIONS`, `APPLICATION_SETTINGS`), `strategy` (`ADD`/`EXCLUDE`/`REPLACE`),
+`item_key` (ключ идентичности), `payload` (JSONB — элемент как DTO конфигурации). Порядок: база
+(конфигурация) → профили от сильнейшего к слабейшему; судьбу элемента решает **сильнейший**
+профиль, который о нём высказался (`CollectionMergePolicy`). Элементы **выбираются из
+конфигурации** (`PC3`), а не создаются в профиле: версия APK и контрольная сумма всегда те же.
+Коллекция `APN` несёт пароль точки доступа — считается опасным видом (`403` без ADMIN и
+подтверждения).
+
 **Коды ошибок:** `400` — неизвестное поле профиля, значение вне границ/шаблона, пустое имя, профиль
 не найден в списке назначений, не указана цель; `403` — нет прав (VIEWER на запись, не-ADMIN на
 удаление); `404` — профиль/устройство/узел не найдены; `409` — имя профиля занято.
