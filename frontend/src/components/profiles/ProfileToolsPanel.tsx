@@ -258,7 +258,7 @@ function TemplatesDialog({ templates, canWrite, isAdmin, saving, onApply, onClos
                 )}
               </p>
               <p className="text-xs text-gray-500">{template.description}</p>
-              <p className="mt-1 font-mono text-xs text-gray-400">
+              <p className="mt-1 break-words font-mono text-xs text-gray-400">
                 {Object.keys(template.settings).join(', ')}
               </p>
             </div>
@@ -326,7 +326,9 @@ function SimulateDialog({
 
   return (
     <dialog ref={dialogRef} className="modal-dialog max-w-4xl w-full" aria-labelledby="profile-simulate-title">
-      <div className="rounded-xl bg-surface p-6">
+      {/* Вариант без `is-card`: диалог — прозрачный контейнер, поэтому прокрутку и предел высоты
+          задаёт внутренняя карточка (иначе длинный результат вылезает за экран). */}
+      <div className="max-h-[90vh] overflow-auto rounded-xl bg-surface p-6">
         <h3 id="profile-simulate-title" className="text-lg font-semibold text-gray-900">
           Проверить результат
         </h3>
@@ -483,7 +485,7 @@ function ImportDialog({
         ref={fileRef}
         type="file"
         accept="application/json,.json"
-        className="mt-4 w-full rounded-lg border border-border-strong bg-surface px-3 py-2 text-sm"
+        className="mt-4 w-full min-w-0 cursor-pointer rounded-lg border border-border-strong bg-surface px-3 py-2 text-sm text-gray-700 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-indigo-700 hover:file:bg-indigo-100 dark:file:bg-indigo-500/10 dark:file:text-indigo-300"
         onChange={(event) => {
           const file = event.target.files?.[0];
           if (file) {
