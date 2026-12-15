@@ -50,40 +50,125 @@ cd /home/qmdm/QMDM/supl-relay && docker compose up -d    # nginx:alpine, stream 
 
 ---
 
-## 0.1. Обследование A31 (2026-12-15): почему SUPL не помогает
+## 0.1. A31: A-GPS нацелен на чужой хост — **ИСПРАВЛЕНО на устройстве (2026-12-16)**
 
-**Итог: холодный TTFF на A31 измерить не удалось; найдена истинная причина — A-GPS устройства нацелен на НЕДОСТУПНЫЙ хост.**
+**Итог.** Причина медленного/невозможного холодного фикса — A-GPS A31 ходит **не по `supl_host`**, а по
+ROM-конфигу и `/system/etc/hosts`, где зашит **чужой «мёртвый» хост `10.77.6.194`**. 2026-12-16 адрес
+приведён к нашему релею: **`supl.qrity.kz` и `supl.google.com` → `10.79.6.195`** (root/Magisk, см. ниже).
+Путь «устройство → имя → релей → Google SUPL» **доказан** (лог релея, §0.2). Что осталось — см. §0.3.
 
-| Факт (проверено на `RF8N90KMN9J`) | Значение |
+### Факты (снято с устройств, 2026-12-15 → 2026-12-16)
+
+| Факт | `RF8N90KMN9J` (root/Magisk) | `RF8NA0A7SPB` (без root) |
+|---|---|---|
+| `/system/etc/hosts` (до правки) | `10.77.6.194 supl.qrity.kz` **и** `supl.google.com` | записей нет |
+| `/system/etc/gps_psds.conf` | `SUPL_HOST=supl.qrity.kz`, `SUPL_PORT=7275`, `AGPS_CONFIG_INJECT=1` | `SUPL_HOST=supl.google.com`, `SUPL_PORT=7275` |
+| `agps_profiles_conf2.xml` / `mnl.prop` | профиль `GOOGLE`, `addr="supl.qrity.kz"`; `NLP_enable=1` | — |
+| Резолв `supl.qrity.kz` на устройстве | hosts: **`10.77.6.194`** (до правки) → **`10.79.6.195`** (после) | **DNS: `10.77.6.194`** |
+| Достижимость `10.77.6.194:7275` | **timeout** | **timeout** |
+| Достижимость релея `10.79.6.195:7275` | **OK** | **OK** |
+| `Settings.Global supl_host` | `null` (панельная настройка снята) | `null` |
+| `qmdm.qrity.kz` | `10.79.6.195` (split-horizon DNS) | `10.79.6.195` |
+
+**Два независимых дефекта адресации (оба нужно закрыть):**
+
+1. **ROM-hosts в образе** (у `RF8N90KMN9J`): запись `hosts` имеет **приоритет над DNS** — поэтому
+   DNS-правка «в лоб» такие устройства **не лечит**.
+2. **Корпоративный (split-horizon) DNS**: имя `supl.qrity.kz` всё ещё отдаётся как **`10.77.6.194`**
+   (проверено на `RF8NA0A7SPB`, где записи hosts нет → устройство резолвит по DNS и получает мёртвый
+   адрес; `nc supl.qrity.kz 7275` → timeout). Лечится **репоинтом записи на релей** (на стороне DNS)
+   либо правкой hosts/образа.
+
+### 0.1a. Правка hosts на устройстве — возможно, если есть root (снято ограничение)
+
+Ограничение «правка `/system/etc/hosts` невозможна (user-сборка + dm-verity)» **снято**: на
+root-устройстве (`su`/Magisk) hosts меняется **без перепайки/рефлеша** — и это работает **живьём**,
+без перезагрузки. Два инженерных факта, без которых правка «не действует» и выглядит как «Android
+игнорирует hosts»:
+
+1. **SELinux-метка файла обязательна `u:object_r:system_file:s0`.** Если смонтировать
+   (`mount -o bind`) файл из `/data/local/tmp` (`shell_data_file`), **резолвер его игнорирует** —
+   `ping supl.qrity.kz` продолжает отдавать **старое** значение, а имена, которых не было в файле на
+   момент загрузки, вообще не резолвятся. `chcon u:object_r:system_file:s0 <файл>` **до** bind-mount
+   меняет картину сразу (`ping` → `10.79.6.195`).
+2. **Перезапуск `netd` сам по себе hosts не перечитывает** (`setprop ctl.restart netd` — не помогает,
+   соединения adb при этом могут кратковременно оборваться). После правки метки перезагрузка **не нужна**.
+
+**Процедура (проверена на `RF8N90KMN9J`, Android 12, user-build + Magisk).**
+**Готовый скрипт — `supl-relay/device-hosts-fix.sh`** (идемпотентный, аргумент = IP релея):
+`adb push supl-relay/device-hosts-fix.sh /data/local/tmp/ && adb shell "sed -i 's/\r$//' /data/local/tmp/device-hosts-fix.sh; su -c 'sh /data/local/tmp/device-hosts-fix.sh'"`.
+Ниже — то же вручную (полезно понимать, что именно делает каждая строка):
+
+```sh
+# 1) бэкап оригинала
+su -c 'cp /system/etc/hosts /data/local/tmp/hosts.orig'
+
+# 2) новый hosts (localhost + наши две записи). Файл создавать с LF, без CRLF!
+su -c 'printf "127.0.0.1       localhost\n::1             ip6-localhost\n10.79.6.195 supl.qrity.kz\n10.79.6.195 supl.google.com\n" > /data/local/tmp/hosts.final'
+su -c 'chmod 644 /data/local/tmp/hosts.final'
+su -c 'chcon u:object_r:system_file:s0 /data/local/tmp/hosts.final'   # ← без этого не заработает
+
+# 3) живое применение (до перезагрузки)
+su -c 'mount -o bind /data/local/tmp/hosts.final /system/etc/hosts'
+cat /system/etc/hosts          # контроль содержимого
+
+# 4) ПЕРСИСТЕНТНО (переживает перезагрузку): модуль Magisk-оверлея
+su -c 'M=/data/adb/modules/qmdm_supl_hosts; mkdir -p $M/system/etc
+       cp /data/local/tmp/hosts.final $M/system/etc/hosts
+       chcon u:object_r:system_file:s0 $M/system/etc/hosts'
+printf 'id=qmdm_supl_hosts\nname=QMDM SUPL hosts\nversion=1.0\nversionCode=1\nauthor=QMDM\n
+description=Point supl.qrity.kz and supl.google.com at the QMDM SUPL relay 10.79.6.195\n' \
+  | su -c 'cat > /data/adb/modules/qmdm_supl_hosts/module.prop'
+```
+
+**Проверка:** `ping -c1 supl.qrity.kz` → `10.79.6.195`; `nc supl.qrity.kz 7275`/`7276` → OK;
+в логе релея — соединения от IP устройства.
+
+**Откат:** `su -c 'rm -rf /data/adb/modules/qmdm_supl_hosts; umount /system/etc/hosts'` (и перезагрузка,
+если модуль успел примениться при загрузке). Оригинал — `/data/local/tmp/hosts.orig`.
+
+> **Для парка (не root).** Тот же результат штатно даёт правка **образа/прошивки** (provisioning:
+> `/system/etc/hosts` или `SUPL_HOST` в `gps_psds.conf`) — тогда MDM/APK не нужны вовсе.
+> Правка host-файла «через MDM» невозможна: MDM-клиент не имеет доступа к системному разделу.
+
+### 0.1b. Почему панельная настройка `supl_host` A31 не лечит
+
+Панель пишет `Settings.Global.supl_host/supl_port` (устройство запись **принимает**), но вендорский
+GNSS-стек A31 берёт адрес из **ROM** (`gps_psds.conf`/`agps_profiles_conf2.xml`) и `/system/etc/hosts`.
+Поэтому фича остаётся корректной для устройств, которые `supl_host` **читают**, а A31 лечится правкой
+`hosts`/образа (§0.1a) — риск ADR-021 «A31 может не использовать `supl_host`» **подтвердился**.
+
+### 0.2. Доказательство (2026-12-16)
+
+| Шаг проверки | Факт |
 |---|---|
-| `/system/etc/hosts` устройства | `10.77.6.194 supl.qrity.kz` **и** `10.77.6.194 supl.google.com` |
-| `/system/etc/gps_psds.conf` | `SUPL_HOST=supl.qrity.kz`, `SUPL_PORT=7275`, `AGPS_CONFIG_INJECT=1` |
-| `/system/etc/agps_profiles_conf2.xml` | профиль `GOOGLE`, `addr="supl.qrity.kz"` |
-| `/vendor/etc/gnss/mnl.prop` | `NLP_enable=1` (MNL_Config.xml — без SUPL-хоста) |
-| Достижимость `10.77.6.194:7275/7276` с устройства | **timeout** (недоступен) |
-| Достижимость релея `10.79.6.195:7275` с устройства | **OK** (`nc` rc=0) |
-| `Settings.Global supl_host` | установлен `10.79.6.195`, но **SUPL-соединений к релею от GNSS не наблюдалось** |
+| Резолв на устройстве после правки | `ping -c1 supl.qrity.kz` → **`10.79.6.195`** (и `supl.google.com` → `10.79.6.195`) |
+| TCP по имени | `nc supl.qrity.kz 7275` → **OK**, `… 7276` → **OK** |
+| Лог релея (прод, `qmdm-supl-relay`) | `10.80.14.73 [15/Dec/2026:19:24:23] status=200 … upstream=142.251.127.192:7275` и `…7276` — **устройство → релей → Google SUPL** |
+| Резолвер релея (не контейнер хоста) | в `supl_access.log` видны только наш релей-upstream (`142.251.127.192`), MITM нет (L4 passthrough) |
+| `netd` | перезапуск **не требуется** при правильной SELinux-метке; контейнер/устройство стабильны, `FATAL` — 0 |
 
-**Вывод.** Весь SUPL устройства идёт по **ROM-конфигу/hosts** на `10.77.6.194` — «мёртвый» хост →
-assistance data не грузятся, холодный фикс медленный или невозможен. Панельная настройка
-`supl_host/supl_port` на A31 **не влияет** (vendor-профиль и hosts перекрывают; прямых SUPL-соединений
-к релею не зафиксировано) — то есть **в текущем виде фича A31 не лечит**. Это уточнение к ADR-021:
-риск «A31 может не использовать `supl_host`» **подтвердился**.
+### 0.3. Что осталось (не «дефект правки»)
 
-**Как чинить (решение владельца, инфра):**
-
-1. **Предпочтительно** — сделать `supl.qrity.kz` достижимым на релее: в **provisioning-образе/DNS**
-   `supl.qrity.kz` → **`10.79.6.195`** (где слушает релей, 7275/7276). Тогда штатный SUPL-путь устройства
-   пойдёт через релей к Google. Правка `/system/etc/hosts` **на самом устройстве невозможна**
-   (user-сборка + dm-verity: `mount -o remount,rw /` → fail; `iptables nat` → `permission denied`),
-   поэтому менять надо **на уровне образа/прошивки или DNS**, а не MDM.
-2. **Либо** поднять SUPL-сервер на самом `10.77.6.194:7275/7276` (штатно, на своей площадке).
+1. **SUPL-сессию инициирует вендорский AGPS-стек MTK** (`mnld` pid 994, `mtk_agpsd`, `vAGPS_Auto_Req`), и на
+   стенде (2–3 спутника, `SV Count 0/…`, фикса нет минутами) **новой SUPL-сессии от GNSS за окно наблюдения
+   не появилось** — в логе релея видны только наши проверки `nc`/`ping`. То есть путь **подготовлен**, но
+   «живой» агностический трафик проверяется **на объекте** (обзор неба). Рестарт `mtk_agpsd` + рестарт GNSS
+   (`location_mode 0/3`) это не изменил — вероятная причина: ассистанс запрашивается редко/по состоянию AGPS.
+2. **Модуль Magisk применится только при загрузке** — живой эффект даёт `bind-mount` (§0.1a шаг 3);
+   проверка персистентности = **перезагрузка** (автоматически не выполняем, §3 `04-security-mdm.md`).
+3. **Корпоративный DNS** для устройств **без** записи hosts: `supl.qrity.kz` → `10.77.6.194`
+   (проверено на `RF8NA0A7SPB`: `nc supl.qrity.kz 7275` → timeout, `10.79.6.195` → OK). Требуется
+   репоинт записи на `10.79.6.195` (и проверить `supl.google.com`) — иначе такие устройства остаются
+   без A-GPS. Публичная DNS-зона тоже содержит устаревшую запись `supl.qrity.kz → 10.79.1.194`.
+4. **Регламент для парка:** правка `hosts` на устройстве требует **root** → для остальных устройств
+   менять **образ/прошивку** (или DNS там, где hosts-записи нет).
 
 **Методика TTFF (когда SUPL заработает).** Холодный старт = очистка `/data/vendor/gps/*` + рестарт GNSS
 (`settings put secure location_mode 0; sleep 5; settings put secure location_mode 3`); TTFF = время до первого
 `gps provider received location` в `dumpsys location`. **Ограничение:** нужен обзор неба (на стенде было 2–3
 спутника, `SV Count 0/2` — фикса нет минутами), поэтому замер — на объекте (у окна/на улице).
-Драйвер AGPS — MediaTek (`agpsd`, `vAGPS_Auto_Req`, `PMTK680`), сам фикс проверяется по
+Драйвер AGPS — MediaTek (`mtk_agpsd`, `vAGPS_Auto_Req`, `PMTKSUPL`/`PMTK680`), сам фикс проверяется по
 `GnssLocationProvider`/`gps provider`.
 
 ---
