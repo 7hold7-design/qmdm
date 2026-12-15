@@ -29,7 +29,7 @@ export default function MoveGroupDialog({ group, groups, saving, onClose, onSubm
   const unchanged = (group.parentId ?? null) === (parentId ?? null);
 
   return (
-    <dialog ref={dialogRef} className="modal-dialog is-card max-w-md" aria-labelledby={titleId}>
+    <dialog ref={dialogRef} className="modal-dialog is-card max-w-md p-6" aria-labelledby={titleId}>
       <div className="bg-surface rounded-2xl shadow-2xl">
         <div className="flex items-center justify-between p-5 border-b border-border">
           <h2 id={titleId} className="text-lg font-semibold text-gray-900 inline-flex items-center">

@@ -40,7 +40,7 @@ function ConfirmDeleteProfileDialog({ profile, onClose }: ConfirmDeleteProfileDi
   const affected = profile.deviceCount + profile.groupCount;
 
   return (
-    <dialog ref={dialogRef} aria-labelledby={titleId} className="modal-dialog is-card max-w-lg w-full">
+    <dialog ref={dialogRef} aria-labelledby={titleId} className="modal-dialog is-card max-w-lg w-full p-6">
       <h2 id={titleId} className="text-lg font-semibold text-gray-900">
         Удалить профиль «{profile.name}»?
       </h2>

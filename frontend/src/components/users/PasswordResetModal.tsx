@@ -31,7 +31,7 @@ export default function PasswordResetModal({
   const mismatch = password !== repeat;
 
   return (
-    <dialog ref={dialogRef} className="modal-dialog is-card max-w-sm" aria-labelledby={titleId}>
+    <dialog ref={dialogRef} className="modal-dialog is-card max-w-sm p-6" aria-labelledby={titleId}>
       <div className="bg-surface rounded-2xl shadow-2xl">
         <div className="flex items-center justify-between p-5 border-b border-border">
           <h2 id={titleId} className="text-lg font-semibold text-gray-900 inline-flex items-center">

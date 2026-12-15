@@ -28,7 +28,7 @@ export default function GroupProfilesDialog({ group, canWrite, onClose }: GroupP
   const assignedIds = (assignments ?? []).map((row) => row.profileId);
 
   return (
-    <dialog ref={dialogRef} aria-labelledby={titleId} className="modal-dialog is-card max-w-2xl w-full">
+    <dialog ref={dialogRef} aria-labelledby={titleId} className="modal-dialog is-card max-w-2xl w-full p-6">
       <h2 id={titleId} className="text-lg font-semibold text-gray-900">
         Профили узла «{group.name}»
       </h2>
