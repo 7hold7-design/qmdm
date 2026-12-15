@@ -24,9 +24,11 @@ import type {
  */
 
 // Список профилей (поиск выполняется на сервере).
+// ВАЖНО: ключ отделён от «одного профиля» (`['profiles', 'item', id]`) — иначе на странице
+// создания (`/profiles/new`, id пустой) форма получала бы из кэша СПИСОК профилей как один профиль.
 export const useProfiles = (search?: string) => {
   return useQuery({
-    queryKey: ['profiles', search ?? ''],
+    queryKey: ['profiles', 'list', search ?? ''],
     queryFn: async () => {
       const { data } = await apiClient.get<DeviceProfile[]>('/api/profiles', {
         params: search ? { search } : undefined,
@@ -36,10 +38,10 @@ export const useProfiles = (search?: string) => {
   });
 };
 
-// Один профиль.
+// Один профиль (отдельное пространство ключей — см. комментарий у useProfiles).
 export const useProfile = (id: string) => {
   return useQuery({
-    queryKey: ['profiles', id],
+    queryKey: ['profiles', 'item', id],
     queryFn: async () => {
       const { data } = await apiClient.get<DeviceProfile>(`/api/profiles/${id}`);
       return data;

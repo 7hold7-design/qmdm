@@ -8,7 +8,7 @@ import { useCreateProfile, useProfile, useProfileFields, useUpdateProfile } from
 import CollectionsEditor from '../components/profiles/CollectionsEditor';
 import { useAuth } from '../contexts/auth';
 import { getApiErrorMessage } from '../utils/apiError';
-import type { DeviceProfile, DeviceProfileField, ProfileCollectionItem } from '../types';
+import type { DeviceProfileField, ProfileCollectionItem } from '../types';
 
 /** Значения формы: ключ → строка. Пустая строка означает «поле не задано» (нет переопределения). */
 type FormSettings = Record<string, string>;
@@ -127,19 +127,27 @@ export default function DeviceProfileForm() {
   const [tab, setTab] = useState<'settings' | 'collections'>('settings');
 
   const { user } = useAuth();
-  const isAdmin = Boolean(user?.roles?.some((role) => role === 'ROLE_ADMIN'));
+  const isAdmin = Boolean(user?.roles?.some((role) => role === 'ADMIN' || role === 'ROLE_ADMIN'));
   const { data: configurations } = useConfigurations();
 
-  // Сервер — источник истины: заполняем форму загруженным профилем. Guard в рендере, а не
-  // setState в эффекте (правило `react-hooks/set-state-in-effect`).
-  const [loadedFrom, setLoadedFrom] = useState<DeviceProfile | undefined>(undefined);
-  if (profile && profile !== loadedFrom) {
-    setLoadedFrom(profile);
-    setName(profile.name);
-    setDescription(profile.description ?? '');
-    setEnabled(profile.enabled);
-    setSettings({ ...profile.settings });
-    setCollections(profile.collections ?? []);
+  /**
+   * Заполнение формы по загруженному профилю + **сброс** при смене маршрута.
+   *
+   * <p>Роуты `/profiles/new` и `/profiles/:id` рендерят один и тот же компонент, поэтому React
+   * переиспользует его и состояние «перетекает» между профилями (а для нового профиля оставалось
+   * значение предыдущего). Ключевое условие — сравнение по `id` маршрута, а не по объекту профиля.
+   * Значения берём через `?? ''`: состояние не должно становиться `undefined` (иначе падает
+   * `name.trim()` при отрисовке кнопки).
+   */
+  const [loadedId, setLoadedId] = useState<string | undefined>(undefined);
+  if (id !== loadedId) {
+    setLoadedId(id);
+    setName(profile?.name ?? '');
+    setDescription(profile?.description ?? '');
+    setEnabled(profile?.enabled ?? true);
+    setSettings({ ...(profile?.settings ?? {}) });
+    setCollections(profile?.collections ?? []);
+    setConfirmDangerous(false);
   }
 
   const sections = useMemo(() => {
