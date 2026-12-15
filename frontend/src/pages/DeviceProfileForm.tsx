@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { ArrowLeft, Save } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -13,10 +13,46 @@ import type { DeviceProfileField, ProfileCollectionItem } from '../types';
 /** Значения формы: ключ → строка. Пустая строка означает «поле не задано» (нет переопределения). */
 type FormSettings = Record<string, string>;
 
+/** Исходные значения загруженного профиля — база сравнения для подсветки изменённых полей. */
+interface ProfileBaseline {
+  name: string;
+  description: string;
+  enabled: boolean;
+  settings: FormSettings;
+}
+
 interface ProfileFieldInputProps {
   field: DeviceProfileField;
   value: string;
+  /**
+   * Поле подсвечивается: профиль задаёт значение (переопределение) **или** значение изменено в
+   * этой форме. Поэтому подсветка видна сразу при открытии карточки, а не только в момент правки.
+   */
+  changed: boolean;
   onChange: (value: string) => void;
+}
+
+/** Базовые классы поля ввода (совпадают с остальными формами панели). */
+const BASE_INPUT_CLASS =
+  'w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500';
+/** Обычное поле — как в конфигурации. */
+const NORMAL_INPUT_CLASS = 'border-border-strong bg-surface';
+/** Изменённое поле: акцентная рамка и лёгкая подсветка (для тёмной темы — свой фон). */
+const CHANGED_INPUT_CLASS =
+  'border-indigo-500 bg-indigo-50/40 ring-2 ring-indigo-500/20 dark:bg-indigo-500/10';
+
+/**
+ * Маленькая метка-«пилюля» (точка + текст). Сообщает состояние **не одним цветом**
+ * (гайд `forms` §2: состояние подкрепляется текстом/иконкой): «Изменено» — у поля,
+ * «N изменено» — у заголовка раздела.
+ */
+function ChangedPill({ children }: { children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
+      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+      {children}
+    </span>
+  );
 }
 
 /**
@@ -24,16 +60,18 @@ interface ProfileFieldInputProps {
  * переопределения (поле остаётся таким, каким его задала конфигурация). Поэтому у флагов и
  * списков есть отдельный пункт «Не задано», и пустое значение удаляет ключ на сервере.
  */
-function ProfileFieldInput({ field, value, onChange }: ProfileFieldInputProps) {
+function ProfileFieldInput({ field, value, changed, onChange }: ProfileFieldInputProps) {
   const inputId = useId();
-  const inputClass =
-    'w-full rounded-lg border border-border-strong bg-surface px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500';
+  const inputClass = `${BASE_INPUT_CLASS} ${changed ? CHANGED_INPUT_CLASS : NORMAL_INPUT_CLASS}`;
 
   return (
     <div className="space-y-1">
-      <label htmlFor={inputId} className="block text-sm font-medium text-gray-800">
-        {field.label}
-      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor={inputId} className="block text-sm font-medium text-gray-800">
+          {field.label}
+        </label>
+        {changed && <ChangedPill>Изменено</ChangedPill>}
+      </div>
 
       {field.type === 'BOOL' && (
         <select
@@ -122,6 +160,16 @@ export default function DeviceProfileForm() {
   const [description, setDescription] = useState('');
   const [enabled, setEnabled] = useState(true);
   const [settings, setSettings] = useState<FormSettings>({});
+  /**
+   * Исходные значения загруженного профиля — эталон для подсветки изменённых полей.
+   * Хранится отдельно от `settings`, поэтому правки в форме не «сдвигают» базу сравнения.
+   */
+  const [baseline, setBaseline] = useState<ProfileBaseline>({
+    name: '',
+    description: '',
+    enabled: true,
+    settings: {},
+  });
   const [collections, setCollections] = useState<ProfileCollectionItem[]>([]);
   const [confirmDangerous, setConfirmDangerous] = useState(false);
   const [tab, setTab] = useState<'settings' | 'collections'>('settings');
@@ -146,6 +194,12 @@ export default function DeviceProfileForm() {
     setDescription(profile?.description ?? '');
     setEnabled(profile?.enabled ?? true);
     setSettings({ ...(profile?.settings ?? {}) });
+    setBaseline({
+      name: profile?.name ?? '',
+      description: profile?.description ?? '',
+      enabled: profile?.enabled ?? true,
+      settings: { ...(profile?.settings ?? {}) },
+    });
     setCollections(profile?.collections ?? []);
     setConfirmDangerous(false);
   }
@@ -173,6 +227,49 @@ export default function DeviceProfileForm() {
       ),
     [settings, fields],
   );
+
+  /**
+   * Поля, значение которых отличается от исходного профиля (включая «очищено»: было задано —
+   * стало пустым). Это основа подсветки: администратор сразу видит, что именно он поменял.
+   * Для **нового** профиля подсветки нет — «изменено относительно чего» там не определено.
+   */
+  const changedKeys = useMemo(() => {
+    const allKeys = new Set<string>([...Object.keys(baseline.settings), ...Object.keys(settings)]);
+    const result = new Set<string>();
+    for (const key of allKeys) {
+      if ((settings[key] ?? '') !== (baseline.settings[key] ?? '')) {
+        result.add(key);
+      }
+    }
+    return result;
+  }, [settings, baseline.settings]);
+
+  /**
+   * Подсвечиваемые поля: у которых **задано значение** (профиль переопределяет конфигурацию) или
+   * которые **изменены сейчас** (включая очистку). Именно поэтому подсветка видна сразу при
+   * открытии карточки — администратор быстро находит поля, которыми управляет профиль.
+   */
+  const highlightedKeys = useMemo(() => {
+    const result = new Set<string>(changedKeys);
+    for (const [key, val] of Object.entries(settings)) {
+      if (val !== '') {
+        result.add(key);
+      }
+    }
+    return result;
+  }, [settings, changedKeys]);
+
+  /** Подсветка включается только при редактировании существующего профиля. */
+  const showChanges = !isNew;
+  const nameChanged = showChanges && name !== baseline.name;
+  const descriptionChanged = showChanges && description !== baseline.description;
+  const enabledChanged = showChanges && enabled !== baseline.enabled;
+  /** Число полей, изменённых в этой форме и ещё **не сохранённых**. */
+  const unsavedCount =
+    changedKeys.size +
+    (nameChanged ? 1 : 0) +
+    (descriptionChanged ? 1 : 0) +
+    (enabledChanged ? 1 : 0);
 
   const setValue = (key: string, value: string) => {
     setSettings((previous) => {
@@ -265,15 +362,18 @@ export default function DeviceProfileForm() {
       <section className="bg-surface p-6 rounded-xl shadow-sm border border-border space-y-4">
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-1">
-            <label
-              htmlFor="profile-name"
-              className="block text-sm font-medium text-gray-800"
-            >
-              Название профиля
-            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <label
+                htmlFor="profile-name"
+                className="block text-sm font-medium text-gray-800"
+              >
+                Название профиля
+              </label>
+              {nameChanged && <ChangedPill>Изменено</ChangedPill>}
+            </div>
             <input
               id="profile-name"
-              className="w-full rounded-lg border border-border-strong bg-surface px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+              className={`${BASE_INPUT_CLASS} ${nameChanged ? CHANGED_INPUT_CLASS : NORMAL_INPUT_CLASS}`}
               value={name}
               required
               maxLength={255}
@@ -281,22 +381,25 @@ export default function DeviceProfileForm() {
             />
           </div>
           <div className="space-y-1">
-            <label
-              htmlFor="profile-description"
-              className="block text-sm font-medium text-gray-800"
-            >
-              Описание (необязательно)
-            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <label
+                htmlFor="profile-description"
+                className="block text-sm font-medium text-gray-800"
+              >
+                Описание (необязательно)
+              </label>
+              {descriptionChanged && <ChangedPill>Изменено</ChangedPill>}
+            </div>
             <input
               id="profile-description"
-              className="w-full rounded-lg border border-border-strong bg-surface px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+              className={`${BASE_INPUT_CLASS} ${descriptionChanged ? CHANGED_INPUT_CLASS : NORMAL_INPUT_CLASS}`}
               value={description}
               maxLength={1000}
               onChange={(event) => setDescription(event.target.value)}
             />
           </div>
         </div>
-        <label className="inline-flex items-center gap-2 text-sm text-gray-700">
+        <label className="inline-flex flex-wrap items-center gap-2 text-sm text-gray-700">
           <input
             type="checkbox"
             className="h-4 w-4 rounded border-gray-300"
@@ -304,6 +407,7 @@ export default function DeviceProfileForm() {
             onChange={(event) => setEnabled(event.target.checked)}
           />
           Профиль включён (выключенный не применяется, но назначения сохраняются)
+          {enabledChanged && <ChangedPill>Изменено</ChangedPill>}
         </label>
       </section>
 
@@ -343,28 +447,39 @@ export default function DeviceProfileForm() {
         hidden={tab !== 'settings'}
         className="space-y-6"
       >
-      {sections.map(([section, sectionFields]) => (
-        <section key={section} className="bg-surface p-6 rounded-xl shadow-sm border border-border">
-          <h2 className="text-base font-semibold text-gray-800">{section}</h2>
-          {section.startsWith('Опасные поля') && (
-            <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
-              Эти настройки меняют контур, политику безопасности или вызывают необратимые операции.
-              Их можно назначить <b>только на отдельное устройство</b>, запись требует прав
-              администратора и подтверждения ниже.
-            </p>
-          )}
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
-            {sectionFields.map((field) => (
-              <ProfileFieldInput
-                key={field.key}
-                field={field}
-                value={settings[field.key] ?? ''}
-                onChange={(value) => setValue(field.key, value)}
-              />
-            ))}
-          </div>
-        </section>
-      ))}
+      {sections.map(([section, sectionFields]) => {
+        const sectionHighlightedCount = showChanges
+          ? sectionFields.filter((field) => highlightedKeys.has(field.key)).length
+          : 0;
+        return (
+          <section key={section} className="bg-surface p-6 rounded-xl shadow-sm border border-border">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold text-gray-800">{section}</h2>
+              {sectionHighlightedCount > 0 && (
+                <ChangedPill>{sectionHighlightedCount} изменено</ChangedPill>
+              )}
+            </div>
+            {section.startsWith('Опасные поля') && (
+              <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+                Эти настройки меняют контур, политику безопасности или вызывают необратимые операции.
+                Их можно назначить <b>только на отдельное устройство</b>, запись требует прав
+                администратора и подтверждения ниже.
+              </p>
+            )}
+            <div className="mt-4 grid gap-4 md:grid-cols-2">
+              {sectionFields.map((field) => (
+                <ProfileFieldInput
+                  key={field.key}
+                  field={field}
+                  value={settings[field.key] ?? ''}
+                  changed={showChanges && highlightedKeys.has(field.key)}
+                  onChange={(value) => setValue(field.key, value)}
+                />
+              ))}
+            </div>
+          </section>
+        );
+      })}
 
         {dangerousKeys.length > 0 && (
           <label className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
@@ -414,8 +529,16 @@ export default function DeviceProfileForm() {
       </div>
 
       <div className="sticky bottom-0 flex items-center justify-between gap-4 rounded-xl border border-border bg-surface px-6 py-4 shadow-sm">
-        <p className="text-sm text-gray-600">
-          Заполнено полей: <span className="font-semibold">{overridesCount}</span>
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-600">
+          <span>
+            Заполнено полей: <span className="font-semibold">{overridesCount}</span>
+          </span>
+          {showChanges && unsavedCount > 0 && (
+            <span className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-300">
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+              Не сохранено: <span className="font-semibold">{unsavedCount}</span>
+            </span>
+          )}
         </p>
         <button
           type="submit"

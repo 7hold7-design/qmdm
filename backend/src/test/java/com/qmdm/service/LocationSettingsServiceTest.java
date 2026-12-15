@@ -36,6 +36,9 @@ class LocationSettingsServiceTest {
         assertEquals(0, dto.getLocationMinDistanceM());
         assertEquals(Boolean.FALSE, dto.getGpsOnly());
         assertEquals(150, dto.getTrackSpikeMinDeviationM());
+        assertEquals(Boolean.FALSE, dto.getSuplEnabled());
+        assertEquals(null, dto.getSuplHost());
+        assertEquals(7275, dto.getSuplPort());
     }
 
     @Test
@@ -57,6 +60,29 @@ class LocationSettingsServiceTest {
         assertEquals(1_000, saved.getLocationMinDistanceM());
         assertEquals(5_000, saved.getTrackSpikeMinDeviationM());
         assertEquals(Boolean.TRUE, saved.getGpsOnly());
+    }
+
+    @Test
+    @DisplayName("SUPL: порт зажимается к границам, хост нормализуется, пустое → null")
+    void suplPortClampedAndHostNormalized() {
+        LocationSettingsService service = serviceWithEmptySettings();
+        LocationSettingsDto request = new LocationSettingsDto();
+        request.setSuplEnabled(true);
+        request.setSuplHost("  10.79.6.195  ");  // -> trim
+        request.setSuplPort(70_000);             // -> 65 535
+
+        LocationSettingsDto saved = service.update(request);
+        assertEquals(Boolean.TRUE, saved.getSuplEnabled());
+        assertEquals("10.79.6.195", saved.getSuplHost());
+        assertEquals(65_535, saved.getSuplPort());
+
+        LocationSettingsDto low = new LocationSettingsDto();
+        low.setSuplPort(0);                      // -> 1
+        assertEquals(1, service.update(low).getSuplPort());
+
+        LocationSettingsDto emptyHost = new LocationSettingsDto();
+        emptyHost.setSuplHost("   ");            // -> null
+        assertEquals(null, service.update(emptyHost).getSuplHost());
     }
 
     @Test
@@ -82,5 +108,8 @@ class LocationSettingsServiceTest {
         assertTrue(details.containsKey("locationIntervalSec"));
         assertTrue(details.containsKey("locationMinDistanceM"));
         assertTrue(details.containsKey("gpsOnly"));
+        assertTrue(details.containsKey("suplEnabled"));
+        assertTrue(details.containsKey("suplHost"));
+        assertTrue(details.containsKey("suplPort"));
     }
 }

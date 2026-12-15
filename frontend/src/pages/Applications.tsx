@@ -316,29 +316,31 @@ export default function Applications() {
           </div>
         </Collapsible>
 
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-border">
+        <div className="rt-wrap">
+                      <div className="rt-scroll">
+<table className="rt min-w-full divide-y divide-border">
+            <caption className="sr-only">Каталог приложений</caption>
             <thead className="bg-gray-50">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">ID пакета</th>
-                <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Название</th>
-                <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Версия</th>
-                <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">URL</th>
-                <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Ярлык</th>
-                <th className="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider">Действия</th>
+                <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">ID пакета</th>
+                <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Название</th>
+                <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Версия</th>
+                <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">URL</th>
+                <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Ярлык</th>
+                <th scope="col" className="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider">Действия</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {filteredApps?.map(app => (
                 <tr key={app.id} className="hover:bg-gray-50 transition-colors">
-                  <td className="px-6 py-4 text-sm text-gray-900">{app.packageName}</td>
-                  <td className="px-6 py-4 text-sm text-gray-900">{app.name}</td>
-                  <td className="px-6 py-4 text-sm text-gray-500">{app.version || '-'}</td>
-                  <td className="px-6 py-4 text-sm text-gray-500 truncate max-w-xs">{app.apkUrl || '-'}</td>
-                  <td className="px-6 py-4">
+                  <td data-label="ID пакета" className="px-6 py-4 text-sm text-gray-900">{app.packageName}</td>
+                  <td data-label="Название" className="px-6 py-4 text-sm text-gray-900">{app.name}</td>
+                  <td data-label="Версия" className="px-6 py-4 text-sm text-gray-500">{app.version || '-'}</td>
+                  <td data-label="URL" className="px-6 py-4 text-sm text-gray-500 truncate max-w-xs">{app.apkUrl || '-'}</td>
+                  <td data-label="Ярлык" className="px-6 py-4">
                     {app.showIcon ? <Eye className="w-4 h-4 text-green-600 dark:text-green-300" /> : <span className="text-gray-400">—</span>}
                   </td>
-                  <td className="px-6 py-4 text-right space-x-2 whitespace-nowrap">
+                  <td className="px-6 py-4 text-right space-x-2 whitespace-nowrap rt-actions">
                     <button onClick={() => openEditModal(app)} className="text-indigo-600 dark:text-indigo-300 hover:text-indigo-900 dark:text-indigo-200 transition-colors" title="Редактировать">
                       <Edit className="w-4 h-4" />
                     </button>
@@ -375,6 +377,7 @@ export default function Applications() {
               ))}
             </tbody>
           </table>
+            </div>
         </div>
       </div>
 
@@ -508,25 +511,24 @@ export default function Applications() {
                       <span className="font-medium">{cfg.name}</span>
                       <div className="flex gap-4">
                         <label className="flex items-center gap-1">
-                          <input type="radio" name={`action-${cfg.id}`} value="install" checked={current?.action === 'install'} onChange={() => setAttachActions(prev => ({ ...prev, [cfg.id]: { ...prev[cfg.id], action: 'install', showIcon: true } }))} />
+                          <input type="radio" name={`action-${cfg.id}`} value="install" checked={current?.action === 'install'} onChange={() => setAttachActions(prev => ({ ...prev, [cfg.id]: { ...prev[cfg.id], action: 'install' } }))} />
                           <span className="text-sm">Установить</span>
                         </label>
                         <label className="flex items-center gap-1">
-                          <input type="radio" name={`action-${cfg.id}`} value="remove" checked={current?.action === 'remove'} onChange={() => setAttachActions(prev => ({ ...prev, [cfg.id]: { ...prev[cfg.id], action: 'remove', showIcon: false } }))} />
+                          <input type="radio" name={`action-${cfg.id}`} value="remove" checked={current?.action === 'remove'} onChange={() => setAttachActions(prev => ({ ...prev, [cfg.id]: { ...prev[cfg.id], action: 'remove' } }))} />
                           <span className="text-sm">Удалить</span>
                         </label>
                         <label className="flex items-center gap-1">
-                          <input type="radio" name={`action-${cfg.id}`} value="none" checked={!current || current.action === 'none'} onChange={() => setAttachActions(prev => ({ ...prev, [cfg.id]: { ...prev[cfg.id], action: 'none', showIcon: true, versionId: null } }))} />
+                          <input type="radio" name={`action-${cfg.id}`} value="none" checked={!current || current.action === 'none'} onChange={() => setAttachActions(prev => ({ ...prev, [cfg.id]: { ...prev[cfg.id], action: 'none', versionId: null } }))} />
                           <span className="text-sm">Не устанавливать</span>
                         </label>
                       </div>
                     </div>
+                    {/* «Показывать ярлык» здесь намеренно нет: значение задаётся в конфигурации
+                        (раздел «Приложения и файлы»). В запросе отправляем уже загруженное значение,
+                        чтобы привязка не перезаписывала настройку конфигурации. */}
                     {current?.action === 'install' && (
                       <div className="mt-3 flex flex-wrap gap-4 items-center">
-                        <label className="flex items-center gap-1">
-                          <input type="checkbox" checked={!!current.showIcon} onChange={(e) => setAttachActions(prev => ({ ...prev, [cfg.id]: { ...prev[cfg.id], showIcon: e.target.checked } }))} />
-                          <span className="text-xs">Показывать ярлык</span>
-                        </label>
                         <label className="flex items-center gap-2 text-xs">
                           <span>Версия:</span>
                           <select
@@ -750,60 +752,62 @@ function VersionModal({
             Версий пока нет
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full table-fixed divide-y divide-border">
+          <div className="rt-wrap">
+                          <div className="rt-scroll">
+<table className="rt w-full table-fixed divide-y divide-border">
+              <caption className="sr-only">Версии приложения</caption>
               <thead className="bg-gray-50">
                 <tr>
-                  <th className="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase w-[12%]">
+                  <th scope="col" className="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase w-[12%]">
                     Версия
                   </th>
-                  <th className="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase w-[10%]">
+                  <th scope="col" className="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase w-[10%]">
                     Code
                   </th>
-                  <th className="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase w-[12%]">
+                  <th scope="col" className="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase w-[12%]">
                     Arch
                   </th>
-                  <th className="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase w-[33%]">
+                  <th scope="col" className="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase w-[33%]">
                     URL
                   </th>
-                  <th className="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase w-[15%]">
+                  <th scope="col" className="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase w-[15%]">
                     Создана
                   </th>
-                  <th className="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase w-[10%]">
+                  <th scope="col" className="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase w-[10%]">
                     Статус
                   </th>
-                  <th className="px-3 py-3 text-right text-xs font-semibold text-gray-600 uppercase w-[8%]"></th>
+                  <th scope="col" className="px-3 py-3 text-right text-xs font-semibold text-gray-600 uppercase w-[8%]"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {versions.map(v => (
                   <tr key={v.id} className="hover:bg-gray-50">
-                    <td className="px-3 py-3 text-sm truncate" title={v.version || ''}>
+                    <td data-label="Версия" className="px-3 py-3 text-sm truncate" title={v.version || ''}>
                       {v.version || '—'}
                     </td>
-                    <td className="px-3 py-3 text-sm truncate">
+                    <td data-label="Code" className="px-3 py-3 text-sm truncate">
                       {v.versionCode ?? '—'}
                     </td>
-                    <td className="px-3 py-3 text-sm truncate">
+                    <td data-label="Arch" className="px-3 py-3 text-sm truncate">
                       <code>{v.archType}</code>
                     </td>
                     <td
-                      className="px-3 py-3 text-sm truncate"
+                      data-label="URL" className="px-3 py-3 text-sm truncate"
                       title={v.url}
                     >
                       {v.url}
                     </td>
-                    <td className="px-3 py-3 text-sm truncate">
+                    <td data-label="Создана" className="px-3 py-3 text-sm truncate">
                       {new Date(v.createdAt).toLocaleString()}
                     </td>
-                    <td className="px-3 py-3 text-sm truncate">
+                    <td data-label="Статус" className="px-3 py-3 text-sm truncate">
                       {v.deprecated ? (
                         <span className="text-gray-400">deprecated</span>
                       ) : (
                         <span className="text-green-600 dark:text-green-300 font-medium">active</span>
                       )}
                     </td>
-                    <td className="px-3 py-3 text-right">
+                    <td className="px-3 py-3 text-right rt-actions">
                       <button
                         onClick={async () => {
                           if (!window.confirm('Удалить версию?')) return;
@@ -819,6 +823,7 @@ function VersionModal({
                 ))}
               </tbody>
             </table>
+              </div>
           </div>
         )}
 

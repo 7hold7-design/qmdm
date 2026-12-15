@@ -118,5 +118,9 @@ public interface ServerConfigMapper {
     @Mapping(target = "gpsOnly", ignore = true)
     @Mapping(target = "locationFreezeWhenStill", ignore = true)
     @Mapping(target = "locationStillnessSeconds", ignore = true)
+    // SUPL-релей (A-GPS в закрытой сети) — тоже глобальная настройка (app_settings, LocationSettingsService.applyTo).
+    @Mapping(target = "suplEnabled", ignore = true)
+    @Mapping(target = "suplHost", ignore = true)
+    @Mapping(target = "suplPort", ignore = true)
     ServerConfig toServerConfig(Configuration config);
 }

@@ -502,6 +502,8 @@ public class ConfigUpdater {
         // на клиенте). Идемпотентно: при снятой политике ограничение явно снимается (важно для
         // уже развёрнутых устройств, где оно «залипло»).
         applySafeBootPolicy();
+        // A-GPS (SUPL-релей в закрытой сети): применяем supl_host/supl_port из конфигурации.
+        applySuplConfig();
         checkAndUpdateFiles();
     }
 
@@ -542,6 +544,20 @@ public class ConfigUpdater {
             service.setPermissive(false);
         }
         Log.d(Const.LOG_TAG, "applyAppBlockingPolicy(): blockUnlistedApps=" + block);
+    }
+
+    /**
+     * Применяет SUPL-сервер (A-GPS в закрытой сети без интернета) в {@code Settings.Global}
+     * ({@code supl_host}/{@code supl_port}) — см. {@link SuplConfigApplier}. Клиент применяет
+     * настройку только при {@code suplEnabled=true}; при явном выключении снимает свою настройку,
+     * чтобы она не «залипала» (поля нет → ничего не делаем — обратная совместимость).
+     */
+    private void applySuplConfig() {
+        ServerConfig config = settingsHelper.getConfig();
+        if (config == null) {
+            return;
+        }
+        SuplConfigApplier.apply(context, config);
     }
 
     /**

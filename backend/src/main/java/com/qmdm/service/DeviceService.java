@@ -323,6 +323,57 @@ public class DeviceService {
         UNSUPPORTED
     }
 
+    /** TTL команды авто-удаления приложения: устройство может быть offline — заберёт при появлении связи. */
+    public static final int APP_UNINSTALL_TTL_MINUTES = 30;
+
+    /** Устройство + подготовленная (ещё не опубликованная) команда — для публикации после коммита. */
+    public record AppUninstallTask(String deviceId, PreparedCommand command) {}
+
+    /**
+     * Ставит команду {@code UNINSTALL_APP} каждому устройству конфигурации — по одной на пакет.
+     * Используется при удалении приложения из конфигурации (ADR-023): клиент исполняет команду
+     * штатным каналом {@code uninstallApp} (Device Owner, {@code PackageInstaller.uninstall}).
+     *
+     * <p><b>Записи — в транзакции вызывающего</b> (см. {@link #prepareCommandToDevice}).
+     * Публикация выполняется вызывающим <b>после коммита</b> через
+     * {@link #publishPreparedCommand} — иначе откат сохранения конфигурации оставил бы команды.
+     *
+     * <p>Лицензия в блокирующем состоянии запрещает команды (кроме factory reset): такая задача
+     * пропускается с {@code WARN}, чтобы сохранение конфигурации не падало.
+     *
+     * @return задачи для публикации после коммита (пусто — устройств/пакетов нет или команды пропущены)
+     */
+    @Transactional
+    public List<AppUninstallTask> scheduleAppUninstallsForConfig(String configId, Collection<String> packages) {
+        if (configId == null || packages == null || packages.isEmpty()) {
+            return List.of();
+        }
+        List<Device> devices = deviceRepository.findByConfigurationId(configId);
+        if (devices.isEmpty()) {
+            return List.of();
+        }
+        List<AppUninstallTask> tasks = new ArrayList<>();
+        for (Device device : devices) {
+            for (String pkg : new LinkedHashSet<>(packages)) {
+                if (pkg == null || pkg.isBlank()) {
+                    continue;
+                }
+                try {
+                    PreparedCommand prepared = prepareCommandToDevice(
+                            device.getDeviceId(), Command.CommandType.UNINSTALL_APP,
+                            Map.of("pkg", pkg), APP_UNINSTALL_TTL_MINUTES);
+                    if (prepared.pushSupported()) {
+                        tasks.add(new AppUninstallTask(device.getDeviceId(), prepared));
+                    }
+                } catch (ResponseStatusException e) {
+                    log.warn("App uninstall command for {} skipped (device {}): {}",
+                            pkg, device.getDeviceId(), e.getReason());
+                }
+            }
+        }
+        return tasks;
+    }
+
     public List<DeviceDTO> getAllDevices() {
         return deviceRepository.findAll().stream().map(DeviceDTO::fromEntity)
                 .collect(Collectors.toList());

@@ -5,6 +5,93 @@
 
 **Правило владельца (2026-12-10): после любых изменений — выкатывать на прод.** Изменение в исходниках
 без выкатки задачу не закрывает; порядок и оговорка — `.clinerules/00-project-rules.md` §3, п. 8.
+**«Приложения и файлы» — компактная таблица (A+E, 2026-12-15, выкачено).** 5 столбцов «Да/Нет» → чекбоксы
+(`aria-label`, цель клика 44 px); сужены числовые/бинарные столбцы, заголовки центрированы, столбец
+«Приложение» закреплён (`sticky`). Мобильный вид — тоже чекбоксы. Проверки: `typecheck` 0, `eslint` 0,
+`build` ✓. Выкатка `20261215-145835` (тег `pre_cfgappstable_20261215-145835-frontend`): панель 200,
+`ConfigurationForm-BKDQUINp.js` = локальной сборке.
+**«Приложения и файлы» — карточный адаптив на `@container` (2026-12-15, выкачено).** Удалён дублирующий
+React-блок мобильных карточек: одна таблица + CSS-режим «карточки» (`<thead>` скрыт, подписи впрыскиваются из
+`data-label`), залипающие шапка и столбец «Приложение», область прокрутки с `role="region"`. Проверки:
+`typecheck`/`eslint`/`build` — 0. Выкатка `20261215-160657` (тег `pre_appscards_*`): панель 200, хэши
+`ConfigurationForm-CJxKQnBk.js` (`E2708222…`) и `index-P5BdkHjC.css` (`67ECEA28…`) = локальным.
+
+**Дефект карточного режима (2026-12-15, исправлен и выкачено `20261215-185609`).** У `<table className="…">` не было
+класса `apps-table`, на который написаны все правила CSS → на телефоне таблица оставалась таблицей и выезжала за экран
+(владелец: «не вижу изменений»). Добавлен класс; полоса поиска/действий на узком экране стала колонкой (у «пилюли»
+разрешений убраны `shrink-0`/`whitespace-nowrap`); добавлен фолбэк `@supports not (container-type: inline-size)`.
+Проверено headless-Chrome на harness (метрики `cardMode`, `scrollWidth == clientWidth`, скриншоты
+`temp/h_card.png`/`h_table.png`). Выкатка: панель 200, `ConfigurationForm-BMoBp4tw.js` (`93904BB9…`) = локальному.
+
+**Карточный адаптив стал общим (`rt-*`) и применён ко всем таблицам формы конфигурации (2026-12-15, выкачено
+`20261215-191011`).** «Приложения» (12 столбцов), «Правила логирования» (6), «Настройки приложений» (5), «Файлы на
+устройстве» (3) — везде `<caption class="sr-only">`, `scope="col"`, `data-label` (20 ячеек), `rt-actions`, ширины
+столбцов в процентах. Проверено headless-Chrome на harness (обе формы + пустое состояние): карточки включаются,
+`docScrollW == vw` (нет переполнения), пустое состояние центрировано, действия справа; на 1280 — таблицы.
+Скриншоты `temp/h_cards2.png` / `h_tables2.png`. Выкатка: панель 200, хэши `ConfigurationForm-0CNbC2p-.js` и
+`index-ByfTFR_f.css` = локальным.
+**Техдолг (низкий приоритет):** тот же механизм применим к таблицам других страниц (Devices, DeviceDetail,
+Configurations, Applications, DeviceInfoModal, PushMessages, Geofences, DeviceProfiles, DeviceLogs, Audit, Alerts,
+DevicesTable) — сейчас они на `table-scroll` (горизонтальная прокрутка).
+
+**ЗАКРЫТО (2026-12-15, выкачено `20261215-200353`):** карточный адаптив `rt-*` применён к 10 таблицам в 9 файлах
+(DevicesTable, DeviceLogs, Configurations, PushMessages, Audit, Alerts, Geofences, DeviceProfiles, Applications ×2) —
+codemod-скриптом (`temp/rt_codemod.mjs`): обёртки `rt-wrap`/`rt-scroll`, класс `rt`, `caption`, `scope="col"`,
+`data-label` по тексту столбца (55 ячеек), `rt-actions` (6). CSS: из `.rt` убран `table-layout: fixed` (колонки
+списков не уравниваются), добавлено исключение `thead.rt-filters` (строка фильтров выживает в карточном режиме —
+PushMessages). Проверено headless-Chrome на harness: 4 формы таблиц, `cardMode=true`, подписи, нет переполнения,
+фильтры видны; на 1280 — таблицы. Сборка 0/0/✓; прод: панель 200, хэши индекса, CSS и 10 чанков маршрутов = локальным.
+НЕ мигрированы осознанно: `DeviceInfoModal` ×2 и `DeviceDetail` ×2 (вложенная прокрутка/компактные секции).
+Ограничение: «выбрать все» в списке устройств доступно только на широком экране (в карточке — выбор по одному).
+
+
+
+
+**Удаление приложения из конфигурации снимает его с устройств (ADR-023, 2026-12-15, выкачено).**
+Убран «Действие» из «Приложений конфигурации» (список = устанавливать). Удаление строки → backend ставит
+устройствам конфигурации команду `UNINSTALL_APP` (push `uninstallApp`), панель показывает подтверждение со
+списком. Android-клиент/форма API не менялись (`api-surface.txt` без диффа). Тесты backend — BUILD SUCCESSFUL;
+панель `typecheck`/`lint`/`build` — 0. Выкатка `20261215-140702` (тег `pre_appremoval_*`): backend healthy,
+панель 200, `ConfigurationForm-C6DGa1on.js` = локальной сборке. Сквозной прогон на устройстве — не выполнялся
+(шаги в `plan-config-app-removal.md`). Новое: `plan-config-app-removal.md`, `adr-023-config-app-removal.md`.
+
+
+**Убран «Показывать ярлык» из привязки приложения (2026-12-15, выкачено).** `pages/Applications.tsx`:
+диалог «Привязать приложение к конфигурациям» больше не показывает чекбокс «Показывать ярлык» —
+настройка задаётся в конфигурации («Приложения и файлы»). Привязка не перезаписывает её: радио не меняют
+`showIcon`, в запрос уходит загруженное значение (новые связи — `true`). Только frontend. Проверки:
+`typecheck` 0, `eslint` 0, `build` ✓. Выкатка `20261215-113421` (тег `pre_appiconattach_20261215-113421-frontend`):
+панель 200, `Applications-BZ12RdKJ.js` = локальной сборке, метки в бандле нет.
+
+
+**Подсветка полей профиля — правка (2026-12-15, выкачено).** Было: подсвечивались только поля,
+изменённые в текущей сессии, → при открытии карточки подсветки не было (замечание владельца). Стало:
+подсвечивается поле, если значение **задано** профилем (переопределение) **или** изменено в форме —
+видно сразу при открытии. Метка «Изменено» у поля, «N изменено» у раздела, в футере «Не сохранено: M».
+Проверки: `typecheck` 0, `eslint` 0, `build` ✓. Выкатка `20261215-102618`
+(тег `pre_profilechangedfields_20261215-102618-frontend`): панель 200,
+`DeviceProfileForm-DayAuyx2.js` = локальной сборке, `/api/profiles/fields` 401.
+
+
+**Подсветка изменённых полей в редакторе профиля (2026-12-15, выкачено).** `pages/DeviceProfileForm.tsx`:
+изменённые относительно исходного профиля поля (включая очищенные) получают акцентную рамку/фон и
+метку «Изменено»; число изменённых показывается в заголовке раздела и в футере. База сравнения —
+`baseline` (исходные `name`/`description`/`enabled`/`settings` загруженного профиля); для **нового**
+профиля подсветки нет. Проверки: `typecheck` 0, `eslint` 0, `build` ✓. Выкатка `20261215-100456`
+(тег `pre_profilechangedfields_20261215-100456-frontend`): панель 200, чанк
+`DeviceProfileForm-IIZxiDwT.js` = локальной сборке, `/api/profiles/fields` 401.
+
+
+**«Профиль и безопасность» — единый стиль панели (2026-12-15, выкачено).** `pages/Profile.tsx`
+(меню «Профиль и безопасность» → `/profile`) приведён к конвенции панели (как Settings/Reports/
+DeviceProfiles): контейнер `max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8`, шапка `<header class="mb-8">`
+(`h1 text-3xl font-bold text-gray-900` + подзаголовок `mt-2 text-sm text-gray-600`), карточки
+`bg-surface rounded-xl shadow-sm border border-border`, заголовок блока — `h2 text-base font-semibold
+text-gray-800`, `id` заголовка диалога через `useId()`. Проверки: `typecheck` 0, `eslint` 0, `build` ✓.
+Выкатка `20261215-093832` (тег `pre_profileui_20261215-093832-frontend`): панель 200, чанки
+`index-BE1Fop11.js`/`Profile-XRIZ1SXI.js` = локальной сборке, `/api/profiles` 401.
+
+
 
 **Профили устройств (SOTI-подобная модель) — Phase 1/2/3 выкачены на прод, Phase 2 проверена на устройстве (2026-12-14).**
 Phase 1: миграция **V52**, ядро `EffectiveSettingsResolver` («устройство > глубокая группа > priority >
@@ -2184,4 +2271,20 @@ ode.exe по connect telegram — проверка 'только cline.exe' да
 Исправлено: 11 векторных drawable ic_admin_* (свой набор, без новых зависимостей; цвет внутри — admin_text / red), у каждой кнопки в ctivity_admin.xml добавлены ndroid:drawableStart + ndroid:drawablePadding=12dp. 
 Проверка: :app:assembleMasterRelease BUILD SUCCESSFUL; в APK apt2 dump resources показывает все 11 drawable/ic_admin_* (0x7f08005d..67); APK установлен на устройство. 
 Примечание: панельные E2E по API заблокированы — у dmin включён TOTP (login -> TOTP_REQUIRED), нужен код владельца или отдельное решение.
+
+
+**AGPS/SUPL-релей (A-GPS в закрытой сети без интернета) — РЕАЛИЗОВАНО И ВЫКАЧЕНО (2026-12-15).**
+Панель задаёт адрес SUPL-релея (`suplEnabled`/`suplHost`/`suplPort` в «Настройки → Геолокация и трек»;
+`app_settings` ключи `locations.supl.*`, дефолты `false`/`null`/`7275`); адрес уходит устройству в `ServerConfig`;
+клиент применяет `Settings.Global.supl_host/supl_port` (идемпотентно; при явном выключении снимает **свою**
+настройку — не «залипает»; без `WRITE_SECURE_SETTINGS` — `WARN`, без падения). Спецификация — `plan-agps-offline.md`,
+решение — `adr-021-agps-offline-supl-relay.md`, runbook релея — `docs/supl-relay-runbook.md`. **Миграций БД нет**,
+форма маршрутов не менялась (`api-surface.txt` без диффа). Файлы: backend (`LocationSettingsDto`/`LocationSettingsService`/
+`dto/hmdm/ServerConfig`/`ServerConfigMapper`), панель (`types/index.ts`, `LocationSettingsForm.tsx`), Android
+(`launcher/json/ServerConfig`, новые `util/SuplConfigPolicy`, `helper/SuplConfigApplier`, `ConfigUpdater`).
+Тесты: backend `LocationSettingsServiceTest` **5/5**, Android `SuplConfigPolicyTest` **6/6**; панель `typecheck:all`/`lint`/`build` ✅.
+**Выкатка prod** (`qmdm@10.79.1.182`, штамп `20261215`): бэкап `/home/qmdm/suplbk_20261215`, теги
+`qmdm-{backend,frontend}:pre_supl_20261215`; backend **healthy**, `HEALTH=200`/`API=401`/`PANEL=200`;
+в `app.jar` `ServerConfig.class` содержит `suplHost`; прод-чанк `Settings-heOYar6L.js` = локальной сборке.
+**Прогон R2/R6 на `RF8N90KMN9J` (2026-12-15) пройден** (перепроверен 22:15/22:17): `app_settings` (`enabled=true`,`host=10.79.1.182`,`port=7275`) → sync → `settings get global supl_host=10.79.1.182`/`supl_port=7275` (лог `SUPL settings applied`); затем `enabled=false` → sync → оба `null`, лог `SUPL override removed` (обратимость). Платформа запись **приняла** (`SettingsProvider isChangeAllowed: supl_host`) — риск ADR-021 «A31 игнорирует `supl_host`» **снят**. Финальное состояние прод-настройки: `enabled=false`, `host`/`port` сохранены. **Осталось (инфра/решение владельца):** поднять сам SUPL-релей в закрытой сети (`docs/supl-relay-runbook.md`; новые публичные порты не открывать без решения §04).
 

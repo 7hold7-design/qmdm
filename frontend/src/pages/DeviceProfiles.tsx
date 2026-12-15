@@ -174,22 +174,24 @@ export default function DeviceProfiles() {
               : 'Профилей пока нет. Профиль меняет только то, что в нём задано, — остальное берётся из конфигурации.'}
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-sm">
+          <div className="rt-wrap">
+                          <div className="rt-scroll">
+<table className="rt min-w-full text-sm">
+              <caption className="sr-only">Профили устройств</caption>
               <thead>
                 <tr className="text-left text-xs uppercase text-gray-500">
-                  <th className="px-3 py-2">Профиль</th>
-                  <th className="px-3 py-2">Переопределений</th>
-                  <th className="px-3 py-2">Групп</th>
-                  <th className="px-3 py-2">Устройств</th>
-                  <th className="px-3 py-2">Состояние</th>
-                  <th className="px-3 py-2 text-right">Действия</th>
+                  <th scope="col" className="px-3 py-2">Профиль</th>
+                  <th scope="col" className="px-3 py-2">Переопределений</th>
+                  <th scope="col" className="px-3 py-2">Групп</th>
+                  <th scope="col" className="px-3 py-2">Устройств</th>
+                  <th scope="col" className="px-3 py-2">Состояние</th>
+                  <th scope="col" className="px-3 py-2 text-right">Действия</th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((profile) => (
                   <tr key={profile.id} className="border-t border-gray-100">
-                    <td className="px-3 py-2">
+                    <td data-label="Профиль" className="px-3 py-2">
                       <span className="flex items-center gap-2">
                         <Layers size={16} className="text-gray-400" aria-hidden="true" />
                         <span className="min-w-0">
@@ -204,12 +206,12 @@ export default function DeviceProfiles() {
                         </span>
                       </span>
                     </td>
-                    <td className="px-3 py-2 text-gray-700">
+                    <td data-label="Переопределений" className="px-3 py-2 text-gray-700">
                       {Object.keys(profile.settings).length}
                     </td>
-                    <td className="px-3 py-2 text-gray-700">{profile.groupCount}</td>
-                    <td className="px-3 py-2 text-gray-700">{profile.deviceCount}</td>
-                    <td className="px-3 py-2">
+                    <td data-label="Групп" className="px-3 py-2 text-gray-700">{profile.groupCount}</td>
+                    <td data-label="Устройств" className="px-3 py-2 text-gray-700">{profile.deviceCount}</td>
+                    <td data-label="Состояние" className="px-3 py-2">
                       <span
                         className={
                           profile.enabled
@@ -220,7 +222,7 @@ export default function DeviceProfiles() {
                         {profile.enabled ? 'включён' : 'выключен'}
                       </span>
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="px-3 py-2 rt-actions">
                       <div className="flex items-center justify-end gap-1">
                         <button
                           type="button"
@@ -246,6 +248,7 @@ export default function DeviceProfiles() {
                 ))}
               </tbody>
             </table>
+              </div>
           </div>
         )}
       </div>

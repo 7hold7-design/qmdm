@@ -2,6 +2,8 @@ package com.qmdm.dto.settings;
 
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 /**
@@ -105,4 +107,28 @@ public class LocationSettingsDto {
     @Min(value = 0, message = "trackSmoothLevel: минимум 0")
     @Max(value = 3, message = "trackSmoothLevel: максимум 3")
     private Integer trackSmoothLevel;
+
+    /**
+     * Использовать SUPL-сервер, достижимый в закрытой сети (A-GPS без интернета). Значение —
+     * политика, <b>не секрет</b>. Передаётся устройству в {@code ServerConfig.suplEnabled};
+     * клиент применяет {@code Settings.Global.supl_host/supl_port} только при {@code true}.
+     */
+    private Boolean suplEnabled;
+
+    /**
+     * Хост SUPL-релея (IPv4 или hostname) либо {@code null}. Пустая строка = настройка не задана.
+     * Передаётся устройству в {@code ServerConfig.suplHost}.
+     */
+    @Size(max = 253, message = "suplHost: максимум 253 символа")
+    @Pattern(regexp = "^$|^[A-Za-z0-9]([A-Za-z0-9\\-]{0,62})?(\\.[A-Za-z0-9]([A-Za-z0-9\\-]{0,62})?)*$",
+            message = "suplHost: недопустимый формат хоста")
+    private String suplHost;
+
+    /**
+     * Порт SUPL-релея ({@code 1..65535}). По умолчанию 7275 (plain SUPL). Передаётся устройству
+     * в {@code ServerConfig.suplPort}.
+     */
+    @Min(value = 1, message = "suplPort: минимум 1")
+    @Max(value = 65535, message = "suplPort: максимум 65535")
+    private Integer suplPort;
 }

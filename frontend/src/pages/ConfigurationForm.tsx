@@ -214,7 +214,6 @@ type FormApplication = {
   id: string;
   name: string;
   showIcon: boolean;
-  remove: boolean;
   sortOrder: number;
   keycode: number;
   bottom: boolean;
@@ -501,11 +500,13 @@ function ConfigurationFormInner({ id }: { id?: string }) {
       iconSize: existingConfig.iconSize || '100',
       title: existingConfig.title || 'none',
       orientation: numberToOrientation(existingConfig.orientation),
-      applications: existingConfig.applications?.map((app) => ({
+      // Приложения с legacy «Действие = Удалить» (`remove=true`) в форму не попадают: это
+      // «на удаление». При сохранении они отсутствуют в списке, и сервер снимает их с устройств
+      // командой UNINSTALL_APP (ADR-023).
+      applications: (existingConfig.applications ?? []).filter((app) => !app.remove).map((app) => ({
         id: app.id,
         name: app.name || app.id,
         showIcon: app.showIcon ?? true,
-        remove: app.remove ?? false,
         sortOrder: app.sortOrder ?? 20,
         keycode: app.keycode ?? 0,
         bottom: app.bottom ?? false,
@@ -605,7 +606,6 @@ function ConfigurationFormInner({ id }: { id?: string }) {
           id: String(a.id),
           name: nameOf(a) || pkgOf(a),
           showIcon: true,
-          remove: false,
           sortOrder: order,
           keycode: 0,
           bottom: false,
@@ -790,20 +790,30 @@ function ConfigurationFormInner({ id }: { id?: string }) {
   const removeRule = (idx: number) =>
     setFormData(prev => ({ ...prev, loggingRules: prev.loggingRules.filter((_, i) => i !== idx) }));
 
-  const handleSubmit = async () => {
-    // Валидация выбранного киоск-приложения: данные считаем недоверенными и на клиенте.
-    const mainApp = formData.mainApp.trim();
-    if (formData.kioskMode && !mainApp) {
-      toast.error('Для режима киоска выберите основное приложение');
-      setActiveTab('kiosk');
-      return;
-    }
-    if (mainApp && !PACKAGE_ID_RE.test(mainApp)) {
-      toast.error('Пакет основного приложения должен быть в формате com.hmdm.launcher');
-      setActiveTab('kiosk');
-      return;
-    }
+  /**
+   * Приложения, которые исчезнут из списка при сохранении: сервер снимет их с устройств этой
+   * конфигурации командой UNINSTALL_APP (ADR-023). Сравниваем с сохранённой конфигурацией —
+   * удаление приложений необратимо (потеря данных), поэтому нужен явный confirm.
+   */
+  const appsToBeRemoved = (): { id: string; name: string }[] => {
+    if (!isEdit) return [];
+    const current = new Set(formData.applications.map(a => String(a.id)));
+    return (existingConfig?.applications ?? [])
+      .filter(a => !current.has(String(a.id)))
+      .map(a => ({ id: a.id, name: a.name || a.id }));
+  };
 
+  const [removedAppsToConfirm, setRemovedAppsToConfirm] =
+    useState<{ id: string; name: string }[] | null>(null);
+  const removalDialogRef = useModalDialog<HTMLDialogElement>(
+    () => setRemovedAppsToConfirm(null),
+    removedAppsToConfirm !== null,
+  );
+  const removalDialogTitleId = useId();
+
+  /** Сохранение конфигурации (без подтверждений): собирает payload и отправляет запрос. */
+  const saveConfiguration = async () => {
+    const mainApp = formData.mainApp.trim();
     const payload = {
       ...formData,
       mainApp: mainApp || undefined,
@@ -818,7 +828,6 @@ function ConfigurationFormInner({ id }: { id?: string }) {
       vpnPackage: formData.vpnPackage.trim() || undefined,
       applications: formData.applications.map(app => ({
         applicationId: app.id,
-        remove: app.remove,
         showIcon: app.showIcon,
         sortOrder: app.sortOrder,
         keycode: app.keycode,
@@ -872,6 +881,31 @@ function ConfigurationFormInner({ id }: { id?: string }) {
     } catch {
       toast.error('Ошибка сохранения');
     }
+  };
+
+  /**
+   * Отправка формы: валидация киоска и подтверждение снятия приложений (ADR-023).
+   * Приложения, которых больше нет в списке, будут удалены с устройств — сначала confirm.
+   */
+  const handleSubmit = async () => {
+    // Валидация выбранного киоск-приложения: данные считаем недоверенными и на клиенте.
+    const mainApp = formData.mainApp.trim();
+    if (formData.kioskMode && !mainApp) {
+      toast.error('Для режима киоска выберите основное приложение');
+      setActiveTab('kiosk');
+      return;
+    }
+    if (mainApp && !PACKAGE_ID_RE.test(mainApp)) {
+      toast.error('Пакет основного приложения должен быть в формате com.hmdm.launcher');
+      setActiveTab('kiosk');
+      return;
+    }
+    const removed = appsToBeRemoved();
+    if (removed.length > 0) {
+      setRemovedAppsToConfirm(removed);
+      return;
+    }
+    await saveConfiguration();
   };
 
   if (configError) {
@@ -1040,23 +1074,26 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   <span>+</span><span>Добавить правило</span>
                 </button>
               </div>
-              <div
-                className="table-scroll rounded-lg border border-border"
-                tabIndex={0}
-                role="region"
-                aria-label="Правила логирования"
-              >
-                <table className="min-w-full divide-y divide-border">
-                  <thead className="bg-gray-50">
-                    <tr>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Наименование правила</th>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-24">Активно</th>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-32">Уровень</th>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Фильтр</th>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Приложение</th>
-                      <th className="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider w-40">Действия</th>
-                    </tr>
-                  </thead>
+              {/* Карточный адаптив — общий механизм `rt-*` (см. `index.css`, гайд `responsive-table`). */}
+              <div className="rt-wrap">
+                <div
+                  className="rt-scroll"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Правила логирования"
+                >
+                  <table className="rt min-w-full table-fixed divide-y divide-border">
+                    <caption className="sr-only">Правила логирования</caption>
+                    <thead className="bg-gray-50">
+                      <tr>
+                        <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[22%]">Наименование правила</th>
+                        <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[9%]">Активно</th>
+                        <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[11%]">Уровень</th>
+                        <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[24%]">Фильтр</th>
+                        <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[22%]">Приложение</th>
+                        <th scope="col" className="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider w-[12%]">Действия</th>
+                      </tr>
+                    </thead>
                   <tbody className="bg-surface divide-y divide-border">
                     {formData.loggingRules.length === 0 ? (
                       <tr>
@@ -1070,18 +1107,18 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                           : null;
                         return (
                           <tr key={idx} className="hover:bg-gray-50 transition-colors">
-                            <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{rule.name}</td>
-                            <td className="px-6 py-4 whitespace-nowrap">
+                            <th scope="row" className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{rule.name}</th>
+                            <td data-label="Активно" className="px-6 py-4 whitespace-nowrap">
                               <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${rule.active ? 'bg-green-100 dark:bg-green-500/15 text-green-800 dark:text-green-300' : 'bg-gray-100 text-gray-600'}`}>
                                 {rule.active ? 'Да' : 'Нет'}
                               </span>
                             </td>
-                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{levelName(rule.logLevel)}</td>
-                            <td className="px-6 py-4 text-sm text-gray-700 max-w-xs truncate" title={rule.filter}>{rule.filter || '—'}</td>
-                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
+                            <td data-label="Уровень" className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{levelName(rule.logLevel)}</td>
+                            <td data-label="Фильтр" className="px-6 py-4 text-sm text-gray-700 max-w-xs truncate" title={rule.filter}>{rule.filter || '—'}</td>
+                            <td data-label="Приложение" className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
                               {appDisplay ? <code className="text-xs text-gray-700">{appDisplay}</code> : <span className="text-gray-400">Все приложения</span>}
                             </td>
-                            <td className="px-6 py-4 whitespace-nowrap text-right text-sm space-x-3">
+                            <td className="rt-actions px-6 py-4 whitespace-nowrap text-right text-sm space-x-3">
                               <button
                                 type="button"
                                 onClick={() => openEditRule(idx)}
@@ -1103,6 +1140,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                     )}
                   </tbody>
                 </table>
+                </div>
               </div>
             </FormCard>
           </>
@@ -2187,7 +2225,11 @@ function ConfigurationFormInner({ id }: { id?: string }) {
         {activeTab === 'apps' && (
           <div className="grid grid-cols-1 gap-6">
             <FormCard title="Приложения конфигурации">
-              <div className="mb-6 flex flex-wrap items-center gap-3">
+              {/* Полоса поиска и действий. На узком экране — КОЛОНКОЙ: «пилюля» с подписью
+                  «Разрешения для других приложений» (неразрывной) в одну строку с поиском и
+                  кнопкой не помещалась и на телефоне выезжала за пределы экрана.
+                  От `sm:` — прежняя строка с переносом. */}
+              <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
                 <input
                   type="search"
                   placeholder="Поиск по названию или пакету..."
@@ -2198,13 +2240,13 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   // Enter здесь НЕ должен отправлять всю форму: гасим нативную
                   // отправку (гайд `ime-safe-enter-submit`). Фильтрация — «живая».
                   onKeyDown={(e) => onEnterSubmit(e, () => undefined)}
-                  className="min-w-[14rem] flex-1 rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
+                  className="w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:min-w-[14rem] sm:flex-1 sm:text-sm border px-4 py-2.5"
                 />
                 {appFilter && (
                   <button
                     type="button"
                     onClick={() => setAppFilter('')}
-                    className="border border-border-strong text-gray-700 rounded-lg px-4 py-2.5 font-medium transition-colors hover:bg-gray-50"
+                    className="w-full border border-border-strong text-gray-700 rounded-lg px-4 py-2.5 font-medium transition-colors hover:bg-gray-50 sm:w-auto"
                   >
                     Сбросить
                   </button>
@@ -2218,15 +2260,15 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                     поэтому `outline` самого `select` погашен не «в пустоту» (§4:
                     «Never disable focus outlines without providing a high-contrast
                     alternative»). */}
-                <div className="flex shrink-0 items-center gap-2 rounded-lg border border-border-strong bg-surface px-3 py-2.5 shadow-sm transition-colors focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20">
-                  <label htmlFor={permissionsSelectId} className="whitespace-nowrap text-sm text-gray-600">
+                <div className="flex w-full flex-col gap-1 rounded-lg border border-border-strong bg-surface px-3 py-2.5 shadow-sm transition-colors focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20 sm:w-auto sm:flex-row sm:items-center sm:gap-2">
+                  <label htmlFor={permissionsSelectId} className="text-sm text-gray-600 sm:whitespace-nowrap">
                     Разрешения для других приложений
                   </label>
                   <select
                     id={permissionsSelectId}
                     value={formData.appPermissions}
                     onChange={(e) => handleChange('appPermissions', e.target.value)}
-                    className="rounded bg-transparent text-sm focus:outline-none"
+                    className="w-full rounded bg-transparent text-sm focus:outline-none sm:w-auto"
                   >
                     {APP_PERMISSION_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -2237,7 +2279,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   type="button"
                   onClick={() => setAppPickerOpen(true)}
                   disabled={applicationsLoading}
-                  className="inline-flex items-center gap-2 rounded-lg px-4 py-2.5 font-medium transition-colors bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 font-medium transition-colors bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60 sm:w-auto"
                 >
                   <PackagePlus className="h-4 w-4" />
                   Добавить из каталога
@@ -2257,60 +2299,60 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                 </div>
               ) : (
                 <>
-                  {/* ================= ТАБЛИЦА ДЛЯ ПК (от md) ================= */}
-                  <div
-                    className="table-scroll hidden md:block rounded-lg border border-border"
-                    tabIndex={0}
-                    role="region"
-                    aria-label="Приложения конфигурации"
-                  >
-                    <table className="w-full table-fixed divide-y divide-border">
-                      <thead className="bg-gray-50">
-                        <tr>
-                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[14%]">Приложение</th>
-                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[9%]">Действие</th>
-                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[6%]">Ярлык</th>
-                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[11%]">Название ярлыка</th>
-                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[6%]">Иконка</th>
-                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[13%]">Версия</th>
-                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[7%]" title="Запускать приложение сразу после установки">Запуск после устан.</th>
-                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[7%]" title="Запускать приложение после загрузки устройства">Запуск при загрузке</th>
-                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[6%]">Порядок</th>
-                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[6%]">Код кнопки</th>
-                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[5%]">Низ</th>
-                          <th className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[5%]">Долгое</th>
-                          <th className="px-2 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider w-[5%]"></th>
-                        </tr>
-                      </thead>
+                  {/*
+                    ЕДИНАЯ таблица: на широком контейнере — таблица, на узком — карточки.
+                    Адаптив делает CSS через `@container` (гайд `responsive-table`): строки
+                    становятся блоками, `<thead>` скрывается, а подпись столбца «впрыскивается»
+                    в ячейку из `data-label` (`::before`). Поэтому второго (React) варианта
+                    разметки нет — источник истины один.
+
+                    Обёрток две: внешняя — контейнер запросов (контейнер не может запрашивать
+                    сам себя), внутренняя — область прокрутки (`role="region"` + `tabindex`
+                    делают прокрутку доступной с клавиатуры и понятной скринридеру).
+                  */}
+                  <div className="rt-wrap">
+                    <div
+                      className="rt-scroll"
+                      tabIndex={0}
+                      role="region"
+                      aria-label="Приложения конфигурации"
+                    >
+                      <table className="rt w-full table-fixed divide-y divide-border">
+                        <caption className="sr-only">Приложения в конфигурации</caption>
+                        <thead className="bg-gray-50">
+                          <tr>
+                            <th scope="col" className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[18%]">Приложение</th>
+                            <th scope="col" className="px-2 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider w-[5%]" title="Показывать ярлык приложения на главном экране">Ярлык</th>
+                            <th scope="col" className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[13%]">Название ярлыка</th>
+                            <th scope="col" className="px-2 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider w-[5%]">Иконка</th>
+                            <th scope="col" className="px-2 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[12%]">Версия</th>
+                            <th scope="col" className="px-2 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider w-[8%]" title="Запускать приложение сразу после установки">Запуск после устан.</th>
+                            <th scope="col" className="px-2 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider w-[8%]" title="Запускать приложение после загрузки устройства">Запуск при загрузке</th>
+                            <th scope="col" className="px-2 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider w-[6%]">Порядок</th>
+                            <th scope="col" className="px-2 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider w-[6%]">Код кнопки</th>
+                            <th scope="col" className="px-2 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider w-[4%]" title="Поместить ярлык в нижний ряд">Низ</th>
+                            <th scope="col" className="px-2 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider w-[4%]" title="Запускать по долгому нажатию">Долгое</th>
+                            <th scope="col" className="px-2 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider w-[4%]"><span className="sr-only">Действия</span></th>
+                          </tr>
+                        </thead>
                       <tbody className="bg-surface divide-y divide-border">
                         {visibleApplications.map((app) => (
                           <tr key={app.id} className="hover:bg-gray-50 transition-colors">
-                            <td className="px-2 py-4 text-sm font-medium text-gray-900 truncate" title={app.name}>
+                            <th scope="row" className="px-2 py-4 text-sm font-medium text-gray-900 truncate" title={app.name}>
                               {app.name}
+                            </th>
+                            <td data-label="Ярлык" className="px-2 py-4 text-center">
+                              <label className="flex min-h-[44px] cursor-pointer items-center justify-center">
+                                <input
+                                  type="checkbox"
+                                  checked={app.showIcon}
+                                  onChange={(e) => updateApplication(app.id, 'showIcon', e.target.checked)}
+                                  aria-label={`Показывать ярлык: ${app.name}`}
+                                  className="h-4 w-4 cursor-pointer rounded border-border-strong"
+                                />
+                              </label>
                             </td>
-                            <td className="px-2 py-4">
-                              <select
-                                aria-label={`Действие для ${app.name}`}
-                                value={app.remove ? 'remove' : 'install'}
-                                onChange={(e) => updateApplication(app.id, 'remove', e.target.value === 'remove')}
-                                className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface"
-                              >
-                                <option value="install">Установить</option>
-                                <option value="remove">Удалить</option>
-                              </select>
-                            </td>
-                            <td className="px-2 py-4">
-                              <select
-                                aria-label={`Ярлык для ${app.name}`}
-                                value={app.showIcon ? 'show' : 'hide'}
-                                onChange={(e) => updateApplication(app.id, 'showIcon', e.target.value === 'show')}
-                                className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface"
-                              >
-                                <option value="show">Да</option>
-                                <option value="hide">Нет</option>
-                              </select>
-                            </td>
-                            <td className="px-2 py-4">
+                            <td data-label="Название ярлыка" className="px-2 py-4">
                               <input
                                 type="text"
                                 aria-label={`Название ярлыка для ${app.name}`}
@@ -2322,7 +2364,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                 className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface"
                               />
                             </td>
-                            <td className="px-2 py-4">
+                            <td data-label="Иконка" className="px-2 py-4">
                               <button
                                 type="button"
                                 onClick={() => setIconDialogAppId(app.id)}
@@ -2337,7 +2379,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                 )}
                               </button>
                             </td>
-                            <td className="px-2 py-4">
+                            <td data-label="Версия" className="px-2 py-4">
                               <select
                                 aria-label={`Версия для ${app.name}`}
                                 value={app.versionId ?? ''}
@@ -2353,29 +2395,29 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                 ))}
                               </select>
                             </td>
-                            <td className="px-2 py-4">
-                              <select
-                                aria-label={`Запуск после установки для ${app.name}`}
-                                value={app.runAfterInstall ? 'true' : 'false'}
-                                onChange={(e) => updateApplication(app.id, 'runAfterInstall', e.target.value === 'true')}
-                                className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface"
-                              >
-                                <option value="true">Да</option>
-                                <option value="false">Нет</option>
-                              </select>
+                            <td data-label="Запуск после установки" className="px-2 py-4 text-center">
+                              <label className="flex min-h-[44px] cursor-pointer items-center justify-center">
+                                <input
+                                  type="checkbox"
+                                  checked={app.runAfterInstall}
+                                  onChange={(e) => updateApplication(app.id, 'runAfterInstall', e.target.checked)}
+                                  aria-label={`Запуск после установки: ${app.name}`}
+                                  className="h-4 w-4 cursor-pointer rounded border-border-strong"
+                                />
+                              </label>
                             </td>
-                            <td className="px-2 py-4">
-                              <select
-                                aria-label={`Запуск при загрузке для ${app.name}`}
-                                value={app.runAtBoot ? 'true' : 'false'}
-                                onChange={(e) => updateApplication(app.id, 'runAtBoot', e.target.value === 'true')}
-                                className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface"
-                              >
-                                <option value="true">Да</option>
-                                <option value="false">Нет</option>
-                              </select>
+                            <td data-label="Запуск при загрузке" className="px-2 py-4 text-center">
+                              <label className="flex min-h-[44px] cursor-pointer items-center justify-center">
+                                <input
+                                  type="checkbox"
+                                  checked={app.runAtBoot}
+                                  onChange={(e) => updateApplication(app.id, 'runAtBoot', e.target.checked)}
+                                  aria-label={`Запуск при загрузке: ${app.name}`}
+                                  className="h-4 w-4 cursor-pointer rounded border-border-strong"
+                                />
+                              </label>
                             </td>
-                            <td className="px-2 py-4">
+                            <td data-label="Порядок" className="px-2 py-4 text-center">
                               <input
                                 type="number"
                                 aria-label={`Порядок для ${app.name}`}
@@ -2384,7 +2426,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                 className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 text-center"
                               />
                             </td>
-                            <td className="px-2 py-4">
+                            <td data-label="Код кнопки" className="px-2 py-4 text-center">
                               <input
                                 type="number"
                                 aria-label={`Код кнопки для ${app.name}`}
@@ -2393,200 +2435,47 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                 className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 text-center"
                               />
                             </td>
-                            <td className="px-2 py-4">
-                              <select
-                                aria-label={`Нижняя строка для ${app.name}`}
-                                value={app.bottom ? 'true' : 'false'}
-                                onChange={(e) => updateApplication(app.id, 'bottom', e.target.value === 'true')}
-                                className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface text-center"
-                              >
-                                <option value="true">Да</option>
-                                <option value="false">Нет</option>
-                              </select>
+                            <td data-label="Нижняя строка" className="px-2 py-4 text-center">
+                              <label className="flex min-h-[44px] cursor-pointer items-center justify-center">
+                                <input
+                                  type="checkbox"
+                                  checked={app.bottom}
+                                  onChange={(e) => updateApplication(app.id, 'bottom', e.target.checked)}
+                                  aria-label={`Нижняя строка: ${app.name}`}
+                                  className="h-4 w-4 cursor-pointer rounded border-border-strong"
+                                />
+                              </label>
                             </td>
-                            <td className="px-2 py-4">
-                              <select
-                                aria-label={`Долгое нажатие для ${app.name}`}
-                                value={app.longtap ? 'true' : 'false'}
-                                onChange={(e) => updateApplication(app.id, 'longtap', e.target.value === 'true')}
-                                className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-xs border px-1.5 py-1.5 bg-surface text-center"
-                              >
-                                <option value="true">Да</option>
-                                <option value="false">Нет</option>
-                              </select>
+                            <td data-label="Долгое нажатие" className="px-2 py-4 text-center">
+                              <label className="flex min-h-[44px] cursor-pointer items-center justify-center">
+                                <input
+                                  type="checkbox"
+                                  checked={app.longtap}
+                                  onChange={(e) => updateApplication(app.id, 'longtap', e.target.checked)}
+                                  aria-label={`Долгое нажатие: ${app.name}`}
+                                  className="h-4 w-4 cursor-pointer rounded border-border-strong"
+                                />
+                              </label>
                             </td>
                             <td className="px-2 py-4 text-center">
                               <button
                                 type="button"
                                 onClick={() => removeApplication(app.id)}
-                                className="text-red-500 dark:text-red-400 hover:text-red-700 dark:text-red-300 transition-colors"
+                                className="rt-action-btn text-red-500 dark:text-red-400 hover:text-red-700 dark:text-red-300 transition-colors"
                                 title="Удалить"
                                 aria-label={`Удалить ${app.name} из конфигурации`}
                               >
-                                <Trash2 className="w-4 h-4 mx-auto" />
+                                <Trash2 className="w-4 h-4" />
+                                {/* В «карточном» режиме у ячейки нет `data-label`, поэтому
+                                    действие подписывается текстом (иконка без подписи непонятна). */}
+                                <span className="rt-action-text">Удалить</span>
                               </button>
                             </td>
                           </tr>
                         ))}
                       </tbody>
-                    </table>
-                  </div>
-                  {/* ================= КАРТОЧКИ ДЛЯ МОБИЛЬНЫХ (до md) ================= */}
-                  <div className="block md:hidden space-y-4">
-                    {visibleApplications.map((app) => (
-                      <div key={app.id} className="bg-surface border border-border rounded-lg p-4 space-y-3">
-                        <div className="flex justify-between items-start">
-                          <span className="font-medium text-gray-900 break-all">{app.name}</span>
-                          <button
-                            type="button"
-                            onClick={() => removeApplication(app.id)}
-                            className="text-red-500 dark:text-red-400 hover:text-red-700 dark:text-red-300 flex-shrink-0 ml-2"
-                            aria-label={`Удалить ${app.name} из конфигурации`}
-                          >
-                            <Trash2 className="w-5 h-5" />
-                          </button>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-3 text-sm">
-                          <div>
-                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-action-${app.id}`}>Действие</label>
-                            <select
-                              id={`m-action-${app.id}`}
-                              value={app.remove ? 'remove' : 'install'}
-                              onChange={(e) => updateApplication(app.id, 'remove', e.target.value === 'remove')}
-                              className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
-                            >
-                              <option value="install">Установить</option>
-                              <option value="remove">Удалить</option>
-                            </select>
-                          </div>
-                          <div>
-                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-icon-${app.id}`}>Ярлык</label>
-                            <select
-                              id={`m-icon-${app.id}`}
-                              value={app.showIcon ? 'show' : 'hide'}
-                              onChange={(e) => updateApplication(app.id, 'showIcon', e.target.value === 'show')}
-                              className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
-                            >
-                              <option value="show">Показывать</option>
-                              <option value="hide">Скрыть</option>
-                            </select>
-                          </div>
-                          <div className="col-span-2">
-                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-icontext-${app.id}`}>Название ярлыка</label>
-                            <input
-                              id={`m-icontext-${app.id}`}
-                              type="text"
-                              placeholder="системное"
-                              maxLength={255}
-                              value={app.iconText}
-                              onChange={(e) => updateApplication(app.id, 'iconText', e.target.value)}
-                              className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
-                            />
-                          </div>
-                          <div className="col-span-2">
-                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-iconurl-${app.id}`}>Картинка ярлыка</label>
-                            <button
-                              id={`m-iconurl-${app.id}`}
-                              type="button"
-                              onClick={() => setIconDialogAppId(app.id)}
-                              className="w-full flex items-center gap-2 rounded-md border border-border-strong px-2 py-1.5 text-sm text-gray-700 hover:bg-gray-50 transition-colors"
-                            >
-                              {app.iconUrl ? (
-                                <img src={app.iconUrl} alt="" className="h-6 w-6 rounded object-contain" />
-                              ) : (
-                                <ImageIcon className="h-5 w-5 text-gray-400" />
-                              )}
-                              <span className="truncate">{app.iconUrl || 'Системная иконка'}</span>
-                            </button>
-                          </div>
-                          <div>
-                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-rai-${app.id}`}>Запуск после установки</label>
-                            <select
-                              id={`m-rai-${app.id}`}
-                              value={app.runAfterInstall ? 'true' : 'false'}
-                              onChange={(e) => updateApplication(app.id, 'runAfterInstall', e.target.value === 'true')}
-                              className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
-                            >
-                              <option value="true">Да</option>
-                              <option value="false">Нет</option>
-                            </select>
-                          </div>
-                          <div>
-                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-rab-${app.id}`}>Запуск при загрузке</label>
-                            <select
-                              id={`m-rab-${app.id}`}
-                              value={app.runAtBoot ? 'true' : 'false'}
-                              onChange={(e) => updateApplication(app.id, 'runAtBoot', e.target.value === 'true')}
-                              className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
-                            >
-                              <option value="true">Да</option>
-                              <option value="false">Нет</option>
-                            </select>
-                          </div>
-                          <div className="col-span-2">
-                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-ver-${app.id}`}>Версия</label>
-                            <select
-                              id={`m-ver-${app.id}`}
-                              value={app.versionId ?? ''}
-                              onChange={(e) => updateApplication(app.id, 'versionId', e.target.value ? Number(e.target.value) : null)}
-                              className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
-                            >
-                              <option value="">Авто</option>
-                              {(versionsMap[app.id] || []).map(v => (
-                                <option key={v.id} value={v.id}>
-                                  {v.version || 'v?'} / {v.archType}{v.deprecated ? ' (устар.)' : ''}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <div>
-                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-order-${app.id}`}>Порядок</label>
-                            <input
-                              id={`m-order-${app.id}`}
-                              type="number"
-                              value={app.sortOrder}
-                              onChange={(e) => updateApplication(app.id, 'sortOrder', parseInt(e.target.value) || 0)}
-                              className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 text-center"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-key-${app.id}`}>Код кнопки</label>
-                            <input
-                              id={`m-key-${app.id}`}
-                              type="number"
-                              value={app.keycode}
-                              onChange={(e) => updateApplication(app.id, 'keycode', parseInt(e.target.value) || 0)}
-                              className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 text-center"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-bottom-${app.id}`}>Нижняя строка</label>
-                            <select
-                              id={`m-bottom-${app.id}`}
-                              value={app.bottom ? 'true' : 'false'}
-                              onChange={(e) => updateApplication(app.id, 'bottom', e.target.value === 'true')}
-                              className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
-                            >
-                              <option value="true">Да</option>
-                              <option value="false">Нет</option>
-                            </select>
-                          </div>
-                          <div>
-                            <label className="text-xs text-gray-500 block mb-1" htmlFor={`m-long-${app.id}`}>Долгое нажатие</label>
-                            <select
-                              id={`m-long-${app.id}`}
-                              value={app.longtap ? 'true' : 'false'}
-                              onChange={(e) => updateApplication(app.id, 'longtap', e.target.value === 'true')}
-                              className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm border px-2 py-1.5 bg-surface"
-                            >
-                              <option value="true">Да</option>
-                              <option value="false">Нет</option>
-                            </select>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
+                      </table>
+                    </div>
                   </div>
                 </>
               )}
@@ -2615,22 +2504,24 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                 </button>
               </div>
 
-              <div
-                className="table-scroll rounded-lg border border-border"
-                tabIndex={0}
-                role="region"
-                aria-label="Настройки приложений"
-              >
-                <table className="min-w-full divide-y divide-border">
-                  <thead className="bg-gray-50">
-                    <tr>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Настройка</th>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Приложение (packageId)</th>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Значение</th>
-                      <th className="px-6 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider w-36">Только чтение</th>
-                      <th className="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider w-32">Удалить</th>
-                    </tr>
-                  </thead>
+              <div className="rt-wrap">
+                <div
+                  className="rt-scroll"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Настройки приложений"
+                >
+                  <table className="rt min-w-full table-fixed divide-y divide-border">
+                    <caption className="sr-only">Настройки приложений</caption>
+                    <thead className="bg-gray-50">
+                      <tr>
+                        <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[26%]">Настройка</th>
+                        <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[24%]">Приложение (packageId)</th>
+                        <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[26%]">Значение</th>
+                        <th scope="col" className="px-6 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider w-[12%]">Только чтение</th>
+                        <th scope="col" className="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider w-[12%]">Удалить</th>
+                      </tr>
+                    </thead>
                   <tbody className="bg-surface divide-y divide-border">
                     {formData.applicationSettings.length === 0 ? (
                       <tr>
@@ -2643,7 +2534,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                           || setting.settingName === 'kiosk_restart_delay_ms';
                         return (
                           <tr key={idx} className="hover:bg-gray-50 transition-colors align-top">
-                            <td className="px-6 py-4 text-sm">
+                            <td data-label="Настройка" className="px-6 py-4 text-sm">
                               <select
                                 aria-label="Настройка приложения"
                                 value={meta ? setting.settingName : '__custom__'}
@@ -2684,7 +2575,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                 <p className="text-xs text-gray-400 mt-1 font-mono">{setting.settingName}</p>
                               )}
                             </td>
-                            <td className="px-6 py-4 text-sm">
+                            <td data-label="Приложение (packageId)" className="px-6 py-4 text-sm">
                               <input
                                 type="text"
                                 aria-label="Приложение (packageId) настройки"
@@ -2701,7 +2592,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                 <p className="text-xs text-gray-400 mt-1">MDM-лаунчер (по умолчанию)</p>
                               )}
                             </td>
-                            <td className="px-6 py-4 text-sm">
+                            <td data-label="Значение" className="px-6 py-4 text-sm">
                               <input
                                 type={isNumeric ? 'number' : 'text'}
                                 min={isNumeric ? 0 : undefined}
@@ -2717,16 +2608,18 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                 </p>
                               )}
                             </td>
-                            <td className="px-6 py-4 text-center">
-                              <input
-                                type="checkbox"
-                                aria-label="Только чтение: приложение на устройстве не может изменить значение"
-                                checked={setting.readOnly === true}
-                                onChange={(e) => updateAppSetting(idx, 'readOnly', e.target.checked)}
-                                className="h-4 w-4 rounded border-border-strong text-indigo-600 focus:ring-indigo-500"
-                              />
+                            <td data-label="Только чтение" className="px-6 py-4 text-center">
+                              <label className="flex min-h-[44px] cursor-pointer items-center justify-center">
+                                <input
+                                  type="checkbox"
+                                  aria-label="Только чтение: приложение на устройстве не может изменить значение"
+                                  checked={setting.readOnly === true}
+                                  onChange={(e) => updateAppSetting(idx, 'readOnly', e.target.checked)}
+                                  className="h-4 w-4 rounded border-border-strong text-indigo-600 focus:ring-indigo-500"
+                                />
+                              </label>
                             </td>
-                            <td className="px-6 py-4 text-right">
+                            <td className="rt-actions px-6 py-4 text-right">
                               <button
                                 type="button"
                                 onClick={() => removeAppSetting(idx)}
@@ -2740,8 +2633,9 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                       })
                     )}
                   </tbody>
-                </table>
-              </div>
+                  </table>
+                  </div>
+                </div>
             </FormCard>
             <FormCard title="Файлы на устройстве">
               <div className="mb-6">
@@ -2753,20 +2647,22 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   <span>+</span><span>Добавить файл</span>
                 </button>
               </div>
-              <div
-                className="table-scroll rounded-lg border border-border"
-                tabIndex={0}
-                role="region"
-                aria-label="Файлы на устройстве"
-              >
-                <table className="min-w-full divide-y divide-border">
-                  <thead className="bg-gray-50">
-                    <tr>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">URL / Файл</th>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Путь на устройстве</th>
-                      <th className="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider">Удалить</th>
-                    </tr>
-                  </thead>
+              <div className="rt-wrap">
+                <div
+                  className="rt-scroll"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Файлы на устройстве"
+                >
+                  <table className="rt min-w-full table-fixed divide-y divide-border">
+                    <caption className="sr-only">Файлы на устройстве</caption>
+                    <thead className="bg-gray-50">
+                      <tr>
+                        <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[45%]">URL / Файл</th>
+                        <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[40%]">Путь на устройстве</th>
+                        <th scope="col" className="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider w-[15%]">Удалить</th>
+                      </tr>
+                    </thead>
                   <tbody className="bg-surface divide-y divide-border">
                     {formData.files.length === 0 ? (
                       <tr>
@@ -2775,7 +2671,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                     ) : (
                       formData.files.map((file, idx) => (
                         <tr key={idx} className="hover:bg-gray-50 transition-colors">
-                          <td className="px-6 py-4 align-top text-sm">
+                          <td data-label="URL / Файл" className="px-6 py-4 align-top text-sm">
                             <div className="flex flex-col gap-1">
                               <input
                                 type="text"
@@ -2803,7 +2699,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                               </button>
                             </div>
                           </td>
-                          <td className="px-6 py-4 align-top">
+                          <td data-label="Путь на устройстве" className="px-6 py-4 align-top">
                             <input
                               type="text"
                               aria-label="Путь на устройстве"
@@ -2817,7 +2713,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                               className="w-full rounded-md border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-3 py-1.5"
                             />
                           </td>
-                          <td className="px-6 py-4 align-top text-right">
+                          <td className="rt-actions px-6 py-4 align-top text-right">
                             <button
                               type="button"
                               onClick={async () => {
@@ -2841,8 +2737,9 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                       ))
                     )}
                   </tbody>
-                </table>
-              </div>
+                  </table>
+                  </div>
+                </div>
             </FormCard>
           </div>
         )}
@@ -2980,6 +2877,49 @@ function ConfigurationFormInner({ id }: { id?: string }) {
               className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
             >
               Сохранить
+            </button>
+          </div>
+        </dialog>
+      )}
+
+      {/* Подтверждение снятия приложений с устройств (ADR-023). Опасная операция: удаление
+          приложений необратимо, поэтому по умолчанию фокус — на «Отмена». */}
+      {removedAppsToConfirm && (
+        <dialog
+          ref={removalDialogRef}
+          className="modal-dialog is-card p-6 w-full max-w-lg"
+          aria-labelledby={removalDialogTitleId}
+        >
+          <h3 id={removalDialogTitleId} className="text-lg font-semibold text-gray-800">
+            Удалить приложения с устройств?
+          </h3>
+          <p className="mt-2 text-sm text-gray-600">
+            Эти приложения исчезли из списка — они будут убраны из конфигурации и{' '}
+            <b>сняты с устройств</b>, которые её используют. Данные приложений будут потеряны.
+          </p>
+          <ul className="mt-3 max-h-48 space-y-1 overflow-auto text-sm text-gray-800">
+            {removedAppsToConfirm.map((app) => (
+              <li key={app.id} className="break-all">• {app.name}</li>
+            ))}
+          </ul>
+          <div className="mt-6 flex justify-end gap-3">
+            <button
+              type="button"
+              autoFocus
+              onClick={() => setRemovedAppsToConfirm(null)}
+              className="rounded-lg border border-border-strong px-4 py-2 text-gray-700 hover:bg-gray-50"
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRemovedAppsToConfirm(null);
+                void saveConfiguration();
+              }}
+              className="rounded-lg bg-red-600 px-4 py-2 text-white hover:bg-red-700"
+            >
+              Удалить с устройств
             </button>
           </div>
         </dialog>

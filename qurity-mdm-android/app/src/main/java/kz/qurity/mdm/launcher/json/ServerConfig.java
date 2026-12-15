@@ -167,6 +167,19 @@ public class ServerConfig {
     /** Сколько секунд покой подтверждается до включения заморозки ({@code null} → 60). */
     private Integer locationStillnessSeconds;
 
+    /**
+     * Использовать SUPL-сервер, достижимый в закрытой сети (A-GPS без интернета). {@code true} —
+     * клиент применяет {@code Settings.Global.supl_host/supl_port}; {@code false} — снимает свою
+     * настройку; {@code null} (поля нет, старый сервер) — не трогает системную настройку.
+     */
+    private Boolean suplEnabled;
+
+    /** Хост SUPL-релея (IPv4/hostname) или {@code null}. */
+    private String suplHost;
+
+    /** Порт SUPL-релея ({@code 1..65535}; {@code null} → 7275). */
+    private Integer suplPort;
+
     private List<Application> applications = new LinkedList();
 
     private List<ApplicationSetting> applicationSettings = new LinkedList();
@@ -384,6 +397,30 @@ public class ServerConfig {
 
     public void setLocationStillnessSeconds(Integer locationStillnessSeconds) {
         this.locationStillnessSeconds = locationStillnessSeconds;
+    }
+
+    public Boolean getSuplEnabled() {
+        return suplEnabled;
+    }
+
+    public void setSuplEnabled(Boolean suplEnabled) {
+        this.suplEnabled = suplEnabled;
+    }
+
+    public String getSuplHost() {
+        return suplHost;
+    }
+
+    public void setSuplHost(String suplHost) {
+        this.suplHost = suplHost;
+    }
+
+    public Integer getSuplPort() {
+        return suplPort;
+    }
+
+    public void setSuplPort(Integer suplPort) {
+        this.suplPort = suplPort;
     }
 
     public List< ApnSettings > getApnSettings() {

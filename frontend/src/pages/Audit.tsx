@@ -187,16 +187,18 @@ export default function Audit() {
             <p className="text-gray-500">Записей не найдено</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-border">
+          <div className="rt-wrap">
+                          <div className="rt-scroll">
+<table className="rt min-w-full divide-y divide-border">
+              <caption className="sr-only">Журнал аудита</caption>
               <thead className="bg-gray-50">
                 <tr>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Время</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Пользователь</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Действие</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Объект</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">IP</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Детали</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Время</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Пользователь</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Действие</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Объект</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">IP</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Детали</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -207,11 +209,11 @@ export default function Audit() {
                   const details = auditDetailRows(row, lookups);
                   return (
                     <tr key={row.id} className="hover:bg-gray-50/50 align-top">
-                      <td className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">
+                      <td data-label="Время" className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">
                         {d ? format(d, 'dd.MM.yyyy HH:mm:ss') : '—'}
                       </td>
-                      <td className="px-4 py-3 text-sm font-medium text-gray-900">{row.username || '—'}</td>
-                      <td className="px-4 py-3">
+                      <td data-label="Пользователь" className="px-4 py-3 text-sm font-medium text-gray-900">{row.username || '—'}</td>
+                      <td data-label="Действие" className="px-4 py-3">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ring-1 ring-inset ${cls}`}>
                           {ACTION_LABELS[row.action] ?? row.action}
                         </span>
@@ -224,17 +226,17 @@ export default function Audit() {
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-800">
+                      <td data-label="Объект" className="px-4 py-3 text-sm text-gray-800">
                         <div className="font-medium break-words">{auditObjectName(row)}</div>
                         <div className="text-xs text-gray-400">
                           {entityLabel(row.entityType)}
                           {ref ? <span className="font-mono"> · {ref}</span> : null}
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-500 font-mono whitespace-nowrap">
+                      <td data-label="IP" className="px-4 py-3 text-sm text-gray-500 font-mono whitespace-nowrap">
                         {row.ipAddress || '—'}
                       </td>
-                      <td className="px-4 py-3 text-xs text-gray-500">
+                      <td data-label="Детали" className="px-4 py-3 text-xs text-gray-500">
                         {details.length === 0 ? (
                           '—'
                         ) : (
@@ -253,6 +255,7 @@ export default function Audit() {
                 })}
               </tbody>
             </table>
+              </div>
           </div>
         )}
 

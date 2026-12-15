@@ -53,6 +53,13 @@ public class LocationSettingsService {
     /** Уровень α–β сглаживания трека (представление), 0 — выключено. */
     public static final String KEY_TRACK_SMOOTH_LEVEL = "locations.track.smooth.level";
 
+    /** Использовать SUPL-сервер, достижимый в закрытой сети (A-GPS без интернета). */
+    public static final String KEY_SUPL_ENABLED = "locations.supl.enabled";
+    /** Хост SUPL-релея (IPv4/hostname) либо пусто. */
+    public static final String KEY_SUPL_HOST = "locations.supl.host";
+    /** Порт SUPL-релея. */
+    public static final String KEY_SUPL_PORT = "locations.supl.port";
+
     static final int DEFAULT_MAX_PLAUSIBLE_SPEED_MPS = 55;
     static final int MAX_PLAUSIBLE_SPEED_LIMIT = 300;
     static final int DEFAULT_TRACK_SPIKE_MIN_DEVIATION_M = 150;
@@ -73,6 +80,10 @@ public class LocationSettingsService {
     static final int MAX_STILLNESS_SECONDS = 600;
     static final int DEFAULT_TRACK_SMOOTH_LEVEL = 0;
     static final int MAX_TRACK_SMOOTH_LEVEL = 3;
+    static final int DEFAULT_SUPL_PORT = 7275;
+    static final int MIN_SUPL_PORT = 1;
+    static final int MAX_SUPL_PORT = 65_535;
+    static final int MAX_SUPL_HOST_LENGTH = 253;
 
     private final AppSettingRepository repository;
 
@@ -90,6 +101,9 @@ public class LocationSettingsService {
         dto.setLocationFreezeWhenStill(isFreezeWhenStill());
         dto.setLocationStillnessSeconds(getStillnessSeconds());
         dto.setTrackSmoothLevel(getTrackSmoothLevel());
+        dto.setSuplEnabled(isSuplEnabled());
+        dto.setSuplHost(getSuplHost());
+        dto.setSuplPort(getSuplPort());
         return dto;
     }
 
@@ -145,6 +159,24 @@ public class LocationSettingsService {
         return readInt(KEY_TRACK_SMOOTH_LEVEL, DEFAULT_TRACK_SMOOTH_LEVEL, 0, MAX_TRACK_SMOOTH_LEVEL);
     }
 
+    /** Использовать SUPL-сервер из закрытой сети (A-GPS). По умолчанию выключено. */
+    @Transactional(readOnly = true)
+    public boolean isSuplEnabled() {
+        return readBoolean(KEY_SUPL_ENABLED, false);
+    }
+
+    /** Хост SUPL-релея (IPv4/hostname) либо {@code null}, если не задан. */
+    @Transactional(readOnly = true)
+    public String getSuplHost() {
+        return readString(KEY_SUPL_HOST, MAX_SUPL_HOST_LENGTH);
+    }
+
+    /** Порт SUPL-релея ({@code 1..65535}); по умолчанию 7275. */
+    @Transactional(readOnly = true)
+    public int getSuplPort() {
+        return readInt(KEY_SUPL_PORT, DEFAULT_SUPL_PORT, MIN_SUPL_PORT, MAX_SUPL_PORT);
+    }
+
     /** Интервал запроса фиксов на устройстве, секунды. */
     @Transactional(readOnly = true)
     public int getLocationIntervalSec() {
@@ -183,6 +215,11 @@ public class LocationSettingsService {
         target.setGpsOnly(isGpsOnly());
         target.setLocationFreezeWhenStill(isFreezeWhenStill());
         target.setLocationStillnessSeconds(getStillnessSeconds());
+        // SUPL-релей (A-GPS в закрытой сети): политика + адрес. Клиент применяет
+        // Settings.Global.supl_host/supl_port только когда suplEnabled=true (SuplConfigPolicy).
+        target.setSuplEnabled(isSuplEnabled());
+        target.setSuplHost(getSuplHost());
+        target.setSuplPort(getSuplPort());
     }
 
     @Transactional
@@ -218,6 +255,14 @@ public class LocationSettingsService {
         int trackSmoothLevel = request.getTrackSmoothLevel() != null
                 ? clamp(request.getTrackSmoothLevel(), 0, MAX_TRACK_SMOOTH_LEVEL)
                 : current.getTrackSmoothLevel();
+        boolean suplEnabled = request.getSuplEnabled() != null
+                ? request.getSuplEnabled() : current.getSuplEnabled();
+        String suplHost = request.getSuplHost() != null
+                ? normalizeHost(request.getSuplHost())
+                : current.getSuplHost();
+        int suplPort = request.getSuplPort() != null
+                ? clamp(request.getSuplPort(), MIN_SUPL_PORT, MAX_SUPL_PORT)
+                : current.getSuplPort();
 
         save(KEY_MAX_PLAUSIBLE_SPEED_MPS, String.valueOf(speed),
                 "Порог нереальной скорости между точками трека, м/с (0 — фильтр отключён)");
@@ -241,10 +286,18 @@ public class LocationSettingsService {
                 "Секунды подтверждения покоя перед заморозкой");
         save(KEY_TRACK_SMOOTH_LEVEL, String.valueOf(trackSmoothLevel),
                 "Уровень сглаживания трека для отображения (0 — выключено)");
+        save(KEY_SUPL_ENABLED, String.valueOf(suplEnabled),
+                "Использовать SUPL-сервер из закрытой сети (A-GPS)");
+        save(KEY_SUPL_HOST, suplHost == null ? "" : suplHost,
+                "Хост SUPL-релея (IPv4/hostname)");
+        save(KEY_SUPL_PORT, String.valueOf(suplPort),
+                "Порт SUPL-релея");
 
         log.info("Location settings updated: speed={} spike={} median={} trackAccuracy={} accuracy={} interval={} minDistance={} gpsOnly={} freeze={} stillness={} smooth={}",
                 speed, spike, medianOutlier, trackMaxAccuracy, accuracy, interval, minDistance, gpsOnly,
                 freezeWhenStill, stillnessSeconds, trackSmoothLevel);
+        log.info("Location settings updated: suplEnabled={} suplHost={} suplPort={}",
+                suplEnabled, suplHost, suplPort);
 
         LocationSettingsDto saved = new LocationSettingsDto();
         saved.setMaxPlausibleSpeedMps(speed);
@@ -258,6 +311,9 @@ public class LocationSettingsService {
         saved.setLocationFreezeWhenStill(freezeWhenStill);
         saved.setLocationStillnessSeconds(stillnessSeconds);
         saved.setTrackSmoothLevel(trackSmoothLevel);
+        saved.setSuplEnabled(suplEnabled);
+        saved.setSuplHost(suplHost);
+        saved.setSuplPort(suplPort);
         return saved;
     }
 
@@ -275,6 +331,9 @@ public class LocationSettingsService {
         details.put("locationFreezeWhenStill", dto.getLocationFreezeWhenStill());
         details.put("locationStillnessSeconds", dto.getLocationStillnessSeconds());
         details.put("trackSmoothLevel", dto.getTrackSmoothLevel());
+        details.put("suplEnabled", dto.getSuplEnabled());
+        details.put("suplHost", dto.getSuplHost());
+        details.put("suplPort", dto.getSuplPort());
         return details;
     }
 
@@ -302,6 +361,24 @@ public class LocationSettingsService {
                 .filter(v -> v != null && !v.isBlank())
                 .map(v -> Boolean.parseBoolean(v.trim()))
                 .orElse(fallback);
+    }
+
+    /** Строковое значение настройки: trim; пусто/слишком длинное → {@code null}. */
+    private String readString(String key, int maxLength) {
+        return repository.findById(key)
+                .map(AppSetting::getValue)
+                .map(String::trim)
+                .filter(v -> !v.isEmpty() && v.length() <= maxLength)
+                .orElse(null);
+    }
+
+    /** Нормализация хоста SUPL: trim; пустое → {@code null}. */
+    private static String normalizeHost(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private void save(String key, String value, String description) {

@@ -251,7 +251,7 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | Обновления | `systemUpdateType`, `systemUpdateFrom`, `systemUpdateTo`, `scheduleAppUpdate`, `appUpdateFrom`, `appUpdateTo`, `downloadUpdates`, `requestUpdates` |
 | Киоск | `kioskMode`, `mainApp`, `kioskHome`, `kioskRecents`, `kioskNotifications`, `kioskSystemInfo`, `kioskKeyguard`, `kioskLockButtons`, `kioskScreenOn`, `kioskExit`, `runDefaultLauncher`, `restrictions` |
 | Действия/сброс | `factoryReset`, `reboot`, `lock`, `lockMessage`, `passwordReset` |
-| Прочее | `pushOptions`, `keepaliveTime`, `newServerUrl`, `custom1`–`custom3`, **`apnOverrideEnabled`**, **`blockUnlistedApps`**, **`maxLocationAccuracyM`**, **`locationIntervalSec`**, **`locationMinDistanceM`**, **`gpsOnly`**, **`locationFreezeWhenStill`**, **`locationStillnessSeconds`** |
+| Прочее | `pushOptions`, `keepaliveTime`, `newServerUrl`, `custom1`–`custom3`, **`apnOverrideEnabled`**, **`blockUnlistedApps`**, **`maxLocationAccuracyM`**, **`locationIntervalSec`**, **`locationMinDistanceM`**, **`gpsOnly`**, **`locationFreezeWhenStill`**, **`locationStillnessSeconds`**, **`suplEnabled`**, **`suplHost`**, **`suplPort`** |
 | Коллекции | `applications: List<Application>`, `applicationSettings: List<ApplicationSetting>`, `files: List<RemoteFile>`, `actions: List<Action>`, **`apnSettings: List<ApnSettings>`** |
 
 > **Мобильная сеть (APN, миграция V39).** `apnOverrideEnabled` включает применение точек
@@ -675,6 +675,18 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 > и иконка; значения каталога намеренно не подставляются, иначе у развёрнутых устройств молча изменился бы
 > вид ярлыков); `iconUrl` принимается только со схемой `http(s)` (`util/AppIconPolicy`, недоверенный ввод §2
 > `04-security-mdm.md`), картинки загружаются существующим `POST /api/files/upload`.
+
+> **Удаление приложения из конфигурации снимает его с устройств (ADR-023, 2026-12-15).** В редакторе
+> «Приложения конфигурации» переключателя «Действие» (`install`/`remove`) больше нет: приложение в
+> списке = «устанавливать». При сохранении сервер вычисляет приложения, бывшие в конфигурации и
+> **отсутствующие в запросе**, и ставит каждому устройству этой конфигурации команду `UNINSTALL_APP`
+> (push `uninstallApp`, §3.1, TTL 30 мин); системные приложения не снимаются. Операция **необратима**
+> (потеря данных приложения — `04-security-mdm.md` §3.1): панель показывает подтверждение со списком,
+> событие пишется в аудит (`SEND_COMMAND`/`COMMAND`). Поле `ConfigurationApplicationRequest.remove`
+> сохранено для обратной совместимости (старая панель с `remove=true` работает как раньше), новая панель
+> его не отправляет (сервер трактует `null` как `false`) — **форма маршрутов не менялась**
+> (`api-surface.txt` без диффа, миграций нет). Разбор — `memory-bank/adr-023-config-app-removal.md`,
+> спецификация — `memory-bank/plan-config-app-removal.md`.
 
 Полный список «плоских» полей (общий для Request/Response): `name`, `description`,
 `backgroundColor`, `textColor`, `backgroundImageUrl`, `lockScreenImageUrl`, `wallpaperChangeMode`,
@@ -1447,6 +1459,9 @@ OSM-дефолт; битое значение зума в БД → дефолт 
 | `locationFreezeWhenStill` | Boolean, **true** | Заморозка позиции при покое (**клиент**, акселерометр): точка не ставится в очередь, пока устройство стоит (`ServerConfig.locationFreezeWhenStill`); `null` → включено |
 | `locationStillnessSeconds` | 10..600, **60** | Сколько секунд покой подтверждается до заморозки (**клиент**, `ServerConfig.locationStillnessSeconds`) |
 | `trackSmoothLevel` | 0..3, **0** | α–β сглаживание трека (**сервер**, только отображение): 0 — выкл, 1..3 — слабое/среднее/сильное |
+| `suplEnabled` | Boolean, **false** | Использовать SUPL-сервер из закрытой сети (A-GPS без интернета). Уходит устройству в `ServerConfig.suplEnabled`; клиент пишет `Settings.Global.supl_host/supl_port` только при `true` |
+| `suplHost` | String/null, **null** | Хост SUPL-релея (IPv4/hostname, ≤253 симв. — `@Pattern` на сервере, `SuplConfigPolicy` на клиенте); пусто = не задан. `ServerConfig.suplHost` |
+| `suplPort` | 1..65535, **7275** | Порт SUPL-релея (plain SUPL 7275, SUPL/TLS 7276). `ServerConfig.suplPort` |
 
 > **Серверные фильтры трека** (`maxPlausibleSpeedMps`, `trackSpikeMinDeviationM`, `trackMedianOutlierM`,
 > `trackMaxAccuracyM`) применяются в

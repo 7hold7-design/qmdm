@@ -212,17 +212,19 @@ export default function Alerts() {
             <p className="text-sm">Оповещений нет</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full">
+          <div className="rt-wrap">
+                          <div className="rt-scroll">
+<table className="rt min-w-full">
+              <caption className="sr-only">Оповещения</caption>
               <thead className="bg-gray-50 border-b border-border">
                 <tr>
-                  <th className={TH_CLS}>Время</th>
-                  <th className={TH_CLS}>Событие</th>
-                  <th className={TH_CLS}>Важность</th>
-                  <th className={TH_CLS}>Устройство</th>
-                  <th className={TH_CLS}>Зона</th>
-                  <th className={TH_CLS}>Координаты</th>
-                  <th className={TH_CLS}>Состояние</th>
+                  <th scope="col" className={TH_CLS}>Время</th>
+                  <th scope="col" className={TH_CLS}>Событие</th>
+                  <th scope="col" className={TH_CLS}>Важность</th>
+                  <th scope="col" className={TH_CLS}>Устройство</th>
+                  <th scope="col" className={TH_CLS}>Зона</th>
+                  <th scope="col" className={TH_CLS}>Координаты</th>
+                  <th scope="col" className={TH_CLS}>Состояние</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -234,7 +236,7 @@ export default function Alerts() {
 
                   return (
                     <tr key={row.id} className="hover:bg-gray-50/50">
-                      <td className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">
+                      <td data-label="Время" className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">
                         {created ? format(created, 'dd.MM.yyyy HH:mm:ss') : '—'}
                         {row.ts ? (
                           <span className="block text-[11px] text-gray-400">
@@ -242,13 +244,13 @@ export default function Alerts() {
                           </span>
                         ) : null}
                       </td>
-                      <td className="px-4 py-3 text-sm font-medium text-gray-900">
+                      <td data-label="Событие" className="px-4 py-3 text-sm font-medium text-gray-900">
                         {TYPE_LABELS[row.type] ?? row.type}
                         {row.message ? (
                           <span className="block text-xs font-normal text-gray-500">{row.message}</span>
                         ) : null}
                       </td>
-                      <td className="px-4 py-3">
+                      <td data-label="Важность" className="px-4 py-3">
                         <span
                           className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px]
                                       font-semibold ring-1 ring-inset ${severityCls}`}
@@ -256,14 +258,14 @@ export default function Alerts() {
                           {SEVERITY_LABELS[row.severity] ?? row.severity}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-sm font-mono text-gray-600">{row.deviceId}</td>
-                      <td className="px-4 py-3 text-sm text-gray-600">
+                      <td data-label="Устройство" className="px-4 py-3 text-sm font-mono text-gray-600">{row.deviceId}</td>
+                      <td data-label="Зона" className="px-4 py-3 text-sm text-gray-600">
                         {zone ?? '—'}
                         {!row.geofenceName ? (
                           <span className="block text-[11px] text-gray-400">зона удалена</span>
                         ) : null}
                       </td>
-                      <td className="px-4 py-3 text-xs font-mono text-gray-600 whitespace-nowrap">
+                      <td data-label="Координаты" className="px-4 py-3 text-xs font-mono text-gray-600 whitespace-nowrap">
                         {row.lat != null && row.lon != null ? (
                           <a
                             href={buildPointMapHref(row.lat, row.lon, row.deviceId, '/alerts')}
@@ -275,7 +277,7 @@ export default function Alerts() {
                           '—'
                         )}
                       </td>
-                      <td className="px-4 py-3">
+                      <td data-label="Состояние" className="px-4 py-3">
                         <AckCell
                           alert={row}
                           canWrite={canWrite}
@@ -288,6 +290,7 @@ export default function Alerts() {
                 })}
               </tbody>
             </table>
+              </div>
           </div>
         )}
 

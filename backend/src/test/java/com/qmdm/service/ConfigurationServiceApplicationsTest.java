@@ -39,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -74,6 +75,8 @@ class ConfigurationServiceApplicationsTest {
     @Mock private ComplianceService complianceService;
     @Mock private ManagedCertificateRepository certificateRepository;
     @Mock private ConfigurationCertificateRepository configurationCertificateRepository;
+    @Mock private DeviceService deviceService;
+    @Mock private AuditService auditService;
 
     @InjectMocks
     private ConfigurationService service;
@@ -91,6 +94,8 @@ class ConfigurationServiceApplicationsTest {
         // toResponse() читает привязки CA; пустой список — валидно и не тянет сертификаты.
         when(configurationCertificateRepository.findByConfigurationId(anyString()))
                 .thenReturn(Collections.emptyList());
+        // Авто-снятие приложений (ADR-023): по умолчанию задач нет (устройств/пакетов нет).
+        when(deviceService.scheduleAppUninstallsForConfig(anyString(), any())).thenReturn(List.of());
     }
 
     /** Привязка приложения заданного id (ключ карты в сервисе — {@code application.id}). */
@@ -174,5 +179,46 @@ class ConfigurationServiceApplicationsTest {
         service.updateConfiguration("cfg-1", request);
 
         verify(configurationApplicationRepository, never()).deleteAll(any());
+        // Нет удалённых приложений — команды UNINSTALL_APP не ставятся (ADR-023).
+        verify(deviceService, never()).scheduleAppUninstallsForConfig(anyString(), any());
+    }
+
+    @Test
+    @DisplayName("Удаление приложения ставит UNINSTALL_APP устройствам конфигурации (ADR-023)")
+    void removedApplicationSchedulesUninstall() {
+        ConfigurationApplication removed = binding("app-B");
+        removed.getApplication().setPkg("com.example.b");
+        when(configurationApplicationRepository.findByConfigurationId("cfg-1"))
+                .thenReturn(List.of(removed));
+
+        ConfigurationRequest request = new ConfigurationRequest();
+        request.setName("test-config");
+        request.setApplications(List.of());
+
+        service.updateConfiguration("cfg-1", request);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Collection<String>> pkgs = ArgumentCaptor.forClass(Collection.class);
+        verify(deviceService).scheduleAppUninstallsForConfig(eq("cfg-1"), pkgs.capture());
+        assertTrue(pkgs.getValue().contains("com.example.b"),
+                "удалённый пакет должен попасть в команды на снятие");
+    }
+
+    @Test
+    @DisplayName("Системное приложение при удалении из списка не ставится на снятие")
+    void removedSystemApplicationIsNotScheduled() {
+        ConfigurationApplication removed = binding("sys-1");
+        removed.getApplication().setPkg("com.android.systemui");
+        removed.getApplication().setSystemApp(true);
+        when(configurationApplicationRepository.findByConfigurationId("cfg-1"))
+                .thenReturn(List.of(removed));
+
+        ConfigurationRequest request = new ConfigurationRequest();
+        request.setName("test-config");
+        request.setApplications(List.of());
+
+        service.updateConfiguration("cfg-1", request);
+
+        verify(deviceService, never()).scheduleAppUninstallsForConfig(anyString(), any());
     }
 }

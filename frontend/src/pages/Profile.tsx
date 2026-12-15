@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router';
 import { ShieldCheck, ShieldOff, RefreshCw, KeyRound } from 'lucide-react';
@@ -40,7 +40,7 @@ function RecoveryCodesBlock({ codes, onClose }: { codes: string[]; onClose: () =
   };
 
   return (
-    <div className="bg-surface rounded-xl border border-border p-6">
+    <div className="bg-surface rounded-xl shadow-sm border border-border p-6">
       <p className="font-medium text-gray-800 mb-2">Новые коды восстановления (показываются один раз)</p>
       <div className="font-mono text-sm bg-gray-50 border border-border rounded-lg p-4 grid grid-cols-2 gap-2 mb-3">
         {codes.map((c) => (
@@ -90,6 +90,7 @@ export default function Profile() {
     setCode('');
   };
   const dialogRef = useModalDialog<HTMLDialogElement>(closeDialog, mode !== null);
+  const confirmTitleId = useId();
 
   const submit = async () => {
     if (!mode || !password || !code) {
@@ -119,13 +120,16 @@ export default function Profile() {
   const isAdmin = user?.roles?.includes('ROLE_ADMIN') ?? false;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-800">Профиль</h1>
-        <p className="text-gray-500">Безопасность учётной записи{user?.username ? `: ${user.username}` : ''}</p>
-      </div>
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <header className="mb-8">
+        <h1 className="text-3xl font-bold text-gray-900">Профиль и безопасность</h1>
+        <p className="mt-2 text-sm text-gray-600">
+          Безопасность учётной записи{user?.username ? `: ${user.username}` : ''}
+        </p>
+      </header>
 
-      <div className="bg-surface rounded-xl border border-border p-6 space-y-4">
+      <div className="space-y-6">
+      <div className="bg-surface rounded-xl shadow-sm border border-border p-6 space-y-4">
         <div className="flex items-center gap-3">
           {status?.enabled ? (
             <ShieldCheck className="w-6 h-6 text-emerald-600" />
@@ -133,9 +137,9 @@ export default function Profile() {
             <ShieldOff className="w-6 h-6 text-amber-600" />
           )}
           <div>
-            <p className="font-medium text-gray-800">
+            <h2 className="text-base font-semibold text-gray-800">
               Второй фактор (TOTP): {isLoading ? '…' : status?.enabled ? 'включён' : 'не включён'}
-            </p>
+            </h2>
             <p className="text-sm text-gray-500">
               {status?.requiredForRole
                 ? 'Обязателен для администратора: отключение недоступно, доступна смена секрета.'
@@ -198,7 +202,7 @@ export default function Profile() {
       {newCodes && <RecoveryCodesBlock codes={newCodes} onClose={() => setNewCodes(null)} />}
 
       {rebindView && (
-        <div className="bg-surface rounded-xl border border-border p-6">
+        <div className="bg-surface rounded-xl shadow-sm border border-border p-6">
           <p className="font-medium text-gray-800 mb-2">Новый секрет создан</p>
           <p className="text-sm text-gray-600 mb-2">
             Продолжите привязку: отсканируйте QR на экране настройки и подтвердите кодом.
@@ -215,10 +219,12 @@ export default function Profile() {
           </Link>
         </div>
       )}
+      </div>
+
       {mode !== null && (
-        <dialog ref={dialogRef} className="modal-dialog is-card max-w-md w-full" aria-labelledby="totp-confirm-title">
+        <dialog ref={dialogRef} className="modal-dialog is-card max-w-md w-full" aria-labelledby={confirmTitleId}>
           <div className="p-6 space-y-4">
-            <h2 id="totp-confirm-title" className="text-lg font-semibold text-gray-800">
+            <h2 id={confirmTitleId} className="text-lg font-semibold text-gray-800">
               {mode === 'disable' && 'Отключение второго фактора'}
               {mode === 'reissue' && 'Перевыпуск кодов восстановления'}
               {mode === 'rebind' && 'Перепривязка второго фактора'}

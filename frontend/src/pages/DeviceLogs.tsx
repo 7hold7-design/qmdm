@@ -262,15 +262,17 @@ export default function DeviceLogs() {
             <p className="text-sm text-gray-500">Записей не найдено</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-border">
+          <div className="rt-wrap">
+                          <div className="rt-scroll">
+<table className="rt min-w-full divide-y divide-border">
+              <caption className="sr-only">Журнал устройства</caption>
               <thead className="bg-gray-50">
                 <tr>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-44">Время</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-24">Уровень</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-40">Устройство</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-48">Пакет</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Сообщение</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-44">Время</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-24">Уровень</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-40">Устройство</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-48">Пакет</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Сообщение</th>
                 </tr>
               </thead>
               <tbody className="bg-surface divide-y divide-border">
@@ -280,23 +282,24 @@ export default function DeviceLogs() {
                     onClick={() => setSelectedLog(row)}
                     className="hover:bg-gray-50 cursor-pointer transition-colors"
                   >
-                    <td className="px-4 py-3 whitespace-nowrap text-xs text-gray-600 font-mono">
+                    <td data-label="Время" className="px-4 py-3 whitespace-nowrap text-xs text-gray-600 font-mono">
                       {formatTs(row.timestamp)}
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap">{getLevelBadge(row.logLevel)}</td>
-                    <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-700 truncate max-w-[10rem]">
+                    <td data-label="Уровень" className="px-4 py-3 whitespace-nowrap">{getLevelBadge(row.logLevel)}</td>
+                    <td data-label="Устройство" className="px-4 py-3 whitespace-nowrap text-sm text-gray-700 truncate max-w-[10rem]">
                       {row.deviceNumber}
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-xs text-gray-500 truncate max-w-[12rem]">
+                    <td data-label="Пакет" className="px-4 py-3 whitespace-nowrap text-xs text-gray-500 truncate max-w-[12rem]">
                       {row.packageId || '—'}
                     </td>
-                    <td className="px-4 py-3 text-sm text-gray-800">
+                    <td data-label="Сообщение" className="px-4 py-3 text-sm text-gray-800">
                       <span className="line-clamp-1">{row.message}</span>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+              </div>
           </div>
         )}
 

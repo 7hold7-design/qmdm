@@ -342,15 +342,17 @@ export default function DevicesTable({
         прокрутку доступной с клавиатуры и понятной скринридеру.
       */}
       <div
-        className="bg-surface shadow-sm rounded-lg table-scroll"
+        className="bg-surface shadow-sm rounded-lg rt-wrap"
         tabIndex={0}
         role="region"
         aria-label="Таблица устройств"
       >
-        <table className="min-w-full divide-y divide-border">
+                  <div className="rt-scroll">
+<table className="rt min-w-full divide-y divide-border">
+          <caption className="sr-only">Таблица устройств</caption>
           <thead className="bg-gray-50">
             <tr>
-              <th className="px-3 py-3 w-10">
+              <th scope="col" className="px-3 py-3 w-10">
                 <button
                   type="button"
                   onClick={toggleAll}
@@ -362,13 +364,13 @@ export default function DevicesTable({
                     : <Square className="w-4 h-4" />}
                 </button>
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Устройство</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Модель</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Статус</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Соответствие</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">2FA</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Последняя активность</th>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Действия</th>
+              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Устройство</th>
+              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Модель</th>
+              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Статус</th>
+              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Соответствие</th>
+              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">2FA</th>
+              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Последняя активность</th>
+              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Действия</th>
             </tr>
           </thead>
           <tbody className="bg-surface divide-y divide-border">
@@ -386,7 +388,7 @@ export default function DevicesTable({
                   }`}
                   onClick={() => navigate(`/devices/${device.id}`)}
                 >
-                  <td className="px-3 py-4 whitespace-nowrap">
+                  <td data-label="Выбрать" className="px-3 py-4 whitespace-nowrap">
                     <button
                       type="button"
                       onClick={(e) => { e.stopPropagation(); toggleOne(device.id); }}
@@ -398,7 +400,7 @@ export default function DevicesTable({
                     </button>
                   </td>
 
-                  <td className="px-6 py-4 whitespace-nowrap">
+                  <td data-label="Устройство" className="px-6 py-4 whitespace-nowrap">
                     <div className="flex items-center">
                       <Smartphone className="h-5 w-5 text-gray-400 mr-3" />
                       <div>
@@ -410,7 +412,7 @@ export default function DevicesTable({
                     </div>
                   </td>
 
-                  <td className="px-6 py-4 whitespace-nowrap">
+                  <td data-label="Модель" className="px-6 py-4 whitespace-nowrap">
                     <div className="text-sm text-gray-900">{device.model || '—'}</div>
                     <div className="text-sm text-gray-500">
                       {device.manufacturer || '—'}
@@ -421,14 +423,14 @@ export default function DevicesTable({
                     </div>
                   </td>
 
-                  <td className="px-6 py-4 whitespace-nowrap">
+                  <td data-label="Статус" className="px-6 py-4 whitespace-nowrap">
                     <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${st.bg} ${st.color}`}>
                       <StatusIcon className="h-4 w-4 mr-1" />
                       {st.label}
                     </span>
                   </td>
 
-                  <td className="px-6 py-4 whitespace-nowrap">
+                  <td data-label="Соответствие" className="px-6 py-4 whitespace-nowrap">
                     <div className="flex items-center gap-2">
                       <ComplianceBadge status={device.complianceStatus} violations={device.complianceViolations} />
                       {/* Root — отдельно от compliance: виден даже когда политика соответствия снята. */}
@@ -445,7 +447,7 @@ export default function DevicesTable({
 
                   {/* Второй фактор (TOTP) на устройстве — состояние с устройства, а не настройка (V49).
                       «Нет данных» (прочерк) — не то же самое, что «выключено»: старые APK признак не сообщают. */}
-                  <td className="px-6 py-4 whitespace-nowrap">
+                  <td data-label="2FA" className="px-6 py-4 whitespace-nowrap">
                     {device.securityTotpEnabled === true ? (
                       <span
                         title="На устройстве включён второй фактор (TOTP) для входа в админ-панель"
@@ -470,11 +472,11 @@ export default function DevicesTable({
                     )}
                   </td>
 
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                  <td data-label="Последняя активность" className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                     {d ? formatDistanceToNow(d, { addSuffix: true, locale: ru }) : '—'}
                   </td>
 
-                  <td className="px-4 py-4 whitespace-nowrap text-sm font-medium sm:px-6">
+                  <td className="px-4 py-4 whitespace-nowrap text-sm font-medium sm:px-6 rt-actions">
                     <div className="flex justify-end">
                       <button
                         onClick={(e) => {
@@ -508,6 +510,7 @@ export default function DevicesTable({
             })}
           </tbody>
         </table>
+          </div>
       </div>
 
       {/*

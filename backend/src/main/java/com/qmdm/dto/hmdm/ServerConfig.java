@@ -130,6 +130,19 @@ public class ServerConfig {
     /** Сколько секунд покой должен подтверждаться до включения заморозки (по умолчанию 60). */
     private Integer locationStillnessSeconds;
 
+    /**
+     * Использовать SUPL-сервер, достижимый в закрытой сети (A-GPS без интернета). {@code true} —
+     * клиент применяет {@code Settings.Global.supl_host/supl_port}; {@code false}/{@code null} —
+     * не трогает системную настройку (прежнее поведение).
+     */
+    private Boolean suplEnabled;
+
+    /** Хост SUPL-релея (IPv4/hostname) или {@code null}. */
+    private String suplHost;
+
+    /** Порт SUPL-релея ({@code 1..65535}). */
+    private Integer suplPort;
+
     private List<Application> applications = new LinkedList<>();
     private List<ApplicationSetting> applicationSettings = new LinkedList<>();
     private List<RemoteFile> files = new LinkedList<>();

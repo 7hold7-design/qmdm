@@ -78,6 +78,11 @@ public class ConfigurationService {
     /** Переоценка соответствия устройств конфигурации после изменения политики (B1.1). */
     private final ComplianceService complianceService;
 
+    /** Постановка команд устройствам — авто-снятие удалённых из конфигурации приложений (ADR-023). */
+    private final DeviceService deviceService;
+    /** Журнал аудита: авто-удаление приложений — опасная операция (`04-security-mdm.md` §3.1). */
+    private final AuditService auditService;
+
     /** Реестр и привязки CA-сертификатов (G9). */
     private final ManagedCertificateRepository certificateRepository;
     private final ConfigurationCertificateRepository configurationCertificateRepository;
@@ -113,7 +118,21 @@ public class ConfigurationService {
                 .orElseThrow(() -> new RuntimeException("Configuration not found: " + id));
         updateConfigurationFromRequest(config, request);
         config = configurationRepository.save(config);
-        updateRelations(config, request);
+        // Удалённые из списка приложения: ставим им UNINSTALL_APP устройствам этой конфигурации
+        // (ADR-023). Записи команд идут в ЭТОЙ транзакции — откат конфигурации откатит и команды.
+        List<String> removedAppPackages = updateRelations(config, request);
+        List<DeviceService.AppUninstallTask> uninstallTasks = removedAppPackages.isEmpty()
+                ? List.of()
+                : deviceService.scheduleAppUninstallsForConfig(config.getId(), removedAppPackages);
+        if (!removedAppPackages.isEmpty()) {
+            auditService.record(AuditService.ACTION_SEND_COMMAND, AuditService.ENTITY_COMMAND, id,
+                    Map.of("type", "UNINSTALL_APP",
+                            "config", config.getName() == null ? "" : config.getName(),
+                            "count", removedAppPackages.size(),
+                            "by", "configuration_update"));
+            log.info("Configuration {}: {} app(s) removed from list -> UNINSTALL_APP for {} device(s)",
+                    id, removedAppPackages.size(), uninstallTasks.size());
+        }
 
         // Политика могла измениться — переоцениваем устройства этой конфигурации (B1.1),
         // не дожидаясь ночного джоба. В той же транзакции: откат конфигурации откатит и оценки.
@@ -126,10 +145,19 @@ public class ConfigurationService {
                         @Override
                         public void afterCommit() {
                             notifyDevicesAboutConfigUpdate(configId);
+                            // Публикация команд — только после коммита (ADR-007, §6a.4).
+                            for (DeviceService.AppUninstallTask task : uninstallTasks) {
+                                deviceService.publishPreparedCommand(
+                                        task.deviceId(), Command.CommandType.UNINSTALL_APP, task.command());
+                            }
                         }
                     });
         } else {
             notifyDevicesAboutConfigUpdate(configId);
+            for (DeviceService.AppUninstallTask task : uninstallTasks) {
+                deviceService.publishPreparedCommand(
+                        task.deviceId(), Command.CommandType.UNINSTALL_APP, task.command());
+            }
         }
         return toResponse(config);
     }
@@ -374,7 +402,10 @@ public class ConfigurationService {
     }
 
     @Transactional
-    private void updateRelations(Configuration config, ConfigurationRequest request) {
+    private List<String> updateRelations(Configuration config, ConfigurationRequest request) {
+        // Пакеты приложений, снятых из конфигурации: до удаления привязок их собираем, чтобы
+        // поставить устройствам UNINSTALL_APP (ADR-023). Системные приложения не трогаем.
+        List<String> removedAppPackages = new ArrayList<>();
         // 1. Приложения
         if (request.getApplications() != null) {
             List<ConfigurationApplication> existingRelations =
@@ -450,6 +481,13 @@ public class ConfigurationService {
             // Остальные коллекции (files/actions/loggingRules/applicationSettings) делают
             // полную замену через deleteByConfigurationId; здесь тем же смыслом.
             if (!existingMap.isEmpty()) {
+                for (ConfigurationApplication ca : existingMap.values()) {
+                    Application app = ca.getApplication();
+                    if (app != null && !Boolean.TRUE.equals(app.getSystemApp())
+                            && app.getPkg() != null && !app.getPkg().isBlank()) {
+                        removedAppPackages.add(app.getPkg());
+                    }
+                }
                 configurationApplicationRepository.deleteAll(existingMap.values());
             }
         }
@@ -596,6 +634,8 @@ public class ConfigurationService {
                 configurationApnRepository.saveAll(apns);
             }
         }
+
+        return removedAppPackages;
     }
 
     /**

@@ -212,45 +212,47 @@ export default function Geofences() {
           </div>
         ) : (
           <div
-            className="table-scroll"
+            className="rt-wrap"
             tabIndex={0}
             role="region"
             aria-label="Таблица геозон"
           >
-            <table className="min-w-full">
+                          <div className="rt-scroll">
+<table className="rt min-w-full">
+              <caption className="sr-only">Таблица геозон</caption>
               <thead className="bg-gray-50 border-b border-border">
                 <tr>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Название</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Тип</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Геометрия</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Область</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Правила</th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Статус</th>
-                  <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase">Действия</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Название</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Тип</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Геометрия</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Область</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Правила</th>
+                  <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Статус</th>
+                  <th scope="col" className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase">Действия</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {filtered.map((z) => (
                   <tr key={z.id} className="hover:bg-gray-50/50">
-                    <td className="px-4 py-3">
+                    <td data-label="Название" className="px-4 py-3">
                       <p className="text-sm font-medium text-gray-900">{z.name}</p>
                       {z.description ? (
                         <p className="text-xs text-gray-500 truncate max-w-xs">{z.description}</p>
                       ) : null}
                     </td>
-                    <td className="px-4 py-3 text-sm text-gray-600">
+                    <td data-label="Тип" className="px-4 py-3 text-sm text-gray-600">
                       {KIND_LABEL[z.kind] ?? z.kind}
                     </td>
-                    <td className="px-4 py-3 text-xs font-mono text-gray-600">
+                    <td data-label="Геометрия" className="px-4 py-3 text-xs font-mono text-gray-600">
                       {geometrySummary(z)}
                     </td>
-                    <td className="px-4 py-3 text-xs text-gray-500">
+                    <td data-label="Область" className="px-4 py-3 text-xs text-gray-500">
                       {z.groupId || z.configurationId ? 'Часть парка' : 'Весь парк'}
                     </td>
-                    <td className="px-4 py-3 text-xs text-gray-600">
+                    <td data-label="Правила" className="px-4 py-3 text-xs text-gray-600">
                       {actionsSummary(z)}
                     </td>
-                    <td className="px-4 py-3">
+                    <td data-label="Статус" className="px-4 py-3">
                       <span
                         className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold
                                     ring-1 ring-inset ${
@@ -262,7 +264,7 @@ export default function Geofences() {
                         {z.enabled ? 'Активна' : 'Выключена'}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                    <td className="px-4 py-3 text-right whitespace-nowrap rt-actions">
                       {/* Переход к журналу по конкретной зоне — чтение, доступно всем ролям. */}
                       <Link
                         to={`/alerts?geofenceId=${encodeURIComponent(z.id ?? '')}`}
@@ -296,6 +298,7 @@ export default function Geofences() {
                 ))}
               </tbody>
             </table>
+              </div>
           </div>
         )}
       </div>

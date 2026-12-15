@@ -135,24 +135,26 @@ export default function Configurations() {
           /* `.table-scroll` — горизонтальная прокрутка внутри контейнера: страница
              не переполняется на узком экране (WCAG 1.4.10, гайд `responsive-table`). */
           <div
-            className="bg-surface shadow-sm rounded-lg table-scroll"
+            className="bg-surface shadow-sm rounded-lg rt-wrap"
             tabIndex={0}
             role="region"
             aria-label="Таблица конфигураций"
           >
-            <table className="min-w-full divide-y divide-border">
+                          <div className="rt-scroll">
+<table className="rt min-w-full divide-y divide-border">
+              <caption className="sr-only">Таблица конфигураций</caption>
               <thead className="bg-gray-50">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Название
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Описание
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Дата создания
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Действия
                   </th>
                 </tr>
@@ -163,7 +165,7 @@ export default function Configurations() {
                     key={config.id} 
                     className="group hover:bg-gray-50/50 transition-colors duration-150"
                   >
-                    <td className="px-6 py-4 whitespace-nowrap">
+                    <td data-label="Название" className="px-6 py-4 whitespace-nowrap">
                       <div className="flex items-center">
                         <div className="flex-shrink-0 w-8 h-8 bg-indigo-50 dark:bg-indigo-500/10 rounded-lg flex items-center justify-center group-hover:bg-indigo-100 dark:bg-indigo-500/15 transition-colors">
                           <Settings className="h-5 w-5 text-indigo-600 dark:text-indigo-300" />
@@ -171,12 +173,12 @@ export default function Configurations() {
                         <span className="ml-3 text-sm font-medium text-gray-900">{config.name}</span>
                       </div>
                     </td>
-                    <td className="px-6 py-4 text-sm text-gray-500 max-w-xs">
+                    <td data-label="Описание" className="px-6 py-4 text-sm text-gray-500 max-w-xs">
                       <span className="block truncate">
                         {config.description || <span className="italic text-gray-400">Без описания</span>}
                       </span>
                     </td>
-                    <td className="px-6 py-4 text-sm text-gray-500 whitespace-nowrap">
+                    <td data-label="Дата создания" className="px-6 py-4 text-sm text-gray-500 whitespace-nowrap">
                       {config.createdAt 
                         ? new Date(config.createdAt).toLocaleDateString('ru-RU', {
                             day: 'numeric',
@@ -186,7 +188,7 @@ export default function Configurations() {
                         : '—'
                       }
                     </td>
-                    <td className="px-6 py-4 text-sm text-gray-500 whitespace-nowrap text-right">
+                    <td className="px-6 py-4 text-sm text-gray-500 whitespace-nowrap text-right rt-actions">
                       {/* Кнопки появляются только при наведении на строку */}
                       {/*<div className="flex items-center justify-end space-x-1 opacity-0 group-hover:opacity-100 transition-opacity duration-150">*/}
                         <div className="flex items-center justify-end space-x-1">
@@ -210,6 +212,7 @@ export default function Configurations() {
                 ))}
               </tbody>
             </table>
+              </div>
           </div>
         )}
       </div>

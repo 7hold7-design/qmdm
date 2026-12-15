@@ -176,22 +176,24 @@ export default function PushMessages() {
             {/* Горизонтальная прокрутка внутри контейнера (WCAG 1.4.10, гайд
                 `responsive-table`) — иначе таблица вылезала за экран телефона. */}
             <div
-              className="bg-surface shadow-sm rounded-lg table-scroll"
+              className="bg-surface shadow-sm rounded-lg rt-wrap"
               tabIndex={0}
               role="region"
               aria-label="История push-сообщений"
             >
-              <table className="min-w-full divide-y divide-border">
-                <thead className="bg-gray-50">
+                              <div className="rt-scroll">
+<table className="rt min-w-full divide-y divide-border">
+                <caption className="sr-only">История push-сообщений</caption>
+                <thead className="bg-gray-50 rt-filters">
                   <tr>
-                    <th className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Дата</th>
-                    <th className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Устройство</th>
-                    <th className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Тип</th>
-                    <th className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Payload</th>
-                    <th className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Статус</th>
+                    <th scope="col" className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Дата</th>
+                    <th scope="col" className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Устройство</th>
+                    <th scope="col" className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Тип</th>
+                    <th scope="col" className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Payload</th>
+                    <th scope="col" className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Статус</th>
                   </tr>
                   <tr className="bg-surface border-b border-border">
-                    <th className="px-3 py-2 font-normal">
+                    <th scope="col" className="px-3 py-2 font-normal">
                       <div className="flex items-center gap-1">
                         <input
                           type="date"
@@ -211,7 +213,7 @@ export default function PushMessages() {
                         />
                       </div>
                     </th>
-                    <th className="px-3 py-2 font-normal">
+                    <th scope="col" className="px-3 py-2 font-normal">
                       <input
                         type="text"
                         value={filters.deviceId}
@@ -220,7 +222,7 @@ export default function PushMessages() {
                         className="w-full rounded-md border border-border-strong text-xs px-2 py-1 focus:border-indigo-500 focus:ring-indigo-500"
                       />
                     </th>
-                    <th className="px-3 py-2 font-normal">
+                    <th scope="col" className="px-3 py-2 font-normal">
                       <select
                         value={filters.pushType}
                         onChange={(e) => setFilters((f) => ({ ...f, pushType: e.target.value }))}
@@ -230,7 +232,7 @@ export default function PushMessages() {
                         {PUSH_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                       </select>
                     </th>
-                    <th className="px-3 py-2 font-normal">
+                    <th scope="col" className="px-3 py-2 font-normal">
                       <input
                         type="text"
                         value={filters.payload}
@@ -239,7 +241,7 @@ export default function PushMessages() {
                         className="w-full rounded-md border border-border-strong text-xs px-2 py-1 focus:border-indigo-500 focus:ring-indigo-500"
                       />
                     </th>
-                    <th className="px-3 py-2 font-normal">
+                    <th scope="col" className="px-3 py-2 font-normal">
                       <select
                         value={filters.status}
                         onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}
@@ -258,7 +260,7 @@ export default function PushMessages() {
                     const statusInfo = getStatusInfo(item.status);
                     return (
                       <tr key={item.id} className="group hover:bg-gray-50/50 transition-colors duration-150">
-                        <td className="px-3 py-4 whitespace-nowrap text-sm text-gray-500">
+                        <td data-label="Дата" className="px-3 py-4 whitespace-nowrap text-sm text-gray-500">
                           {(() => {
                             const d = parseServerDate(item.createdAt);
                             if (!d) return '—';
@@ -274,20 +276,20 @@ export default function PushMessages() {
                             );
                           })()}
                         </td>
-                        <td className="px-3 py-4 whitespace-nowrap text-sm">
+                        <td data-label="Устройство" className="px-3 py-4 whitespace-nowrap text-sm">
                           <code className="text-xs font-medium text-gray-900">{item.deviceId}</code>
                         </td>
-                        <td className="px-3 py-4 whitespace-nowrap text-sm text-gray-500">
+                        <td data-label="Тип" className="px-3 py-4 whitespace-nowrap text-sm text-gray-500">
                           <code className="text-xs">{item.pushType}</code>
                         </td>
-                        <td className="px-3 py-4 text-sm text-gray-500 max-w-xs">
+                        <td data-label="Payload" className="px-3 py-4 text-sm text-gray-500 max-w-xs">
                           <span className="block truncate" title={item.payload ?? ''}>
                             {item.payload
                               ? <code className="text-xs">{item.payload}</code>
                               : <span className="italic text-gray-400">—</span>}
                           </span>
                         </td>
-                        <td className="px-3 py-4 whitespace-nowrap">
+                        <td data-label="Статус" className="px-3 py-4 whitespace-nowrap">
                           <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${statusInfo.cls}`}>
                             {statusInfo.text}
                           </span>
@@ -297,6 +299,7 @@ export default function PushMessages() {
                   })}
                 </tbody>
               </table>
+                </div>
             </div>
 
             {total > 0 && (

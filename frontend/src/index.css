@@ -520,3 +520,311 @@ filter: invert(27%) sepia(51%) saturate(2878%) hue-rotate(346deg) brightness(104
   }
 }
 
+
+/*
+ * ТАБЛИЦА «ПРИЛОЖЕНИЯ» В КОНФИГУРАЦИИ — ОДНА РАЗМЕТКА, ДВА ПРЕДСТАВЛЕНИЯ.
+ *
+ * «Адаптивная таблица» по гайду `responsive-table`:
+ *   • широкая область — таблица с ЗАЛИПАЮЩИМИ заголовками (`position: sticky`): «no matter how
+ *     far a user scrolls in any direction, they never lose the context of what the data represents»;
+ *   • узкая — «карточки»: строки становятся блоками, `<thead>` скрывается, а подпись столбца
+ *     «впрыскивается» в каждую ячейку через `::before` из `data-label`
+ *     («MANDATORY: Map the label for each column»).
+ *
+ * Почему `@container`, а не `@media` (требование гайда: «Use `@container` queries instead of
+ * `@media` queries»): таблица живёт внутри формы, её реальная ширина зависит от сайдбара и
+ * сетки страницы, а не только от вьюпорта.
+ *
+ * Почему правила ВНЕ `@layer`: режим карточек обязан переопределять утилиты Tailwind
+ * (`px-2 py-4`, `text-center`, `truncate`), а слой `utilities` идёт в каскаде ПОСЛЕ `components`,
+ * поэтому правило из слоя проиграло бы утилите. Вне слоёв правило выигрывает у всех слоёв —
+ * тот же приём, что у тёмной палитры выше по файлу.
+ *
+ * Деградация: где `@container` не поддерживается (Firefox < 110), запрос игнорируется и
+ * остаётся обычная таблица с прокруткой внутри контейнера — функциональность не теряется.
+ */
+
+/* Уровень 1 — контейнер запросов. Уровней два, потому что элемент не может запрашивать
+   сам себя, а ограничивать высоту нужно именно области прокрутки. */
+.rt-wrap {
+  container-type: inline-size;
+  container-name: rt-table;
+}
+
+/* Уровень 2 — область прокрутки. По WCAG 1.4.10 двумерные данные прокручиваются ВНУТРИ
+   своего контейнера (страница не переполняется); `tabindex="0"` + `role="region"` из
+   разметки делают прокрутку доступной с клавиатуры и понятной скринридеру.
+   Высота ограничена — только тогда залипающая шапка действительно работает. */
+.rt-scroll {
+  max-width: 100%;
+  max-block-size: min(70vh, 40rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+}
+
+.rt {
+  inline-size: 100%;
+  /*
+   * `table-layout: fixed` здесь НЕ задаём: иначе у таблиц без явных ширин (списки устройств,
+   * журналы) все колонки уравнялись бы по ширине. Таблицы, которым нужна обрезка ячеек,
+   * добавляют утилиту `table-fixed` ВМЕСТЕ с ширинами столбцов — тогда работает правило гайда
+   * `single-line-overflow`: «In tables, set `table-layout: fixed` and an inline size on the table.
+   * With automatic layout, cells grow to fit their text instead of truncating it».
+   */
+  /* `separate` + нулевой интервал: при `border-collapse: collapse` залипающие ячейки «везут»
+     границы за собой, и линия рвётся. */
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+/* Шапка столбцов залипает при вертикальной прокрутке области. */
+.rt thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 3;
+  background-color: var(--color-gray-50);
+}
+
+/* Столбец с именем приложения залипает при горизонтальной прокрутке: без него при
+   пролистывании столбцов теряется, к какой строке относится значение. */
+.rt thead th:first-child,
+.rt tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+}
+
+.rt thead th:first-child {
+  z-index: 4;
+}
+
+.rt tbody th {
+  z-index: 1;
+  background-color: var(--color-surface);
+}
+
+.rt tbody tr:hover th {
+  background-color: var(--color-gray-50);
+}
+
+/* Ячейка действия подписывается текстом только в карточном режиме (в таблице — иконка). */
+.rt-action-text {
+  display: none;
+}
+
+/*
+ * РЕЖИМ КАРТОЧЕК: узкая область (телефон, планшет в портрете, узкая колонка формы).
+ * Порог — по ширине КОНТЕЙНЕРА, а не вьюпорта.
+ */
+@container rt-table (width < 768px) {
+  /* Внутренняя прокрутка и рамка не нужны: карточки прокручиваются вместе со страницей. */
+  .rt-scroll {
+    max-block-size: none;
+    overflow: visible;
+    border: none;
+    border-radius: 0;
+  }
+
+  /* Разбираем таблицу: каждая строка — карточка. */
+  .rt,
+  .rt thead,
+  .rt tbody,
+  .rt tr,
+  .rt th,
+  .rt td {
+    display: block;
+  }
+
+  /* MANDATORY по гайду: строку заголовков скрываем И от раскладки, И от скринридеров. */
+  .rt thead {
+    display: none;
+  }
+
+  /*
+   * ИСКЛЮЧЕНИЕ: если в `<thead>` есть ВТОРАЯ строка (`<tr>`) с фильтрами (поиск/выбор даты),
+   * её нельзя скрывать — на телефоне фильтры исчезли бы совсем. Такой `<thead>` помечается
+   * классом `rt-filters`: строка подписей скрывается, а строка фильтров показывается
+   * отдельным блоком над карточками.
+   */
+  .rt thead.rt-filters {
+    display: block;
+  }
+
+  .rt thead.rt-filters tr:first-child {
+    display: none;
+  }
+
+  .rt thead.rt-filters tr:not(:first-child) {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem 0;
+  }
+
+  .rt thead.rt-filters tr:not(:first-child) > th {
+    display: block;
+    position: static;
+    padding: 0;
+    background: none;
+    text-align: start;
+  }
+
+  .rt tr {
+    margin-block-end: 1rem;
+    padding: 0.5rem 0.75rem 0.625rem;
+    border: 1px solid var(--color-border);
+    border-radius: 0.5rem;
+    background-color: var(--color-surface);
+  }
+
+  .rt tr:last-child {
+    margin-block-end: 0;
+  }
+
+  /* Имя приложения — заголовок карточки (семантически это уже row header, `<th scope="row">`),
+     поэтому подпись столбца ему не впрыскивается. */
+  .rt tbody th {
+    position: static;
+    margin-block-end: 0.5rem;
+    padding: 0.25rem 0 0.5rem;
+    border-block-end: 1px solid var(--color-border);
+    background-color: transparent;
+    font-size: 0.9rem;
+    font-weight: 600;
+    /* В карточке ширина есть — обрезать имя не нужно. */
+    white-space: normal;
+    overflow: visible;
+  }
+
+  /* Поля карточки: подпись слева, значение справа. Сетка одна на всю карточку, поэтому
+     значения выровнены по вертикали. Выравнивание задаём только ячейкам С подписью:
+     у пустого состояния (`colspan`, без `data-label`) остаётся собственный `text-center`. */
+  .rt td {
+    display: grid;
+    grid-template-columns: minmax(6.5rem, 45%) 1fr;
+    align-items: center;
+    justify-items: start;
+    gap: 0.5rem;
+    padding: 0.3125rem 0;
+  }
+
+  .rt td[data-label] {
+    text-align: start;
+  }
+
+  /* MANDATORY: подпись столбца впрыскивается из `data-label`; она остаётся текстом, поэтому
+     скринридер её прочитает. Ячейки без атрибута (действия, пустое состояние) подписи не получают. */
+  .rt td[data-label]::before {
+    content: attr(data-label) ": ";
+    color: var(--color-gray-500);
+    font-size: 0.8125rem;
+  }
+
+  /* Ячейки без подписи — обычным блоком: пустое состояние и столбец действий. */
+  .rt td:not([data-label]) {
+    display: block;
+    padding-block-start: 0.5rem;
+  }
+
+  /* Столбец действий в карточке — справа, как и в таблице. */
+  .rt td.rt-actions {
+    text-align: end;
+  }
+
+  /* Тач-цели: не меньше 44×44 CSS-px (WCAG 2.5.5, гайд `checkbox`). */
+  .rt td[data-label] label,
+  .rt td[data-label] > button {
+    min-block-size: 2.75rem;
+    min-inline-size: 2.75rem;
+    align-items: center;
+  }
+
+  /* Действие «Удалить» — кнопкой во всю ширину и с текстом: иконка без подписи непонятна. */
+  .rt-action-text {
+    display: inline;
+  }
+
+  .rt-action-btn {
+    display: inline-flex;
+    inline-size: 100%;
+    min-block-size: 2.5rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+  }
+}
+
+/*
+ * ФОЛБЭК для браузеров БЕЗ `@container` (Chrome/Edge < 105, Safari < 16, Firefox < 110).
+ *
+ * Зачем: контейнерные запросы — Baseline с 2023 года, но на «залежавшемся» телефоне
+ * браузер может быть старше. Без фолбэка такая среда не получает НИЧЕГО из режима
+ * карточек: таблица остаётся таблицей и выезжает за экран. Гайд требует сначала
+ * применить нативный API, а для сред без поддержки — дать лёгкий фолбэк
+ * («Fallback strategies»), а не молча ломать вид.
+ *
+ * Условие `@supports not (container-type: inline-size)` гарантирует, что в современных
+ * браузерах эти правила не применяются вовсе (там работает контейнерный запрос выше),
+ * поэтому дублирование безопасно: две ветки никогда не действуют одновременно.
+ * Порог — классический `max-width` (range-синтаксис `(width < …)` сам требует Chrome 104+).
+ */
+@supports not (container-type: inline-size) {
+  @media (max-width: 767px) {
+    .rt-scroll {
+      max-block-size: none;
+      overflow: visible;
+      border: none;
+      border-radius: 0;
+    }
+
+    .rt,
+    .rt thead,
+    .rt tbody,
+    .rt tr,
+    .rt th,
+    .rt td {
+      display: block;
+    }
+
+    .rt thead {
+      display: none;
+    }
+
+    .rt tr {
+      margin-block-end: 1rem;
+      padding: 0.5rem 0.75rem 0.625rem;
+      border: 1px solid var(--color-border);
+      border-radius: 0.5rem;
+      background-color: var(--color-surface);
+    }
+
+    .rt tbody th {
+      padding: 0.25rem 0 0.75rem;
+      border-block-end: 1px solid var(--color-border);
+      white-space: normal;
+      overflow: visible;
+    }
+
+    .rt td {
+      padding: 0.3rem 0;
+      text-align: start;
+    }
+
+    .rt td[data-label]::before {
+      content: attr(data-label) ": ";
+      color: var(--color-gray-500);
+    }
+
+    .rt td:not([data-label]) {
+      padding-block-start: 0.5rem;
+    }
+
+    .rt-action-text {
+      display: inline;
+    }
+  }
+}
+
+
+

@@ -449,7 +449,12 @@ export interface Configuration {
 
 export interface ConfigurationApplicationRequest {
   applicationId: string;
-  remove: boolean;
+  /**
+   * В новой панели не отправляется: приложение в списке = «устанавливать», а удаление из списка
+   * снимает его с устройств командой `UNINSTALL_APP` (ADR-023). Поле сохранено для совместимости;
+   * сервер трактует `null`/отсутствие как `false`.
+   */
+  remove?: boolean;
   showIcon: boolean;
   sortOrder: number;
   keycode: number;
@@ -1497,6 +1502,15 @@ export interface LocationSettings {
   locationStillnessSeconds?: number | null;
   /** Уровень α–β сглаживания трека на карте: 0 — выкл, 1..3 — слабое/среднее/сильное. */
   trackSmoothLevel?: number | null;
+  /**
+   * Использовать SUPL-сервер, достижимый в закрытой сети (A-GPS без интернета). Передаётся
+   * устройству в `ServerConfig.suplEnabled`: клиент применяет `Settings.Global.supl_host/supl_port`.
+   */
+  suplEnabled?: boolean | null;
+  /** Хост SUPL-релея (IPv4/hostname) или `null`, если не задан. */
+  suplHost?: string | null;
+  /** Порт SUPL-релея (1..65535; по умолчанию 7275). */
+  suplPort?: number | null;
 }
 
 
