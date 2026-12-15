@@ -44,6 +44,15 @@ PushMessages). Проверено headless-Chrome на harness: 4 формы т�
 НЕ мигрированы осознанно: `DeviceInfoModal` ×2 и `DeviceDetail` ×2 (вложенная прокрутка/компактные секции).
 Ограничение: «выбрать все» в списке устройств доступно только на широком экране (в карточке — выбор по одному).
 
+**Исправления по замечаниям владельца (2026-12-15, выкачено `20261215-223853`).** (1) Переполнение карточек, из-за
+которого «описание выезжало за экран»: `minmax(0, 1fr)` для колонки значений + `white-space: normal` у ячеек с
+подписью + перенос вложенных `truncate`-обёрток. (2) Меню действий устройств разворачивается вверх/поджимается в
+экран (`useLayoutEffect` + замер). (3) Модалка «Привязать к конфигурациям» — в столбик на узком экране.
+(4) Дополнительно мигрированы 5 таблиц в **подпапках**, пропущенных первичным инвентарём (урок: PowerShell
+`-Path …\**\*.tsx` не рекурсирует): UsersTable, Certificates, ApplicationPickerModal, InstalledAppsPanel,
+EffectiveSettingsCard. Не мигрированы: DeviceInfoModal ×2, DeviceDetail ×2, FileListingView (вложенная прокрутка).
+Проверено harness (нет переполнения при длинном описании) + сборка 0/0/✓ + хэши 5 чанков и CSS на проде.
+
 
 
 
@@ -2286,5 +2295,6 @@ ode.exe по connect telegram — проверка 'только cline.exe' да
 **Выкатка prod** (`qmdm@10.79.1.182`, штамп `20261215`): бэкап `/home/qmdm/suplbk_20261215`, теги
 `qmdm-{backend,frontend}:pre_supl_20261215`; backend **healthy**, `HEALTH=200`/`API=401`/`PANEL=200`;
 в `app.jar` `ServerConfig.class` содержит `suplHost`; прод-чанк `Settings-heOYar6L.js` = локальной сборке.
-**Прогон R2/R6 на `RF8N90KMN9J` (2026-12-15) пройден** (перепроверен 22:15/22:17): `app_settings` (`enabled=true`,`host=10.79.1.182`,`port=7275`) → sync → `settings get global supl_host=10.79.1.182`/`supl_port=7275` (лог `SUPL settings applied`); затем `enabled=false` → sync → оба `null`, лог `SUPL override removed` (обратимость). Платформа запись **приняла** (`SettingsProvider isChangeAllowed: supl_host`) — риск ADR-021 «A31 игнорирует `supl_host`» **снят**. Финальное состояние прод-настройки: `enabled=false`, `host`/`port` сохранены. **Осталось (инфра/решение владельца):** поднять сам SUPL-релей в закрытой сети (`docs/supl-relay-runbook.md`; новые публичные порты не открывать без решения §04).
+**Прогон R2/R6 на `RF8N90KMN9J` (2026-12-15) пройден** (перепроверен 22:15/22:17): `app_settings` → sync → `settings get global supl_host` = заданный, лог `SUPL settings applied`; затем `enabled=false` → sync → `null`, лог `SUPL override removed` (обратимость). Платформа запись **приняла** (`SettingsProvider isChangeAllowed: supl_host`) — риск ADR-021 «A31 игнорирует `supl_host`» **снят**.
+**SUPL-релей ПОДНЯТ НА ПРОДЕ (2026-12-15) и фича ВКЛЮЧЕНА.** Релей — отдельный compose-проект `qmdm-supl` (`nginx:alpine`, `stream` L4 passthrough; файлы — `supl-relay/` в репозитории, `/home/qmdm/QMDM/supl-relay/` на сервере): слушает `10.79.6.195:7275/7276` и `10.79.1.182:7275/7276` → `supl.google.com:7275/7276`, TLS не терминируется (**без MITM**). Публично **не выставлен** (`5.104.235.10:7275` закрыт снаружи; у сервера нет публичного IP). **Важно:** устройства резолвят `qmdm.qrity.kz` → **`10.79.6.195`** (split-horizon DNS) — только он достижим с корпоративного APN (`10.79.1.182` — `Destination Host Unreachable`), поэтому `suplHost=10.79.6.195`. **Сквозной путь доказан:** с устройства `nc 10.79.6.195 7275` → `rc=0`; лог релея — `10.80.14.73 … status=200 upstream=142.251.127.192:7275` (устройство → релей → Google SUPL). Прод-настройка: `locations.supl.enabled=true`, `host=10.79.6.195`, `port=7275`; устройство применило (`supl_host=10.79.6.195`). **Ресурсы:** тонкий TCP-прокси; сервер 4 CPU/16 ГБ RAM (~13 ГБ свободно), load < 0.4. **Осталось (по желанию):** TTFF до/после на **холодном** старте (`docs/supl-relay-runbook.md` §0).
 

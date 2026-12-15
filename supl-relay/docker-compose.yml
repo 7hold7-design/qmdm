@@ -1,0 +1,26 @@
+# SUPL relay for the closed network (A-GPS without internet).
+# Self-contained: deploy from this directory:  docker compose up -d
+# Bound to the server's PRIVATE interfaces only:
+#   10.79.6.195 - the address devices resolve for qmdm.qrity.kz (split-horizon DNS) -> devices reach THIS one;
+#   10.79.1.182 - the server's primary LAN.
+# NOT exposed publicly (there is no 727x port-forward on the NAT).
+# See docs/supl-relay-runbook.md.
+name: qmdm-supl
+
+services:
+  supl-relay:
+    image: nginx:alpine
+    container_name: qmdm-supl-relay
+    restart: unless-stopped
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "10.79.6.195:7275:7275"
+      - "10.79.6.195:7276:7276"
+      - "10.79.1.182:7275:7275"
+      - "10.79.1.182:7276:7276"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
