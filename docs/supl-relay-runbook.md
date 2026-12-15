@@ -50,6 +50,44 @@ cd /home/qmdm/QMDM/supl-relay && docker compose up -d    # nginx:alpine, stream 
 
 ---
 
+## 0.1. Обследование A31 (2026-12-15): почему SUPL не помогает
+
+**Итог: холодный TTFF на A31 измерить не удалось; найдена истинная причина — A-GPS устройства нацелен на НЕДОСТУПНЫЙ хост.**
+
+| Факт (проверено на `RF8N90KMN9J`) | Значение |
+|---|---|
+| `/system/etc/hosts` устройства | `10.77.6.194 supl.qrity.kz` **и** `10.77.6.194 supl.google.com` |
+| `/system/etc/gps_psds.conf` | `SUPL_HOST=supl.qrity.kz`, `SUPL_PORT=7275`, `AGPS_CONFIG_INJECT=1` |
+| `/system/etc/agps_profiles_conf2.xml` | профиль `GOOGLE`, `addr="supl.qrity.kz"` |
+| `/vendor/etc/gnss/mnl.prop` | `NLP_enable=1` (MNL_Config.xml — без SUPL-хоста) |
+| Достижимость `10.77.6.194:7275/7276` с устройства | **timeout** (недоступен) |
+| Достижимость релея `10.79.6.195:7275` с устройства | **OK** (`nc` rc=0) |
+| `Settings.Global supl_host` | установлен `10.79.6.195`, но **SUPL-соединений к релею от GNSS не наблюдалось** |
+
+**Вывод.** Весь SUPL устройства идёт по **ROM-конфигу/hosts** на `10.77.6.194` — «мёртвый» хост →
+assistance data не грузятся, холодный фикс медленный или невозможен. Панельная настройка
+`supl_host/supl_port` на A31 **не влияет** (vendor-профиль и hosts перекрывают; прямых SUPL-соединений
+к релею не зафиксировано) — то есть **в текущем виде фича A31 не лечит**. Это уточнение к ADR-021:
+риск «A31 может не использовать `supl_host`» **подтвердился**.
+
+**Как чинить (решение владельца, инфра):**
+
+1. **Предпочтительно** — сделать `supl.qrity.kz` достижимым на релее: в **provisioning-образе/DNS**
+   `supl.qrity.kz` → **`10.79.6.195`** (где слушает релей, 7275/7276). Тогда штатный SUPL-путь устройства
+   пойдёт через релей к Google. Правка `/system/etc/hosts` **на самом устройстве невозможна**
+   (user-сборка + dm-verity: `mount -o remount,rw /` → fail; `iptables nat` → `permission denied`),
+   поэтому менять надо **на уровне образа/прошивки или DNS**, а не MDM.
+2. **Либо** поднять SUPL-сервер на самом `10.77.6.194:7275/7276` (штатно, на своей площадке).
+
+**Методика TTFF (когда SUPL заработает).** Холодный старт = очистка `/data/vendor/gps/*` + рестарт GNSS
+(`settings put secure location_mode 0; sleep 5; settings put secure location_mode 3`); TTFF = время до первого
+`gps provider received location` в `dumpsys location`. **Ограничение:** нужен обзор неба (на стенде было 2–3
+спутника, `SV Count 0/2` — фикса нет минутами), поэтому замер — на объекте (у окна/на улице).
+Драйвер AGPS — MediaTek (`agpsd`, `vAGPS_Auto_Req`, `PMTK680`), сам фикс проверяется по
+`GnssLocationProvider`/`gps provider`.
+
+---
+
 ## 1. Порты
 
 | Порт релея | Протокол | Upstream |

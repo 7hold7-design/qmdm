@@ -56,9 +56,16 @@ GNSS-HAL читает эти значения). Медиатек/A31, Google SUP
   `10.80.14.73 … status=200 upstream=142.251.127.192:7275` (устройство → релей → Google SUPL).
 - **Текущее состояние прод-настройки:** `locations.supl.enabled=true`, `host=10.79.6.195`, `port=7275`
   (**фича включена**, релей работает); на устройстве `settings get global supl_host = 10.79.6.195`.
-- **Осталось (по желанию, на устройстве):** измерить TTFF до/после на **холодном** старте (AGPS-кэш мог
-  сохраниться, поэтому немедленного трафика GNSS-инициированного SUPL можно не увидеть); сам путь
-  «устройство → релей → Google SUPL» уже доказан логом релея.
+- **КРИТИЧНО (обследование 2026-12-15): A31 НЕ использует `supl_host` — A-GPS сломан у корня.** ROM-конфиг
+  (`/system/etc/gps_psds.conf` → `SUPL_HOST=supl.qrity.kz`; `gps_debug.conf`; `agps_profiles_conf2.xml` профиль
+  `GOOGLE`; `mnl.prop NLP_enable=1`) и `/system/etc/hosts` направляют `supl.qrity.kz` **и** `supl.google.com`
+  на **`10.77.6.194`** — хост **недоступен** (nc timeout; при этом `nc 10.79.6.195 7275` с устройства — OK).
+  → assistance data не грузятся; прямых SUPL-соединений GNSS→релей **не наблюдалось** (панельный `supl_host`
+  на A31 не влияет). Правка hosts на устройстве **невозможна** (user+dm-verity; `iptables nat` — permission denied).
+- **Решение (инфра/DNS, решение владельца):** в provisioning/DNS `supl.qrity.kz` → **`10.79.6.195`** (релей),
+  либо поднять SUPL на `10.77.6.194`. Детали и таблица фактов — `docs/supl-relay-runbook.md` §0.1.
+- **TTFF на холодном старте дистанционно не измерить:** на стенде 2–3 спутника (`SV Count 0/2`), фикса нет
+  минутами; методика/условие (обзор неба) — runbook §0.1.
 
 
 `ConfigurationForm.tsx`: 5 бинарных столбцов («Ярлык» `showIcon`, «Запуск после устан.» `runAfterInstall`,
