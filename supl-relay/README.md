@@ -34,6 +34,24 @@ docker exec qmdm-supl-relay cat /var/log/nginx/supl_access.log   # device -> rel
 docker compose ps
 ```
 
+## Make it work WITHOUT root (fleet)
+
+| Option | What | Fixes | Device work |
+|---|---|---|---|
+| **A. DNS** | corporate (split-horizon) DNS: `supl.qrity.kz` **and** `supl.google.com` → `10.79.6.195` | images **without** a hardcoded `/system/etc/hosts` entry (they resolve by DNS) | none |
+| **B. Take over the legacy address `10.77.6.194`** | network assigns/routes it to this host; the relay also listens on it (`docker-compose.legacy-ip.yml`) | **all** images, including those with the hardcoded hosts entry (hosts beats DNS, so A alone does not help them) | none |
+| **C. Image / provisioning** | fix `/system/etc/hosts` or `SUPL_HOST` in the image | any device, but requires re-imaging | reflash each device |
+
+Recommended: **A + B** (A is one DNS record; B makes it independent of what the vendor stack reads).
+Enable B only after the address is on the host, otherwise docker cannot bind the port:
+
+```bash
+ip -4 addr show | grep 10.77.6.194
+docker compose -f docker-compose.yml -f docker-compose.legacy-ip.yml up -d
+```
+
+Details, verification and rollback — `docs/supl-relay-runbook.md` §0.4.
+
 ## Enable on devices
 
 1. Panel → «Настройки → Геолокация и трек» → «Использовать SUPL-сервер», host `10.79.6.195`, port `7275`.
