@@ -90,7 +90,7 @@ public class BaseActivity extends AppCompatActivity {
 
     protected void createAndShowEnterDeviceIdDialog( boolean error, String deviceId ) {
         dismissDialog(enterDeviceIdDialog);
-        enterDeviceIdDialog = new Dialog( this );
+        enterDeviceIdDialog = DialogStyleHelper.createBranded(this);
         DialogStyleHelper.applyRoundedWindow(enterDeviceIdDialog);
         enterDeviceIdDialogBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),
@@ -262,7 +262,7 @@ public class BaseActivity extends AppCompatActivity {
                                                    boolean showResetButton,
                                                    boolean showWifiButton) {
         dismissDialog(networkErrorDialog);
-        networkErrorDialog = new Dialog( this );
+        networkErrorDialog = DialogStyleHelper.createBranded(this);
         DialogStyleHelper.applyRoundedWindow(networkErrorDialog);
         dialogNetworkErrorBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),
@@ -295,7 +295,7 @@ public class BaseActivity extends AppCompatActivity {
 
     protected void createAndShowServerDialog(boolean error, String serverName, String serverPath) {
         dismissDialog(enterServerDialog);
-        enterServerDialog = new Dialog( this );
+        enterServerDialog = DialogStyleHelper.createBranded(this);
         DialogStyleHelper.applyRoundedWindow(enterServerDialog);
         dialogEnterServerBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),
@@ -356,7 +356,7 @@ public class BaseActivity extends AppCompatActivity {
     @SuppressLint( { "MissingPermission" } )
     protected void createAndShowInfoDialog() {
         dismissDialog(deviceInfoDialog);
-        deviceInfoDialog = new Dialog( this );
+        deviceInfoDialog = DialogStyleHelper.createBranded(this);
         DialogStyleHelper.applyRoundedWindow(deviceInfoDialog);
         dialogDeviceInfoBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),

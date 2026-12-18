@@ -307,7 +307,7 @@ public class AdminActivity extends BaseActivity {
      * событие логируется. Секретов в лог не попадает.
      */
     public void factoryReset(View view) {
-        final Dialog dialog = new Dialog(this);
+        final Dialog dialog = DialogStyleHelper.createBranded(this);
         DialogStyleHelper.applyRoundedWindow(dialog);
         View content = LayoutInflater.from(this).inflate(R.layout.dialog_confirm_reset, null, false);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -363,7 +363,7 @@ public class AdminActivity extends BaseActivity {
      * по умолчанию» удаляет override. Значения паролей/хешей не логируются.
      */
     public void changeLocalPassword(View view) {
-        final Dialog dialog = new Dialog(this);
+        final Dialog dialog = DialogStyleHelper.createBranded(this);
         DialogStyleHelper.applyRoundedWindow(dialog);
         View content = LayoutInflater.from(this).inflate(R.layout.dialog_change_password, null, false);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -428,7 +428,7 @@ public class AdminActivity extends BaseActivity {
     /** Диалог отключения второго фактора. */
     private void showTotpDisableDialog() {
         try {
-            final Dialog dialog = new Dialog(this);
+            final Dialog dialog = DialogStyleHelper.createBranded(this);
             DialogStyleHelper.applyRoundedWindow(dialog);
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
             final View content = LayoutInflater.from(this).inflate(R.layout.dialog_enter_totp, null, false);
@@ -497,7 +497,7 @@ public class AdminActivity extends BaseActivity {
     private void showTotpEnrollDialog() {
         try {
             final SecureRandom random = new SecureRandom();
-            final Dialog dialog = new Dialog(this);
+            final Dialog dialog = DialogStyleHelper.createBranded(this);
             DialogStyleHelper.applyRoundedWindow(dialog);
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
             final View content = LayoutInflater.from(this).inflate(R.layout.dialog_totp_enroll, null, false);
@@ -574,7 +574,7 @@ public class AdminActivity extends BaseActivity {
     /** Показывает одноразовый код восстановления (единственный раз, при включении). */
     private void showRecoveryCodeDialog(String recoveryCode) {
         try {
-            AlertDialog dialog = new AlertDialog.Builder(this)
+            AlertDialog dialog = new AlertDialog.Builder(this, R.style.QmdmBrandDialog)
                     .setTitle(R.string.admin_totp_recovery_title)
                     .setMessage(getString(R.string.admin_totp_recovery_message, recoveryCode))
                     .setPositiveButton(R.string.admin_totp_ok_button, null)

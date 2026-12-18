@@ -529,6 +529,26 @@ Found 2 modernization opportunities across 2 guides
 
 ---
 
+## 6c. Единый стиль страниц панели — что копировать в новую страницу (2026-12-18)
+
+Найдено при выравнивании «Сообщений» (страница была написана «по-своему»): расхождение в мелочах
+делает страницу чужой, хотя функционально она такая же, как остальные. Единый каркас:
+
+| Элемент | Как писать |
+|---|---|
+| Контейнер | `max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8` (`max-w-4xl` — только узкая форма-визард) |
+| Заголовок | `<h1 className="text-3xl font-bold text-gray-900">` **без иконки** + `<p className="mt-2 text-sm text-gray-600">`, обёртка `mb-8` |
+| Форма/фильтры | `Collapsible` (`components/ui/Collapsible`) с `icon`, `persistKey`, `defaultOpen` — как «Фильтры» (`Audit.tsx`) и «Параметры выгрузки» (`Reports.tsx`) |
+| Карточка | `bg-surface rounded-xl shadow-sm border border-border` (не `rounded-2xl`) |
+| Поля ввода | `block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5` (+ `bg-surface` у `select`) |
+| Основная кнопка | `bg-indigo-600 … hover:bg-indigo-700 text-white rounded-lg … font-medium` (не `gradient-primary`) |
+| Таблицы | механизм `rt-*` + `<caption class="sr-only">` + `data-label` (§6b) |
+
+Правило §4.3 остаётся в силе: серые токены уже инвертируются темой — `dark:*-gray-*` **не** добавлять.
+
+---
+
+
 ## 7. Чек-лист перед завершением задачи по фронтенду
 
 - [ ] Для нового/изменённого UI выполнен `search` (+ `retrieve`), паттерны применены.

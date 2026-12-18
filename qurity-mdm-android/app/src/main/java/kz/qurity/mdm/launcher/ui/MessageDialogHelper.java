@@ -21,6 +21,7 @@ import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.R;
 import kz.qurity.mdm.launcher.db.DatabaseHelper;
 import kz.qurity.mdm.launcher.db.MessageTable;
+import kz.qurity.mdm.launcher.helper.DialogStyleHelper;
 import kz.qurity.mdm.launcher.json.LocalMessage;
 import kz.qurity.mdm.launcher.json.MessageAckRequest;
 import kz.qurity.mdm.launcher.util.MessageAckSender;
@@ -132,15 +133,10 @@ public final class MessageDialogHelper {
         VISIBLE.add(message.getMessageId());
 
         final boolean requireAck = message.isRequireAck();
-        final Dialog dialog = new Dialog(activity);
+        // Брендовое оформление — то же, что у остальных диалогов клиента (тёмная панель + рамка).
+        final Dialog dialog = DialogStyleHelper.createBranded(activity);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        Window window = dialog.getWindow();
-        if (window != null) {
-            // Брендированная «рамка» сообщения (тёмный фон + оранжевая обводка) ставится на само
-            // окно, а не на корневой View: так скруглённые углы и обводка рисуются целиком
-            // (см. @drawable/bg_admin_message_dialog).
-            window.setBackgroundDrawableResource(R.drawable.bg_admin_message_dialog);
-        }
+        DialogStyleHelper.applyRoundedWindow(dialog);
         View content = LayoutInflater.from(activity)
                 .inflate(R.layout.dialog_admin_message, null, false);
         dialog.setContentView(content);

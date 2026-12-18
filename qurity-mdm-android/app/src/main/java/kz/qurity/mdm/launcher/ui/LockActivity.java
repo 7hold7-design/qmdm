@@ -743,7 +743,7 @@ public class LockActivity extends AppCompatActivity {
     private void showAdminPasswordDialog() {
         try {
             dismissAdminPasswordDialog();
-            enterPasswordDialog = new Dialog(this);
+            enterPasswordDialog = DialogStyleHelper.createBranded(this);
             DialogStyleHelper.applyRoundedWindow(enterPasswordDialog);
             dialogEnterPasswordBinding = DataBindingUtil.inflate(
                     LayoutInflater.from(this), R.layout.dialog_enter_password, null, false);
@@ -829,7 +829,7 @@ public class LockActivity extends AppCompatActivity {
     private void showAdminTotpDialog() {
         try {
             dismissAdminTotpDialog();
-            enterTotpDialog = new Dialog(this);
+            enterTotpDialog = DialogStyleHelper.createBranded(this);
             DialogStyleHelper.applyRoundedWindow(enterTotpDialog);
             enterTotpDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
             enterTotpDialog.setCancelable(true);

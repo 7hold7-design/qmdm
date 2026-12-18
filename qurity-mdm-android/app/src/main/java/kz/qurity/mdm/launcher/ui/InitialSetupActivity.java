@@ -33,6 +33,7 @@ import kz.qurity.mdm.launcher.R;
 import kz.qurity.mdm.launcher.databinding.ActivityInitialSetupBinding;
 import kz.qurity.mdm.launcher.helper.CertInstaller;
 import kz.qurity.mdm.launcher.helper.ConfigUpdater;
+import kz.qurity.mdm.launcher.helper.DialogStyleHelper;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.Application;
 import kz.qurity.mdm.launcher.json.RemoteFile;
@@ -163,7 +164,7 @@ public class InitialSetupActivity extends BaseActivity implements ConfigUpdater.
 
     private void displayError(String message, String detailsText) {
         try {
-            new AlertDialog.Builder(this)
+            new AlertDialog.Builder(this, R.style.QmdmBrandDialog)
                     .setMessage(message)
                     .setNeutralButton(R.string.main_activity_details, (dialogInterface, i) -> details(detailsText))
                     .setNegativeButton(R.string.main_activity_wifi, (dialogInterface, i) -> openWiFiSettings())

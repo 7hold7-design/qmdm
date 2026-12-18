@@ -64,7 +64,7 @@
 
         <Button
             android:id="@+id/confirmButton"
-            style="@style/AdminButton.Danger"
+            style="@style/QmdmDangerButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginRight="@dimen/activity_vertical_margin"

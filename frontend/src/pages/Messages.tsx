@@ -6,6 +6,7 @@ import { useDevices } from '../api/devices';
 import { useConfigurations } from '../api/configurations';
 import { useGroups } from '../api/groups';
 import GroupSelect from '../components/GroupSelect';
+import Collapsible from '../components/ui/Collapsible';
 import {
   useCancelMessage,
   useDownloadMessagesCsv,
@@ -45,9 +46,10 @@ const TTL_PRESETS: { value: number; label: string }[] = [
   { value: 7 * 24 * 60, label: '7 суток' },
 ];
 
+/** Классы полей формы — те же, что в фильтрах «Журнала аудита» (общий вид панели). */
 const FIELD_CLS =
-  'w-full px-3 py-2 border border-border rounded-lg bg-surface text-gray-900 text-sm ' +
-  'focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500';
+  'block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 ' +
+  'focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 bg-surface';
 
 const TARGET_OPTIONS: { value: MessageTarget; label: string }[] = [
   { value: 'ALL', label: 'Всему парку' },
@@ -201,12 +203,9 @@ export default function Messages() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       <div className="mb-8">
-        <h1 className="text-3xl font-bold text-gray-900 flex items-center">
-          <MessageSquare className="w-7 h-7 mr-3" />
-          Сообщения
-        </h1>
+        <h1 className="text-3xl font-bold text-gray-900">Сообщения</h1>
         <p className="mt-2 text-sm text-gray-600">
           Текст, который увидят пользователи устройств. Доставляется и онлайн (мгновенно),
           и офлайн-устройствам (при ближайшем опросе, до 15 минут).
@@ -220,205 +219,215 @@ export default function Messages() {
         </div>
       )}
 
-      <div className="bg-surface rounded-2xl shadow-sm border border-border p-6 space-y-5">
-        {/* Получатели */}
-        <div className="space-y-3">
-          <h2 className="text-sm font-semibold text-gray-800">Получатели</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block">
-              <span className="block text-xs font-medium text-gray-600 mb-1">Кому адресовано</span>
-              <select
-                value={target}
-                onChange={(e) => setTarget(e.target.value as MessageTarget)}
-                className={FIELD_CLS}
-              >
-                {TARGET_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>{o.label}</option>
-                ))}
-              </select>
-            </label>
-
-            {target === 'GROUP' && (
+      {/* Форма — сворачиваемая секция, как «Параметры выгрузки» на странице «Отчёты»
+          (гайд `search-hidden-content`: нативный <details> в components/ui/Collapsible). */}
+      <Collapsible
+        title="Новое сообщение"
+        icon={MessageSquare}
+        persistKey="messages-compose"
+        className="mb-6"
+        defaultOpen
+      >
+        <div className="space-y-5">
+          {/* Получатели */}
+          <div className="space-y-3">
+            <h2 className="text-sm font-semibold text-gray-800">Получатели</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
               <label className="block">
-                <span className="block text-xs font-medium text-gray-600 mb-1">Группа</span>
-                <GroupSelect
-                  id="message-group"
-                  groups={groups}
-                  value={groupId || null}
-                  onChange={(value) => setGroupId(value ?? '')}
-                  emptyLabel="— выберите группу —"
+                <span className="block text-xs font-medium text-gray-600 mb-1">Кому адресовано</span>
+                <select
+                  value={target}
+                  onChange={(e) => setTarget(e.target.value as MessageTarget)}
                   className={FIELD_CLS}
+                >
+                  {TARGET_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+              </label>
+
+              {target === 'GROUP' && (
+                <label className="block">
+                  <span className="block text-xs font-medium text-gray-600 mb-1">Группа</span>
+                  <GroupSelect
+                    id="message-group"
+                    groups={groups}
+                    value={groupId || null}
+                    onChange={(value) => setGroupId(value ?? '')}
+                    emptyLabel="— выберите группу —"
+                    className={FIELD_CLS}
+                  />
+                </label>
+              )}
+
+              {target === 'CONFIGURATION' && (
+                <label className="block">
+                  <span className="block text-xs font-medium text-gray-600 mb-1">Конфигурация</span>
+                  <select
+                    value={configurationId}
+                    onChange={(e) => setConfigurationId(e.target.value)}
+                    className={FIELD_CLS}
+                  >
+                    <option value="">— выберите конфигурацию —</option>
+                    {configurations.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              {target === 'DEVICE' && (
+                <label className="block">
+                  <span className="block text-xs font-medium text-gray-600 mb-1">Устройство</span>
+                  <select
+                    value={deviceId}
+                    onChange={(e) => setDeviceId(e.target.value)}
+                    className={FIELD_CLS}
+                  >
+                    <option value="">— выберите устройство —</option>
+                    {devices.map((d) => (
+                      <option key={d.id} value={d.deviceId}>
+                        {d.name ? `${d.name} (${d.deviceId})` : d.deviceId}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+
+            {target === 'ALL' && (
+              <label className="flex items-center gap-2 text-sm text-gray-700">
+                <input
+                  type="checkbox"
+                  checked={includeInactive}
+                  onChange={(e) => setIncludeInactive(e.target.checked)}
                 />
+                Включая приостановленные и выведенные устройства
               </label>
             )}
 
-            {target === 'CONFIGURATION' && (
-              <label className="block">
-                <span className="block text-xs font-medium text-gray-600 mb-1">Конфигурация</span>
-                <select
-                  value={configurationId}
-                  onChange={(e) => setConfigurationId(e.target.value)}
-                  className={FIELD_CLS}
-                >
-                  <option value="">— выберите конфигурацию —</option>
-                  {configurations.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-
-            {target === 'DEVICE' && (
-              <label className="block">
-                <span className="block text-xs font-medium text-gray-600 mb-1">Устройство</span>
-                <select
-                  value={deviceId}
-                  onChange={(e) => setDeviceId(e.target.value)}
-                  className={FIELD_CLS}
-                >
-                  <option value="">— выберите устройство —</option>
-                  {devices.map((d) => (
-                    <option key={d.id} value={d.deviceId}>
-                      {d.name ? `${d.name} (${d.deviceId})` : d.deviceId}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+            {/* Предпросмотр: массовая операция не должна уходить «вслепую». */}
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <Users className="w-4 h-4 text-gray-500" />
+              {!recipientChosen ? (
+                <span className="text-gray-500">Выберите получателя, чтобы увидеть количество устройств.</span>
+              ) : preview.isLoading ? (
+                <span className="text-gray-500">Считаю получателей…</span>
+              ) : preview.error ? (
+                <span className="text-red-600 dark:text-red-400">Не удалось получить список получателей.</span>
+              ) : (
+                <>
+                  <span className="text-gray-700">
+                    Получателей: <strong>{recipientCount}</strong>
+                    {preview.data?.truncated
+                      ? ` (потолок ${preview.data.limit} — остальные не получат)`
+                      : ''}
+                  </span>
+                  {preview.data && preview.data.sample.length > 0 && (
+                    <span className="text-xs text-gray-500">
+                      например: {preview.data.sample.slice(0, 3).join(', ')}
+                      {preview.data.sample.length > 3 ? '…' : ''}
+                    </span>
+                  )}
+                </>
+              )}
+            </div>
           </div>
 
-          {target === 'ALL' && (
-            <label className="flex items-center gap-2 text-sm text-gray-700">
+          {/* Сообщение */}
+          <div className="space-y-3">
+            <h2 className="text-sm font-semibold text-gray-800">Сообщение</h2>
+            <label className="block">
+              <span className="block text-xs font-medium text-gray-600 mb-1">Заголовок (необязательно)</span>
               <input
-                type="checkbox"
-                checked={includeInactive}
-                onChange={(e) => setIncludeInactive(e.target.checked)}
+                type="text"
+                value={title}
+                maxLength={MAX_TITLE}
+                onChange={(e) => setTitle(e.target.value)}
+                className={FIELD_CLS}
+                placeholder="Например: Плановые работы"
               />
-              Включая приостановленные и выведенные устройства
             </label>
+            <label className="block">
+              <span className="block text-xs font-medium text-gray-600 mb-1">Текст</span>
+              <textarea
+                value={text}
+                maxLength={MAX_TEXT}
+                rows={5}
+                onChange={(e) => setText(e.target.value)}
+                className={FIELD_CLS}
+                placeholder="Текст увидят пользователи устройств"
+              />
+              <span className="block mt-1 text-xs text-gray-500 text-right">
+                {text.length} / {MAX_TEXT}
+              </span>
+            </label>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="block">
+                <span className="block text-xs font-medium text-gray-600 mb-1">Важность</span>
+                <select
+                  value={severity}
+                  onChange={(e) => setSeverity(e.target.value as MessageSeverity)}
+                  className={FIELD_CLS}
+                >
+                  <option value="INFO">Информация</option>
+                  <option value="WARNING">Предупреждение</option>
+                  <option value="CRITICAL">Критично</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className="block text-xs font-medium text-gray-600 mb-1">Показывать</span>
+                <select
+                  value={ttlMinutes}
+                  onChange={(e) => setTtlMinutes(Number(e.target.value))}
+                  className={FIELD_CLS}
+                >
+                  {TTL_PRESETS.map((p) => (
+                    <option key={p.value} value={p.value}>{p.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-end gap-2 text-sm text-gray-700 pb-2">
+                <input
+                  type="checkbox"
+                  checked={requireAck}
+                  onChange={(e) => setRequireAck(e.target.checked)}
+                />
+                Требовать «Ознакомлен»
+              </label>
+            </div>
+          </div>
+
+          {lastSent && (
+            <div className="flex items-start gap-2 rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-300">
+              <Info className="w-4 h-4 mt-0.5 flex-shrink-0" />
+              <span>
+                Сообщение поставлено устройствам: <strong>{lastSent.recipients}</strong>. Статус доставки
+                по каждому устройству — в его карточке («Команды»): «показано» подтверждает само устройство.
+              </span>
+            </div>
           )}
 
-          {/* Предпросмотр: массовая операция не должна уходить «вслепую». */}
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <Users className="w-4 h-4 text-gray-500" />
-            {!recipientChosen ? (
-              <span className="text-gray-500">Выберите получателя, чтобы увидеть количество устройств.</span>
-            ) : preview.isLoading ? (
-              <span className="text-gray-500">Считаю получателей…</span>
-            ) : preview.error ? (
-              <span className="text-red-600 dark:text-red-400">Не удалось получить список получателей.</span>
-            ) : (
-              <>
-                <span className="text-gray-700">
-                  Получателей: <strong>{recipientCount}</strong>
-                  {preview.data?.truncated
-                    ? ` (потолок ${preview.data.limit} — остальные не получат)`
-                    : ''}
-                </span>
-                {preview.data && preview.data.sample.length > 0 && (
-                  <span className="text-xs text-gray-500">
-                    например: {preview.data.sample.slice(0, 3).join(', ')}
-                    {preview.data.sample.length > 3 ? '…' : ''}
-                  </span>
-                )}
-              </>
-            )}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <p className="text-xs text-gray-500 max-w-md">
+              Сообщение выглядит как системное уведомление MDM. Не запрашивайте в нём пароли и коды доступа.
+            </p>
+            <button
+              type="button"
+              onClick={() => setConfirmOpen(true)}
+              disabled={!canSend || sendMessage.isPending}
+              className="touch-target inline-flex items-center px-5 py-2.5 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm font-medium shadow-sm disabled:opacity-50"
+            >
+              <Send className="w-4 h-4 mr-1.5" />
+              Отправить
+            </button>
           </div>
         </div>
-
-        {/* Сообщение */}
-        <div className="space-y-3">
-          <h2 className="text-sm font-semibold text-gray-800">Сообщение</h2>
-          <label className="block">
-            <span className="block text-xs font-medium text-gray-600 mb-1">Заголовок (необязательно)</span>
-            <input
-              type="text"
-              value={title}
-              maxLength={MAX_TITLE}
-              onChange={(e) => setTitle(e.target.value)}
-              className={FIELD_CLS}
-              placeholder="Например: Плановые работы"
-            />
-          </label>
-          <label className="block">
-            <span className="block text-xs font-medium text-gray-600 mb-1">Текст</span>
-            <textarea
-              value={text}
-              maxLength={MAX_TEXT}
-              rows={5}
-              onChange={(e) => setText(e.target.value)}
-              className={FIELD_CLS}
-              placeholder="Текст увидят пользователи устройств"
-            />
-            <span className="block mt-1 text-xs text-gray-500 text-right">
-              {text.length} / {MAX_TEXT}
-            </span>
-          </label>
-
-          <div className="grid gap-3 sm:grid-cols-3">
-            <label className="block">
-              <span className="block text-xs font-medium text-gray-600 mb-1">Важность</span>
-              <select
-                value={severity}
-                onChange={(e) => setSeverity(e.target.value as MessageSeverity)}
-                className={FIELD_CLS}
-              >
-                <option value="INFO">Информация</option>
-                <option value="WARNING">Предупреждение</option>
-                <option value="CRITICAL">Критично</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className="block text-xs font-medium text-gray-600 mb-1">Показывать</span>
-              <select
-                value={ttlMinutes}
-                onChange={(e) => setTtlMinutes(Number(e.target.value))}
-                className={FIELD_CLS}
-              >
-                {TTL_PRESETS.map((p) => (
-                  <option key={p.value} value={p.value}>{p.label}</option>
-                ))}
-              </select>
-            </label>
-            <label className="flex items-end gap-2 text-sm text-gray-700 pb-2">
-              <input
-                type="checkbox"
-                checked={requireAck}
-                onChange={(e) => setRequireAck(e.target.checked)}
-              />
-              Требовать «Ознакомлен»
-            </label>
-          </div>
-        </div>
-
-        {lastSent && (
-          <div className="flex items-start gap-2 rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-300">
-            <Info className="w-4 h-4 mt-0.5 flex-shrink-0" />
-            <span>
-              Сообщение поставлено устройствам: <strong>{lastSent.recipients}</strong>. Статус доставки
-              по каждому устройству — в его карточке («Команды»): «показано» подтверждает само устройство.
-            </span>
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <p className="text-xs text-gray-500 max-w-md">
-            Сообщение выглядит как системное уведомление MDM. Не запрашивайте в нём пароли и коды доступа.
-          </p>
-          <button
-            type="button"
-            onClick={() => setConfirmOpen(true)}
-            disabled={!canSend || sendMessage.isPending}
-            className="touch-target inline-flex items-center px-4 py-2 gradient-primary text-white rounded-lg hover:opacity-90 text-sm font-medium disabled:opacity-50"
-          >
-            <Send className="w-4 h-4 mr-1.5" />
-            Отправить
-          </button>
-        </div>
-      </div>
+      </Collapsible>
 
       {/* История рассылок (Этап 2): текст + статистика доставки по каждому устройству. */}
-      <div className="mt-6 bg-surface rounded-2xl shadow-sm border border-border">
+      <div className="bg-surface rounded-xl shadow-sm border border-border">
         <div className="flex items-center justify-between px-6 py-4 border-b border-border">
           <h2 className="text-sm font-semibold text-gray-800 flex items-center">
             <RefreshCw className="w-4 h-4 mr-2" /> История рассылок

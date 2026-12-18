@@ -8,6 +8,58 @@
 «изменение только в исходниках» задачу **не закрывает**. Порядок выкатки, бэкап/теги `pre_*`, пост-проверка
 и оговорка «нет доступа к контуру → выдать точные команды и **явно отметить, что выкатка НЕ выполнена**» —
 `.clinerules/00-project-rules.md` §3, п. 8.
+**Единый брендовый стиль клиента + выравнивание «Сообщений» в панели (2026-12-18) — ВЫКАЧЕНО НА ПРОД И НА УСТРОЙСТВО.**
+
+**Клиент (Android): «привести всё к стилю окна Сообщения» + логотип в шапке админ-меню.**
+- **Одна точка оформления** — `helper/DialogStyleHelper`: добавлен `createBranded(context)`
+  (`new Dialog(ctx, R.style.QmdmBrandDialog)`); заменены **все** `new Dialog(this)` (**22**) и `AlertDialog.Builder` (**5**)
+  → тема `QmdmBrandDialog` (MainActivity 11, BaseActivity 4, AdminActivity 4, LockActivity 2, MdmChoiceSetupActivity 1,
+  MessageDialogHelper 1, ConfigUpdater 1, InitialSetupActivity 1). Без темы содержимое диалога в светлой теме
+  получило бы тёмный текст на тёмной панели.
+- **Панель диалога**: `@drawable/bg_dialog` = `@color/brand_surface` **#0C1424** + рамка `@color/brand_dialog_stroke`
+  **#33FF4500** (1.5dp). Прежний тема-aware токен `dialog_surface_bg` **удалён** (в `values` и `values-night`) —
+  диалоги теперь одинаковы в обеих темах.
+- **Заголовок диалога**: `@style/DialogTitleText` → текст `@color/brand_title` **#FFA040** + щит слева
+  (`android:drawableStart=@drawable/ic_brand_shield_24dp`). Поэтому из `dialog_admin_message.xml` убран собственный
+  `ImageView` (+ `@dimen/admin_message_logo_size`): щит теперь у **всех** диалогов и из одного места.
+- **Кнопки**: `QmdmPrimaryButton` — сплошной #FF4500 с тёмным текстом #0C1424 (5.35:1); `QmdmSecondaryButton` — контурная
+  (оранжевая рамка, текст #FFA040); новый `QmdmDangerButton` (#D92D20 + белый) вместо `AdminButton.Danger`
+  в `dialog_confirm_reset`; новый `QmdmScreenSecondaryButton` — для единственного НЕ-диалогового использования
+  (`activity_error_details`, светлый визард).
+- **Контрасты, поправленные под тёмную панель**: `qmdm_error_text` #C81E1E → **#FF8080** (2.2:1 → 6.3:1);
+  ссылки «Подробности» в `dialog_enter_device_id`/`dialog_network_error`: `@color/colorAccent` → `@color/brand_title`.
+- **Меню администратора**: в шапку добавлен логотип-щит (`app:logo="@drawable/ic_brand_shield_24dp"` + `logoDescription`).
+  Тёмную полосу шапки **не** возвращали (решение владельца 2026-12-13), переключатель темы не тронут.
+- Удалены `drawable/bg_admin_message_dialog.xml`, `drawable/bg_admin_message_button.xml`, синонимы цветов
+  `admin_message_dialog_*`; добавлены `bg_brand_button[_secondary|_danger].xml`, `ic_brand_shield_24dp.xml`.
+- **Проверки**: `:app:assembleMasterRelease :app:testMasterReleaseUnitTest :app:lintMasterRelease` —
+  **BUILD SUCCESSFUL (3m53s)**, APK **3 146 789 Б**; `aapt2 dump resources` подтверждает в артефакте
+  `style/DialogTitleText` (`textColor=@color/brand_title`, `drawableStart=@drawable/ic_brand_shield_24dp`),
+  `style/QmdmBrandDialog` (+`.Base`/`.Alert`), `drawable/bg_dialog`, `color/brand_surface|brand_title`; в `mapping.txt`
+  живы `MessageDialogHelper`/`DialogStyleHelper`.
+- **Устройство `RF8N90KMN9J`**: `adb install -r` → `Success`, Device Owner сохранён (`DeviceOwner,Affiliated`),
+  md5 APK с устройства = локальной сборке (**d36f1179…**), `lastUpdateTime=22:59:11`; после обновления клиент живой —
+  `Logs are uploaded`, `SendDeviceInfo: device info sent successfully (HTTP 200)`, `Serial number: RF8N90KMN9J`, **0 FATAL**.
+- **Ограничение прогона (честно)**: визуально диалоги на устройстве **не сняты** — `AdminActivity` не экспортирована
+  (`Permission Denial … not exported from uid 10295`, shell uid 2000; root на user-сборке нет), а диалоги ввода секретов
+  закрыты `FLAG_SECURE` (скриншот чёрный). Визуальная проверка в обеих темах — за владельцем (жест на экране
+  блокировки / сообщение из панели).
+
+**Панель (веб): «Сообщения» приведены к общему стилю («Журнал аудита» и др.).**
+- `max-w-4xl` → **`max-w-6xl`**, `<h1>` **без иконки** (как на остальных страницах), поля формы — классы фильтров
+  Audit, основная кнопка — `bg-indigo-600 … hover:bg-indigo-700` (вместо `gradient-primary`), форма обёрнута
+  в `Collapsible` «Новое сообщение» (`persistKey=messages-compose`), карточка истории `rounded-2xl` → **`rounded-xl`**.
+- Проверки: `typecheck:all` ✓, `lint` ✓, `build` ✓ (`dist` 22:54).
+- **ВЫКАЧЕНО НА ПРОД**: бэкап `~/msgstyle_backup_20261218-225959`, safety-тег **`pre_msgstyle_20261218-225959-frontend`**,
+  `docker compose up -d --build frontend` на `qmdm@10.79.1.182` → `frontend=running`, **`panel=200`**, **`api_anon=401`**,
+  md5 развёрнутого чанка `Messages-G7UFCNhA.js` = **a795a72c8e22b2722f1f9261b8de9b38** = локальной сборке.
+  Скрипт — `temp/deploy_msgstyle.ps1`. **Учебная находка:** `Start-Process -ArgumentList` не должен получать `*>&1`
+  (аргумент уехал в `$Key` → «Identity file *>&1 not accessible» и отказ SSH; выкатка упала на `scp`, а не на сборке).
+
+Правила обновлены: `.clinerules/01-android-client.md` §2.34 (единый стиль диалогов клиента) и §2.32 (ссылка на него),
+`.clinerules/06-frontend-modern-web.md` §6c (каркас страниц панели).
+
+
 **Иконка APK (launcher) — заменена на Qurity, белый фон убран + белая обводка (2026-12-18) — ВЫКАЧЕНО НА УСТРОЙСТВО.**
 - Источник — `C:\Users\Alexandr\Downloads\q_icon.jpg` (1024×1024; тёмный скруглённый тайл с оранжевым
   щитом-Q, белый фон **в углах**).

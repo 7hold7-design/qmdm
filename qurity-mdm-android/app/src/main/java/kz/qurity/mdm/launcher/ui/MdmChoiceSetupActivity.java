@@ -110,7 +110,7 @@ public class MdmChoiceSetupActivity extends AppCompatActivity {
     }
 
     protected void displayEnterDeviceIdDialog() {
-        enterDeviceIdDialog = new Dialog(this);
+        enterDeviceIdDialog = DialogStyleHelper.createBranded(this);
         DialogStyleHelper.applyRoundedWindow(enterDeviceIdDialog);
         enterDeviceIdDialogBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),

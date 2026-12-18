@@ -50,6 +50,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@color/admin_window_bg"
+            app:logo="@drawable/ic_brand_shield_24dp"
+            app:logoDescription="@string/app_name"
             app:navigationIcon="@drawable/ic_admin_back"
             app:title="@string/admin_title"
             app:titleTextColor="@color/admin_text"

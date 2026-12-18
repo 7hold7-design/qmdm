@@ -67,7 +67,6 @@
       внутренние поля контента. Ширина окна задаётся в коде (MessageDialogHelper: доля ширины
       экрана с потолком), сам контент — `match_parent`.
     -->
-    <dimen name="admin_message_logo_size">28dp</dimen>
     <dimen name="admin_message_spacing">16dp</dimen>
     <dimen name="admin_message_dialog_content_padding">24dp</dimen>
 

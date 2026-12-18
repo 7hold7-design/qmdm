@@ -20,6 +20,10 @@
 
 <!--
   Фон окна диалогов (plan-ui-revamp.md §17): скруглённые углы вместо квадратного 9-patch темы.
+  С 2026-12-18 — ЕДИНОЕ БРЕНДОВОЕ оформление (как у диалога «Сообщение администратора»):
+  тёмная поверхность @color/brand_surface + рамка @color/brand_dialog_stroke (брендовый
+  оранжевый @20 %). Значения фиксированы и НЕ зависят от темы — поэтому диалог читается
+  в обеих темах (тема дала бы тёмный текст на тёмной панели в светлом режиме).
   Применяется через helper/DialogStyleHelper.applyRoundedWindow(dialog) — то есть на само окно,
   а не на корневой View разметки (иначе квадратные углы темы выглядывали бы из-под скруглённых).
 
@@ -40,7 +44,10 @@
     android:insetRight="@dimen/dialog_window_inset"
     android:insetBottom="@dimen/dialog_window_inset">
     <shape android:shape="rectangle">
-        <solid android:color="@color/dialog_surface_bg" />
+        <solid android:color="@color/brand_surface" />
+        <stroke
+            android:width="1.5dp"
+            android:color="@color/brand_dialog_stroke" />
         <corners android:radius="@dimen/dialog_corner_radius" />
         <padding
             android:left="0dp"

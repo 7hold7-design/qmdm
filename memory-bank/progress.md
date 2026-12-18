@@ -5,6 +5,20 @@
 
 **Правило владельца (2026-12-10): после любых изменений — выкатывать на прод.** Изменение в исходниках
 без выкатки задачу не закрывает; порядок и оговорка — `.clinerules/00-project-rules.md` §3, п. 8.
+**Единый брендовый стиль диалогов клиента + выравнивание страницы «Сообщения» (2026-12-18).**
+Клиент: все диалоги (22 `new Dialog` + 5 `AlertDialog.Builder`) переведены на общую тему `QmdmBrandDialog`;
+панель `@drawable/bg_dialog` (#0C1424 + рамка #33FF4500), заголовок со щитом и #FFA040 из `@style/DialogTitleText`
+(один источник — щит у всех диалогов), кнопки оранжевые/контурная/`QmdmDangerButton`; токен `dialog_surface_bg`
+и drawables `bg_admin_message_*` удалены; контрасты под тёмную панель (`qmdm_error_text` → #FF8080, ссылки → `brand_title`);
+в шапку меню администратора добавлен логотип-щит (`app:logo`). Проверки: `assemble`+`test`+`lint` **BUILD SUCCESSFUL**,
+APK 3 146 789 Б, `aapt2 dump resources` подтверждает стиль/drawable в артефакте; `adb install -r` на `RF8N90KMN9J`
+(DO сохранён, md5 APK совпал, `Logs are uploaded`, **0 FATAL**). Визуальный снимок диалогов с устройства не снят:
+`AdminActivity` не экспортирована, диалоги секретов — `FLAG_SECURE` (проверка за владельцем).
+Панель: «Сообщения» → общий каркас (`max-w-6xl`, h1 без иконки, `Collapsible`, поля/кнопки как в Audit, `rounded-xl`).
+**ВЫКАЧЕНО НА ПРОД** (`qmdm@10.79.1.182`): тег `pre_msgstyle_20261218-225959-frontend`, `panel=200`, `api_anon=401`,
+md5 чанка `Messages-G7UFCNhA.js` = локальной сборке. Правила: `01` §2.34, `06` §6c.
+
+
 **Иконка APK (launcher) — Qurity, без белого фона + белая обводка (2026-12-18).** Источник —
 `Downloads\q_icon.jpg` (1024², тёмный тайл с оранжевым щитом-Q на белом). Pillow-скриптами
 (`temp/make_icon.py`, `temp/apply_icon.py`) **удалён белый фон** (flood-fill → прозрачные углы) и

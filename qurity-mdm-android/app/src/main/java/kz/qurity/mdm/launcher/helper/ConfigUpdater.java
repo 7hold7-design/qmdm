@@ -1311,7 +1311,7 @@ public class ConfigUpdater {
                     handler.post(new Runnable() {
                         @Override
                         public void run() {
-                            new AlertDialog.Builder(MainActivity.this)
+                            new AlertDialog.Builder(MainActivity.this, R.style.QmdmBrandDialog)
                                     .setMessage(getString(R.string.install_error) + " " + packageName)
                                     .setPositiveButton(R.string.dialog_administrator_mode_continue, new DialogInterface.OnClickListener() {
                                         @Override

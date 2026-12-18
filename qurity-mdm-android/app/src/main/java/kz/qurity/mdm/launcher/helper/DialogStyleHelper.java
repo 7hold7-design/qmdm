@@ -20,21 +20,33 @@
 package kz.qurity.mdm.launcher.helper;
 
 import android.app.Dialog;
+import android.content.Context;
 
 import kz.qurity.mdm.launcher.R;
 
 /**
  * Единый вид диалоговых окон клиента (plan-ui-revamp.md §17).
  *
- * <p>{@code new Dialog(context)} берёт фон окна из темы — у AppCompat это 9-patch
- * {@code abc_dialog_material_background} с квадратными углами. Метод подменяет фон окна на
- * {@link R.drawable#bg_dialog} (скруглённый прямоугольник). Так как фон задаётся самому окну,
- * а не корневому View разметки, квадратные углы темы не выглядывают из-под скруглённых.
+ * <p><b>Брендовое оформление (2026-12-18).</b> Все диалоги клиента выглядят как окно
+ * «Сообщение администратора»: тёмная панель {@code @drawable/bg_dialog} (поверхность
+ * {@code @color/brand_surface} + рамка {@code @color/brand_dialog_stroke}), оранжевые
+ * заголовки со щитом ({@code @style/DialogTitleText}) и оранжевые кнопки
+ * ({@code @style/QmdmPrimaryButton}/{@code QmdmSecondaryButton}). Раньше цвет панели брался
+ * из темы, и каждый диалог оформлялся по-своему.
  *
- * <p>Геометрия не меняется: {@code bg_dialog} отдаёт те же внутренние поля ({@code dialog_window_inset}),
- * что и 9-patch темы (16 dp), поэтому положение содержимого диалога сохраняется.
+ * <p><b>Почему нужна тема, а не только фон.</b> Фон окна задаётся на само окно, а цвета текста
+ * внутри диалога берутся из темы ({@code ?android:textColorPrimary}). Панель теперь всегда
+ * тёмная, поэтому в светлой теме текст по умолчанию оказался бы тёмным на тёмном фоне. Отсюда
+ * {@link #createBranded(Context)}: диалог создаётся сразу с {@code R.style.QmdmBrandDialog},
+ * который задаёт цвета текста/контролов и фон окна. AlertDialog — через перегрузку
+ * {@code new AlertDialog.Builder(context, R.style.QmdmBrandDialog)}.
  *
- * <p>Вызывать <b>до</b> {@code show()}. Безопасен к {@code null} и к диалогу без окна.
+ * <p>Геометрия не меняется: {@code bg_dialog} отдаёт те же внутренние поля
+ * ({@code dialog_window_inset}), что и 9-patch темы (16 dp), поэтому положение содержимого
+ * диалога сохраняется.
+ *
+ * <p>{@link #applyRoundedWindow(Dialog)} сохраняется для уже существующих вызовов и для
+ * диалогов, созданных «вручную»: повторная установка того же фона безвредна.
  *
  * <p>Тени у окна при этом не будет: прежний 9-patch рисовал её сам, а публичного API «тень окна
  * диалога» на всех поддерживаемых API нет ({@code WindowManager.LayoutParams.elevation} — hidden,
@@ -46,7 +58,18 @@ public final class DialogStyleHelper {
     private DialogStyleHelper() {
     }
 
-    /** Закругляет углы окна диалога (края окна). */
+    /**
+     * Создаёт диалог в брендовом оформлении клиента: тёмная панель с рамкой, оранжевые
+     * заголовки/кнопки, светлый текст ({@code R.style.QmdmBrandDialog}).
+     *
+     * <p>Заменяет {@code new Dialog(context)}: {@code ContextThemeWrapper} диалога наследует тему
+     * активности, а она в светлом режиме дала бы тёмный текст на тёмной панели.
+     */
+    public static Dialog createBranded(Context context) {
+        return new Dialog(context, R.style.QmdmBrandDialog);
+    }
+
+    /** Закругляет углы окна диалога и ставит брендовую панель (края окна). */
     public static void applyRoundedWindow(Dialog dialog) {
         if (dialog == null || dialog.getWindow() == null) {
             return;
@@ -54,3 +77,4 @@ public final class DialogStyleHelper {
         dialog.getWindow().setBackgroundDrawableResource(R.drawable.bg_dialog);
     }
 }
+

@@ -1298,7 +1298,7 @@ public class MainActivity
 
     private void createAndShowPermissionsDialog() {
         dismissDialog(permissionsDialog);
-        permissionsDialog = new Dialog( this );
+        permissionsDialog = DialogStyleHelper.createBranded(this);
         DialogStyleHelper.applyRoundedWindow(permissionsDialog);
         dialogPermissionsBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),
@@ -1324,7 +1324,7 @@ public class MainActivity
 
     private void createAndShowAccessibilityServiceDialog() {
         dismissDialog(accessibilityServiceDialog);
-        accessibilityServiceDialog = new Dialog( this );
+        accessibilityServiceDialog = DialogStyleHelper.createBranded(this);
         DialogStyleHelper.applyRoundedWindow(accessibilityServiceDialog);
         dialogAccessibilityServiceBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),
@@ -1886,7 +1886,7 @@ public class MainActivity
                 if (!ProUtils.kioskModeRequired(MainActivity.this) && !isContentShown()) {
 
                     try {
-                        new AlertDialog.Builder(MainActivity.this)
+                        new AlertDialog.Builder(MainActivity.this, R.style.QmdmBrandDialog)
                                 .setMessage(getString(R.string.install_error) + " " + packageName)
                                 .setPositiveButton(R.string.dialog_administrator_mode_continue, new DialogInterface.OnClickListener() {
                                     @Override
@@ -3142,7 +3142,7 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
 
     private void createAndShowAdministratorDialog() {
         dismissDialog(administratorModeDialog);
-        administratorModeDialog = new Dialog( this );
+        administratorModeDialog = DialogStyleHelper.createBranded(this);
         DialogStyleHelper.applyRoundedWindow(administratorModeDialog);
         dialogAdministratorModeBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),
@@ -3178,7 +3178,7 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
 
     private void createAndShowFileNotDownloadedDialog(String fileName) {
         dismissDialog(fileNotDownloadedDialog);
-        fileNotDownloadedDialog = new Dialog( this );
+        fileNotDownloadedDialog = DialogStyleHelper.createBranded(this);
         DialogStyleHelper.applyRoundedWindow(fileNotDownloadedDialog);
         dialogFileDownloadingFailedBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),
@@ -3219,7 +3219,7 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
 
     private void createAndShowHistorySettingsDialog() {
         dismissDialog(historySettingsDialog);
-        historySettingsDialog = new Dialog( this );
+        historySettingsDialog = DialogStyleHelper.createBranded(this);
         DialogStyleHelper.applyRoundedWindow(historySettingsDialog);
         dialogHistorySettingsBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),
@@ -3253,7 +3253,7 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
 
     private void createAndShowOverlaySettingsDialog() {
         dismissDialog(overlaySettingsDialog);
-        overlaySettingsDialog = new Dialog( this );
+        overlaySettingsDialog = DialogStyleHelper.createBranded(this);
         DialogStyleHelper.applyRoundedWindow(overlaySettingsDialog);
         dialogOverlaySettingsBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),
@@ -3294,7 +3294,7 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
 
     private void createAndShowAllFilesAccessDialog() {
         dismissDialog(allFilesAccessDialog);
-        allFilesAccessDialog = new Dialog( this );
+        allFilesAccessDialog = DialogStyleHelper.createBranded(this);
         DialogStyleHelper.applyRoundedWindow(allFilesAccessDialog);
         dialogAllFilesAccessBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),
@@ -3493,7 +3493,7 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
                     // Let's confirm with the user once again, then display the settings sheet
                     try {
                         LocalBroadcastManager.getInstance(this).sendBroadcast(new Intent(Const.ACTION_ENABLE_SETTINGS));
-                        new AlertDialog.Builder(MainActivity.this)
+                        new AlertDialog.Builder(MainActivity.this, R.style.QmdmBrandDialog)
                                 .setMessage(getString(R.string.background_location, getString(R.string.white_app_name)))
                                 .setPositiveButton(R.string.background_location_continue, (dialog, which) -> {
                                     startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -3529,7 +3529,7 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
 
     private void createAndShowEnterPasswordDialog() {
         dismissDialog(enterPasswordDialog);
-        enterPasswordDialog = new Dialog( this );
+        enterPasswordDialog = DialogStyleHelper.createBranded(this);
         DialogStyleHelper.applyRoundedWindow(enterPasswordDialog);
         dialogEnterPasswordBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),
@@ -3602,7 +3602,7 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
 
     private void createAndShowUnknownSourcesDialog() {
         dismissDialog(unknownSourcesDialog);
-        unknownSourcesDialog = new Dialog( this );
+        unknownSourcesDialog = DialogStyleHelper.createBranded(this);
         DialogStyleHelper.applyRoundedWindow(unknownSourcesDialog);
         dialogUnknownSourcesBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),
@@ -3628,7 +3628,7 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
 
     private void createAndShowMiuiPermissionsDialog(int screen) {
         dismissDialog(miuiPermissionsDialog);
-        miuiPermissionsDialog = new Dialog( this );
+        miuiPermissionsDialog = DialogStyleHelper.createBranded(this);
         DialogStyleHelper.applyRoundedWindow(miuiPermissionsDialog);
         dialogMiuiPermissionsBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),
@@ -3752,7 +3752,7 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
 
     private void createAndShowSystemSettingDialog(final String message, final Intent settingsIntent, final Integer requestCode) {
         dismissDialog(systemSettingsDialog);
-        systemSettingsDialog = new Dialog( this );
+        systemSettingsDialog = DialogStyleHelper.createBranded(this);
         DialogStyleHelper.applyRoundedWindow(systemSettingsDialog);
         dialogSystemSettingsBinding = DataBindingUtil.inflate(
                 LayoutInflater.from( this ),

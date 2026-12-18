@@ -62,7 +62,7 @@
 
                 <Button
                     android:id="@+id/closeButton"
-                    style="@style/QmdmSecondaryButton"
+                    style="@style/QmdmScreenSecondaryButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_margin="@dimen/activity_vertical_margin"
