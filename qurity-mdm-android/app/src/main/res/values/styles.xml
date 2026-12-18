@@ -136,8 +136,17 @@
           <item name="android:gravity">center</item>
           <item name="android:textAlignment">center</item>
           <item name="android:textColor">@color/brand_title</item>
-          <item name="android:drawableStart">@drawable/ic_brand_shield_24dp</item>
+          <item name="android:drawableStart">@drawable/ic_brand_shield_title</item>
           <item name="android:drawablePadding">8dp</item>
+      </style>
+      <!--
+        Тот же заголовок БЕЗ щита. Нужен там, где щит не в тему: подписи полей в диалоге смены
+        локального пароля и заголовок диалога TOTP (владелец, 2026-12-18). Отдельный стиль, а не
+        удаление щита из базового: базовый используется остальными диалогами.
+      -->
+      <style name="DialogTitleText.Plain">
+          <item name="android:drawableStart">@null</item>
+          <item name="android:drawablePadding">0dp</item>
       </style>
       <!-- Основная кнопка диалога: брендовый оранжевый (#FF4500) с тёмным текстом (5.35:1). -->
       <style name="QmdmPrimaryButton">
