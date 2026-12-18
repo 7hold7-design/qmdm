@@ -8,6 +8,434 @@
 «изменение только в исходниках» задачу **не закрывает**. Порядок выкатки, бэкап/теги `pre_*`, пост-проверка
 и оговорка «нет доступа к контуру → выдать точные команды и **явно отметить, что выкатка НЕ выполнена**» —
 `.clinerules/00-project-rules.md` §3, п. 8.
+**Экран обновления/загрузки клиента — оформление по спеке владельца (2026-12-18) — ВЫКАЧЕНО НА УСТРОЙСТВО.**
+Спека и замеры — `memory-bank/plan-ui-revamp.md` **§19**. Отдельной Activity у обновления нет: это состояние
+`loading` в `activity_main.xml` (`MainActivity`) — раньше один центрированный блок, теперь композиция из трёх уровней.
+- **Палитра/размеры (спека владельца):** фон `#060B14`; спиннер **72dp** `#FF4500`; заголовок статуса
+  **20sp `#FFA040`** со свечением `shadowColor=#99FF6D00`; поясняющий текст **14sp `#B0BEC5`**;
+  строка версии **12sp `#607D8B`**; логотип-щит `#FF4500`.
+- **Дополнение владельца (вечер):** логотип **опущен вплотную к спиннеру** — перенесён внутрь центрального
+  блока первым элементом (`marginBottom=24dp`), а не «отступом от верха» (отступ снова развёл бы их на другом
+  разрешении). Строка версии **поднята выше системной навигации**: `update_version_margin_bottom` 24dp → **72dp**
+  (панель 48dp + 24dp воздуха).
+- **Данные (data binding):** `message` — заголовок статуса; **новый** `detail` — пояснение (имя приложения/путь
+  файла; раньше склеивалось с заголовком в одну строку); **новый** `versionText` — `Qurity MDM <BuildConfig.VERSION_NAME>`,
+  при обновлении **самого лаунчера** — «текущая → новая». Единая точка заполнения — `MainActivity.showUpdateStatus()`;
+  пустое пояснение скрывает новый адаптер `textToVisible` (`databinding/ViewBindingUtils`).
+- **Токены:** новые `update_*` (цвета и размеры) заданы **явно, не из темы** (экран всегда тёмный); `loader_tint`
+  и `loader_size` **не тронуты** — ими пользуется светлый мастер настройки (`activity_initial_setup`).
+  `update_logo_margin_top` удалён (мёртвый токен).
+- **Проверки:** `:app:assembleMasterRelease` + `:app:lintMasterRelease` (0 ошибок) + `:app:testMasterReleaseUnitTest`
+  **BUILD SUCCESSFUL**; `aapt2 dump resources` подтверждает значения в APK (`#ff060b14`, `#ffff4500`, `#ffffa040`,
+  `#ffb0bec5`, `#ff607d8b`, `72dp`, `20/14/12sp`); замеры геометрии на `RF8N90KMN9J` (Success, DO сохранён):
+  логотип `[278,918][801,1088]`, спиннер `[445,1151][634,1340]` (=72dp, центр ≈ центр экрана), заголовок
+  `[208,1403][871,1481]`, версия `[408,2164][672,2195]`; панель навигации `h=126px` (48dp) ⇒ зазор
+  логотип→спиннер **24dp**, версия→панель **30dp** (до правки строка была **под** панелью).
+- **Ограничение проверки (честно):** пиксельный кадр **видимого** экрана обновления снять не удалось — на «тёплом»
+  старте `loading` живёт ≈3 с, а `uiautomator dump` перечисляет и `GONE`-вьюхи с их последними границами
+  (дамп ≠ доказательство видимости). Удерживать экран паузой бэкенда — **приём больше не применять** (см. инцидент).
+- **ИНЦИДЕНТ (2026-12-18, вечер):** для удержания экрана бэкенд был поставлен на `docker pause`, и в этот же момент
+  на моей стороне **оборвался VPN** — связь с контуром пропала (SSH и `qmdm.qrity.kz` недоступны), снять паузу сразу
+  не получилось ⇒ API был недоступен (≈10 минут). После восстановления VPN владельцем: `docker unpause` → **healthy**
+  (`{"status":"UP"}`, db/redis/rabbit/disk/ping UP), панель **200**, `/api/devices` **401**, `/actuator/health` **200**.
+  **Правило: не выводить боевой бэкенд из строя ради замеров клиента** — только чтение/наблюдение.
+
+
+**V57: скрытие приложений под Device Owner (`setApplicationHidden`) — РЕАЛИЗОВАНО, 2026-12-18 (в работе: проверки/выкатка).**
+Спека — `memory-bank/plan-app-hidden.md`. Задача владельца: «реализовать setApplicationHidden для Samsung Daily и
+других приложений Samsung». Уточнено владельцем: делаем **универсальный per-app флаг**, а не пресет.
+- **Зачем.** Системные приложения Samsung (Samsung Daily = `com.samsung.android.app.spage`, Bixby, Samsung Free)
+  **удалить нельзя** (`remove=true` не срабатывает) — убрать их из киоска можно только скрытием. Флаг работает
+  и для обычных приложений. Отличается от ранее принятого решения «не скрывать системный лаунчер»
+  (`progress.md` §«Вне области»): лаунчер скрывать нельзя (остаёшься без HOME), а bloatware — можно и нужно.
+- **Backend:** миграция **V57** `configuration_applications.hidden BOOLEAN` (стражи
+  `ConfigurationApplicationHiddenSchemaTest`); поля в `ConfigurationApplication` / `ConfigurationApplicationRequest`
+  / `ApplicationInfo` / `dto/hmdm/Application`; `ConfigurationApplicationMapper` (+hidden),
+  `ConfigurationService.updateRelations` (`ca.setHidden(...)`), `DeviceService.buildApplicationsForConfig`
+  (`dto.setHidden(...)`). **Новых маршрутов нет** — форма API не менялась (`api-surface.txt` без диффа).
+- **Android:** `launcher/json/Application.hidden` (+`isHidden`/`setHidden`); чистая `util/AppHidePolicy`
+  (+ JVM-тест `AppHidePolicyTest`, 9 кейсов: never-hide список, обратимость `toHide`/`toUnhide`);
+  `helper/AppHideManager` (DPM `setApplicationHidden`, персистентность скрытых пакетов в `SharedPreferences`
+  `mdm_app_hide/hidden_packages`, идемпотентность, `WARN`-деградация); вызов из `ConfigUpdater.updatePolicies()`
+  (`applyAppHiddenPolicy`). Критичные пакеты (свой/HOME/IME/SystemUI/GSF/установщик/Настройки) не скрываются;
+  политика **обратима** (паттерн отзыва CA §3a.2).
+- **Панель:** `types/index.ts` (`ConfigurationApplicationInfo.hidden`, `ConfigurationApplicationRequest.hidden`);
+  `ConfigurationForm.tsx` — колонка-чекбокс **«Скрыть»** в таблице приложений (нативный `<input type=checkbox>`,
+  цель ≥44 px — гайд `checkbox`; ширины столбцов переразбиты под 100 %).
+- **Контракты:** `.clinerules/03-api-contracts.md` §3.1 (`ServerConfig.Application` += `hidden`) и §4.3.
+- **Безопасность:** скрытие **обратимо** и не уничтожает данные ⇒ не класс «опасных необратимых» (§3.1);
+  право — `device:write`; fail-safe: нет Device Owner / нет данных → не скрывать; в лог — только факт.
+- **Проверки (2026-12-18):** backend `compileJava` + `test` **BUILD SUCCESSFUL** (вкл. `ConfigurationApplicationHiddenSchemaTest`
+  и `ApiSurfaceSnapshotTest` — форма маршрутов не менялась); Android `:app:testMasterReleaseUnitTest` (вкл. `AppHidePolicyTest` 9/9)
+  + `:app:assembleMasterRelease` + `:app:lintMasterRelease` **BUILD SUCCESSFUL**, APK **3 077 305 Б**; панель
+  `typecheck:all` + `lint` + `build` **(built in 58.22s)**, чанк `ConfigurationForm-DlW2gmJr.js`. APK установлен на
+  `RF8N90KMN9J` (**Success**): Device Owner сохранён (`DeviceOwner,Affiliated`), **0 FATAL**; Samsung Daily
+  (`com.samsung.android.app.spage`) присутствует, `hidden=false` (конфигурация без `hidden` — изменений нет).
+- ⚠️ **ВЫКАТКА НА ПРОД НЕ ВЫПОЛНЕНА (осознанно).** В рабочем дереве — **незакоммиченные правки параллельного клиента**:
+  `DeviceService.java` (+210 строк), `frontend/src/types/index.ts` (+164), `frontend/src/pages/ConfigurationForm.tsx` (+123),
+  `backend/api/api-surface.txt` (+13 — D18–D20/MS*/RP5). Выкладка этих файлов опубликовала бы чужую незавершённую работу.
+  Мои backend-правки изолированы во всех файлах, кроме `DeviceService.java` (там у меня 2 строки) → при выкатке
+  применять двухстрочный патч отдельно. Точные команды — в отчёте; задача остаётся **не закрытой по выкатке** (§8).
+- **Остаток:** (1) согласовать выкатку с владельцем/параллельным клиентом; (2) сквозной прогон на `RF8N90KMN9J`
+  (Samsung Daily исчезает из лаунчера → снятие отметки возвращает).
+
+
+**Сообщение администратора на устройстве: брендинг диалога + дефект тёмной темы панели — РЕАЛИЗОВАНО 2026-12-18.**
+- **Клиент (оформление диалога).** Диалог «Сообщение администратора» (`ui/MessageDialogHelper`) переведён
+  с `AlertDialog.Builder` на кастомный `Dialog` + разметку `layout/dialog_admin_message.xml`:
+  логотип-щит `@drawable/ic_qrity_shield` **в начале заголовка**; фон окна —
+  `@drawable/bg_admin_message_dialog` = тёмная поверхность **#0C1424** + рамка **#33FF4500**
+  толщиной **1.5dp**, скруглённые углы. Палитра: щит **#FF4500**, заголовок **#FFA040**,
+  кнопка `@drawable/bg_admin_message_button` **#FF4500** с текстом **#0C1424**. Цвета **фиксированные,
+  не из темы** (диалог всегда тёмный); длинный текст (≤2000 знаков) ограничен по высоте (50 % экрана)
+  и прокручивается (`capBodyHeight`). Логика показа не изменилась (ack `DELIVERED`/`READ`, дедуп
+  `VISIBLE`, запрет закрытия по фону/«назад» при `requireAck`). Новые ресурсы: `colors.xml`
+  (`admin_message_dialog_*`), `dimens.xml` (`admin_message_*`), `bg_admin_message_dialog.xml`,
+  `bg_admin_message_button.xml`, `dialog_admin_message.xml`; в `colors.xml`/`dimens.xml` добавлена строка
+  `Modified by Qurity MDM, 2026 (see NOTICE)` (§1.6.4).
+- **Панель (дефект тёмной темы).** В разделе «Сообщения» кнопка «Выгрузить CSV» имела
+  `dark:text-gray-200`: в тёмной теме токен `--color-gray-200` = `#1e293b` (тёмный) → текст кнопки
+  не читался на тёмной поверхности. Класс удалён (остался `text-gray-700`, он уже инвертируется
+  темой) — единственное нарушение правила `06` §4.3 в исходниках; снова **0** вхождений `dark:*-gray-*`.
+  Факт зафиксирован в `.clinerules/06-frontend-modern-web.md` §4.3 и §2.32 `01-android-client.md`.
+- **Дефект, найденный прогоном на устройстве (и исправленный):** окно `Dialog` измеряется как
+  `wrap_content`, и ширина, назначенная `setLayout()` **до** `dialog.show()`, **теряется**
+  (`setContentView`/`installDecor` при показе перезаписывают атрибуты окна) — панель сжималась до
+  **553 px ≈ 210 dp**, заголовок обрезался, текст переносился по 1–2 слова. Фикс: ширина задаётся
+  **после** `show()` (`applyDialogWidth`: 90 % ширины экрана, потолок 380 dp), корень разметки —
+  `match_parent`. Проверено: тело сообщения **343 px → 762 px**, заголовок в одну строку.
+- **Проверки (2026-12-18).** Клиент: `:app:assembleMasterRelease` + `:app:lintMasterRelease` +
+  `:app:testMasterReleaseUnitTest` → **BUILD SUCCESSFUL**, **313** тестов ✔ / 0 сбоев,
+  APK **2.93 МБ**; в APK есть `dialog_admin_message`, `bg_admin_message_dialog`,
+  `admin_message_dialog_bg`, `adminMessageTitle`, `adminMessageLogo`, `ic_qrity_shield`. Панель:
+  `typecheck:all` ✔, `lint` ✔ (`LINT_EXIT=0`), `build` ✔ (`BUILD_EXIT=0`).
+- ✅ **ВЫКАЧЕНО И ПРОВЕРЕНО.**
+  - **Прод (`qmdm.qrity.kz`, 10.79.1.182, `/home/qmdm/QMDM`):** выкатка штатным ключом
+    `C:\qmdm\.ssh\id_ed25519` (`temp\deploy_msgui.ps1`): бэкап `~/msgui_backup_20261218-142256/`,
+    safety-тег `pre_msgui_20261218-142256-frontend`, `docker compose up -d --build frontend`.
+    Пост-проверки: `frontend=running`, `backend=healthy`, панель `200`, `/api/devices` → `401`,
+    в бандле **нет** `dark:text-gray-200` (0 файлов), чанк `Messages-CxS8Rc7N.js` на месте.
+    Backend не менялся (контрактов/миграций нет).
+  - **Устройство `RF8N90KMN9J`:** APK установлен (`adb install -r`, `lastUpdateTime` 15:06:59),
+    сквозной прогон: команда `SHOW_MESSAGE` доставлена опросом → на экране диалог с фоном
+    **#0C1424**, рамкой **#33FF4500**, щитом-логотипом **в начале заголовка**, кнопкой «Ознакомлен»;
+    сервер `PENDING → DELIVERED`, в логах клиента только `messageId`/`severity`/`textLength`.
+    Тестовые строки из прод-БД удалены (`DELETE 3`, 0 остатков).
+
+
+**«Сообщения администратора» (Этап 1) — РЕАЛИЗОВАНО, ВЫКАЧЕНО И ПРОВЕРЕНО, 2026-12-18.**
+Спека — `memory-bank/plan-fleet-messages.md`, решение — `memory-bank/adr-026-message-delivery.md`.
+Рассылка текста на парк / группу (**с поддеревом**) / конфигурацию / устройство.
+- **Транспорт — durable-очередь:** `CommandType.SHOW_MESSAGE` → push-тип `message`; публикация MQTT —
+  после коммита и только как ускорение; `SENT` по факту публикации **не** ставится — команда ждёт
+  подтверждения устройства, поэтому офлайн-устройство получает сообщение опросом (≤15 мин).
+- **Попутно закрыты два смежных дефекта:** `expiresAt` команд не применялся вовсе (выдача не фильтровала
+  срок, `findExpiredCommands` не вызывался) → `CommandExpiryJob` + `findPendingForDelivery`;
+  «группе» уходило только узлу → теперь поддерево (`GroupService.subtreeIds`).
+- **Контракты:** `GET /api/messages/recipients`, `POST /api/messages` (только ADMIN; аудит
+  `MESSAGE_SEND` **без текста**), `POST /rest/plugins/devicemessages/public/{number}/ack` (R23).
+- **Клиент:** SQLite-очередь `messages` (`DatabaseHelper` v9), диалог в `MainActivity`/`LockActivity`
+  + уведомление, ack `DELIVERED`/`READ`, дедуп по `messageId`, текст в логи не пишется.
+- **Панель:** раздел «Сообщения» (ADMIN): получатели + счётчик, заголовок/текст, важность, срок,
+  «требовать Ознакомлен», подтверждение в нативном `<dialog>`.
+- **Проверки:** backend — `compileJava`+`updateApiSnapshot`+`test` **BUILD SUCCESSFUL**; клиент —
+  **313** unit-тестов ✔ + `assembleMasterRelease`/`lintMasterRelease` ✔ (APK 2.93 МБ); панель —
+  `typecheck:all`/`lint`/`build` ✔. **Выкачено 2026-12-18** (бэкап `~/msg_backup_*`, теги `pre_msg_*`):
+  `backend healthy`, панель `root=200`, `/api/messages*` → `401`, оба контура подняты; APK установлен
+  на `RF8N90KMN9J`.
+- **Сквозной прогон на `RF8N90KMN9J` (тестовое устройство `test3`):** команда `SHOW_MESSAGE` доставлена
+  (устройство забрало её опросом после перезапуска лаунчера) → **на экране показан диалог** «Тест
+  сообщения» с текстом, подписью «От: cline-e2e» и кнопкой «ОЗНАКОМЛЕН» (внутри лаунчера, киоск не сломан)
+  → сервер: `PENDING → DELIVERED (10:47:52) → COMPLETED (10:54:02)` (ack `DELIVERED`/`READ` работают).
+  В логах клиента (дошли до `device_log`) только `messageId`/`severity`/`textLength` — **текста нет**.
+  Тестовая строка из `commands` удалена.
+- **Этап 2 — РЕАЛИЗОВАНО, ВЫКАЧЕНО И ПРОВЕРЕНО, 2026-12-18** (миграция **V56**): таблица `messages`
+  (одна запись на рассылку) + колонка `commands.message_id` (JPQL вместо разбора JSONB);
+  история со статистикой `GET /api/messages` (**один** агрегат на страницу, не N+1),
+  детализация `GET /api/messages/{id}/deliveries`, отмена недоставленных
+  `POST /api/messages/{id}/cancel` (`PENDING → EXPIRED`; **уже показанные не отзываются**);
+  панель — блок «История рассылок» с «доставлено N из M / прочитано» и раскрываемой таблицей
+  по устройствам. **Ротация:** `retention.command.days` (30, только терминальные команды — таблица
+  `commands` не ротировалась вовсе) и `retention.message.days` (90) — `MessageRetentionJob` (06:10/06:15).
+  Проверки: backend `compileJava`+`updateApiSnapshot`+`test` **BUILD SUCCESSFUL** (+5 тестов политики
+  статистики), панель `typecheck/lint/build` ✔; выкачено (`pre_msg2_*`); на проде подтверждено
+  `V56 = true`, таблица/колонка на месте, агрегат по данным дал ожидаемое (`COMPLETED=1, PENDING=1`),
+  отмена закрыла **только** PENDING-команду, тестовые данные удалены.
+- **Выгрузка истории рассылок в CSV — РЕАЛИЗОВАНО, ВЫКАЧЕНО И ПРОВЕРЕНО, 2026-12-18:**
+  `GET /api/reports/messages` (RP5, **только ADMIN** — файл содержит тексты объявлений; правило
+  стоит выше общего `/api/reports/**`), формат общий с отчётами (`CsvReport`: BOM, `;`, экранирование,
+  нейтрализация формул Excel), аудит `EXPORT`/`REPORT`; кнопка «Выгрузить CSV» в блоке «История
+  рассылок». Тест `ReportServiceTest.messagesCsvIncludesStatsAndNeutralizesFormulas` (BOM, заголовок,
+  статистика, нейтрализация `=1+1`); выкачено (`pre_csv_*`), `csv_anon=401`, `backend healthy`.
+
+
+**«Оповещения»: «подтвердить все» + карточный режим таблицы «Приложения» — РЕАЛИЗОВАНО, ВЫКАЧЕНО И ПРОВЕРЕНО, 2026-12-18.**
+Спека — `memory-bank/plan-alerts-acknowledge-all.md`.
+- **Backend:** новый маршрут `POST /api/alerts/acknowledge-all` (`@PreAuthorize device:write`; URL-правило
+  `POST /api/alerts/**` → ADMIN/OPERATOR) → `AlertService.acknowledgeAllUnacknowledged` →
+  `AlertRepository.acknowledgeAllUnacknowledged` (один JPQL bulk-`UPDATE … WHERE acknowledged = false`).
+  Подтверждается **весь журнал** (не страница и не выборка фильтра), идемпотентно, записи **не** удаляются;
+  аудит `UPDATE`/`ALERT` (`scope=bulk`, `acknowledged`). **Миграций нет** (колонка `alerts.acknowledged` — V27).
+- **Панель:** `useAcknowledgeAllAlerts` (`api/alerts.ts`); в `pages/Alerts.tsx` — кнопка
+  «Подтвердить все (N)» (глобальный счётчик неподтверждённых, только `canWrite`) + подтверждение в
+  нативном `<dialog>` (без «светлого отката», автофокус на «Отмена»).
+- **Панель (вторая задача):** таблица «Приложения» в `components/DeviceInfoModal.tsx` — последняя таблица
+  панели без карточного режима — переведена на `rt-host` + `rt` + `data-label` (гайд `responsive-table`).
+- **Проверки:** backend `compileJava` + `updateApiSnapshot` + `test` → **BUILD SUCCESSFUL**;
+  панель `typecheck:all` / `lint` / `build` ✔. **Выкатка 2026-12-18** (бэкап `~/ack_backup_*`,
+  safety-теги `pre_ack_*`): `qmdm-backend healthy`, панель `root=200`, `/api/devices=401`,
+  `POST /api/alerts/acknowledge-all=401`, бандл содержит маркер `acknowledge-all`.
+- **Операционное (не связано с правкой):** на прод-хосте `/` был занят на **100 %** (21G/22G) — compose
+  упал на записи метаданных. **Почищено по запросу владельца:** удалены 73 устаревших тега `pre_*`,
+  39 бэкапов исходников и staging-архивы, кэш сборки и висячие образы → `/` **49 %**, **11 ГБ свободно**.
+  Сохранены 4 точки отката (`pre_ack_20261218-010716-*`, `qmdm-{backend,frontend}:pre_adminpwd_20261217-205515`)
+  и бэкап исходников `~/ack_backup_20261218-010716`; все контейнеры работают, `qmdm-backend healthy`.
+
+
+**Бренд-лок-ап клиента, фон экрана блокировки и схлопывающая карточка SIM — РЕАЛИЗОВАНО, ВЫКАЧЕНО И ПРОВЕРЕНО, 2026-12-17.**
+Спека — `memory-bank/plan-ui-revamp.md` **§18**. Три правки по запросу владельца:
+- **Панель:** карточка «Блокировка SIM (ICCID)» (`components/devices/SimBindingCard.tsx`) переведена на
+  `Collapsible` (`persistKey=device-sim-binding`, **всегда свёрнута**, `summary` = «привязка задана/не задана»);
+  тело (ICCID, кнопки, `<dialog>` подтверждения) не менялось. **Выкачено на прод:** чанк содержит
+  `device-sim-binding` (`marker_hits=1`), `root=200`, `/api/devices=401`, `qmdm-frontend running`
+  (safety-тег `pre_brandsim_20261217-220059-frontend`, бэкап `~/brandsim_fe_backup_*.tsx`).
+- **Клиент — логотип:** растровый `@drawable/logoqrity` (415 КБ) заменён на вектор `@drawable/ic_qrity_shield`
+  (щит-«Q», `@color/brand_orange`) + текст «URITY» в 4 макетах (lock/main — **белый** на тёмном;
+  initial_setup/mdm_choice — `@color/brand_wordmark_on_light` на светлом мастере, решение владельца).
+  Контракт `@+id/logo` (тайный жест) сохранён; «Mobile Telecom» не переносится; `logoqrity.png` удалён
+  (записи `IconLocation` из `app/lint-baseline.xml` убраны).
+- **Клиент — фон блокировки:** декоративный `@drawable/ic_shield` убран; добавлен полноэкранный фон
+  `@drawable/lock_background` (JPEG из `Щит с молниями.jpg`: 864×1152, **601 КБ → 134 КБ** через .NET
+  `System.Drawing` q88, `drawable-nodpi`, `centerCrop`, edge-to-edge; контент — во вложенном `ConstraintLayout`
+  с `paddingTop/Bottom=lock_padding`, `paddingStart/End=lock_horizontal_padding` (**32 dp**)).
+  `ic_shield.png` удалён; `LockActivity.java` не менялась. **Дефект «текст прилегал к краям» устранён:**
+  причина — `fitsSystemWindows` на `lockContent` затирал XML-`padding` (в immersive insets = 0 → отступ 0);
+  заменён на явные `paddingStart/End`. Проверено на устройстве: `txtMessage` `[0,375][1080,657]` → `[84,438][996,652]`
+  (**32 dp** с каждой стороны), блок supervisor тоже смещён.
+- **Проверки:** `:app:assembleMasterRelease` ✅ (APK **3.06 МБ**), `:app:lintMasterRelease` ✅ **0 ошибок**,
+  `:app:testMasterReleaseUnitTest` ✅ **305 / 0 / 0**; в APK (`aapt2 dump resources`) есть `drawable/ic_qrity_shield`
+  и `drawable/lock_background`, **нет** `logoqrity`/`ic_shield`; R8 — `LockActivity`/`MainActivity` сохранили имена.
+  **Прогон на `RF8N90KMN9J`** (adb `install -r` → Success): DO сохранён (`DeviceOwner,Affiliated`);
+  **снимок экрана блокировки** подтверждает фон «Щит с молниями» на весь экран и лок-ап «щит + URITY».
+
+
+**Показ производного пароля администратора устройства в карточке — РЕАЛИЗОВАНО (backend + панель), 2026-12-17.**
+Спека — `memory-bank/plan-admin-password-display.md`, решение — `memory-bank/adr-025-admin-password-display.md`.
+Производный пароль клиента (`AdminPasswordManager.deriveDefault`: `serial → IMEI → deviceId`, последние 6 цифр;
+если цифр меньше — цифры `SHA-256("QMDM-ADMIN-OFFLINE-V1:" + identity)`), напр. **`RF8N90KMN9J → 597853`**,
+теперь виден в карточке устройства: маршрут **D20** `GET /api/devices/{deviceId}/admin-password`
+(право `device:write`, аудит `EXPORT`/`DEVICE` — **само значение** в логи/аудит не пишется); чистая
+`AdminPasswordPolicy` (1:1 с клиентом, тест-векторы `597853`/`789012`); сервис сообщает источник identity,
+`onlinePasswordSet` (задан ли пароль в конфигурации) и оговорки; панель — `AdminPasswordCard` (запрос
+**только по кнопке** «Показать», маска/копирование, «действует: пароль из конфигурации / производный»).
+**Миграций БД нет** (значение не хранится). Проверки: backend `test` **BUILD SUCCESSFUL** (вкл.
+`AdminPasswordPolicyTest`), `updateApiSnapshot` (дифф — **только добавления**: D17–D20),
+панель `typecheck:all`/`lint`/`build` ✅ (новый чанк `DeviceDetail-DIV4kpzl.js` содержит `admin-password`).
+✅ **ВЫКАЧЕНО НА ПРОД (`qmdm.qrity.kz`) И ПРОВЕРЕНО 2026-12-17 (20:55–20:56):** бэкап
+`/home/qmdm/backups/pre_adminpwd_20261217-205515`, safety-теги `qmdm-{backend,frontend}:pre_adminpwd_20261217-205515`,
+md5 всех **10** файлов совпал; `build+up` backend и frontend — `BE_EXIT=0` / `FE_EXIT=0`;
+`qmdm-backend (healthy)` (`Started QmdmApplication in 22.6 s`), панель отдаётся; **новый маршрут D20 без токена → `401`**
+(и старый маршрут → `401`); в прод-образе панели чанк `DeviceDetail-DIV4kpzl.js` (хеш = локальной сборке)
+содержит `admin-password`. Миграций нет. Ожидаемый ответ для `test3` (данные контура: `serial=RF8N90KMN9J`,
+`online_password_set=true`): `identitySource=SERIAL`, `derivedPassword=597853`, `effectiveSource=ONLINE` —
+карточка покажет «действует пароль из конфигурации — производный не подойдёт».
+**Остаток:** визуальный клик-сквозной тест карточки под логином администратора панели.
+
+
+**Привязка устройства к ICCID (per-device SIM-блокировка) — РЕАЛИЗОВАНО (backend + панель + клиент), 2026-12-17.**
+Спека — `memory-bank/plan-device-sim-binding.md`. Устройство работает только с «своей» SIM: при «чужой» карте
+экран блокируется, возврат разрешённой карты/снятие привязки снимает блокировку.
+- **БД:** миграция **V55** `devices.bound_iccid VARCHAR(64)` (CSV ICCID/префиксов; `NULL` — политика выключена);
+  страж `DeviceBoundIccidSchemaTest`.
+- **Backend:** `Device.boundIccid` + `DeviceDTO.boundIccid`; `ServerConfig.allowedIccid` (ставится в
+  `DeviceService`, mapper игнорирует); маршрут панели **D19** `POST/PUT/DELETE /api/devices/{deviceId}/sim-binding`
+  (`device:write`, `IccidBindingRequest`); нормализация — цифры 4..32, ≤ 20 значений, дедуп (иначе `400`);
+  «привязать к текущей SIM» берёт ICCID из **снимка устройства** (`devices.info`), не из браузера; полный
+  ICCID в аудит не пишется. `api-surface.txt` — 3 добавленные строки.
+- **Клиент:** чистая `util/SimBindingPolicy` (`LOCK`/`ALLOWED`/`NO_ACTION`, **10** JVM-тестов) +
+  `helper/SimBindingManager`; вызов из `SimChangedReceiver` и `ConfigUpdater.applySimBindingPolicy`;
+  безопасная деградация (нет привязки / ICCID не читается → не блокировать); `LockActivity` —
+  причина `LOCK_REASON_SIM`, admin-сигнал `ACTION_CLOSE_LOCK` её не гасит (правка по прогону).
+- **Панель:** `api/deviceSim.ts` (3 хука), `components/devices/SimBindingCard.tsx` (нативный `<dialog>`),
+  интеграция в `DeviceDetail.tsx`; `Device.boundIccid` в `types/index.ts`.
+- **Проверки:** backend `compileTestJava`/`test` ✅ (`DeviceBoundIccidSchemaTest`, `ApiSurfaceSnapshotTest`,
+  `DeviceQrControllerTest`); Android `:app:testMasterReleaseUnitTest` ✅ (`SimBindingPolicyTest` 10/10);
+  панель `typecheck:all`/`lint`/`build` ✅ (исправлена ошибка `react-hooks/rules-of-hooks` — `useMemo`
+  был после ранних `return` в `DeviceDetail.tsx`).
+- **ВЫКАЧЕНО НА ПРОД (`qmdm.qrity.kz`) — ПОДТВЕРЖДЕНО 2026-12-17.** Backend-образ собран
+  17.12 14:13 (safety-тег `pre_iccid_20261217-1415`); в `app.jar` — `IccidBindingRequest.class`,
+  `DeviceController.class` с `/{deviceId}/sim-binding`, `V55__device_bound_iccid.sql`; Flyway в прод-БД
+  — **`55|device bound iccid`**; фронтенд-чанк `DeviceDetail-BidJidxr.js` содержит `sim-binding`. Диагностика:
+  `docker exec qmdm-backend … unzip -l app.jar | grep Iccid`; `select version from flyway_schema_history`.
+- **Прогон на `RF8N90KMN9J` (устройство в БД — `test3`), 2026-12-17:** APK содержит `SimBindingPolicy`/
+  `SimBindingManager` (в dex — `LOCK_CLOSE_SIM`, `SIM binding`, `allowedIccid`); установлен на устройстве.
+  - **LOCK-путь подтверждён:** при `bound_iccid`, не совпадающем с реальным ICCID, синхронизация конфигурации
+    даёт лог `SIM binding: foreign SIM detected, locking the device` (наблюдалось: 7× в прошлой сессии
+    14:22–15:27 и 2× сегодня 15:57/16:01) → `SimBindingManager.enforce` → `LockScreen` → `LockActivity`
+    (причина `sim`). Правка `LockActivity` работает: при активной SIM-блокировке админ-сигнал
+    `ACTION_CLOSE_LOCK` **игнорируется** (лог `LockActivity: Close(admin) ignored: SIM lock is active`).
+  - **ALLOWED-путь подтверждён:** при `bound_iccid` = реальный ICCID — `Configuration updated`, лога
+    `foreign SIM` нет, устройство разблокировано (LauncherAlias), `0 FATAL`, Device Owner сохранён
+    (`DeviceOwner,Affiliated`).
+  - **Наблюдение (не дефект, уточнить при финальной приёмке):** при триггере через `adb install -r`
+    `LockActivity` показывается, но затем система перезапускает HOME поверх — экран виден кратко (артефакт
+    установки: установщик релончит HOME). В прошлой сессии при обычном (не установочном) триггере экран
+    **удерживался** (`LockActivity` был в стеке). Финальная приёмка — реальная подмена SIM (или push-триггер)
+    без `install -r`.
+  - **Состояние устройства после прогона восстановлено:** `bound_iccid` = реальный ICCID (`matches_iccid0=true`),
+    тестовая команда удалена; устройство функционально.
+  - **Остаток:** физическая подмена SIM (реальная «чужая» карта) как финальная приёмка удержания экрана.
+
+
+
+**UI «Устройства»-5 (2026-12-16): «Последняя активность» помещается, «нет 2FA» слева.**
+«Активность» 10 %→12 %, «2FA» 6 %→10 % (итог 15/9/10/13/10/12 %); бейджи «2FA» — `max-w-full`+`truncate`, ячейке задан `text-left`.
+Прод: чанк `Devices-BYkUBD-A.js`, safety-тег `pre_devfit2_20261217-120606-frontend`.
+
+
+**UI «Устройства»-4 (2026-12-16): «Соответствие» помещается + «Модель» без Android/API.**
+Бейдж соответствия — `max-w-full`+`truncate` (+ ROOT `shrink-0`), колонка 11 %→14 %; «Модель» — только модель и производитель.
+Прод: чанк `Devices-Ch-VwF24.js`, safety-тег `pre_devfit_20261217-114817-frontend`.
+
+
+**UI «Устройства»-3 (2026-12-16): шапка влево + по середине, кроме «Действия».**
+`text-left align-middle` для 7 столбцов, «Действия» — `text-center` (под центрированными иконками). Прод: чанк `Devices-C2Go7heO.js`,
+safety-тег `pre_devhead2_20261217-111358-frontend`.
+
+
+**UI «Устройства»-2 (2026-12-16): иконки в одну строку + шапка по центру и середине — СДЕЛАНО И ВЫКАЧЕНО.**
+«Действия» — фиксированная `w-44` (4 иконки гарантированно в ряд, перенос убран, ряд центрирован); прочие колонки сжаты
+(18/12/11/11/7/11 %); шапка `text-center`+`align-middle`+`break-words`. Прод: чанк `Devices-CUoDnx0W.js`,
+safety-тег `pre_devhead_20261217-104703-frontend`.
+
+
+**UI «Устройства» (2026-12-16): компактное время + иконки действий + «Модель» столбиком — СДЕЛАНО И ВЫКАЧЕНО.**
+Новый `utils/relativeTime.ts` (`formatRelativeShort`, полный текст в `title`); меню «⋮» заменено рядом иконок
+(`row-actions`, роль `row-action-info` добавлена в `index.css`), служебный код меню удалён; «Модель» — 4 строки друг под другом;
+ширины 20/14/12/12/7/11/15 %. Прод: чанк `Devices-BwG0waZL.js`, safety-тег `pre_devmenu_20261217-102215-frontend`.
+
+
+**UI: таблица «Устройства» — компактнее по ширине — СДЕЛАНО И ВЫКАЧЕНО (2026-12-16).** `DevicesTable.tsx`: `px-6`→`px-3`,
+`table-fixed` + бюджеты ширин колонок, обрезка длинных значений с `title` (гайд `single-line-overflow`), бейдж статуса
+`max-w-full`+`truncate`, «Соответствие» — `flex-wrap`. Прод: чанк `Devices-BxQoc3TS.js`, safety-тег `pre_devtable_20261217-092846-frontend`.
+
+
+**UI-доводка 2 (2026-12-16): шапка «Приложений конфигурации» — вертикальное центрирование подписей.** `align-bottom` → `align-middle`
+(плюс уже сделанное `text-center`). Выкачено: чанк `ConfigurationForm-CRsXwTNu.js`, safety-тег `pre_cfgtable3_20261217-010416-frontend`.
+
+
+**UI-доводка (2026-12-16): шапка «Приложений конфигурации» по центру + иконки в «Действиях» логирования — СДЕЛАНО И ВЫКАЧЕНО.**
+`ConfigurationForm.tsx`: `text-center` в шапке таблицы приложений; в правилах логирования «Редактировать»/«Удалить» → иконки
+`row-action row-action-edit|delete touch-target` в `row-actions` + `group` на `<tr>` (паттерн проекта). Прод: чанк
+`ConfigurationForm-Di4PDgAV.js`, safety-тег `pre_cfgtable2_20261217-000010-frontend`.
+
+
+**UI «Приложения конфигурации»: компактная шапка и плотные строки — СДЕЛАНО И ВЫКАЧЕНО (2026-12-16).**
+`frontend/src/pages/ConfigurationForm.tsx` (таблица приложений): шапка `py-2` + `leading-tight` + `align-bottom`, ширины столбцов
+переразбиты на 100 % (узкие 4 %→6–7 %); строки `py-4`→`py-2`; чекбоксы `min-h-[44px]`→`min-h-6`+`touch-target`
+(44 px только `pointer: coarse`); таблице дан `min-w-[56rem]` (скролл внутри `.rt-scroll`). Гайд `form-factor-adaptation`.
+Проверки ✅; прод обновлён (safety-тег `pre_cfgtable_20261216-231930-frontend`).
+
+
+**№45.3 («Настройки приложений»: история значений) — РЕАЛИЗОВАНО (backend + панель), 2026-12-16.**
+План/спека — `memory-bank/plan-app-settings-history.md` (скилл `tech-spec-writer`, режим В). Срез 3 семейства №45:
+**append-only журнал** изменений значений во времени.
+- **БД:** миграция **V54** — таблица `device_app_settings_history` (`device_number`/`device_id` строками без FK,
+  `package_id`, `setting_name`, `setting_value TEXT`, `change_type`, `reported_at`, `detected_at` — «стенное» время),
+  3 индекса, ключ ретеншена `retention.app.settings.history.days` (дефолт 90).
+- **Детект:** чистая политика `service/deviceinfo/AppSettingsHistoryPolicy.diff(previous, current)` →
+  `FIRST_SEEN`/`CHANGED`/`REMOVED`; пишем **только изменения** (одинаковое значение — строки нет).
+- **Запись:** в `DeviceService.processDeviceInfo` (класс уже `@Transactional`): diff «**старый** снимок из
+  `device.getInfo()` → новый санитизированный» **до** `setInfo` → `AppSettingsHistoryService.recordTransitions`.
+- **Ретеншен:** `job/AppSettingsHistoryRetentionJob` (06:05 UTC, после refresh-token 06:00), аудит `DELETE`/`SETTING`.
+- **API:** маршрут **D18** `GET /api/devices/{deviceId}/app-settings/history` (`Page<AppSettingHistoryDto>`,
+  `device:read`); снимок `api-surface.txt` перегенерирован (дифф — **только добавление**). Контракт обновлён
+  (`.clinerules/03-api-contracts.md` §3.1, §4.2 D18, §4.8b).
+- **Панель:** `AppSettingHistoryEntry` + `RetentionSettings.appSettingsHistoryDays`, хук `useAppSettingHistory`,
+  таймлайн «История настроек приложений» в `DeviceInfoModal` (грузится по требованию), поле в `RetentionSettingsForm`.
+- **Тесты:** `AppSettingsHistoryPolicyTest` (6), `AppSettingsHistoryServiceTest` (4, Mockito),
+  `DeviceAppSettingsHistorySchemaTest` (2, страж схемы) + `ApiSurfaceSnapshotTest` — ✅; панель `typecheck:all`/`lint`/`build` ✅.
+- **Срез 4 (оповещения) — РЕАЛИЗОВАНО:** тип `APP_SETTING_CHANGED` через существующий контур алертов
+  (`AlertService` + SSE `alert.created` + webhook/e-mail), флаг `alerts.app.settings.enabled` (дефолт
+  **выключен**), создаётся из журнала только для `CHANGED`/`REMOVED` (не `FIRST_SEEN`), значение настройки
+  во внешний канал **не** уходит, ограничение 20 оповещений на отчёт. Панель: чекбокс в «Настройки →
+  Оповещения», метка типа в журнале/фильтре. План — `memory-bank/plan-app-settings-alerts.md`.
+- **ВЫКАЧЕНО на прод (`qmdm.qrity.kz`) 2026-12-16:** backend `9a607956abdc` / frontend `6e665d14fc2c`; Flyway → **v54**;
+  backend healthy; `/api/devices`/D18 → 401; FE → 200. Safety-снапшоты `pre_appsethistory_<ts>-{backend,frontend}-snapshot`.
+- **Осталось:** прогон на `RF8N90KMN9J` (нужен клиент, реально меняющий настройку; для алертов — включить флаг
+  «Оповещать об изменениях настроек приложений» в «Настройки → Оповещения»).
+
+
+
+
+**A-GPS: ЗАВОДСКОЕ СОДЕРЖИМОЕ hosts = ТОЛЬКО localhost; ТЕСТ РЕЛЕЯ ПРОЙДЕН (2026-12-16).**
+Задача владельца: «в заводском host не было адресов supl; это мои временные настройки; посмотри правильное
+содержимое host для Samsung (в интернете / на соседнем устройстве) и проведи тесты с нашим релеем».
+- **Правильное (заводское) содержимое `/system/etc/hosts` — ДВЕ строки:** `127.0.0.1 localhost` и
+  `::1 ip6-localhost`. Подтверждено **AOSP** (`platform/system/core/rootdir/etc/hosts`) и **соседним
+  устройством `RF8NA0A7SPB`** (без root): `cat /system/etc/hosts` → те же две строки. Записи
+  `10.77.6.194 supl.qrity.kz`/`supl.google.com` на `RF8N90KMN9J` — **НЕ заводские** (временные, вшиты в
+  образ этого аппарата); именно они, как показано ниже, ломают вариант A (hosts приоритетнее DNS).
+- **Приведено к заводскому на тестовом** (live bind-mount, без перезагрузки, root/Magisk): `cat
+  /system/etc/hosts` → 2 строки; `ping supl.qrity.kz`/`supl.google.com` → **`10.79.6.195`** (релей, через DNS;
+  было `10.77.6.194`/100 % loss).
+- **Тесты с релеем (`RF8N90KMN9J`).** `nc supl.qrity.kz 7275`, `nc supl.google.com 7276`, `nc 10.79.6.195 7275`
+  → все **`rc=0`**; в логе прод-релея — соединения от `10.80.14.73` (`status=200 upstream=142.251.127.192:7275/
+  7276`). Путь **устройство → DNS → релей → Google SUPL** работает. Здоровье: **DeviceOwner,Affiliated**
+  сохранён, клиент `LocationSender: 1 items sent`, **0 FATAL**.
+- **Реальная AGPS-SUPL-сессия на релее НЕ появилась** (как в ADR-024/§0.5: MTK AGPS идёт modem-side);
+  после форсированного холодного старта GNSS дал **`TTFF: 11463` / `got fix`** (в помещении 2–3 спутника).
+- **Персистентность:** правка **live** — после перезагрузки образ вернёт нештатные записи; для парка —
+  **заводской образ/provisioning** или **DNS** (вариант A). Скрипт восстановления заводского hosts —
+  `supl-relay/device-hosts-factory.sh`; документация — `docs/supl-relay-runbook.md` §0.6.
+- **Устойчиво на root-тестовом — Magisk-модуль `qmdm_hosts_factory`** (установлен 2026-12-16 через
+  `supl-relay/device-hosts-factory-magisk.sh`): Magic Mount overlay `/system/etc/hosts` **заводским**
+  содержимым (метка `system_file`, Magisk v31.1). **ПРОВЕРЕН перезагрузкой** (по разрешению владельца):
+  после reboot hosts = заводской (mount `ro`), резолв → `10.79.6.195`, `nc` 7275/7276 → 0, **DeviceOwner
+  сохранён**, клиент MQTT `10.79.6.195:31000` ESTABLISHED, **0 FATAL**. Вендорский AGPS активен
+  (`PMTKSUPL`/`LPPe`), но реального SUPL-трафика на релее нет (modem-side). Откат —
+  `su -c 'rm -rf /data/adb/modules/qmdm_hosts_factory'` + reboot.
+- Код backend/frontend/Android **не менялся** → выкатка на прод не требуется.
+
+**A-GPS: HOSTS ВОЗВРАЩЁН К ЗАВОДСКИМ + VPN-ВАРИАНТ ЗАКРЫТ (Phase 0 PoC отрицательный) — 2026-12-16.**
+> ⚠️ В блоке ниже формулировка «hosts = заводской (`10.77.6.194 supl…`)» **НЕВЕРНА** (уточнение владельца,
+> см. блок выше и `docs/supl-relay-runbook.md` §0.6): заводское содержимое — только `localhost`; записи
+> `10.77.6.194 …` — нештатные/временные, вшиты в образ `RF8N90KMN9J`.
+Задача владельца: «На тестовом верни host к заводским, проведи испытание; на нём же прогони вариант с VPN».
+Выполнено на тестовом `RF8N90KMN9J` (SM-A315F, user-build + Magisk/root, Device Owner).
+- **Откат hosts к заводским (сделано).** Снят Magisk-модуль `qmdm_supl_hosts` + `umount -l /system/etc/hosts`;
+  `/system/etc/hosts` = **исходный файл образа** (`10.77.6.194 supl.qrity.kz` и `supl.google.com` — НЕ заводское,
+  уточнено выше). Живьём (без перезагрузки)
+  и персистентно (модуля нет). Бэкап — `/data/local/tmp/hosts.orig`; повторное применение — `supl-relay/device-hosts-fix.sh`.
+- **Испытание (после отката).** `supl.qrity.kz`/`supl.google.com` → **`10.77.6.194`** (мёртвый, ping 100 % loss);
+  релей `10.79.6.195:7275` → OK, легаси `10.77.6.194:7275` → timeout. Подтверждено: **hosts приоритетнее DNS**,
+  поэтому репоинт DNS (вариант A) образ с зашитой записью `hosts` **не лечит**. Здоровье: Device Owner сохранён,
+  клиент поднят (`kz.qurity.mdm.launcher`), `0 FATAL`.
+- **VPN-вариант — Phase 0 PoC (ADR‑024) = ОТРИЦАТЕЛЬНЫЙ.** Три независимых доказательства, что AGPS-SUPL
+  **не идёт через IP-слой хоста** (`rmnet0`): (a) tcpdump на `rmnet0` (работоспособность доказана контрольным
+  `nc` к релею) при форсированном холодном старте — **0 пакетов** к `10.77.6.194`/портам 7275‑7276;
+  (b) при **активном** L3-редиректе (`iptables DNAT 10.77.6.194:7275/7276 → релей`; контрольный `nc 10.77.6.194 7275`
+  → `rc=0`, соединение видно в логе релея от `10.80.14.73`) после форсированного AGPS счётчики DNAT **не выросли**;
+  (c) AGPS **сработал** (`mtk_gps_sys_agps_disaptcher_callback: GPS re-aiding`, `[agps] … read reaiding_req`), но
+  хостового трафика не возникло; `mtk_agpsd` держит только Unix/netlink-сокеты и **`/dev/ttyC2`** (tty модема),
+  IP-сокетов нет; вендорский стек шлёт `PMTKSUPL`/`vAGPS_Auto_Req`. Вывод: SUPL обрабатывается **модемом/DSP**
+  через MNL‑tty, а не хостом ⇒ VpnService-редирект маршрута `10.77.6.194/32` ничего не перехватит ⇒
+  **ADR‑024 §6 trigger #1: VPN-вариант отменяется.** Артефакты теста удалены (iptables очищен), устройство в чистом
+  состоянии. Ограничение: на стенде 2‑3 спутника, «живой» SUPL-сессии нет; строго окончательный вердикт требует
+  обзора неба, но событие re-aiding произошло, а индикаторы (ttyC2/PMTKSUPL) однозначны.
+- **Побочная находка (инфра).** В логе релея upstream `supl.google.com` иногда резолвится в **IPv6**
+  (`2a00:1450:4001:c21::c0`) и падает (`Network unreachable`) — релею следует **пинить IPv4-upstream**. Влияет на
+  надёжность варианта A.
+Код/конфиги проекта **не менялись** → выкатка на прод не требуется.
+
+
+**A-GPS «БЕЗ ROOT»: ВЫБРАН ВАРИАНТ A (DNS) + ПОДГОТОВЛЕН VPN-ВАРИАНТ (2026-12-16).**
+Задача владельца: «Мне нужно чтобы работало без root». Сделано (изменения — **только документация**, код не менялся → выкатка на прод **не требуется**):
+- **Проверено на контуре (живьём, SSH `qmdm@10.79.1.182`):** релей `qmdm-supl-relay` `Up` (`nginx:alpine`), слушает `10.79.6.195:7275/7276` и `10.79.1.182:7275/7276`; легаси-адрес `10.77.6.194` на хосте **не назначен** (вариант B не применён); на сервере `supl.google.com` → `142.251.127.192` (upstream релея рабочий).
+- **Вариант A (DNS) — ВЫПОЛНЕН И ПРОВЕРЕН E2E (2026-12-16).** Владелец перевёл в корпоративном (split-horizon) DNS **`supl.google.com` → `10.79.6.195`** (ранее — `supl.qrity.kz`). **Проверка на не-rooted `RF8NA0A7SPB` (резолв по DNS):** `ping supl.google.com` → `10.79.6.195`, `nc supl.google.com 7275` → `rc=0`; в логе релея — соединения от обоих устройств (`10.80.14.72`/`10.80.14.73`) → `upstream=142.251.127.192:7275`. **Нюанс:** сразу после смены устройство отдавало **старый** адрес из DNS-кэша — помог сброс мобильных данных (`svc data disable/enable`). Инструкция — `docs/supl-relay-runbook.md` §0.4.
+- **VPN-вариант ПОДГОТОВЛЕН** (продуктовый путь «без root / без DNS / без изменений сети»): `memory-bank/plan-vpn-supl-redirect.md` (Tech Spec), `memory-bank/adr-024-supl-redirect-vpn.md` (ADR). Суть — локальный `VpnService` в MDM-клиенте (split-tunnel, маршрут `10.77.6.194/32`), переадресующий TCP `10.77.6.194:7275/7276` → `suplHost:suplPort`. **Реализация не начата**; обязателен **Phase 0 PoC** (проверить: (1) трафик `mtk_agpsd` идёт через IP-слой; (2) always-on VPN на **свой** пакет под Device Owner — без диалога согласия). Если PoC отрицательный — вариант отменяется (ADR-024 §6).
+- **Открытый вопрос:** выбор TCP-стека (сторонний vs собственный минимальный), конфликт с G9 always-on VPN (политика приоритета — §7 спеки).
+
 **AGPS/SUPL — АДРЕС ПРИВЕДЁН К НАШЕМУ РЕЛЕЮ (2026-12-16).** Задача владельца: «Измени host… supl.qrity.kz
 больше нет. Можешь задействовать под наш релей» (раздел смонтирован под root). Сделано **на тестовом устройстве
 `RF8N90KMN9J`** (Android 12, user-build + **Magisk**): в `/system/etc/hosts` записи `supl.qrity.kz` **и**
@@ -179,9 +607,10 @@ CSS-правки: `text-align: start` применяется только к я�
 обе строки шапки `table-row`. Скриншот `temp/h_all.png`. Сборка: `typecheck` 0, `eslint` 0, `build` ✓.
 Выкатка `20261215-200353` (тег `pre_rtpages_*`): панель 200, хэши `index-D3ul0yjJ.js`/`index-DNPVdlvp.css` и всех
 10 чанков маршрутов (`Devices-Bz8sGJtj.js`, `PushMessages-DNTgXU8E.js`, `Alerts-xWQZBIer.js`, …) совпадают с локальными.
-**Осознанно НЕ мигрированы (4 таблицы):** `DeviceInfoModal.tsx` ×2 (внутри диалога уже есть своя прокрутка и
-фиксированная высота — карточный режим дал бы вложенный скролл) и `DeviceDetail.tsx` ×2 (свёрнутые секции
-«История точек»/«История событий» с собственной компактной высотой `max-h-48` и панель со sticky-шапкой).
+**Мигрированы вторым режимом `rt-host` (2026-12-16):** `DeviceInfoModal.tsx` ×2, `DeviceDetail.tsx` ×2 и
+`FileListingView.tsx` (5 таблиц). Причина, по которой их не мигрировали раньше, — вложенная прокрутка; решение:
+существующий бокс с `max-h`/`overflow` становится контейнером запросов (`.rt-host`), нового слоя прокрутки нет,
+`max-h` сохраняется (harness: `t6HostMaxH=160px`, `overflow=auto`, карточки и подписи работают).
 **Исправления по замечаниям владельца (2026-12-15, выкачено `20261215-223853`).**
 1) **«…описание выезжает за экран» (напр. «Managed Launcher» в списке конфигураций)** — причина не в данных, а в CSS
 карточки: колонка значений была `1fr` (min-width: auto), поэтому `whitespace-nowrap`/`truncate` из табличных ячеек
@@ -204,14 +633,172 @@ CSS-правки: `text-align: start` применяется только к я�
 Попутно в codemod исправлено: дубль `scope="col"`, если атрибут уже был (нашлось на этих двух файлах), и
 самозакрывающийся `<th />` (пустой столбец действий «Сертификатов» → `rt-actions`); у переименовываемой обёртки
 дополнительно снимаются `border`/`border-border`/`rounded-*` (рамку рисует `.rt-scroll`, иначе двойная рамка).
-**Не мигрированы (осознанно, 3 таблицы):** `DeviceInfoModal` ×2 (диалог с собственной прокруткой),
-`DeviceDetail` ×2 (компактные секции) и `components/artifacts/FileListingView.tsx` (файловый браузер 3 столбца в
-панели с `max-h-72`).
+**Мигрированы в тот же шаг (`rt-host`, 2026-12-16):** `DeviceInfoModal` ×2 (диалог с собственной прокруткой),
+`DeviceDetail` ×2 (компактные секции) и `components/artifacts/FileListingView.tsx` (файловый браузер в панели
+с `max-h-72`) — всего 5 таблиц. Итого карточный режим действует во **всех** таблицах панели.
 **Проверено:** harness с длинным описанием в `whitespace-nowrap`+`truncate` ячейке — узкая ширина `docScrollW == vw`
 (**переполнения нет**), скриншот `temp/h_desc.png` (описание переносится внутри карточки); сборка `typecheck` 0,
 `eslint` 0, `build` ✓. Прод: панель 200, хэши `index-DG4nuXBq.js`/`index-IFe5Vslm.css` и чанков `Users-TyXDv49X.js`,
 `Certificates-g7pft4LL.js`, `DeviceDetail-CKz8MiWr.js`, `ConfigurationForm-DFMMOah7.js`, `Applications-D6mpiPj-.js`
-совпадают с локальными; в CSS есть `minmax(0,1fr)`, `.rt td[data-label] .truncate`, `.rt thead.rt-filters`.
+**Иконки действий в таблице «Приложения» — «компромиссный режим» (2026-12-16, выкачено `20261216-121009`).**
+По ТЗ владельца (`temp/решение.txt`). Реализовано в `pages/Applications.tsx` + `index.css`:
+`<tr>` получил `group`; кнопки (Редактировать/Версии/Привязать/Удалить) обёрнуты в
+`<div class="row-actions flex items-center justify-end gap-1">`, каждая кнопка —
+`touch-target inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors` + семантический цвет
+(`text-blue-600`/`emerald-600`/`violet-600`/`red-600`, тёмная тема — `dark:text-*-400 dark:hover:bg-*-500/15`,
+подложка при наведении `hover:bg-*-50`). Иконки 16 px (`w-4 h-4`), обработчики/тултипы не тронуты,
+добавлены `aria-label` (был только `title` — на тач-экранах подсказки нет).
+Класс `.row-actions` в `index.css`: `opacity: .6` в покое, `1` при `.group:hover`/`.group:focus-within`,
+а также **всегда 1** при `@media (hover: none)` (тач) и `@media (prefers-contrast: more)`.
+**Три осознанных отклонения от ТЗ (обоснованы):**
+1) вместо `slate` — существующий `gray`-токен: по `06-frontend-modern-web.md` §4.3 серая шкала проекта
+**инвертируется** токенами в тёмной теме, поэтому `dark:hover:bg-slate-*` не нужен и вреден (вторая серая семья);
+2) к кнопкам добавлен класс `.touch-target` → на сенсорных экранах цель **44×44** (WCAG 2.5.5); в ТЗ было
+`h-8 w-8` = 32×32 без роста;
+3) приглушение снимается при `prefers-contrast: more`: измерено, что `opacity-60` уводит контраст иконок
+ниже 3:1 (WCAG 1.4.11) — синий ≈2.9:1, изумрудный ≈2.4:1. Значение 60 % оставлено (это и есть «компромисс»
+владельца), но при явном запросе высокой контрастности система отдаёт 100 %. Поднять планку до 3:1 «по умолчанию»
+можно одной строкой (`.row-actions { opacity: .75 }`).
+**Проверено:** `typecheck` 0, `eslint` 0, `build` ✓; harness + headless-Chrome: тонкий указатель — кнопка 32×32,
+иконки в цвете и приглушены (скриншот `temp/h_actions.png`); **грубый указатель (тач) — 44×44 и opacity 1** (метрики);
+в прод-CSS есть `.row-actions{opacity:.6}`, `@media(hover:none)`, `@media(prefers-contrast:more)`; прод-хэши
+`Applications-CTTmTz9Z.js`, `index-8vxZFR-n.js`, `index-XJX-9GLB.css` совпадают с локальными.
+**Замечание к ТЗ:** требование «колонку "ЯРЛЫК" с иконкой глаза не трогать» уже неактуально — эта колонка удалена
+по просьбе владельца (`20261216-114954`); колонка «Ярлык» во вкладке конфигурации «Приложения и файлы» на месте
+(там чекбокс, не глаз).
+
+**«Компромиссный режим» иконок действий раскатан на остальные таблицы (2026-12-16, выкачено `20261216-122652`).**
+Принцип раскатки (обоснован контрастом, не «на глаз»):
+* **полный режим** (приглушение 60 % в покое → 100 % при наведении/фокусе в строке) — только там, где иконки в покое
+**цветные**: `Configurations` (Редактировать → blue, Удалить → red) и `admin/Certificates` (Удалить → red);
+класс `row-actions` + `group` на `<tr>`, кнопки `touch-target inline-flex h-8 w-8 … rounded-lg`.
+* **только геометрия / тач-цель / семантическая подложка** (без приглушения) — где иконки в покое **нейтральные**:
+`Geofences`, `UsersTable`, `DevicesTable` (кебаб-меню), `DeviceProfiles`. Причина: серый не создаёт цветового шума
+(приглушать нечего), а `opacity-60` увела бы контраст серого к ~1.7:1 — ниже требуемых WCAG 1.4.11 3:1. Вместо этого
+унифицированы размер (32×32, `rounded-lg`), тач-цель ≥ 44 px (`touch-target`) и появление **семантического тона при
+наведении** (`hover:bg-*-50` + `hover:text-*-600`, тёмная тема — `dark:hover:bg-*-500/15 dark:hover:text-*-400`):
+Профили — indigo/red, Геозоны — indigo/red, Пользователи — blue/amber/orange/red, Устройства — нейтральный серый.
+Плюс к строкам добавлен `hover:bg-gray-50/50 transition-colors` там, где его не было (Профили).
+**CSS не менялся** — переиспользован класс `.row-actions` (и его ветки `hover:none`/`prefers-contrast`).
+**Осознанно НЕ тронуто:** `Alerts` (ячейка `AckCell` — это состояние + подтверждение, а не группа иконок);
+текстовые действия в форме конфигурации («Приложения и файлы», «Настройки приложений», «Файлы») — там не иконки.
+**Проверено:** `typecheck` 0, `eslint` 0, `build` ✓; все новые утилиты сгенерированы (`hover:bg-orange-50`,
+`hover:bg-amber-50`, `hover:bg-violet-50`, `hover:bg-emerald-50`, `hover:bg-blue-50`, `hover:bg-red-50`,
+`hover:text-gray-700`); прод: панель 200, хэши `index-BgdUSogC.js`, `index-CdSHTuE1.css`, `Configurations-7_oIEFX2.js`,
+`Certificates-CJ3DQab_.js`, `Geofences-BptjDv5w.js`, `Users-4qfDZfq9.js`, `Devices-Csu7FbRs.js`,
+`DeviceProfiles-CpXYtFJG.js` совпадают с локальными, причём `row-actions` присутствует **только** в цветных таблицах
+(Конфигурации/Сертификаты), а `h-8 w-8 items-center justify-center rounded-lg` — во всех шести.
+
+**Техдолг №50 (MQTT: канал глох после серии обновлений конфигурации) — ЗАКРЫТ, release-APK на `RF8N90KMN9J` (2026-12-16).**
+Причина (подтверждена по коду): `ConfigUpdater.setupPushService()` → `connect()` вызывался и в момент, когда Paho уже
+переподключался (`isConnected() == false`), — клиент сбрасывался и создавался заново, появлялась **вторая** сессия с тем
+же `client id`; брокер перехватывал сессию (`session taken over`), старая сторона видела обрыв и переподключалась ⇒
+шторм ~2 подключения/с, предохранитель (15/мин) глушил MQTT **до перезапуска приложения**.
+**Что сделано:** новое чистое правило `util/MqttConnectGuard` (+`MqttConnectGuardTest`, 9 тестов, всего **295/295**) с
+решением `CONNECT / SKIP_ALREADY_CONNECTED / SKIP_AUTOMATIC_RECONNECT / RECONNECT_KEEPALIVE / RECONNECT_IDENTITY`;
+`PushNotificationMqttWrapper`: сравнение **всех** параметров соединения (host/port/pushType/deviceId, а не только
+keepalive), флаг `automaticReconnectInFlight` (ставится в `connectionLost`, снимается в `connectComplete`) — пока Paho
+переподключается, `connect()` ничего не делает; callback'и «зомби»-клиента отсекаются по номеру попытки
+(`myAttempt`, теперь присваивается до создания клиента); предохранитель от цикла стал **самовосстанавливающимся**
+(`resetAfterConnectionLoop`: сброс клиента + очистка окна + чистый повтор через 60 с) и пишет честное сообщение вместо
+вводящего в заблуждение «You have multiple devices with ID=…».
+**Проверка на устройстве (6 циклов «svc data disable → enable → синхронизация конфигурации в момент реконнекта»):**
+лог — `MQTT connection lost, automatic reconnect in flight` ×6, `Reconnect complete` ×6, `MqttConnection subscribe` ×6,
+`MqttService Reconnect to server, client size=1`; **0** `reconnection loop detected`, **0** FATAL/AndroidRuntime,
+Device Owner сохранён (`admin=…/AdminReceiver`), локации/логи идут; брокер — перехваты **по одному на принудительный
+обрыв** (легальное снятие «мёртвой» сессии) и **0 перехватов / 0 событий `test3` за 2 минуты после прогона** ⇒ шторм не
+самоподдерживается. Правило — `.clinerules/01-android-client.md` §2.30; прогон-скрипт — `temp/mqtt_race_test.ps1`.
+Артефакты: APK `app-master-release.apk` (**3 251 043 Б**), `mapping.txt` сохранён, lint **0 errors** (81 warnings).
+**Техдолг №8** — закрыт решением владельца: ротация секретов не требуется («ещё не прод»); файлы (`open-webui.env`,
+`ssl/`, `mosquitto/config/passwd*`, `local.properties`, `.ssh/`, ключи) **игнорируются** `.gitignore` и **не отслеживаются**
+git — проверено `git check-ignore -v` + `git ls-files`.
+
+**№50 — ПОДТВЕРЖДЕНО на устройстве в исходном сценарии (2026-12-16, владелец: 3 обновления конфигурации подряд).**
+Устройство `RF8N90KMN9J`: `Got Push Message, type configUpdated` **×3** → `Configuration updated` **×3**;
+`reconnection loop detected` — **0**, FATAL — **0**, `MqttService … client size=1`. Брокер за 15 минут:
+`session taken over` — **0**, при этом все три пуша ушли **в одну и ту же сессию** (`Received PUBLISH from
+qmdm-server-out` → `Sending PUBLISH to test3` mid **695/696/697** → `Received PUBACK from test3 (RC:0)`) —
+канал пережил серию обновлений **без единого переподключения**. Это ровно тот случай, который ранее заканчивался
+штормом «session taken over» и остановкой MQTT до перезапуска приложения.
+
+**Техдолг №50-бис (`MQTT release: disconnect failed` — NPE при снятии «залипшей» попытки) — ЗАКРЫТ (2026-12-16).**
+Причина: `MqttAndroidClient.disconnect()` (все четыре перегрузки) вызывал `mqttService.disconnect(…)` без проверки на
+`null`, а `mqttService` обнуляется в `onServiceDisconnected()` и остаётся `null`, если попытка подключения **не дошла до
+`bindService`** (типичный случай — старт в Direct Boot). Патч вендорного Paho: во всех четырёх перегрузках добавлена
+проверка — при `mqttService == null` отключать нечего (MqttConnection в сервисе создаётся только при успешном
+`getClient()`), пишем `MQTT disconnect(): MqttService is not bound, nothing to disconnect` и возвращаем токен без
+исключения. Документация патча — `FORK-NOTES.md` §2-бис (+ строка в §3.1).
+**Прогон на `RF8N90KMN9J` (перезагрузка → Direct Boot):** `Locked mode: starting push channel (MQTT)` →
+`connect fail: UnknownHostException` (DNS ещё не готов — известное поведение) → `Postponing MQTT reconnection (Direct
+Boot); in-process retry in 30 sec` → `previous connect attempt stale … resetting` → **новый страж сработал 1 раз**
+(`MqttService is not bound`), `disconnect failed` — **0**, `FATAL EXCEPTION` — **0**, далее `connect success` ×1, логи
+(`Logs are uploaded` ×4) и локации идут, Device Owner сохранён. Сборочные проверки: unit **295/295**, lint **0 errors**,
+R8-сборка ✓, APK **3 251 143 Б**, mapping сохранён.
+
+**Единая система иконок действий: токены `--action-*` + классы `row-action` / `row-action-<роль>` (2026-12-16,
+выкачено `20261216-131255`).** Замечание владельца: «в "Профилях устройств" карандаш отличается от других таблиц
+и стиль, корзина не красная». Причина — каждый экран задавал цвет «своими» утилитами, и они разъезжались
+(в Профилях я оставил серые иконки с цветным ховером + `size={16}` вместо `w-4 h-4`).
+**Решение — один источник цвета:** в `index.css` добавлены токены по ролям (`--action-<роль>-fg` — тон иконки,
+`-bg` — подложка наведения, `-active-bg` — подложка нажатия) для светлой темы и `:root.dark` (там акценты
+осветляются, подложки становятся тонированными), плюс классы: `.row-action` (геометрия 2rem/`rounded-lg`,
+`color: var(--action-fg)`, `:hover`/`:active`/`:focus-visible`) и роли `.row-action-edit|versions|link|bell|key|totp|delete|menu`.
+**Значения колокольчика — ровно от владельца:** `--action-bell-fg: #d97706`, `-bg: #fef3c7`, `-active-bg: #fffbeb`
+(в тёмной теме — `amber-400` и тонированные подложки для читаемости).
+**Переведено на роли (13 файлов):** таблицы — `Applications` (каталог: edit/versions/link/delete), `Configurations`,
+`admin/Certificates`, `DeviceProfiles` (карандаш → `--action-edit-fg` blue, корзина → red, иконки приведены к `w-4 h-4`),
+`UsersTable` (edit/key/totp/delete), `Geofences` (колокольчик → amber-токены, edit, delete), `DevicesTable` (кебаб → menu),
+`admin/Groups` (row-кнопки → menu, «Изменить» → edit); **окна** — `Applications` (модалка версий: удалить версию),
+`ProfilePriorityEditor` (стрелки → menu, удалить → delete), `ProfileToolsPanel` (3 кнопки → menu),
+`GeofenceFormModal` и `GeofenceActionsEditor` (удалить → delete).
+**Поведение:** в таблицах группа внутри `.row-actions` по-прежнему приглушена в покое (60 %) и проявляется при
+наведении/фокусе строки, на тач-экранах и при `prefers-contrast: more` — всегда 100 %; вне групп (в модалках)
+иконки всегда в полном тоне; тач-цель ≥ 44 px (`touch-target`); подложка наведения — из токена роли.
+**Проверено:** измерением в headless-Chrome — `--action-bell-fg` резолвится в **rgb(217,119,6)** (ваш `#d97706`),
+edit = blue-600, versions = emerald-600, link = violet-600, key = amber-600, totp = orange-600, delete = red-600,
+menu = gray-500, размер кнопки 32×32 (скриншот `temp/h_roles.png`); прод: панель 200, хэши `index-uSbSQcF3.js`,
+`index-5_Njn3tA.css` и пяти чанков (`Applications-…`, `Devices-…`, `Geofences-…`, `Users-…`, `Groups-…`) совпадают
+с локальными, в прод-CSS есть все три токена колокольчика.
+**Замечание по процессу:** при этих правках редактор трижды продублировал «хвост» файла (`DevicesTable`, `UsersTable`,
+`Geofences`) — поймано `typecheck` (был красный), хвосты удалены; дополнительно прогнан структурный контроль
+баланса `<table>`/`</table>` по всем tsx и полный `tsc` (0 ошибок) перед выкаткой. Вывод: сборка — обязательный гейт,
+глазами такие дубликаты в диффах не видны.
+
+**Колонка «Ярлык» удалена из таблицы каталога «Приложения» (2026-12-16, выкачено `20261216-114954`).**
+Вопрос владельца: «нужна ли ещё колонка "Ярлык" — можно удалить, чтобы в таблице было больше места». **Ответ: не нужна.**
+Значение `showIcon` **каталога** — наследуемый дефолт: тумблер «Показать ярлык» из формы приложения убран вместе с
+остальными (ADR-020, перенос настроек ярлыка в конфигурацию), а связь `configuration_applications.show_icon` получает
+конкретное значение при сохранении конфигурации (`ConfigurationService` → `!Boolean.FALSE.equals(req.getShowIcon())`).
+Дефолт каталога применяется только как fallback, когда у связи `NULL` (`ConfigurationApplicationMapper`) — то есть у
+конфигураций, сохранённых до V51. Итог: колонка показывала нередактируемое и всегда переопределяемое значение.
+**Убрано из `pages/Applications.tsx`:** `<th>Ярлык</th>`, ячейка `<td data-label="Ярлык">` с иконкой `Eye` (и сам импорт
+`Eye` — иначе падает `noUnusedLocals`), добавлен комментарий-пояснение на месте колонки. **Поле в DTO/БД сохранено**
+(обратная совместимость контура устройства, старые конфигурации) — API-контракт и миграции **не менялись**.
+Запись в реестр: `.clinerules/03-api-contracts.md` §4.5 (нота про `showIcon` каталога).
+**Проверено:** `typecheck` 0, `eslint` 0, `build` ✓; прод: панель 200, чанк `Applications-db9owmZY.js` совпадает с
+локальным и **не содержит** `"data-label":"Ярлык"`, при этом `ConfigurationForm-DWVcKoHn.js` (вкладка «Приложения и
+файлы») его **содержит** — то есть пер-конфигурационная настройка ярлыка не тронута.
+
+**Дефект формы профиля: при пустом кэше браузера поля оставались пустыми (2026-12-15, выкачено `20261216-112327`).**
+Владелец: «если очистить кэш браузера, при входе редактирования "Профиль «Test_profile»" не отображаются "Название
+профиля", "Описание" и подсветка изменений».
+**Первопричина (не в CSS и не в миграции таблиц):** в `pages/DeviceProfileForm.tsx` заполнение формы делалось в фазе
+**отрисовки** по сравнению маршрута: `const [loadedId]; if (id !== loadedId) { setLoadedId(id); setName(profile?.name ?? ''); … }`.
+На первой отрисовке `profile` ещё `undefined` (React Query только начинает запрос) → в состояние записывались ПУСТЫЕ
+значения, а признак «маршрут загружен» выставлялся — повторного заполнения не было. Пока кэш React Query был прогрет
+(переход со списка профилей — данные уже в кэше), форма заполнялась; после **очистки кэша браузера** запрос шёл заново,
+и форма открывалась пустой: без названия/описания, с пустым `settings` и пустой `baseline`, поэтому не работала и
+подсветка (`highlightedKeys` строится из `settings`).
+**Исправлено:** два признака вместо одного — `resetFor` (смена МАРШРУТА → сброс, чтобы значения прошлого профиля не
+«перетекали») и `hydratedFor` (заполнение — только когда `profileLoading === false`, один раз на маршрут). Плюс
+добавлен экран «Загрузка профиля…»: раньше при незагруженных данных показывалось ложное «Профиль не найден».
+**Проверено:** `typecheck` 0, `eslint` 0, `build` ✓; прод: панель 200, чанк `DeviceProfileForm-CC1jnWPT.js` (в нём есть
+«Загрузка профиля…») и `index-B2fRN-yG.js` побайтово совпадают с локальной сборкой. **Проверка «глазами» требует
+входа в панель** (учётные данные у меня отсутствуют) — попросил владельца подтвердить: очистить кэш → открыть
+`/profiles/<id>` → поля заполнены, у переопределённых полей видны пилюли «Изменено».
+**Проверено, что дефект единичный:** тот же приём искал по всему фронтенду — других мест с заполнением «по первой
+отрисовке» нет; `ConfigurationForm` защищён подписью конфигурации (`appliedConfigSignature`) и перезаполняется при
+загрузке данных ✓.
 
 
 

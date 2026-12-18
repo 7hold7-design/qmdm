@@ -211,6 +211,7 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | R15 | PUT | `/rest/plugins/devicefiles/list/{number}` | `FileListingRequest` | `{"recorded":<int>}` | **2026-11-16 (B3)**; снимок каталога (ответ на `LIST_FILES`). `403` для неизвестного устройства; `400` при превышении числа записей |
 | R16 | POST | `/rest/plugins/devicefiles/artifact/{number}/status` | `ArtifactStatusRequest` | пустое тело | **2026-11-16 (B3)**; отчёт устройства о судьбе артефакта (`READY`/`FAILED`). `403`, если артефакт принадлежит другому устройству |
 | R22 | PUT | `/rest/plugins/deviceapps/list/{number}` | `AppInventoryRequest` | `{"recorded":<int>}` | **2026-12-02 (V41)**; снимок установленных приложений (ответ на `SCAN_APPS`), таблица `device_apps`. `403` для неизвестного устройства; `400` при превышении числа записей |
+| R23 | POST | `/rest/plugins/devicemessages/public/{number}/ack` | `MessageAckRequest` (`commandId`, `messageId`, `status` = `DELIVERED`\|`READ`) | пусто | **2026-12-18 (Этап 1, V-миграций нет)**; подтверждение показа сообщения администратора. `403` — команда не найдена / не является сообщением / принадлежит другому устройству (номер берётся **из пути**). Нужно потому, что публикация push в брокер ≠ доставка: без подтверждения сервер считал бы сообщение недоставленным (см. §4.14) |
 
 > **Важно (R3–R12):** контроллеры возвращают `ResponseEntity.ok().build()` — тело **пустое**,
 > обработка ошибок выполняет `GlobalExceptionHandler`. Заголовки `X-Request-Signature`/
@@ -251,7 +252,7 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | Обновления | `systemUpdateType`, `systemUpdateFrom`, `systemUpdateTo`, `scheduleAppUpdate`, `appUpdateFrom`, `appUpdateTo`, `downloadUpdates`, `requestUpdates` |
 | Киоск | `kioskMode`, `mainApp`, `kioskHome`, `kioskRecents`, `kioskNotifications`, `kioskSystemInfo`, `kioskKeyguard`, `kioskLockButtons`, `kioskScreenOn`, `kioskExit`, `runDefaultLauncher`, `restrictions` |
 | Действия/сброс | `factoryReset`, `reboot`, `lock`, `lockMessage`, `passwordReset` |
-| Прочее | `pushOptions`, `keepaliveTime`, `newServerUrl`, `custom1`–`custom3`, **`apnOverrideEnabled`**, **`blockUnlistedApps`**, **`maxLocationAccuracyM`**, **`locationIntervalSec`**, **`locationMinDistanceM`**, **`gpsOnly`**, **`locationFreezeWhenStill`**, **`locationStillnessSeconds`**, **`suplEnabled`**, **`suplHost`**, **`suplPort`** |
+| Прочее | `pushOptions`, `keepaliveTime`, `newServerUrl`, `custom1`–`custom3`, **`apnOverrideEnabled`**, **`blockUnlistedApps`**, **`maxLocationAccuracyM`**, **`locationIntervalSec`**, **`locationMinDistanceM`**, **`gpsOnly`**, **`locationFreezeWhenStill`**, **`locationStillnessSeconds`**, **`suplEnabled`**, **`suplHost`**, **`suplPort`**, **`allowedIccid`** |
 | Коллекции | `applications: List<Application>`, `applicationSettings: List<ApplicationSetting>`, `files: List<RemoteFile>`, `actions: List<Action>`, **`apnSettings: List<ApnSettings>`** |
 
 > **Мобильная сеть (APN, миграция V39).** `apnOverrideEnabled` включает применение точек
@@ -274,7 +275,7 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 
 | DTO | Поля |
 |---|---|
-| `Application` | `id`, `pkg`, `name`, `url`, `version`, `versionName`, `system`, `remove`, `code`, `type`, `runAfterInstall`, `runAtBoot`, `showIcon`, `useKiosk`, `icon`, `skipVersion`, `iconText`, `screenOrder`, `keyCode`, `intent`, `longTap`, `bottom`, `archType`, `checksum`, `size` |
+| `Application` | `id`, `pkg`, `name`, `url`, `version`, `versionName`, `system`, `remove`, **`hidden`** (V57 — скрыть приложение под Device Owner), `code`, `type`, `runAfterInstall`, `runAtBoot`, `showIcon`, `useKiosk`, `icon`, `skipVersion`, `iconText`, `screenOrder`, `keyCode`, `intent`, `longTap`, `bottom`, `archType`, `checksum`, `size` |
 | `ApplicationSetting` | `packageId`, `name`, `type` (int), `value`, `readOnly` (boolean), `lastUpdate` (long) |
 | `RemoteFile` | `path`, `url`, `checksum`, `remove`, `lastUpdate` |
 | `Action` | `action`, `categories`, `packageId`, `activity`, `schemes`, `hosts`, `mimeTypes` |
@@ -293,6 +294,7 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | `ENABLE_KIOSK_MODE` | `enableKiosk` | `null` (**2026-11-27**) — клиент входит в COSU-режим; конфигурация не меняется |
 | `DISABLE_KIOSK_MODE` | `disableKiosk` | `null` (**2026-11-27**) — клиент выходит из lock task |
 | `SCAN_APPS` | `scanApps` | `null` (**2026-12-02, V41**) — устройство высылает снимок инвентаря приложений на `PUT /rest/plugins/deviceapps/list/{number}`; артефакт не создаётся |
+| `SHOW_MESSAGE` | `message` | JSON `{commandId, messageId, from, title, text, severity, requireAck, expiresAt}` (**2026-12-18, Этап 1**) — сообщение администратора: устройство показывает текст пользователю и подтверждает показ на `POST /rest/plugins/devicemessages/public/{number}/ack`. Статус **не** ставится по факту публикации — команда остаётся `PENDING` до подтверждения (см. §4.14); неизвестные `severity` трактуются как `INFO` |
 | прочие | **push не создаётся** (`log.warn("No HMDM push mapping for …")`) | — |
 
 Константы типов `PushMessage` (полный список; часть — для совместимости с HMDM-клиентами):
@@ -346,7 +348,11 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 > и дедупликация по ключу (`service/deviceinfo/DeviceReportedSettingsPolicy` + тесты).
 > Хранится **внутри `devices.info`** (отдельной таблицы нет — снимок, а не история).
 > Панель: секция «Настройки приложений (с устройства)» в информации об устройстве.
-> **Остаток:** приоритет значений по `lastUpdate` при синхронизации конфигурации — техдолг №45.2.
+> **Остаток (закрыт 2026-12-16):** приоритет значений по `lastUpdate` — **№45.2** (D17, done);
+> история изменений во времени — **№45.3** (таблица `device_app_settings_history`, миграция **V54**,
+> маршрут **D18**, done). Журнал — **append-only**: строка пишется только при изменении значения
+> (`service/deviceinfo/AppSettingsHistoryPolicy`: `FIRST_SEEN`/`CHANGED`/`REMOVED`), хранится
+> в **отдельной таблице**, а не в `devices.info` (там — только текущий снимок).
 
 **Не используются текущим контроллером** (оставлены в коде для совместимости/будущего):
 `CommandRequest`, `DeviceConfigurationResponse`, `DeviceRegistrationRequest`, `ServerResponse`
@@ -457,7 +463,8 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 **`DeviceDTO`** (ответ): `id`, `deviceId`, `name`, `model`, `manufacturer`, `androidVersion`,
 `apiLevel` (Integer), `status` (`PENDING|ACTIVE|SUSPENDED|RETIRED`), `lastSeen`, `enrolledAt`,
 `groupId`, `properties: Map<String,String>`, `createdAt`, `updatedAt`, `configurationId`,
-`info` (String/JSON), `detailedInfo` (String/JSON), `locked` (Boolean), `lockMessage` (String).
+`info` (String/JSON), `detailedInfo` (String/JSON), `locked` (Boolean), `lockMessage` (String),
+**`boundIccid`** (String — привязка к ICCID, V55).
 
 > **Семантика `lastSeen` (2026-12-07).** «Последняя активность» = время **любого** обращения
 > устройства к серверу (любой запрос контура `/rest/**` с идентификатором устройства в пути —
@@ -493,6 +500,10 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | D16 | GET | `/api/devices/{deviceId}/locations/track` | query `from`,`to` (**обязательны**, ISO-8601), `maxPoints` (по умолч. 1000) | `List<DeviceLocationDto>` | `device:read` | **2026-11-15**; трек для карты панели: фильтр по **`ts`** (время точки на устройстве), сортировка **`ts ASC`**; `400` при `from > to`, отсутствии границ или периоде шире **31 суток**; `maxPoints` клампится в **[2, 2000]**; при превышении — равномерное прореживание (первая и последняя точки сохраняются), жёсткий кап чтения **20 000** строк |
 | D16a | GET | `/api/devices/{deviceId}/locations/track/snapped` | query `from`,`to` (**обязательны**, ISO-8601), `profile` (**опц.**, `driving`\|`walking`) | `SnappedTrackDto` | `device:read` | **2026-11-28**; привязка трека к дорогам (**представление**, не данные): тот же период и те же `400`, что у D16 (общий метод валидации). Привязка считается по **полному** треку (кап чтения 20 000), результат кэшируется (LRU 128 / TTL 5 мин). **Всегда `200`**: `source = SNAPPED` (участки + `confidence` + счётчики) либо `source = RAW` + `reason` (выключено в настройках / движок недоступен / дорога не найдена / меньше двух точек / **на дороги легла меньшая часть точек — доля ниже `MIN_MATCHED_FRACTION = 0.5`**) — 5xx не отдаётся, чтобы панель показывала исходный трек, а не «ошибку» |
 | D17 | POST | `/api/devices/{deviceId}/app-settings/apply` | `ApplyReportedSettingRequest` (`packageId`, `name`) | `ConfigurationApplicationSettingResponse` | `device:write` (правило `POST /api/devices/**` — ADMIN/OPERATOR) | **2026-12-09 (техдолг №45.2, вариант C)**; администратор применяет значение «Настройки приложения», **сообщённое устройством**, в конфигурацию устройства. **Значения в теле запроса нет** — сервер берёт его из снимка `devices.info` (`DeviceReportedSettingsPolicy.find`), поэтому подсунуть произвольную строку из браузера нельзя. `200` — применено/создано (у новой строки `readOnly=false`); `404` — устройство не найдено **или** не сообщало эту настройку; `400` — нет конфигурации/`packageId`/`name` не прошли шаблон; **`409`** — строка конфигурации помечена `readOnly` (политику обойти нельзя). `lastUpdate` ставится **серверным «сейчас»** — после применения конфигурация побеждает клиентский merge. Аудит `UPDATE`/`CONFIGURATION` (без значения). **Запись меняет общую конфигурацию — затронет все её устройства** (предупреждение в UI) |
+| D18 | GET | `/api/devices/{deviceId}/app-settings/history` | query `packageId` (опц.), `name` (опц.), `page` (0), `size` (50, ≤ 500) | `Page<AppSettingHistoryDto>` | `device:read` | **2026-12-16 (техдолг №45.3)**; история изменений «Настроек приложений» устройства — **append-only** журнал (таблица `device_app_settings_history`, миграция **V54**). `{deviceId}` — номер устройства. Сортировка `detectedAt DESC`; `size` клампится `[1,500]`; `404` — устройство не найдено (пустая страница — валидный ответ). Записи появляются только при изменении (`CHANGED`), появлении (`FIRST_SEEN`) или исчезновении (`REMOVED`) настройки; значения — недоверенные (рендер как текст), секретов нет. `AppSettingHistoryDto` (`dto/deviceinfo/`): `id`, `deviceId` (номер), `packageId`, `name`, `value`, `changeType`, `reportedAt`, `detectedAt` (ISO, без зоны) |
+| D19 | POST, PUT, DELETE | `/api/devices/{deviceId}/sim-binding` | POST — без тела; PUT — `IccidBindingRequest` (`iccid`); DELETE — без тела | `DeviceDTO` | `device:write` | **2026-12-17 (V55, per-device SIM-блокировка)**; привязка устройства к ICCID: устройство работает только с «своей» SIM, при несовпадении текущего ICCID (слот 0/1) клиент блокирует экран (`ServerConfig.allowedIccid`). `POST` — привязать к ICCID, **сообщённому устройством** (снимок `devices.info`; значение из браузера не принимается); `PUT` — привязать к указанному ICCID/префиксу (совпадение «равно или начинается с», несколько значений через запятую; невалидно → `400`); `DELETE` — снять привязку (политика выключена). Формат: только цифры 4..32, дедупликация, лимит 20 значений; полный ICCID в аудит не пишется. `{deviceId}` — номер устройства; нет → `404` |
+| D20 | GET | `/api/devices/{deviceId}/admin-password` | — | `DeviceAdminPasswordDto` | `device:write` | **2026-12-17**; производный пароль администратора клиента (клиентский `AdminPasswordManager.deriveDefault`: serial → IMEI → deviceId, последние 6 цифр) — показ в карточке устройства. Сервер повторяет алгоритм (`AdminPasswordPolicy`) и сообщает источник identity, признак `onlinePasswordSet` (задан ли пароль в конфигурации) и оговорки (`warning`); `effectiveSource` = `ONLINE`/`DERIVED`/`NONE`. `{deviceId}` — номер устройства; нет → `404`. **Значение — доступ к админ-панели устройства** (не секрет, но креденшел): выдача только `device:write` (VIEWER → `403`), аудит `EXPORT`/`DEVICE` (`details = {purpose:"admin-password"}`), **само значение в аудит и логи не пишется**. Контур устройств не затрагивается; форма маршрутов меняется **добавлением** |
+
 
 **`SnappedTrackDto`** (`dto/location/`, D16a): `source` (`SNAPPED`\|`RAW`), `profile`, `reason`
 (при `RAW`), `confidence` (0..1, минимум по участкам), `matchedPoints`, `totalPoints`, `from`/`to`
@@ -651,7 +662,7 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 
 | Коллекция | Request DTO | Response DTO |
 |---|---|---|
-| `applications` | `ConfigurationApplicationRequest` (`applicationId`, `remove`, `showIcon`, `sortOrder`, `keycode`, `bottom`, `longtap`, `versionId`, **`runAfterInstall`**, **`runAtBoot`**, **`iconText`**, **`iconUrl`**) | `ApplicationInfo` (`id`, `packageName`, `name`, `version`, `versionCode`, `systemApp`, `showIcon`, `runAfterInstall`, **`runAtBoot`**, `pkg`, `remove`, `sortOrder`, `action`, `keycode`, `bottom`, `longtap`, `applicationVersionId`, **`iconText`**, **`iconUrl`**) |
+| `applications` | `ConfigurationApplicationRequest` (`applicationId`, `remove`, `showIcon`, `sortOrder`, `keycode`, `bottom`, `longtap`, **`hidden`** (V57), `versionId`, **`runAfterInstall`**, **`runAtBoot`**, **`iconText`**, **`iconUrl`**) | `ApplicationInfo` (`id`, `packageName`, `name`, `version`, `versionCode`, `systemApp`, `showIcon`, **`hidden`** (V57), `runAfterInstall`, **`runAtBoot`**, `pkg`, `remove`, `sortOrder`, `action`, `keycode`, `bottom`, `longtap`, `applicationVersionId`, **`iconText`**, **`iconUrl`**) |
 | `applicationSettings` | `ConfigurationApplicationSettingRequest` (`packageId`, `settingName`, `settingType`, `settingValue`, `readOnly`, `lastUpdate`) | `ConfigurationApplicationSettingResponse` (то же + `id`) |
 | `files` | `ConfigurationFileRequest` (`devicePath`, `filePath`, `externalUrl`, `remove`, `checksum`, `lastUpdate`) | `ConfigurationFileResponse` (то же + `id`) |
 | `actions` | `ConfigurationActionRequest` (`action`, `categories`, `packageId`, `activity`, `schemes`, `hosts`, `mimeTypes`) | `ConfigurationActionResponse` (то же + `id`) |
@@ -914,6 +925,8 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | `EXPORT` · `REPORT` | `ReportController` × 4 (**2026-11-16**), `entityId` = вид отчёта | `report`, `from`, `to`, `deviceNumber` |
 | `CREATE`/`UPDATE`/`DELETE` · `GEOFENCE` | `GeofenceController` (**2026-11-16**, B2), `entityId` = ID зоны | `name` (только название); **DELETE также пишет `name`** (2026-11-24) |
 | `DELETE` · `ALERT` | `AlertRetentionJob` (**2026-11-16**, B2) — ретеншен, `entityId = null` | `scope` (`retention`), `deleted` |
+| `UPDATE` · `ALERT` | `AlertController.acknowledgeAll` (**2026-12-18**) — массовое подтверждение («подтвердить все», AL4), `entityId = null` | `scope` (`bulk`), `acknowledged` |
+| `MESSAGE_SEND` · `MESSAGE` | `MessageController.send` (**2026-12-18**, Этап 1, §4.14) — рассылка сообщения на устройства, `entityId` = `messageId` | `target`, `recipients`, `severity`, `requireAck`, `textLength`, `truncated` — **без текста сообщения** |
 | `EXPORT`/`DELETE` · `ARTIFACT` | `ArtifactController` — скачивание/удаление артефакта удалённой поддержки | `deviceId`, `kind` |
 | `UPLOAD`/`DELETE` · `CERTIFICATE` | `CertificateController` — загрузка/удаление публичного CA (G9) | `name`, `subject` |
 | `REMOTE_SESSION`/`REMOTE_SUPPORT` · `DEVICE`/`ARTIFACT` | `RemoteSessionController`, `DeviceController` — сессия удалённого управления и удалённая поддержка | `sessionId`, `phase`, `injectionAllowed`; `type`, `by` |
@@ -930,6 +943,7 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | RP2 | GET | `/api/reports/commands` | `from`, `to` (ISO date-time) | `text/csv` (`commands.csv`) | `device:read` |
 | RP3 | GET | `/api/reports/logs-summary` | `deviceNumber`, `from`, `to` | `text/csv` (`device-logs.csv`) | `device:read` |
 | RP4 | GET | `/api/reports/audit` | `from`, `to` | `text/csv` (`audit.csv`) | **`ROLE_ADMIN`** |
+| RP5 | GET | `/api/reports/messages` | — | `text/csv` (`messages.csv`) | **`ROLE_ADMIN`** (**2026-12-18**): история рассылок сообщений (Этап 2) — отправлено, отправитель, заголовок, **текст**, важность, требование подтверждения, цель, получателей/показано/прочитано/не доставлено, отменена. Содержит тексты объявлений, поэтому доступ — как у раздела «Сообщения»; правило `/api/reports/messages` в `SecurityConfig` стоит **выше** общего `/api/reports/**` (Spring применяет первое совпавшее), иначе `OPERATOR` получил бы тексты выгрузкой. Формат — общий `CsvReport` (UTF-8 + BOM, `;`, экранирование, нейтрализация формул Excel); аудит `EXPORT`/`REPORT` |
 
 - Формат: **UTF-8 + BOM**, разделитель `;`, значения экранированы; защита от «инъекции формул»
   Excel (`=`,`+`,`-`,`@` в начале → префикс `'`).
@@ -961,6 +975,14 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 `ApplicationAttachmentRequest`: `configurationId`, `action` (`install`|`remove`|`none`), `showIcon`,
 `versionId`. `ApplicationAttachmentResponse`: `configurationId`, `configurationName`, `remove`,
 `showIcon`, `applicationVersionId`.
+
+> **`showIcon` в каталоге — наследуемое значение по умолчанию (2026-12-16).** Тумблер «Показать ярлык» из формы
+> приложения **убран** вместе с остальными переключателями (ADR-020): настройка задаётся в конфигурации
+> («Приложения и файлы»), а связь `configuration_applications.show_icon` всегда получает конкретное значение при
+> сохранении конфигурации (`ConfigurationService` → `!Boolean.FALSE.equals(req.getShowIcon())`). Значение каталога
+> применяется только как fallback, когда у связи `NULL` (`ConfigurationApplicationMapper`), то есть у конфигураций,
+> сохранённых до V51. Поэтому столбец «Ярлык» из таблицы каталога **удалён** — он показывал нередактируемое и всегда
+> переопределяемое значение. Поле в DTO/БД **сохранено** (обратная совместимость контура устройства).
 
 **Версии приложений — `ApplicationVersionController` (`/api/applications/{appId}/versions`):**
 
@@ -1316,7 +1338,8 @@ OSM-дефолт; битое значение зума в БД → дефолт 
 | S4 | PUT | `/api/settings/alerts` | `AlertSettingsDto` (`@Valid`) | `AlertSettingsDto` | **только `hasRole('ADMIN')`** + аудит (`UPDATE`/`SETTING`, без секретов) |
 
 **`AlertSettingsDto`** (`dto/settings/`): `geofenceEnabled` (Boolean, по умолч. `true`),
-`webhookEnabled` (Boolean, `false`), `webhookConfigured` (Boolean, **только чтение** — признак
+`appSettingsEnabled` (Boolean, по умолч. **`false`** — оповещать об изменениях «Настроек
+приложений», №45.3, §4.9), `webhookEnabled` (Boolean, `false`), `webhookConfigured` (Boolean, **только чтение** — признак
 наличия `QMDM_ALERT_WEBHOOK_URL`), `emailEnabled` (Boolean, `false`), `emailConfigured`
 (Boolean, **только чтение** — признак наличия `spring.mail.host`), `emailRecipients`
 (`List<String>`, ≤ 50), `retentionDays` (Integer, 0..3650, по умолч. 90; `0` — не удалять).
@@ -1327,6 +1350,8 @@ OSM-дефолт; битое значение зума в БД → дефолт 
 
 **Ключи `app_settings` (V27):** `alerts.geofence.enabled`, `alerts.webhook.enabled`,
 `alerts.email.enabled`, `alerts.email.recipients` (CSV), `alerts.retention.days`.
+Ключ **`alerts.app.settings.enabled`** (№45.3) миграции **не требует**: отсутствие = `false`
+(безопасный дефолт), запись создаётся при сохранении формы.
 Сервис мягко валидирует адреса (отсекает пустые, дубликаты, переводы строк/`;`/`,` — защита
 от заголовочной инъекции; битые значения молча не принимаются).
 
@@ -1493,6 +1518,7 @@ OSM-дефолт; битое значение зума в БД → дефолт 
 | `artifactDays` | 7 | `artifacts.retention.days` (**переиспользован**) |
 | `remoteSessionDays` | 30 | `remote.session.retention.days` (**переиспользован**) |
 | `refreshTokenDays` | 30 | `retention.refresh.token.days` (**V35**) — отозванные/просроченные refresh-токены панели (без ротации таблица росла бы вечно). Хранить недолго, но срок нужен для разбора инцидента повторного использования токена |
+| `appSettingsHistoryDays` | **90** | `retention.app.settings.history.days` (**V54**, №45.3) — история изменений «Настроек приложений» (append-only журнал; чистит `AppSettingsHistoryRetentionJob`) |
 
 - **Безопасный дефолт:** `0` — «не удалять автоматически»; битое значение в БД → дефолт
   (раздел не ломается). Верхняя граница: 3650 (артефакты — 365).
@@ -1508,7 +1534,9 @@ OSM-дефолт; битое значение зума в БД → дефолт 
 (новый), **`PushHistoryRetentionJob` 05:55** (новый). Аудит удаления — `scope=retention`;
 **факт самоочистки `audit_log` пишется одной системной записью** (`username=system`).
 **`RefreshTokenRetentionJob` 06:00** (V35) — удаляет только отозванные/просроченные refresh-токены
-(действующие не трогает никогда).
+(действующие не трогает никогда). **`AppSettingsHistoryRetentionJob` 06:05** (V54, №45.3) — чистит
+`device_app_settings_history` по сроку `retention.app.settings.history.days` (аудит `DELETE`/`SETTING`,
+`scope=retention`).
 
 **Каскад uploads (Ф3):** отдельного срока у `/app/uploads` нет — файл версии приложения
 удаляется вместе с версией (`ApplicationVersionService.delete`) / приложением
@@ -1606,12 +1634,20 @@ OSM-дефолт; битое значение зума в БД → дефолт 
 | AL1 | GET | `/api/alerts` | query `type`, `severity`, `deviceId`, `geofenceId`, `acknowledged`, `from`, `to` (ISO date-time), `page` (0), `size` (50, ≤ 500) | `Page<AlertDto>` | `device:read` |
 | AL2 | GET | `/api/alerts/unacknowledged/count` | — | `Map<String,Long>` (`{"count": n}`) | `device:read` |
 | AL3 | POST | `/api/alerts/{id}/acknowledge` | — | `AlertDto` | **`device:write`**; нет → `404`; идемпотентно |
+| AL4 | POST | `/api/alerts/acknowledge-all` | — (тело не требуется; query-фильтры **не** применяются) | `Map<String,Integer>` (`{"acknowledged": n}`) | **новое 2026-12-18**: «подтвердить все» — массовое подтверждение **всех** неподтверждённых оповещений журнала, а не только текущей страницы/выборки фильтра (подпись кнопки и диалог подтверждения это проговаривают). **`device:write`** (`SecurityConfig`: `POST /api/alerts/**` → ADMIN/OPERATOR). Выполняется одним массовым `UPDATE`: подтверждённые записи не перезаписываются (идемпотентность), записи **не** удаляются — история событий сохраняется. Массовая операция аудируется: `UPDATE`/`ALERT` (`details`: `scope=bulk`, `acknowledged`) |
 
-**`AlertDto`** (`dto/alert/`): `id` (Long), `type` (`GEOFENCE_ENTER`|`GEOFENCE_EXIT`|…),
+**`AlertDto`** (`dto/alert/`): `id` (Long), `type` (`GEOFENCE_ENTER`|`GEOFENCE_EXIT`|`APP_SETTING_CHANGED`|…),
 `severity` (`INFO`|`WARNING`|`CRITICAL`), `geofenceId`, `geofenceName` (имя зоны на момент
 события — денормализация), `deviceId`, `message`, `lat`, `lon`, `ts` (Long, epoch ms — время
 точки на устройстве), `acknowledged` (Boolean), `acknowledgedAt` (ISO), `acknowledgedBy`,
 `createdAt` (ISO). **Секретов нет.**
+
+> **Тип `APP_SETTING_CHANGED` (№45.3, 2026-12-16).** Оповещение об **изменении/удалении** значения
+> «Настройки приложения» на устройстве. Создаётся из журнала изменений (`AppSettingsHistoryService`)
+> при включённой политике `alerts.app.settings.enabled` (§4.8); `severity = INFO`; только переходы
+> `CHANGED`/`REMOVED` (не `FIRST_SEEN`). **Значение настройки в `message` не попадает** (алерт уходит
+> во внешний канал webhook/e-mail) — только `packageId`/`name`; полные значения видны в истории
+> устройства (D18). Тип отображается в фильтре журнала и в заголовке e-mail (`AlertChannelService.buildSubject`).
 
 **`AlertFilter`** (query): `type`, `severity`, `deviceId`, `geofenceId`, `acknowledged`,
 `from`/`to` (по `createdAt`), `page`, `size`; сортировка — `createdAt DESC`.
@@ -2225,6 +2261,54 @@ MDM выключен, а политика «запрет приложений в
 6. **Запрещено** `any` в TS; при неясной форме — сузить тип или запросить уточнение.
 7. При изменении Java DTO — обязательно обновить `frontend/src/types/index.ts`
    и разделы выше **в том же изменении**.
+
+---
+
+### 4.14. Сообщения администратора (Этап 1) — `MessageController` (`/api/messages`), 2026-12-18
+
+Рассылка текста, который видит пользователь устройства. **Доступ: только `ROLE_ADMIN`** (URL-правило
+`SecurityConfig` + `@PreAuthorize`) — канал массовой коммуникации, риск фишинга «от имени
+администратора». Разбор решений — `memory-bank/adr-026-message-delivery.md`, спецификация —
+`memory-bank/plan-fleet-messages.md`.
+
+| # | Метод | Путь | Запрос | Ответ | Коды |
+|---|---|---|---|---|---|
+| MS1 | GET | `/api/messages/recipients` | query `target` (`DEVICE`/`GROUP`/`CONFIGURATION`/`ALL`), `deviceId`, `groupId`, `configurationId`, `includeInactive` | `MessageRecipientsDto` (`count`, `limit`, `truncated`, `sample[]`) | `200`; `400` — неизвестная цель / не указан получатель; `404` — узла группы нет |
+| MS2 | POST | `/api/messages` | `MessageSendRequest` (`@Valid`) | `MessageSendResponse` (`messageId`, `recipients`, `truncated`) | `200`; `400` — получатели не найдены / текст пуст; `403` — лицензия блокирует команды; `404` — узла нет |
+
+**Семантика.** Транспорт — **durable-очередь команд**: сервер создаёт по одной `Command(SHOW_MESSAGE)`
+на устройство (TTL по умолчанию 24 ч; `5..10080`), MQTT-публикация — после коммита и лишь как ускорение.
+Для этого типа `SENT` **не** ставится по факту публикации: команда остаётся `PENDING` до подтверждения
+устройством (R23), поэтому офлайн-устройство получает сообщение опросом (≤15 минут). Статусы:
+`PENDING → SENT` (забрал опрос) `→ DELIVERED` (показано) `→ COMPLETED` («Ознакомлен»); `EXPIRED` — срок истёк
+(`CommandExpiryJob`). В ответе MS2 **нет** «доставлено/прочитано»: доставку подтверждает устройство,
+статус по каждому виден в карточке устройства («Команды»).
+
+**Цели.** `GROUP` — узел **и всё поддерево** (`GroupService.subtreeIds`); `ALL` — по умолчанию только
+`ACTIVE`/`PENDING` (RETIRED/SUSPENDED — по флагу `includeInactive`); потолок **20 000** получателей,
+при превышении `truncated = true`.
+
+**Безопасность.** Аудит `MESSAGE_SEND`/`MESSAGE` (`entityId = messageId`; `details`: `target`,
+`recipients`, `severity`, `requireAck`, `textLength`, `truncated`) — **текст сообщения не пишется**
+(`04-security-mdm.md` §7); текст — недоверенный ввод, на устройстве показывается как plain-text,
+в логи не попадает ни на сервере, ни на клиенте.
+
+**Этап 2 реализован (2026-12-18, миграция V56):** таблица `messages` (одна запись на рассылку —
+текст хранится один раз) + колонка `commands.message_id` (обычный JPQL вместо разбора JSONB:
+агрегаты и отмена без native-SQL). Дополнительные маршруты (все — **только `ROLE_ADMIN`**):
+
+| # | Метод | Путь | Ответ | Примечание |
+|---|---|---|---|---|
+| MS3 | GET | `/api/messages` | `Page<MessageBroadcastDto>` | история рассылок со **статистикой** (`recipients/pending/delivered/read/failed`) — агрегат считается **одним** запросом на страницу, не N+1 |
+| MS4 | GET | `/api/messages/{id}/deliveries` | `Page<MessageDeliveryDto>` | детализация: что сделало каждое устройство (`status`, `sentAt`, `completedAt`); `size ≤ 500` |
+| MS5 | POST | `/api/messages/{id}/cancel` | `MessageBroadcastDto` | отмена **недоставленных**: `PENDING → EXPIRED`; уже показанные сообщения **не отзываются** (панель говорит об этом прямо). Идемпотентно; аудит `UPDATE`/`MESSAGE` (`scope=cancel`, `pending`) |
+
+**Ретеншен (Этап 2, `/api/settings/retention`).** Новые поля: `commandDays` (по умолчанию **30**) —
+удаление **терминальных** команд (`SENT/DELIVERED/COMPLETED/FAILED/EXPIRED`; `PENDING` не удаляется
+никогда — команда ещё ждёт устройство) и `messageDays` (по умолчанию **90**) — история рассылок.
+Джоба `MessageRetentionJob` (06:10 и 06:15), аудит `DELETE`/`COMMAND`|`MESSAGE` при фактическом удалении.
+**Причина:** таблица `commands` не ротировалась вовсе, а одна рассылка на парк добавляет строку
+на каждое устройство.
 
 ---
 

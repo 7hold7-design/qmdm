@@ -369,3 +369,170 @@ drawable» без отдельной проверки нельзя — выне�
 панели (вместо серого 9-patch); заголовки и кнопки — те же стили, что у окна пароля. Сборка R8 ✅,
 unit-тесты **280/0/0**, lint **0 ошибок**. Устройство оставлено в тёмной теме, лаунчер на экране, DO сохранён
 (окна «ID»/«URL» не cancelable — закрывались штатными кнопками «Сохранить»/«OK» с теми же значениями).
+
+---
+
+## 18. Бренд-лок-ап «щит + URITY» и фон экрана блокировки (2026-12-17)
+
+**Задача владельца:** «`@drawable/logoqrity` заменить на `ic_qrity_shield.xml` + текст "URITY";
+`@drawable/ic_shield` заменить на `Щит с молниями.jpg` — уменьшить размер файла без потери качества, поместить
+на задний фон на весь экран; карточку "Блокировка SIM (ICCID)" сделать схлопывающей».
+
+### 18.1. Бренд-лок-ап
+
+| Было | Стало |
+|---|---|
+| `@drawable/logoqrity` — растр 1985×853 (415 КБ): щит-«Q» + «URITY» + «Mobile Telecom» | вектор `@drawable/ic_qrity_shield` (щит-«Q») + `TextView` «URITY» (`@string/brand_wordmark`) |
+
+- **Цвет (решение владельца):** щит — `@color/brand_orange` (#FF4500, бренд-цвет, одинаков в обеих темах);
+  текст «URITY» — **белый** (`@color/lock_message_text`) на тёмных экранах (`LockActivity`/`MainActivity`-loading)
+  и `@color/brand_wordmark_on_light` (#1F2937) на светлом мастере (`SetupWizardTheme` — `InitialSetupActivity`,
+  `MdmChoiceSetupActivity`), иначе белый текст был бы невидим на светлом фоне.
+- **Токены:** `dimens` `brand_shield_size` (60dp), `brand_wordmark_text_size` (44sp); мёртвый `lock_shield_height` удалён.
+- **Макеты:** лок-ап встроен в `activity_lock` (`@+id/logo` — цель тайного жеста, сохранён), `activity_main`
+  (состояние loading, `bind:boolToVisible` — обёрнут в `LinearLayout`), `activity_initial_setup`, `activity_mdm_choice`.
+  «Mobile Telecom» из старого логотипа **не переносится**.
+- `logoqrity.png` удалён; записи `IconLocation` из `app/lint-baseline.xml` убраны (baseline уменьшается, не растёт).
+
+### 18.2. Фон экрана блокировки
+
+- `Щит с молниями.jpg` (864×1152) → `res/drawable-nodpi/lock_background.jpg`. **Сжатие без видимой потери:**
+  .NET `System.Drawing` (GDI+ JPEG q88, метаданные вырезаны): **601 581 → 133 944 байт (−78 %)** (сравнены q82…q95).
+  `nodpi` — чтобы фон не масштабировался по плотности.
+- `activity_lock.xml` переструктурирован: корень отдаёт `@color/lock_screen_background` как **фолбэк**, добавлен
+  полноэкранный `ImageView` (`0dp`×`0dp`, `scaleType=centerCrop`, edge-to-edge), контент — во вложенном
+  `ConstraintLayout` (`paddingTop/Bottom=@dimen/lock_padding`, `paddingStart/End=@dimen/lock_horizontal_padding`).
+  Декоративный `@+id/ic_shield` удалён; ID-контракт (`logo`, `txtMessage`, `*Supervisor`, `btnUnlock`) сохранён;
+  `LockActivity.java` **не менялась**.
+- `ic_shield.png` удалён.
+
+### 18.3. Проверки
+
+`:app:assembleMasterRelease` ✅ (R8; APK **3.06 МБ** — меньше прежнего: удалён растр 415 КБ, добавлен фон 134 КБ);
+`:app:lintMasterRelease` ✅ **0 ошибок**; `:app:testMasterReleaseUnitTest` ✅ **305 / 0 / 0**. В APK
+(`aapt2 dump resources`): `drawable/ic_qrity_shield`, `drawable/lock_background`; **нет** `logoqrity`/`ic_shield`.
+R8: `LockActivity`/`MainActivity` → имена сохранены. **Прогон на `RF8N90KMN9J`** (adb `install -r` → Success):
+DO сохранён; снимок экрана блокировки — на весь экран «Щит с молниями», сверху «щит + URITY».
+
+> **Панель:** карточка «Блокировка SIM (ICCID)» — на `Collapsible` (всегда свёрнута); выкачена на прод
+> и проверена (`marker_hits=1`, `root=200`, `/api/devices=401`).
+
+### 18.4. Отступы сообщения («текст прилегал к краям») — фикс 2026-12-17
+
+**Симптом (владелец):** текст сообщения экрана блокировки прилегает к краям экрана.
+
+**Причина (найдена дампом `uiautomator`):** `txtMessage` имел bounds `[0,375][1080,657]` — боковой отступ **0**.
+На `lockContent` стоял `android:fitsSystemWindows="true"` вместе с `android:padding`; `fitsSystemWindows`
+применяет системные insets как padding и **затирает** XML-`padding` (в immersive-режиме insets = 0 → отступ 0).
+
+**Решение:** с `lockContent` снят `fitsSystemWindows`, отступы заданы явно —
+`paddingStart/End = @dimen/lock_horizontal_padding` (**32 dp**, новый токен), `paddingTop/Bottom = @dimen/lock_padding`.
+
+**Проверка на `RF8N90KMN9J`** (APK пересобран, `install -r` → Success): `txtMessage`
+`[0,375][1080,657]` → **`[84,438][996,652]`** (= **32 dp** с каждой стороны), блок supervisor тоже смещён;
+подтверждено скриншотом. Временные эффекты отладки сняты: `mLockTaskModeState=NONE`,
+`DISALLOW_CREATE_WINDOWS` отсутствует, устройство на лаунчере.
+
+
+
+## 19. Экран обновления/загрузки клиента (2026-12-18)
+
+**Задача владельца (спека):** фон `#060B14`; логотип в верхней части с `marginTop=56dp`;
+спиннер загрузки по центру `72dp`, `indeterminateTint=#FF4500`; основной заголовок статуса
+`shadowColor=#99FF6D00`, `textColor=#FFA040`, `textSize=20sp`; поясняющий текст под заголовком
+`textColor=#B0BEC5`, `textSize=14sp`; номер текущей/новой версии внизу экрана `textColor=#607D8B`,
+`textSize=12sp`.
+
+### 19.1. Что это за экран (факт по коду)
+
+Отдельной Activity у обновления нет: это состояние `loading` в `activity_main.xml`
+(`MainActivity`), которое показывается во время получения конфигурации и установки приложений.
+Раньше это был один центрированный `LinearLayout` (лого-лок-ап + спиннер + сообщение + прогресс),
+все тексты — одного уровня, цвет из `@color/lock_message_text` (белый). Теперь это
+**композиция из трёх уровней**: шапка (лого сверху), центр (спиннер + заголовок + пояснение +
+прогресс), низ (версия).
+
+### 19.2. Токены (добавлены; фиксированные, НЕ из темы)
+
+| Токен | Значение | Смысл |
+|---|---|---|
+| `update_screen_background` | `#060B14` | фон экрана (всегда тёмный) |
+| `update_spinner_tint` | `#FF4500` | спиннер; им же тонирован прогресс загрузки |
+| `update_status_text` | `#FFA040` | заголовок статуса (9.7:1 на фоне) |
+| `update_status_shadow` | `#99FF6D00` | свечение заголовка (`shadowRadius=8`, dx/dy=0) |
+| `update_detail_text` | `#B0BEC5` | пояснение + счётчики байт (10.3:1) |
+| `update_version_text` | `#607D8B` | версия внизу (4.5:1) |
+| `update_spinner_size` | `72dp` | размер спиннера |
+| `update_spinner_margin_bottom` | `24dp` | логотип → спиннер, спиннер → заголовок (и заголовок → прогресс) |
+| `update_status_text_size` / `update_detail_text_size` / `update_version_text_size` | `20sp` / `14sp` / `12sp` | размеры текстов |
+| `update_detail_margin_top` | `8dp` | заголовок → пояснение |
+| `update_version_margin_bottom` | `72dp` | версия от низа экрана (выше системной навигации ≈48dp) |
+| ~~`update_logo_margin_top`~~ | — | **удалён** (2026-12-18, вечер): логотип переехал вплотную над спиннером |
+
+**Почему новые токены, а не правка существующих:** `@color/lock_screen_background`,
+`@color/loader_tint` и `@dimen/loader_size` используются ещё и на **светлом** мастере настройки
+(`activity_initial_setup.xml`). Менять их «за компанию» = перекрасить чужой экран, поэтому у экрана
+обновления свои токены. Цвета текстов заданы **явно** (не из темы): экран всегда тёмный, а в светлой
+теме тема дала бы тёмный текст на тёмном фоне.
+
+### 19.3. Данные экрана (data binding)
+
+| Переменная | Что несёт | Откуда |
+|---|---|---|
+| `message` | **основной заголовок статуса** | существующие строки (`main_start_preparations`, `main_activity_update_config`, `main_activity_applications_update`, `main_app_downloading`/`installing`/`removing`, `main_file_downloading`) |
+| `detail` | **пояснение под заголовком** | объект операции: имя приложения / путь файла (было склеено в одну строку с заголовком) |
+| `versionText` | **версия внизу** | `Qurity MDM <BuildConfig.VERSION_NAME>`; при обновлении **самого лаунчера** — `<текущая> → <новая>` (`application.getVersion()` для нашего packageId) |
+
+Единая точка заполнения — `MainActivity.showUpdateStatus(statusRes, detail)`; «текущая → новая»
+показывает `showUpdateVersionIfSelf(application)`. Пояснение скрывается адаптером
+`textToVisible` (`databinding/ViewBindingUtils`), когда пояснять нечего (пустая строка/GONE —
+иначе пустой `TextView` занимал бы строку).
+
+### 19.4. Проверки
+
+`:app:assembleMasterRelease` ✅ (R8), `:app:testMasterReleaseUnitTest` ✅, `:app:lintMasterRelease` ✅ 0 ошибок;
+XML разметки валиден. Значения токенов в собранном APK подтверждены `aapt2 dump resources`;
+замеры на устройстве (запуск, установка, геометрия) — §19.5.
+
+### 19.5. Дополнение владельца (2026-12-18, вечер): логотип — к спиннеру, версия — выше системной навигации
+
+**Задача:** «логотип опусти ниже к спиннеру»; «надпись версии подними выше над нижней панелью
+(где home, recent, back)».
+
+| Что | Было | Стало |
+|---|---|---|
+| Логотип | отдельный блок, прибит к верху: `layout_alignParentTop` + `marginTop=56dp` (на устройстве `y=147…317`) | **первый элемент центрального блока**, сразу над спиннером: `marginBottom=@dimen/update_spinner_margin_bottom` (24dp) |
+| Версия | `marginBottom=24dp` от низа → строка попадала под панель навигации | `update_version_margin_bottom = **72dp**` (панель навигации 48dp + 24dp воздуха) |
+
+**Почему логотип перенесён в блок, а не «опущен отступом»:** отступ сверху — это привязка к верху
+экрана, и на другом разрешении логотип снова окажется далеко от спиннера. Внутри центрального блока
+он **всегда** на 24dp выше индикатора. При этом спиннер остался почти в центре: высота логотипа
+(60dp + 24dp) сверху ≈ высота заголовка с пояснением снизу.
+
+**Замеры на `RF8N90KMN9J`** (adb `install -r` → Success; геометрия из `uiautomator dump`, 420 dpi ⇒ 1dp = 2.625px):
+
+| Элемент | Bounds (px) | Смысл |
+|---|---|---|
+| `main_update_logo` | `[278,918][801,1088]` | логотип в центре, над спиннером |
+| спиннер (`ProgressBar`) | `[445,1151][634,1340]` | 189px = **72dp**, центр y≈1245 ≈ центр экрана (1200) |
+| `main_update_status` | `[208,1403][871,1481]` | заголовок под спиннером |
+| `main_update_version` | `[408,2164][672,2195]` | строка версии |
+| `NavigationBar0` | `h=126` (=48dp) | низ панели навигации начинается с y≈2274 |
+
+Итог: зазор логотип→спиннер = **63px = 24dp**; зазор версия→панель навигации = 2400−126−2195 =
+**79px = 30dp** (до правки строка стояла на 63px от низа, т.е. **под** панелью).
+
+**Значения ресурсов в собранном APK** (`aapt2 dump resources`): `#ff060b14`, `#ffff4500`,
+`#ffffa040`, `#ffb0bec5`, `#ff607d8b`, `72.000000dp`, `20/14/12sp`, `update_version_margin_bottom=72dp`.
+
+> **Ограничение проверки (честно).** Пиксельный кадр **видимого** экрана обновления снять не удалось:
+> на «тёплом» старте состояние `loading` живёт ≈3 с (конфигурация берётся с локального сервера),
+> а `uiautomator dump` на этой прошивке перечисляет и скрытые (`GONE`) вьюхи с их **последними**
+> разложенными границами — поэтому дамп не доказывает, что экран виден прямо сейчас (симптом:
+> дамп показывает `main_update_*`, а скриншот — уже контент). Удержать экран можно было только
+> паузой бэкенда, но этот приём на боевом контуре **больше не применять** (см. инцидент в
+> `activeContext.md`: пауза + обрыв VPN дали недоступность API). Цвета подтверждены значениями
+> ресурсов в APK и предыдущим пиксельным замером диалога сообщения (те же токены `#FF4500`/`#FFA040`).
+
+
+
