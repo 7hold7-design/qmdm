@@ -323,6 +323,22 @@ public class MainActivity
 
 
 
+    /**
+     * Сообщения администратора (Этап 1): показ диалогом в лаунчере.
+     *
+     * <p>Лаунчер — HOME-приложение киоска, поэтому диалог здесь видит пользователь почти всегда;
+     * отдельный ресивер нужен, чтобы не смешивать приём сообщений с логикой команд.
+     */
+    private final BroadcastReceiver messageReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || !Const.ACTION_SHOW_MESSAGE.equals(intent.getAction())) {
+                return;
+            }
+            MessageDialogHelper.show(MainActivity.this, intent.getStringExtra(Const.EXTRA_MESSAGE_ID));
+        }
+    };
+
     private BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override
         public void onReceive( Context context, Intent intent ) {
@@ -555,7 +571,7 @@ public class MainActivity
                         View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         );
         binding = DataBindingUtil.setContentView( this, R.layout.activity_main );
-        binding.setMessage( getString( R.string.main_start_preparations ) );
+        showUpdateStatus( R.string.main_start_preparations, null );
         binding.setLoading( true );
         /// ////////////////////////////
 
@@ -615,7 +631,7 @@ public class MainActivity
             binding = DataBindingUtil.setContentView(this, R.layout.activity_main);
         }
         try {
-            binding.setMessage(getString(R.string.main_start_preparations));
+            showUpdateStatus(R.string.main_start_preparations, null);
             binding.setLoading(true);
         } catch (Exception e) {
             Log.w(Const.LOG_TAG, "Failed to set waiting screen content", e);
@@ -718,7 +734,7 @@ public class MainActivity
     private void reinitApp() {
         if (binding == null) {
             binding = DataBindingUtil.setContentView(this, R.layout.activity_main);
-            binding.setMessage(getString(R.string.main_start_preparations));
+            showUpdateStatus(R.string.main_start_preparations, null);
             binding.setLoading(true);
         }
 
@@ -825,6 +841,10 @@ public class MainActivity
         // (на случай, если результат onActivityResult не был доставлен).
         intentFilter.addAction(LockActivity.RESULT_UNLOCKED);
         LocalBroadcastManager.getInstance(this).registerReceiver(receiver, intentFilter);
+
+        // Сообщения администратора (Этап 1): показываем диалогом в лаунчере.
+        LocalBroadcastManager.getInstance(this).registerReceiver(messageReceiver,
+                new IntentFilter(Const.ACTION_SHOW_MESSAGE));
     }
 
     @Override
@@ -844,6 +864,10 @@ public class MainActivity
         startServicesWithRetry();
         // ★ НОВОЕ: Обновляем системные обои при возврате в лаунчер
         refreshWallpaperIfNeeded();
+
+        // Сообщения администратора (Этап 1): показываем накопившиеся (пришли push-ом, пока
+        // лаунчер был перезапущен/не на экране). Показывается не более нескольких за заход.
+        MessageDialogHelper.showPending(this);
 
         if (interruptResumeFlow) {
             interruptResumeFlow = false;
@@ -1717,9 +1741,33 @@ public class MainActivity
         startService(intent);
     }
 
+    /**
+     * Экран обновления (plan-ui-revamp.md §19): основной заголовок статуса + поясняющий текст под
+     * ним + строка версии внизу. Пояснение — это объект операции (имя приложения, путь файла);
+     * версия клиента известна всегда ({@link BuildConfig#VERSION_NAME}), поэтому показывается сразу.
+     */
+    private void showUpdateStatus(int statusRes, String detail) {
+        binding.setMessage(getString(statusRes));
+        binding.setDetail(detail);
+        binding.setVersionText(getString(R.string.main_update_version_current, BuildConfig.VERSION_NAME));
+    }
+
+    /**
+     * Обновляется САМ лаунчер (конфигурация везёт запись приложения с нашим packageId) — только в этом
+     * случае известны обе цифры, и строка версии внизу показывает «текущая → новая». Для остальных
+     * приложений строка версии остаётся версией клиента: версия «нового» APK чужого приложения
+     * панель в конфигурации устройства не передаёт.
+     */
+    private void showUpdateVersionIfSelf(Application application) {
+        if (application != null && getPackageName().equals(application.getPkg())) {
+            binding.setVersionText(getString(R.string.main_update_version_pair,
+                    BuildConfig.VERSION_NAME, application.getVersion()));
+        }
+    }
+
     @Override
     public void onConfigUpdateStart() {
-        binding.setMessage( getString( R.string.main_activity_update_config ) );
+        showUpdateStatus(R.string.main_activity_update_config, null);
     }
 
     @Override
@@ -1764,7 +1812,7 @@ public class MainActivity
         handler.post( new Runnable() {
             @Override
             public void run() {
-                binding.setMessage(getString(R.string.main_file_downloading) + " " + remoteFile.getPath());
+                showUpdateStatus(R.string.main_file_downloading, remoteFile.getPath());
                 binding.setDownloading( true );
             }
         } );
@@ -1800,7 +1848,7 @@ public class MainActivity
 
     @Override
     public void onAppUpdateStart() {
-        binding.setMessage( getString( R.string.main_activity_applications_update ) );
+        showUpdateStatus(R.string.main_activity_applications_update, null);
         configInitialized = true;
     }
 
@@ -1809,7 +1857,8 @@ public class MainActivity
         handler.post( new Runnable() {
             @Override
             public void run() {
-                binding.setMessage(getString(R.string.main_app_installing) + " " + application.getName());
+                showUpdateStatus(R.string.main_app_installing, application.getName());
+                showUpdateVersionIfSelf(application);
                 binding.setDownloading( false );
             }
         } );
@@ -1896,7 +1945,8 @@ public class MainActivity
         handler.post( new Runnable() {
             @Override
             public void run() {
-                binding.setMessage(getString(R.string.main_app_downloading) + " " + application.getName());
+                showUpdateStatus(R.string.main_app_downloading, application.getName());
+                showUpdateVersionIfSelf(application);
                 binding.setDownloading(true);
             }
         } );
@@ -1907,7 +1957,7 @@ public class MainActivity
         handler.post( new Runnable() {
             @Override
             public void run() {
-                binding.setMessage(getString(R.string.main_app_removing) + " " + application.getName());
+                showUpdateStatus(R.string.main_app_removing, application.getName());
                 binding.setDownloading(false);
             }
         } );
@@ -3048,6 +3098,11 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
             unregisterReceiver(stateChangeReceiver);
         } catch (Exception e) {
             e.printStackTrace();
+        }
+        try {
+            LocalBroadcastManager.getInstance(this).unregisterReceiver(messageReceiver);
+        } catch (Exception e) {
+            // Ресивер сообщений мог быть не зарегистрирован — игнорируем
         }
         /// //////////////
 

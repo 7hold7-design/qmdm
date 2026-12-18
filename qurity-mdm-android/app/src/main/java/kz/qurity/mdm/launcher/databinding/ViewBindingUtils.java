@@ -35,4 +35,14 @@ public class ViewBindingUtils {
         view.setEnabled( !boolToDisable );
     }
 
+    /**
+     * Видимость по непустой строке (экран обновления, plan-ui-revamp.md §19): поясняющий текст
+     * под заголовком появляется только когда есть что пояснить (например, имя приложения).
+     * Пустая строка и {@code null} скрывают вьюху — иначе пустой TextView занимал бы строку.
+     */
+    @BindingAdapter( { "textToVisible" } )
+    public static void textToVisible( View view, String text ) {
+        view.setVisibility( text == null || text.trim().isEmpty() ? View.GONE : View.VISIBLE );
+    }
+
 }

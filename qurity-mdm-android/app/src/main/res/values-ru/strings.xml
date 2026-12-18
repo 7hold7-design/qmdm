@@ -186,4 +186,10 @@
     <string name="admin_section_danger">Опасные действия</string>
     <string name="admin_section_interface">Интерфейс</string>
     <string name="admin_theme_dark">Тёмная тема</string>
+    <string name="admin_message_title_default">Сообщение администратора</string>
+    <string name="admin_message_ok">Понятно</string>
+    <string name="admin_message_ack">Ознакомлен</string>
+    <string name="admin_message_from">От: %1$s</string>
+    <string name="admin_message_channel_name">Сообщения администратора</string>
+    <string name="admin_message_channel_description">Сообщения, отправленные на устройство администратором MDM</string>
 </resources>

@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Qurity MDM: Open Source Android MDM Software
+  ~ https://qurity.kz
+  ~
+  ~ Copyright (C) 2026 Qurity MDM
+  ~
+  ~ Licensed under the Apache License, Version 2.0 (the "License");
+  ~ you may not use this file except in compliance with the License.
+  ~ You may obtain a copy of the License at
+  ~
+  ~      http://www.apache.org/licenses/LICENSE-2.0
+  ~
+  ~ Unless required by applicable law or agreed to in writing, software
+  ~ distributed under the License is distributed on an "AS IS" BASIS,
+  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  ~ See the License for the specific language governing permissions and
+  ~ limitations under the License.
+  -->
+
+<!--
+  Разметка диалога «Сообщение администратора» (2026-12-18). Показывается внутри уже видимой
+  активности (MainActivity/LockActivity) — отдельную Activity не запускаем, иначе поверх lock task
+  это выглядело бы как смена приложения и могло «выбить» киоск (см. MessageDialogHelper).
+
+  Оформление фиксированное (тёмный фон + брендовая рамка — см. @drawable/bg_admin_message_dialog),
+  поэтому цвета текста заданы явно и не берутся из темы: в светлой теме тема дала бы тёмный текст
+  на тёмном фоне. Логотип-щит стоит В НАЧАЛЕ заголовка.
+
+  Текст сообщения помещён в прокручиваемую область: с сервера он приходит длиной до 2000 знаков,
+  без ограничения высоты диалог вышел бы за границы экрана (высоту ограничивает MessageDialogHelper).
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:orientation="vertical"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingLeft="@dimen/admin_message_dialog_content_padding"
+    android:paddingTop="@dimen/admin_message_dialog_content_padding"
+    android:paddingRight="@dimen/admin_message_dialog_content_padding"
+    android:paddingBottom="@dimen/admin_message_dialog_content_padding">
+
+    <!-- Логотип + заголовок одной строкой: логотип-щит В НАЧАЛЕ заголовка.
+         Щит — брендовый оранжевый #FF4500 (@color/brand_orange), заголовок — @color/admin_message_dialog_title (#FFA040). -->
+    <LinearLayout
+        android:orientation="horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical">
+
+        <ImageView
+            android:id="@+id/adminMessageLogo"
+            android:layout_width="@dimen/admin_message_logo_size"
+            android:layout_height="@dimen/admin_message_logo_size"
+            android:src="@drawable/ic_qrity_shield"
+            app:tint="@color/brand_orange"
+            android:contentDescription="@null"
+            android:importantForAccessibility="no" />
+
+        <TextView
+            android:id="@+id/adminMessageTitle"
+            style="@style/DialogTitleText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="@dimen/admin_message_spacing"
+            android:gravity="start|center_vertical"
+            android:textAlignment="viewStart"
+            android:textColor="@color/admin_message_dialog_title"
+            android:text="@string/admin_message_title_default" />
+    </LinearLayout>
+
+    <!-- Текст сообщения; при длинном тексте высоту ограничивает MessageDialogHelper.capBodyHeight(). -->
+    <ScrollView
+        android:id="@+id/adminMessageScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/admin_message_spacing"
+        android:scrollbars="vertical">
+
+        <TextView
+            android:id="@+id/adminMessageBody"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/admin_message_dialog_text"
+            android:textSize="15sp"
+            android:lineSpacingMultiplier="1.15" />
+    </ScrollView>
+
+    <Button
+        android:id="@+id/adminMessageButton"
+        style="@style/QmdmPrimaryButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="end"
+        android:layout_marginTop="@dimen/admin_message_spacing"
+        android:background="@drawable/bg_admin_message_button"
+        android:textColor="@color/admin_message_dialog_button_text"
+        android:text="@string/admin_message_ok" />
+</LinearLayout>

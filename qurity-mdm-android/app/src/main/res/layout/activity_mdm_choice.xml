@@ -43,13 +43,31 @@
             android:paddingRight="@dimen/activity_horizontal_margin"
             android:paddingBottom="@dimen/activity_vertical_margin">
 
-            <ImageView
+            <!-- Логотип-лок-ап бренда (plan-ui-revamp.md §18): щит + «URITY».
+                 Мастер настройки светлый (SetupWizardTheme) → текст тёмный. -->
+            <LinearLayout
                 android:layout_width="wrap_content"
-                android:layout_height="@dimen/lock_logo_height"
+                android:layout_height="wrap_content"
                 android:layout_marginBottom="@dimen/activity_vertical_margin"
-                android:adjustViewBounds="true"
-                android:contentDescription="@string/app_name"
-                android:src="@drawable/logoqrity" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="wrap_content"
+                    android:layout_height="@dimen/brand_shield_size"
+                    android:adjustViewBounds="true"
+                    android:contentDescription="@string/app_name"
+                    android:src="@drawable/ic_qrity_shield" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="2dp"
+                    android:text="@string/brand_wordmark"
+                    android:textColor="@color/brand_wordmark_on_light"
+                    android:textSize="@dimen/brand_wordmark_text_size"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
             <TextView
                 android:id="@id/message"

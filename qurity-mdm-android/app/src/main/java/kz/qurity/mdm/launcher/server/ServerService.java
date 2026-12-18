@@ -32,6 +32,7 @@ import kz.qurity.mdm.launcher.json.DeviceCreateOptions;
 import kz.qurity.mdm.launcher.json.DeviceInfo;
 import kz.qurity.mdm.launcher.json.DeviceSecurityReport;
 import kz.qurity.mdm.launcher.json.FileListingRequest;
+import kz.qurity.mdm.launcher.json.MessageAckRequest;
 import kz.qurity.mdm.launcher.json.PushResponse;
 import kz.qurity.mdm.launcher.json.RemoteClaimRequest;
 import kz.qurity.mdm.launcher.json.RemoteClaimResponse;
@@ -160,6 +161,19 @@ public interface ServerService {
     Call<ResponseBody> sendAppInventory(@Path("project") String project,
                                         @Path("number") String number,
                                         @Body AppInventoryRequest inventory);
+
+    /**
+     * Подтверждение сообщения администратора (Этап 1): {@code DELIVERED} — показано,
+     * {@code READ} — «Ознакомлен».
+     *
+     * <p>Нужно потому, что публикация push в брокер означает лишь «брокер принял»: без этого
+     * вызова сервер не знал бы, увидел ли сообщение человек.
+     */
+    @POST("{project}/rest/plugins/devicemessages/public/{number}/ack")
+    @Headers("Content-Type: application/json")
+    Call<ResponseBody> ackMessage(@Path("project") String project,
+                                  @Path("number") String number,
+                                  @Body MessageAckRequest request);
 
     /** Отчёт о судьбе артефакта ({@code READY}/{@code FAILED}). */
     @POST("{project}/rest/plugins/devicefiles/artifact/{number}/status")

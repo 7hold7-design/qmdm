@@ -22,6 +22,8 @@
     <string name="app_name" translatable="false">Qurity MDM</string>
     <string name="admin_title">Administrator</string>
     <string name="vendor" translatable="false">qurity.kz</string>
+    <!-- Текстовая часть бренд-лок-апа клиента: щит (@drawable/ic_qrity_shield) + «URITY» = Qurity. -->
+    <string name="brand_wordmark" translatable="false">URITY</string>
     <string name="install_error">Error installing</string>
     <string name="dialog_enter_device_id_error">This ID is not registered at %s. Get the ID from \"Devices\" tab of the control panel.</string>
     <string name="dialog_enter_device_id_qrcode">QR code</string>
@@ -45,6 +47,10 @@
     <string name="dialog_network_error_title">Error connecting to %s. Please check the Internet connection and try again.</string>
     <string name="main_activity_update_config">Requesting configuration file from server</string>
     <string name="main_activity_applications_update">Updating applications</string>
+    <!-- Экран обновления (plan-ui-revamp.md §19): строка версии внизу экрана.
+         Бренд + числа → перевод не нужен (translatable="false"). -->
+    <string name="main_update_version_current" translatable="false">Qurity MDM %1$s</string>
+    <string name="main_update_version_pair" translatable="false">%1$s → %2$s</string>
     <string name="dialog_overlay_settings_title">Please allow the app to draw over other windows.\n\nThis option helps better blocking unwanted apps, and enables emergency unlocking the kiosk mode.\n\nTap \"Continue\" to open a settings sheet. Find the \"%s\" item, grant the permission, and tap \"Back\".</string>
     <string name="dialog_history_settings_title">Please allow the app to access usage data.\n\nThis option enables control of apps and settings.\n\nThis option may cause faster battery drain. To save battery, skip this option (use accessibility services or kiosk mode instead).\n\nTap \"Continue\" to open a settings sheet. Find the \"%s\" item, grant the permission, and tap \"Back\".</string>
     <string name="dialog_history_settings_continue">Continue</string>
@@ -202,5 +208,12 @@
     <string name="admin_section_danger" translatable="false">Dangerous actions</string>
     <string name="admin_section_interface" translatable="false">Interface</string>
     <string name="admin_theme_dark" translatable="false">Dark theme</string>
+    <!-- Сообщения администратора (Этап 1, plan-fleet-messages.md): диалог показа и канал уведомлений. -->
+    <string name="admin_message_title_default" translatable="false">Administrator message</string>
+    <string name="admin_message_ok" translatable="false">OK</string>
+    <string name="admin_message_ack" translatable="false">Acknowledge</string>
+    <string name="admin_message_from" translatable="false">From: %1$s</string>
+    <string name="admin_message_channel_name" translatable="false">Administrator messages</string>
+    <string name="admin_message_channel_description" translatable="false">Messages sent to this device by the MDM administrator</string>
 
 </resources>

@@ -72,7 +72,35 @@ credential-encrypted (CE) хранилищу, недоступному до пе
 
 ---
 
-## 3. Состав каталога по лицензиям (16 файлов — три разные лицензии в одном пакете!)
+## 2-бис. Патч «null-safe disconnect» (2026-12-16, техдолг №50-бис)
+
+**Что было.** `MqttAndroidClient.disconnect()` (все четыре перегрузки) вызывал
+`mqttService.disconnect(clientHandle, …)` **без проверки** на `null`. Поле `mqttService` обнуляется
+в `MyServiceConnection.onServiceDisconnected()`, а также остаётся `null`, если попытка подключения
+**не дошла до `bindService`** (типичный случай — старт в Direct Boot). В логе устройства это
+выглядело как `D QurityMDM: MQTT release: disconnect failed: Attempt to invoke virtual method
+'void org.eclipse.paho.android.service.MqttService.disconnect(java.lang.String, …)' on a null
+object reference` при снятии «залипшей» попытки.
+
+**Почему это не ломало канал.** Исключение ловится в `PushNotificationMqttWrapper.releaseClient()`
+(`try/catch`), и следующая попытка поднимала соединение. Но: (а) в журнале это выглядело как
+сбой, хотя сбоя нет; (б) при неудачном снятии старый `MqttConnection` мог остаться в сервисе —
+это ровно та ветка, от которой защищают `releaseClient()` и запрет повторного `connect()` поверх
+живого соединения (см. `.clinerules/01-android-client.md` §2.30).
+
+**Что изменено.** В каждой из четырёх перегрузок `disconnect(...)` добавлена проверка:
+если `mqttService == null` — отключать нечего (`MqttConnection` создаётся в сервисе только при
+успешном `getClient()`, поэтому при невыполненном bind соединения в сервисе нет), пишем
+`D`-строку `MQTT disconnect(): MqttService is not bound, nothing to disconnect` и возвращаем
+токен без исключения. Это **не** маскирует реальные проблемы: отсутствие bind — локальное
+состояние клиента, а не сбой сети или брокера.
+
+> Остальные вызовы сервиса (`subscribe`/`publish`/…) по-прежнему не проверяют `null`, но их
+> обёртки в клиенте ловят исключение и логируют причину (`PushNotificationMqttWrapper.subscribe`
+> → `Exception while subscribing: …`). Расширять патч на них без необходимости не нужно.
+
+---
+
 
 > Пакет `org.eclipse.paho.android.service` **не однороден**: в нём лежат файлы трёх
 > правообладателей и двух разных лицензий. Это главная причина, по которой заметка
@@ -91,7 +119,7 @@ credential-encrypted (CE) хранилищу, недоступному до пе
 |---|---|
 | `AlarmPingSender.java` | логирование через `RemoteLogger` (`Const.LOG_*`); `FLAG_IMMUTABLE` у ping-alarm (targetSdk >= 31); try/catch `SecurityException` со деградацией на неточный будильник; точечное подавление lint `ScheduleExactAlarm` (ветка API 19-30) |
 | `DatabaseMessageStore.java` | Direct Boot: открытие БД через `StorageHelper.storageContext()` |
-| `MqttAndroidClient.java` | foreground-сервис (`BuildConfig.MQTT_SERVICE_FOREGROUND`) |
+| `MqttAndroidClient.java` | foreground-сервис (`BuildConfig.MQTT_SERVICE_FOREGROUND`); **null-safe `disconnect()`** — четыре перегрузки не падают, если `mqttService == null` (см. §2-бис) |
 | `MqttConnection.java` | Direct Boot: каталог персистентности через `StorageHelper.persistenceDir()` |
 | `MqttService.java` | интеграция с лаунчером: `BuildConfig`, `Const`, `R`, `SettingsHelper`, `ProUtils`, `PushNotificationMqttWrapper`, `MY_PACKAGE_REPLACED` |
 

@@ -4,6 +4,7 @@
   ~ https://qurity.kz
   ~
   ~ Copyright (C) 2019 Headwind Solutions LLC (http://h-sms.com)
+  ~ Modified by Qurity MDM, 2026 (see NOTICE)
   ~
   ~ Licensed under the Apache License, Version 2.0 (the "License");
   ~ you may not use this file except in compliance with the License.
@@ -44,6 +45,14 @@
     <color name="lock_supervisor_title">#FF8A93</color>
     <color name="qmdm_accent">#87D3E1</color>
     <color name="loader_tint">#87D3E1</color>
+
+    <!-- Бренд-лок-ап клиента (plan-ui-revamp.md §18): щит @drawable/ic_qrity_shield и текст «URITY».
+         brand_orange — цвет щита (одинаков в обеих темах, это бренд-цвет).
+         brand_wordmark_on_light — текст «URITY» на светлых поверхностях мастера настройки
+         (SetupWizardTheme = Light); на тёмных экранах (блокировка/загрузка) используется
+         @color/lock_message_text (белый), см. activity_lock.xml / activity_main.xml. -->
+    <color name="brand_orange">#FF4500</color>
+    <color name="brand_wordmark_on_light">#1F2937</color>
 
     <!-- UI-ревамп: меню администратора (plan-ui-revamp.md §6). -->
     <color name="admin_window_bg">#F4F6F8</color>
@@ -104,4 +113,36 @@
     <!-- Текст основной кнопки экрана блокировки (был хардкод #04252B в styles.xml): 9.53:1 на
          qmdm_accent (#87D3E1). Экран блокировки всегда тёмный, поэтому значение одно для тем. -->
     <color name="lock_button_text">#04252B</color>
+
+    <!--
+      Диалог «Сообщение администратора» (2026-12-18). Оформление фиксированное и НЕ зависит от
+      темы: фон #0C1424 (тёмно-синяя поверхность) + рамка в брендовом оранжевом @20 %
+      (#33FF4500), шапка (логотип-щит + заголовок) #FFA040, кнопка #FF4500. Значения заданы
+      только здесь (в values-night переопределения не нужны): сообщение должно выглядеть
+      одинаково в обеих темах и заметно отличаться от системных уведомлений.
+    -->
+    <color name="admin_message_dialog_bg">#0C1424</color>
+    <color name="admin_message_dialog_stroke">#33FF4500</color>
+    <!-- Шапка диалога (щит + заголовок): #FFA040 на фоне #0C1424 (контраст 9.1:1). -->
+    <color name="admin_message_dialog_title">#FFA040</color>
+    <!-- Текст сообщения: #E6EAF0 на #0C1424 (контраст 13.4:1), чуть мягче шапки. -->
+    <color name="admin_message_dialog_text">#E6EAF0</color>
+    <!-- Кнопка действия: брендовый оранжевый #FF4500; текст на нём — тёмный #0C1424 (5.35:1). -->
+    <color name="admin_message_dialog_button">#FF4500</color>
+    <color name="admin_message_dialog_button_text">#0C1424</color>
+
+    <!--
+      Экран обновления/загрузки клиента (plan-ui-revamp.md §19, 2026-12-18). Оформление фиксированное
+      и НЕ зависит от темы: экран всегда тёмный (#060B14), поэтому цвета текстов заданы явно —
+      в светлой теме тема дала бы тёмный текст на тёмном фоне, а сам экран «моргал» бы светлым.
+      Контраст на #060B14: заголовок #FFA040 — 9.7:1, пояснение #B0BEC5 — 10.3:1,
+      версия #607D8B — 4.5:1 (на пределе нормы для 12sp, но это второстепенная строка).
+    -->
+    <color name="update_screen_background">#060B14</color>
+    <color name="update_spinner_tint">#FF4500</color>
+    <color name="update_status_text">#FFA040</color>
+    <!-- Свечение вокруг заголовка (#99FF6D00 = amber 60 %): это ТОЛЬКО тень, цвет текста не меняет. -->
+    <color name="update_status_shadow">#99FF6D00</color>
+    <color name="update_detail_text">#B0BEC5</color>
+    <color name="update_version_text">#607D8B</color>
 </resources>

@@ -3,6 +3,7 @@
   ~ https://qurity.kz
   ~
   ~ Copyright (C) 2019 Headwind Solutions LLC (http://h-sms.com)
+  ~ Modified by Qurity MDM, 2026 (see NOTICE)
   ~
   ~ Licensed under the Apache License, Version 2.0 (the "License");
   ~ you may not use this file except in compliance with the License.
@@ -40,9 +41,17 @@
     <dimen name="lock_logo_height">72dp</dimen>
     <dimen name="lock_message_text_size">20sp</dimen>
     <dimen name="supervisor_icon_size">40dp</dimen>
-    <dimen name="lock_shield_height">200dp</dimen>
     <dimen name="lock_button_min_height">52dp</dimen>
     <dimen name="loader_size">72dp</dimen>
+
+    <!-- Бренд-лок-ап клиента (plan-ui-revamp.md §18): щит @drawable/ic_qrity_shield + текст «URITY».
+         Заменяет растровый @drawable/logoqrity. -->
+    <dimen name="brand_shield_size">60dp</dimen>
+    <dimen name="brand_wordmark_text_size">44sp</dimen>
+    <!-- Боковые отступы контента экрана блокировки (сообщение, блок supervisor, кнопка).
+         Заданы отдельно от lock_padding: в immersive-режиме отступы по бокам делаются шире,
+         чтобы текст сообщения не прилегал к краям экрана. -->
+    <dimen name="lock_horizontal_padding">32dp</dimen>
 
     <!-- Диалоги (plan-ui-revamp.md §17): скруглённые углы окна. -->
     <dimen name="dialog_corner_radius">16dp</dimen>
@@ -52,4 +61,30 @@
       положение содержимого диалога не меняется — видны только скруглённые углы.
     -->
     <dimen name="dialog_window_inset">16dp</dimen>
+
+    <!--
+      Диалог «Сообщение администратора» (2026-12-18). Логотип-щит в начале заголовка, отступы и
+      внутренние поля контента. Ширина окна задаётся в коде (MessageDialogHelper: доля ширины
+      экрана с потолком), сам контент — `match_parent`.
+    -->
+    <dimen name="admin_message_logo_size">28dp</dimen>
+    <dimen name="admin_message_spacing">16dp</dimen>
+    <dimen name="admin_message_dialog_content_padding">24dp</dimen>
+
+    <!--
+      Экран обновления/загрузки клиента (plan-ui-revamp.md §19, 2026-12-18): размеры и отступы
+      заданы спекой владельца. Спиннер — 72dp (совпадает с loader_size, но это отдельный токен:
+      мастер настройки светлый и его индикатор остаётся @color/loader_tint).
+      `update_logo_margin_top` (56dp) удалён 2026-12-18: логотип переехал ВПЛОТНУЮ над спиннером
+      (владелец: «опусти ниже к спиннеру») — отступ задаёт update_spinner_margin_bottom.
+    -->
+    <dimen name="update_spinner_size">72dp</dimen>
+    <dimen name="update_spinner_margin_bottom">24dp</dimen>
+    <dimen name="update_status_text_size">20sp</dimen>
+    <dimen name="update_detail_text_size">14sp</dimen>
+    <dimen name="update_detail_margin_top">8dp</dimen>
+    <dimen name="update_version_text_size">12sp</dimen>
+    <!-- Отступ строки версии от низа экрана: панель навигации (home/recent/back) ≈48dp + 24dp воздуха —
+         строка НЕ попадает под системные кнопки (владелец: «подними выше над нижней панелью»). -->
+    <dimen name="update_version_margin_bottom">72dp</dimen>
 </resources>

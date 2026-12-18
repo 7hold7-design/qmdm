@@ -40,6 +40,17 @@ public class Const {
     public static final String ACTION_DISABLE_BLOCK_WINDOW = "DISABLE_BLOCK_WINDOW";
 
     /**
+     * Локальный broadcast: показать сообщение администратора (Этап 1).
+     *
+     * <p>Локальный (не системный) — сообщение показывается внутри приложения, и его сигнал
+     * не должен выходить за пределы процесса. Идентификатор рассылки — в {@link #EXTRA_MESSAGE_ID}.
+     */
+    public static final String ACTION_SHOW_MESSAGE = "SHOW_MESSAGE";
+
+    /** Дополнительное поле {@link #ACTION_SHOW_MESSAGE}: {@code messageId} рассылки. */
+    public static final String EXTRA_MESSAGE_ID = "kz.qurity.mdm.MESSAGE_ID";
+
+    /**
      * Переключение киоска командой сервера (push {@code enableKiosk}/{@code disableKiosk}).
      * Обрабатывается {@code MainActivity}: решение принимает {@link ProUtils#kioskModeRequired},
      * учитывающий локальный флаг {@code SettingsHelper#setKioskOverride}.

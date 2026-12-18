@@ -132,6 +132,23 @@ public class LockActivity extends AppCompatActivity {
     private EditText totpCodeInput;
     private View totpErrorView;
 
+    /**
+     * Сообщения администратора (Этап 1): показ диалогом поверх экрана блокировки — это
+     * единственный экран, который видит пользователь заблокированного устройства.
+     *
+     * <p>Отдельный ресивер намеренно: логика самой блокировки (закрытие по admin-сигналу,
+     * SIM-политика) не должна зависеть от сообщений.
+     */
+    private final BroadcastReceiver messageReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || !Const.ACTION_SHOW_MESSAGE.equals(intent.getAction())) {
+                return;
+            }
+            MessageDialogHelper.show(LockActivity.this, intent.getStringExtra(Const.EXTRA_MESSAGE_ID));
+        }
+    };
+
     private final BroadcastReceiver lockReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -140,8 +157,18 @@ public class LockActivity extends AppCompatActivity {
             try {
                 String action = intent != null ? intent.getAction() : null;
                 if (ACTION_CLOSE_LOCK.equals(action)) {
-                    Log.i("LockActivity", "Close requested by MainActivity");
-                    closeAndReturnHome();
+                    // SIM-блокировка закрывается ТОЛЬКО своим сигналом (ACTION_CLOSE_SIM_LOCK) —
+                    // когда вернулась разрешённая SIM или привязку сняли. Сигнал admin-закрытия от
+                    // MainActivity (hideLockScreen при config.lock=false) иначе снимал бы SIM-экран
+                    // сразу после показа: после синхронизации конфигурации MainActivity штатно
+                    // закрывает «свой» экран блокировки и гасил бы чужой (найдено прогоном на
+                    // устройстве 2026-12-17 — SIM-политика становилась фикцией).
+                    if (LOCK_REASON_SIM.equals(lockReason)) {
+                        Log.i("LockActivity", "Close(admin) ignored: SIM lock is active");
+                    } else {
+                        Log.i("LockActivity", "Close requested by MainActivity");
+                        closeAndReturnHome();
+                    }
                 } else if (ACTION_CLOSE_SIM_LOCK.equals(action)) {
                     // Закрываем только SIM-блокировку и только если admin-lock не требуется.
                     if (LOCK_REASON_SIM.equals(lockReason) && !isLockRequiredByConfig()) {
@@ -253,6 +280,10 @@ public class LockActivity extends AppCompatActivity {
         filter.addAction(ACTION_CLOSE_SIM_LOCK);
         LocalBroadcastManager.getInstance(this).registerReceiver(lockReceiver, filter);
 
+        // Сообщения администратора: показываем поверх экрана блокировки.
+        LocalBroadcastManager.getInstance(this).registerReceiver(messageReceiver,
+                new IntentFilter(Const.ACTION_SHOW_MESSAGE));
+
         applyMessage(myIntent.getStringExtra(EXTRA_MESSAGE));
 
         // «Жёсткий» режим блокировки: lock task без системных возможностей, запрет
@@ -267,6 +298,11 @@ public class LockActivity extends AppCompatActivity {
             LocalBroadcastManager.getInstance(this).unregisterReceiver(lockReceiver);
         } catch (Exception e) {
             // Ресивер мог быть не зарегистрирован — игнорируем
+        }
+        try {
+            LocalBroadcastManager.getInstance(this).unregisterReceiver(messageReceiver);
+        } catch (Exception e) {
+            // Ресивер сообщений мог быть не зарегистрирован — игнорируем
         }
         // Снимаем общесистемные настройки (lock task / статус-бар / оверлеи) только если
         // блокировка действительно завершена. Если она всё ещё требуется конфигурацией,
@@ -527,6 +563,9 @@ public class LockActivity extends AppCompatActivity {
         applyMessage(null);
         // Система могла сбросить часть настроек блокировки — подтверждаем их снова.
         applyLockedState();
+        // Сообщения администратора, накопившиеся за время простоя (пришли push-ом, пока
+        // экран блокировки не был показан): показываем их пользователю.
+        MessageDialogHelper.showPending(this);
     }
 
     @Override

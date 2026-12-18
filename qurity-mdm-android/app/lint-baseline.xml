@@ -8,8 +8,19 @@
         errorLine2="               ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/AdminActivity.java"
-            line="219"
+            line="272"
             column="16"/>
+    </issue>
+
+    <issue
+        id="ApplySharedPref"
+        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
+        errorLine1="                    .commit();"
+        errorLine2="                     ~~~~~~~~">
+        <location
+            file="src/main/java/kz/qurity/mdm/launcher/helper/AdminPasswordManager.java"
+            line="249"
+            column="22"/>
     </issue>
 
     <issue
@@ -21,6 +32,39 @@
             file="src/main/java/kz/qurity/mdm/launcher/AdminReceiver.java"
             line="57"
             column="94"/>
+    </issue>
+
+    <issue
+        id="ApplySharedPref"
+        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
+        errorLine1="            prefs.edit().clear().commit();"
+        errorLine2="                                 ~~~~~~~~">
+        <location
+            file="src/main/java/kz/qurity/mdm/launcher/helper/AdminTotpStore.java"
+            line="181"
+            column="34"/>
+    </issue>
+
+    <issue
+        id="ApplySharedPref"
+        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
+        errorLine1="            prefs.edit().putLong(KEY_LAST_STEP, step).commit();"
+        errorLine2="                                                      ~~~~~~~~">
+        <location
+            file="src/main/java/kz/qurity/mdm/launcher/helper/AdminTotpStore.java"
+            line="196"
+            column="55"/>
+    </issue>
+
+    <issue
+        id="ApplySharedPref"
+        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
+        errorLine1="            prefs.edit().remove(KEY_RECOVERY).commit();"
+        errorLine2="                                              ~~~~~~~~">
+        <location
+            file="src/main/java/kz/qurity/mdm/launcher/helper/AdminTotpStore.java"
+            line="211"
+            column="47"/>
     </issue>
 
     <issue
@@ -74,7 +118,7 @@
         errorLine2="                                                                                                            ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="1053"
+            line="1052"
             column="109"/>
     </issue>
 
@@ -85,7 +129,7 @@
         errorLine2="                                                          ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="1133"
+            line="1132"
             column="59"/>
     </issue>
 
@@ -96,7 +140,7 @@
         errorLine2="                    ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="1140"
+            line="1139"
             column="21"/>
     </issue>
 
@@ -107,7 +151,7 @@
         errorLine2="                    ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="1152"
+            line="1151"
             column="21"/>
     </issue>
 
@@ -118,7 +162,7 @@
         errorLine2="                    ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="1164"
+            line="1163"
             column="21"/>
     </issue>
 
@@ -129,7 +173,7 @@
         errorLine2="                        ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="1177"
+            line="1176"
             column="25"/>
     </issue>
 
@@ -140,7 +184,7 @@
         errorLine2="                        ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="1191"
+            line="1190"
             column="25"/>
     </issue>
 
@@ -151,7 +195,7 @@
         errorLine2="                        ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="1203"
+            line="1202"
             column="25"/>
     </issue>
 
@@ -162,7 +206,7 @@
         errorLine2="                        ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="1215"
+            line="1214"
             column="25"/>
     </issue>
 
@@ -173,7 +217,7 @@
         errorLine2="                        ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="1221"
+            line="1220"
             column="25"/>
     </issue>
 
@@ -184,7 +228,7 @@
         errorLine2="                        ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="1235"
+            line="1234"
             column="25"/>
     </issue>
 
@@ -195,7 +239,7 @@
         errorLine2="                            ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="1247"
+            line="1246"
             column="29"/>
     </issue>
 
@@ -206,7 +250,7 @@
         errorLine2="                ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="1326"
+            line="1327"
             column="17"/>
     </issue>
 
@@ -217,7 +261,7 @@
         errorLine2="                 ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="1507"
+            line="1508"
             column="18"/>
     </issue>
 
@@ -228,7 +272,7 @@
         errorLine2="                ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="3114"
+            line="3113"
             column="17"/>
     </issue>
 
@@ -239,7 +283,7 @@
         errorLine2="                ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="3188"
+            line="3189"
             column="17"/>
     </issue>
 
@@ -250,7 +294,7 @@
         errorLine2="                ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="3221"
+            line="3223"
             column="17"/>
     </issue>
 
@@ -261,8 +305,19 @@
         errorLine2="                                                                                                                        ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="3404"
+            line="3448"
             column="121"/>
+    </issue>
+
+    <issue
+        id="ApplySharedPref"
+        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
+        errorLine1="            prefs.edit().remove(KEY_OVERRIDE).commit();"
+        errorLine2="                                              ~~~~~~~~">
+        <location
+            file="src/main/java/kz/qurity/mdm/launcher/helper/OfflinePasswordStore.java"
+            line="135"
+            column="47"/>
     </issue>
 
     <issue
@@ -272,7 +327,7 @@
         errorLine2="                                                                                  ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/util/PreferenceLogger.java"
-            line="46"
+            line="48"
             column="83"/>
     </issue>
 
@@ -283,7 +338,7 @@
         errorLine2="                                                                           ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/util/PreferenceLogger.java"
-            line="63"
+            line="65"
             column="76"/>
     </issue>
 
@@ -294,7 +349,7 @@
         errorLine2="                                                                                                                           ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/helper/SettingsHelper.java"
-            line="341"
+            line="345"
             column="124"/>
     </issue>
 
@@ -327,7 +382,7 @@
         errorLine2="                     ~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/util/Utils.java"
-            line="364"
+            line="373"
             column="22"/>
     </issue>
 
@@ -360,7 +415,7 @@
         errorLine2="                                                             ~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/pro/worker/DetailedInfoWorker.java"
-            line="534"
+            line="594"
             column="62"/>
     </issue>
 
@@ -371,7 +426,7 @@
         errorLine2="                                                                                                               ~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/pro/worker/DetailedInfoWorker.java"
-            line="534"
+            line="594"
             column="112"/>
     </issue>
 
@@ -382,7 +437,7 @@
         errorLine2="                                           ~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/pro/worker/DetailedInfoWorker.java"
-            line="567"
+            line="627"
             column="44"/>
     </issue>
 
@@ -393,7 +448,7 @@
         errorLine2="                                                           ~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/pro/worker/DetailedInfoWorker.java"
-            line="569"
+            line="629"
             column="60"/>
     </issue>
 
@@ -404,7 +459,7 @@
         errorLine2="                     ~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/util/DeviceInfoProvider.java"
-            line="383"
+            line="391"
             column="22"/>
     </issue>
 
@@ -415,8 +470,19 @@
         errorLine2="                                                                       ~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/util/InstallUtils.java"
-            line="299"
+            line="301"
             column="72"/>
+    </issue>
+
+    <issue
+        id="DefaultLocale"
+        message="Implicitly using the default locale is a common source of bugs: Use `toLowerCase(Locale)` instead. For strings meant to be internal use `Locale.ROOT`, otherwise `Locale.getDefault()`."
+        errorLine1="        String name = interfaceName.toLowerCase();"
+        errorLine2="                                    ~~~~~~~~~~~">
+        <location
+            file="src/main/java/kz/qurity/mdm/launcher/util/LocalIpPolicy.java"
+            line="72"
+            column="37"/>
     </issue>
 
     <issue
@@ -437,7 +503,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/AdminActivity.java"
-            line="148"
+            line="197"
             column="17"/>
     </issue>
 
@@ -448,8 +514,30 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/AdminActivity.java"
-            line="149"
+            line="198"
             column="17"/>
+    </issue>
+
+    <issue
+        id="InlinedApi"
+        message="Field requires API level 30 (current min is 24): `android.provider.Settings#ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION`"
+        errorLine1="            Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,"
+        errorLine2="                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
+            line="3269"
+            column="40"/>
+    </issue>
+
+    <issue
+        id="InlinedApi"
+        message="Field requires API level 30 (current min is 24): `android.provider.Settings#ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION`"
+        errorLine1="                startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));"
+        errorLine2="                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
+            line="3275"
+            column="42"/>
     </issue>
 
     <issue
@@ -459,7 +547,7 @@
         errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="3419"
+            line="3463"
             column="29"/>
     </issue>
 
@@ -470,7 +558,7 @@
         errorLine2="                                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MdmChoiceSetupActivity.java"
-            line="87"
+            line="88"
             column="50"/>
     </issue>
 
@@ -481,7 +569,7 @@
         errorLine2="                                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MdmChoiceSetupActivity.java"
-            line="89"
+            line="90"
             column="50"/>
     </issue>
 
@@ -492,7 +580,7 @@
         errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MdmChoiceSetupActivity.java"
-            line="106"
+            line="107"
             column="25"/>
     </issue>
 
@@ -503,7 +591,7 @@
         errorLine2="                                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MdmChoiceSetupActivity.java"
-            line="106"
+            line="107"
             column="50"/>
     </issue>
 
@@ -514,7 +602,7 @@
         errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/util/Utils.java"
-            line="166"
+            line="167"
             column="16"/>
     </issue>
 
@@ -525,7 +613,7 @@
         errorLine2="                                                                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/util/Utils.java"
-            line="550"
+            line="577"
             column="78"/>
     </issue>
 
@@ -536,7 +624,7 @@
         errorLine2="                                                                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/util/Utils.java"
-            line="553"
+            line="580"
             column="76"/>
     </issue>
 
@@ -547,7 +635,7 @@
         errorLine2="                                                                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/util/Utils.java"
-            line="585"
+            line="612"
             column="78"/>
     </issue>
 
@@ -558,7 +646,7 @@
         errorLine2="                                                                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/util/Utils.java"
-            line="588"
+            line="615"
             column="76"/>
     </issue>
 
@@ -569,7 +657,7 @@
         errorLine2="                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="2022"
+            line="2019"
             column="26"/>
     </issue>
 
@@ -580,7 +668,7 @@
         errorLine2="                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="2031"
+            line="2028"
             column="26"/>
     </issue>
 
@@ -591,7 +679,7 @@
         errorLine2="                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/pro/ProUtils.java"
-            line="164"
+            line="156"
             column="30"/>
     </issue>
 
@@ -602,7 +690,7 @@
         errorLine2="                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/util/DeviceInfoProvider.java"
-            line="244"
+            line="252"
             column="26"/>
     </issue>
 
@@ -710,11 +798,11 @@
         errorLine2="~~">
         <location
             file="src/main/java/org/eclipse/paho/android/service/MqttService.java"
-            line="917"
+            line="926"
             column="1"/>
         <location
             file="src/main/java/org/eclipse/paho/android/service/MqttService.java"
-            line="910"
+            line="919"
             column="1"
             message="Previous line indentation here"/>
     </issue>
@@ -744,11 +832,66 @@
     <issue
         id="InflateParams"
         message="Avoid passing `null` as the view root (needed to resolve layout parameters on the inflated layout&apos;s root element)"
+        errorLine1="        View content = LayoutInflater.from(this).inflate(R.layout.dialog_confirm_reset, null, false);"
+        errorLine2="                                                                                        ~~~~">
+        <location
+            file="src/main/java/kz/qurity/mdm/launcher/ui/AdminActivity.java"
+            line="312"
+            column="89"/>
+    </issue>
+
+    <issue
+        id="InflateParams"
+        message="Avoid passing `null` as the view root (needed to resolve layout parameters on the inflated layout&apos;s root element)"
+        errorLine1="        View content = LayoutInflater.from(this).inflate(R.layout.dialog_change_password, null, false);"
+        errorLine2="                                                                                          ~~~~">
+        <location
+            file="src/main/java/kz/qurity/mdm/launcher/ui/AdminActivity.java"
+            line="368"
+            column="91"/>
+    </issue>
+
+    <issue
+        id="InflateParams"
+        message="Avoid passing `null` as the view root (needed to resolve layout parameters on the inflated layout&apos;s root element)"
+        errorLine1="            final View content = LayoutInflater.from(this).inflate(R.layout.dialog_enter_totp, null, false);"
+        errorLine2="                                                                                               ~~~~">
+        <location
+            file="src/main/java/kz/qurity/mdm/launcher/ui/AdminActivity.java"
+            line="434"
+            column="96"/>
+    </issue>
+
+    <issue
+        id="InflateParams"
+        message="Avoid passing `null` as the view root (needed to resolve layout parameters on the inflated layout&apos;s root element)"
+        errorLine1="            final View content = LayoutInflater.from(this).inflate(R.layout.dialog_totp_enroll, null, false);"
+        errorLine2="                                                                                                ~~~~">
+        <location
+            file="src/main/java/kz/qurity/mdm/launcher/ui/AdminActivity.java"
+            line="503"
+            column="97"/>
+    </issue>
+
+    <issue
+        id="InflateParams"
+        message="Avoid passing `null` as the view root (needed to resolve layout parameters on the inflated layout&apos;s root element)"
+        errorLine1="            View content = LayoutInflater.from(this).inflate(R.layout.dialog_enter_totp, null, false);"
+        errorLine2="                                                                                         ~~~~">
+        <location
+            file="src/main/java/kz/qurity/mdm/launcher/ui/LockActivity.java"
+            line="797"
+            column="90"/>
+    </issue>
+
+    <issue
+        id="InflateParams"
+        message="Avoid passing `null` as the view root (needed to resolve layout parameters on the inflated layout&apos;s root element)"
         errorLine1="        applicationNotAllowed = LayoutInflater.from( this ).inflate( R.layout.layout_application_not_allowed, null );"
         errorLine2="                                                                                                              ~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="1563"
+            line="1556"
             column="111"/>
     </issue>
 
@@ -759,41 +902,8 @@
         errorLine2="                                                                                                   ~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="1601"
+            line="1594"
             column="100"/>
-    </issue>
-
-    <issue
-        id="InOrMmUsage"
-        message="Avoid using &quot;`mm`&quot; as units (it does not work accurately on all devices); use &quot;`dp`&quot; instead"
-        errorLine1="        android:textSize=&quot;5mm&quot; />"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_lock.xml"
-            line="47"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="InOrMmUsage"
-        message="Avoid using &quot;`mm`&quot; as units (it does not work accurately on all devices); use &quot;`dp`&quot; instead"
-        errorLine1="        android:textSize=&quot;5mm&quot; />"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_lock.xml"
-            line="70"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="InOrMmUsage"
-        message="Avoid using &quot;`mm`&quot; as units (it does not work accurately on all devices); use &quot;`dp`&quot; instead"
-        errorLine1="        android:textSize=&quot;4mm&quot; />"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_lock.xml"
-            line="83"
-            column="9"/>
     </issue>
 
     <issue
@@ -841,321 +951,6 @@
     </issue>
 
     <issue
-        id="SpUsage"
-        message="Should use &quot;`sp`&quot; instead of &quot;`dp`&quot; for text sizes"
-        errorLine1="            android:textSize=&quot;20dp&quot;"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_admin.xml"
-            line="55"
-            column="13"/>
-    </issue>
-
-    <issue
-        id="SpUsage"
-        message="Should use &quot;`sp`&quot; instead of &quot;`dp`&quot; for text sizes (`@dimen/title_text_size` is defined as `16dp` in `values\dimens.xml`"
-        errorLine1="                android:textSize=&quot;@dimen/title_text_size&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_main.xml"
-            line="124"
-            column="17"/>
-        <location
-            file="src/main/res/values/dimens.xml"
-            line="34"
-            column="35"
-            message="This dp dimension is used as a text size"/>
-    </issue>
-
-    <issue
-        id="SpUsage"
-        message="Should use &quot;`sp`&quot; instead of &quot;`dp`&quot; for text sizes (`@dimen/button_text_size` is defined as `12dp` in `values\dimens.xml`"
-        errorLine1="                android:textSize=&quot;@dimen/button_text_size&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_accessibility_service.xml"
-            line="55"
-            column="17"/>
-        <location
-            file="src/main/res/values/dimens.xml"
-            line="30"
-            column="36"
-            message="This dp dimension is used as a text size"/>
-    </issue>
-
-    <issue
-        id="SpUsage"
-        message="Should use &quot;`sp`&quot; instead of &quot;`dp`&quot; for text sizes (`@dimen/button_text_size` is defined as `12dp` in `values\dimens.xml`"
-        errorLine1="                android:textSize=&quot;@dimen/button_text_size&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_accessibility_service.xml"
-            line="64"
-            column="17"/>
-        <location
-            file="src/main/res/values/dimens.xml"
-            line="30"
-            column="36"
-            message="This dp dimension is used as a text size"/>
-    </issue>
-
-    <issue
-        id="SpUsage"
-        message="Should use &quot;`sp`&quot; instead of &quot;`dp`&quot; for text sizes (`@dimen/button_text_size` is defined as `12dp` in `values\dimens.xml`"
-        errorLine1="                android:textSize=&quot;@dimen/button_text_size&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_administrator_mode.xml"
-            line="55"
-            column="17"/>
-        <location
-            file="src/main/res/values/dimens.xml"
-            line="30"
-            column="36"
-            message="This dp dimension is used as a text size"/>
-    </issue>
-
-    <issue
-        id="SpUsage"
-        message="Should use &quot;`sp`&quot; instead of &quot;`dp`&quot; for text sizes (`@dimen/button_text_size` is defined as `12dp` in `values\dimens.xml`"
-        errorLine1="                android:textSize=&quot;@dimen/button_text_size&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_administrator_mode.xml"
-            line="64"
-            column="17"/>
-        <location
-            file="src/main/res/values/dimens.xml"
-            line="30"
-            column="36"
-            message="This dp dimension is used as a text size"/>
-    </issue>
-
-    <issue
-        id="SpUsage"
-        message="Should use &quot;`sp`&quot; instead of &quot;`dp`&quot; for text sizes (`@dimen/button_text_size_small` is defined as `12dp` in `values\dimens.xml`"
-        errorLine1="                android:textSize=&quot;@dimen/button_text_size_small&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_enter_device_id.xml"
-            line="85"
-            column="17"/>
-        <location
-            file="src/main/res/values/dimens.xml"
-            line="31"
-            column="42"
-            message="This dp dimension is used as a text size"/>
-    </issue>
-
-    <issue
-        id="SpUsage"
-        message="Should use &quot;`sp`&quot; instead of &quot;`dp`&quot; for text sizes (`@dimen/button_text_size_small` is defined as `12dp` in `values\dimens.xml`"
-        errorLine1="                android:textSize=&quot;@dimen/button_text_size_small&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_enter_device_id.xml"
-            line="93"
-            column="17"/>
-        <location
-            file="src/main/res/values/dimens.xml"
-            line="31"
-            column="42"
-            message="This dp dimension is used as a text size"/>
-    </issue>
-
-    <issue
-        id="SpUsage"
-        message="Should use &quot;`sp`&quot; instead of &quot;`dp`&quot; for text sizes (`@dimen/button_text_size_small` is defined as `12dp` in `values\dimens.xml`"
-        errorLine1="                android:textSize=&quot;@dimen/button_text_size_small&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_enter_device_id.xml"
-            line="101"
-            column="17"/>
-        <location
-            file="src/main/res/values/dimens.xml"
-            line="31"
-            column="42"
-            message="This dp dimension is used as a text size"/>
-    </issue>
-
-    <issue
-        id="SpUsage"
-        message="Should use &quot;`sp`&quot; instead of &quot;`dp`&quot; for text sizes (`@dimen/button_text_size_small` is defined as `12dp` in `values\dimens.xml`"
-        errorLine1="                android:textSize=&quot;@dimen/button_text_size_small&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_enter_device_id.xml"
-            line="110"
-            column="17"/>
-        <location
-            file="src/main/res/values/dimens.xml"
-            line="31"
-            column="42"
-            message="This dp dimension is used as a text size"/>
-    </issue>
-
-    <issue
-        id="SpUsage"
-        message="Should use &quot;`sp`&quot; instead of &quot;`dp`&quot; for text sizes (`@dimen/button_text_size_small` is defined as `12dp` in `values\dimens.xml`"
-        errorLine1="            android:textSize=&quot;@dimen/button_text_size_small&quot;"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_enter_server.xml"
-            line="77"
-            column="13"/>
-        <location
-            file="src/main/res/values/dimens.xml"
-            line="31"
-            column="42"
-            message="This dp dimension is used as a text size"/>
-    </issue>
-
-    <issue
-        id="SpUsage"
-        message="Should use &quot;`sp`&quot; instead of &quot;`dp`&quot; for text sizes (`@dimen/button_text_size` is defined as `12dp` in `values\dimens.xml`"
-        errorLine1="                android:textSize=&quot;@dimen/button_text_size&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_history_settings.xml"
-            line="55"
-            column="17"/>
-        <location
-            file="src/main/res/values/dimens.xml"
-            line="30"
-            column="36"
-            message="This dp dimension is used as a text size"/>
-    </issue>
-
-    <issue
-        id="SpUsage"
-        message="Should use &quot;`sp`&quot; instead of &quot;`dp`&quot; for text sizes (`@dimen/button_text_size` is defined as `12dp` in `values\dimens.xml`"
-        errorLine1="                android:textSize=&quot;@dimen/button_text_size&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_history_settings.xml"
-            line="64"
-            column="17"/>
-        <location
-            file="src/main/res/values/dimens.xml"
-            line="30"
-            column="36"
-            message="This dp dimension is used as a text size"/>
-    </issue>
-
-    <issue
-        id="SpUsage"
-        message="Should use &quot;`sp`&quot; instead of &quot;`dp`&quot; for text sizes (`@dimen/button_text_size` is defined as `12dp` in `values\dimens.xml`"
-        errorLine1="                android:textSize=&quot;@dimen/button_text_size&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_miui_permissions.xml"
-            line="55"
-            column="17"/>
-        <location
-            file="src/main/res/values/dimens.xml"
-            line="30"
-            column="36"
-            message="This dp dimension is used as a text size"/>
-    </issue>
-
-    <issue
-        id="SpUsage"
-        message="Should use &quot;`sp`&quot; instead of &quot;`dp`&quot; for text sizes (`@dimen/button_text_size` is defined as `12dp` in `values\dimens.xml`"
-        errorLine1="                android:textSize=&quot;@dimen/button_text_size&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_overlay_settings.xml"
-            line="55"
-            column="17"/>
-        <location
-            file="src/main/res/values/dimens.xml"
-            line="30"
-            column="36"
-            message="This dp dimension is used as a text size"/>
-    </issue>
-
-    <issue
-        id="SpUsage"
-        message="Should use &quot;`sp`&quot; instead of &quot;`dp`&quot; for text sizes (`@dimen/button_text_size` is defined as `12dp` in `values\dimens.xml`"
-        errorLine1="                android:textSize=&quot;@dimen/button_text_size&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_overlay_settings.xml"
-            line="64"
-            column="17"/>
-        <location
-            file="src/main/res/values/dimens.xml"
-            line="30"
-            column="36"
-            message="This dp dimension is used as a text size"/>
-    </issue>
-
-    <issue
-        id="SpUsage"
-        message="Should use &quot;`sp`&quot; instead of &quot;`dp`&quot; for text sizes (`@dimen/button_text_size` is defined as `12dp` in `values\dimens.xml`"
-        errorLine1="                android:textSize=&quot;@dimen/button_text_size&quot;/>"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_system_settings.xml"
-            line="59"
-            column="17"/>
-        <location
-            file="src/main/res/values/dimens.xml"
-            line="30"
-            column="36"
-            message="This dp dimension is used as a text size"/>
-    </issue>
-
-    <issue
-        id="SpUsage"
-        message="Should use &quot;`sp`&quot; instead of &quot;`dp`&quot; for text sizes (`@dimen/button_text_size` is defined as `12dp` in `values\dimens.xml`"
-        errorLine1="                android:textSize=&quot;@dimen/button_text_size&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_unknown_sources.xml"
-            line="54"
-            column="17"/>
-        <location
-            file="src/main/res/values/dimens.xml"
-            line="30"
-            column="36"
-            message="This dp dimension is used as a text size"/>
-    </issue>
-
-    <issue
-        id="SpUsage"
-        message="Should use &quot;`sp`&quot; instead of &quot;`dp`&quot; for text sizes (`@dimen/button_text_size` is defined as `12dp` in `values\dimens.xml`"
-        errorLine1="                android:textSize=&quot;@dimen/button_text_size&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/layout_application_not_allowed.xml"
-            line="51"
-            column="17"/>
-        <location
-            file="src/main/res/values/dimens.xml"
-            line="30"
-            column="36"
-            message="This dp dimension is used as a text size"/>
-    </issue>
-
-    <issue
-        id="SpUsage"
-        message="Should use &quot;`sp`&quot; instead of &quot;`dp`&quot; for text sizes (`@dimen/button_text_size` is defined as `12dp` in `values\dimens.xml`"
-        errorLine1="                android:textSize=&quot;@dimen/button_text_size&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/layout_application_not_allowed.xml"
-            line="58"
-            column="17"/>
-        <location
-            file="src/main/res/values/dimens.xml"
-            line="30"
-            column="36"
-            message="This dp dimension is used as a text size"/>
-    </issue>
-
-    <issue
         id="Deprecated"
         message="Consider removing `sharedUserId` for new users by adding `android:sharedUserMaxSdkVersion=&quot;32&quot;` to your manifest. See https://developer.android.com/guide/topics/manifest/manifest-element for details."
         errorLine1="    android:sharedUserId=&quot;kz.qurity.mdm&quot;>"
@@ -1184,7 +979,7 @@
         errorLine2="                                        ~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="2022"
+            line="2019"
             column="41"/>
     </issue>
 
@@ -1195,7 +990,7 @@
         errorLine2="                                        ~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="2031"
+            line="2028"
             column="41"/>
     </issue>
 
@@ -1206,7 +1001,7 @@
         errorLine2="                                                     ~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/pro/ProUtils.java"
-            line="164"
+            line="156"
             column="54"/>
     </issue>
 
@@ -1233,13 +1028,541 @@
     </issue>
 
     <issue
+        id="Untranslatable"
+        message="The resource string &quot;dialog_all_files_access_title&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;dialog_all_files_access_title&quot;>Пожалуйста, разрешите приложению доступ ко всем файлам.\n\nПриложение сохраняет файлы конфигурации (и другие файлы, назначенные администратором) на устройстве. На Android 11+ для этого нужно разрешение «Доступ ко всем файлам», иначе файлы записать нельзя.\n\nНажмите «Продолжить», чтобы открыть страницу настроек. Найдите элемент «%s», включите «Разрешить управление всеми файлами» и нажмите «Назад».&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="47"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_factory_reset&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_factory_reset&quot;>Сброс до заводских&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="138"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_change_password&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_change_password&quot;>Сменить локальный пароль&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="139"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;factory_reset_confirm_title&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;factory_reset_confirm_title&quot;>Сброс до заводских настроек&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="140"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;factory_reset_confirm_message&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;factory_reset_confirm_message&quot;>Все данные на устройстве будут СТЁРТЫ, отменить это нельзя. Введите подтверждающее слово для продолжения.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="141"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;factory_reset_confirm_word&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;factory_reset_confirm_word&quot;>СБРОС&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="142"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;factory_reset_confirm_button&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;factory_reset_confirm_button&quot;>Стереть устройство&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="143"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;factory_reset_failed&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;factory_reset_failed&quot;>Не удалось выполнить сброс. Требуются права владельца устройства (Device Owner).&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="144"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;change_password_current&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;change_password_current&quot;>Текущий пароль&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="145"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;change_password_new&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;change_password_new&quot;>Новый пароль&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="146"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;change_password_save&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;change_password_save&quot;>Сохранить&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="147"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;change_password_clear&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;change_password_clear&quot;>Сбросить к значению по умолчанию&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="148"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;change_password_saved&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;change_password_saved&quot;>Локальный пароль обновлён.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="149"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;change_password_cleared&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;change_password_cleared&quot;>Локальный пароль сброшен к значению по умолчанию.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="150"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;change_password_error&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;change_password_error&quot;>Неверный текущий пароль.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="151"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;password_locked_out&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;password_locked_out&quot;>Слишком много попыток. Попробуйте позже.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="152"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_manage&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_manage&quot;>Двухфакторная защита (TOTP)&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="155"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_enter&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_enter&quot;>Введите 6-значный код из приложения-аутентификатора&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="156"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_time_hint&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_time_hint&quot;>Время устройства: %s — в аутентификаторе должно быть то же время&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="157"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_code_hint&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_code_hint&quot;>123456&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="158"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_error&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_error&quot;>Неверный код. Попробуйте снова.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="159"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_unavailable&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_unavailable&quot;>Не удаётся проверить код: секрет недоступен на этом устройстве. Используйте код восстановления.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="160"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_recovery_prompt&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_recovery_prompt&quot;>Введите 6-значный код TOTP или 10-значный код восстановления, чтобы отключить защиту&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="161"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_enroll_title&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_enroll_title&quot;>Отсканируйте QR-код приложением-аутентификатором&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="162"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_qr_description&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_qr_description&quot;>QR-код для приложения-аутентификатора&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="163"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_qr_failed&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_qr_failed&quot;>Не удалось построить QR-код — введите секрет вручную.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="164"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_secret_label&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_secret_label&quot;>Или введите вручную: %s&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="165"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_compat&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_compat&quot;>Режим совместимости SHA-1 (для приложений без поддержки SHA-256)&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="166"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_confirm&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_confirm&quot;>Введите код из приложения для подтверждения&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="167"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_enable&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_enable&quot;>Включить&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="168"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_disable&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_disable&quot;>Отключить&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="169"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_recovery_title&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_recovery_title&quot;>Код восстановления (показывается один раз — сохраните)&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="170"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_recovery_message&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_recovery_message&quot;>Если телефон утерян, введите этот 10-значный код вместо кода TOTP: %1$s\n\nОн действует один раз; после ввода устройство его стирает.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="171"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_enabled&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_enabled&quot;>Двухфакторная защита включена.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="172"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_disabled&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_disabled&quot;>Двухфакторная защита отключена.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="173"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_not_enabled&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_not_enabled&quot;>Двухфакторная защита не включена.&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="174"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_status&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_status&quot;>Двухфакторная защита: %1$s&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="175"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_status_on&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_status_on&quot;>включена (%1$s, %2$s)&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="176"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_status_off&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_status_off&quot;>выключена&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="177"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_store_storage&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_store_storage&quot;>секрет в Keystore устройства&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="178"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_store_blob&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_store_blob&quot;>секрет зашифрован ключом устройства&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="179"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_totp_ok_button&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_totp_ok_button&quot;>ОК&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="180"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_section_device&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_section_device&quot;>Устройство&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="183"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_section_network&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_section_network&quot;>Сеть и сервер&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="184"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_section_security&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_section_security&quot;>Безопасность&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="185"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_section_danger&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_section_danger&quot;>Опасные действия&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="186"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_section_interface&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_section_interface&quot;>Интерфейс&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="187"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="Untranslatable"
+        message="The resource string &quot;admin_theme_dark&quot; has been marked as translatable=&quot;false&quot; elsewhere (usually in the `values` folder), but is translated to &quot;ru&quot; (Russian) here"
+        errorLine1="    &lt;string name=&quot;admin_theme_dark&quot;>Тёмная тема&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values-ru/strings.xml"
+            line="188"
+            column="13"/>
+    </issue>
+
+    <issue
         id="HardwareIds"
         message="Using `SERIAL` to get device identifiers is not recommended"
         errorLine1="        Log.d(Const.LOG_TAG, &quot;Build.SERIAL=&quot; + Build.SERIAL);"
         errorLine2="                                                     ~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/util/DeviceInfoProvider.java"
-            line="254"
+            line="262"
             column="54"/>
     </issue>
 
@@ -1250,7 +1573,7 @@
         errorLine2="                     ~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/util/DeviceInfoProvider.java"
-            line="255"
+            line="263"
             column="22"/>
     </issue>
 
@@ -1261,7 +1584,7 @@
         errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/util/DeviceInfoProvider.java"
-            line="265"
+            line="273"
             column="20"/>
     </issue>
 
@@ -1272,7 +1595,7 @@
         errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/util/DeviceInfoProvider.java"
-            line="279"
+            line="287"
             column="20"/>
     </issue>
 
@@ -1283,7 +1606,7 @@
         errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/util/DeviceInfoProvider.java"
-            line="292"
+            line="300"
             column="20"/>
     </issue>
 
@@ -1294,7 +1617,7 @@
         errorLine2="                   ~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/util/DeviceInfoProvider.java"
-            line="358"
+            line="366"
             column="20"/>
     </issue>
 
@@ -1305,7 +1628,7 @@
         errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/util/DeviceInfoProvider.java"
-            line="371"
+            line="379"
             column="20"/>
     </issue>
 
@@ -1371,7 +1694,7 @@
         errorLine2="   ~~~~~~~~~~~~">
         <location
             file="src/main/java/org/eclipse/paho/android/service/MqttService.java"
-            line="888"
+            line="897"
             column="4"/>
     </issue>
 
@@ -1448,18 +1771,18 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_device_info.xml"
-            line="134"
+            line="135"
             column="17"/>
     </issue>
 
     <issue
         id="Overdraw"
-        message="Possible overdraw: Root element paints background `@color/grayDark` with a theme that also paints a background (inferred theme is `@style/AppTheme`)"
-        errorLine1="    android:background=&quot;@color/grayDark&quot;"
-        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        message="Possible overdraw: Root element paints background `@color/lock_screen_background` with a theme that also paints a background (inferred theme is `@style/AppTheme`)"
+        errorLine1="    android:background=&quot;@color/lock_screen_background&quot;"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_lock.xml"
-            line="23"
+            line="32"
             column="5"/>
     </issue>
 
@@ -1472,6 +1795,83 @@
             file="src/main/res/layout/layout_application_not_allowed.xml"
             line="25"
             column="5"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.color.white` appears to be unused"
+        errorLine1="    &lt;color name=&quot;white&quot;>#ffffff&lt;/color>"
+        errorLine2="           ~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/colors.xml"
+            line="32"
+            column="12"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.drawable.ic_qmdm_loader` appears to be unused"
+        errorLine1="&lt;vector xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;"
+        errorLine2="^">
+        <location
+            file="src/main/res/drawable/ic_qmdm_loader.xml"
+            line="1"
+            column="1"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.admin_totp_status` appears to be unused"
+        errorLine1="    &lt;string name=&quot;admin_totp_status&quot; translatable=&quot;false&quot;>Two-factor protection: %1$s&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="186"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.admin_totp_status_on` appears to be unused"
+        errorLine1="    &lt;string name=&quot;admin_totp_status_on&quot; translatable=&quot;false&quot;>enabled (%1$s, %2$s)&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="187"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.admin_totp_status_off` appears to be unused"
+        errorLine1="    &lt;string name=&quot;admin_totp_status_off&quot; translatable=&quot;false&quot;>disabled&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="188"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.admin_totp_store_storage` appears to be unused"
+        errorLine1="    &lt;string name=&quot;admin_totp_store_storage&quot; translatable=&quot;false&quot;>secret in device keystore&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="189"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.admin_totp_store_blob` appears to be unused"
+        errorLine1="    &lt;string name=&quot;admin_totp_store_blob&quot; translatable=&quot;false&quot;>secret encrypted with the device key&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/strings.xml"
+            line="190"
+            column="13"/>
     </issue>
 
     <issue
@@ -1519,13 +1919,6 @@
 
     <issue
         id="IconLocation"
-        message="Found bitmap drawable `res/drawable/ic_shield.png` in densityless folder">
-        <location
-            file="src/main/res/drawable/ic_shield.png"/>
-    </issue>
-
-    <issue
-        id="IconLocation"
         message="Found bitmap drawable `res/drawable/ic_teclib.png` in densityless folder">
         <location
             file="src/main/res/drawable/ic_teclib.png"/>
@@ -1547,13 +1940,6 @@
 
     <issue
         id="IconLocation"
-        message="Found bitmap drawable `res/drawable/logoqrity.png` in densityless folder">
-        <location
-            file="src/main/res/drawable/logoqrity.png"/>
-    </issue>
-
-    <issue
-        id="IconLocation"
         message="Found bitmap drawable `res/drawable/settings.png` in densityless folder">
         <location
             file="src/main/res/drawable/settings.png"/>
@@ -1568,13 +1954,46 @@
 
     <issue
         id="ButtonOrder"
+        message="Cancel button should be on the left (was &quot;Save | &quot;Reset to default&quot; | Cancel&quot;, should be &quot;Cancel | &quot;Reset to default&quot; | Save&quot;)"
+        errorLine1="        &lt;Button"
+        errorLine2="         ~~~~~~">
+        <location
+            file="src/main/res/layout/dialog_change_password.xml"
+            line="88"
+            column="10"/>
+    </issue>
+
+    <issue
+        id="ButtonOrder"
+        message="Cancel button should be on the left (was &quot;&quot;Erase device&quot; | Cancel&quot;, should be &quot;Cancel | &quot;Erase device&quot;&quot;)"
+        errorLine1="        &lt;Button"
+        errorLine2="         ~~~~~~">
+        <location
+            file="src/main/res/layout/dialog_confirm_reset.xml"
+            line="74"
+            column="10"/>
+    </issue>
+
+    <issue
+        id="ButtonOrder"
         message="Cancel button should be on the left (was &quot;Login | Cancel&quot;, should be &quot;Cancel | Login&quot;)"
         errorLine1="            &lt;Button"
         errorLine2="             ~~~~~~">
         <location
             file="src/main/res/layout/dialog_enter_password.xml"
-            line="78"
+            line="82"
             column="14"/>
+    </issue>
+
+    <issue
+        id="ButtonOrder"
+        message="Cancel button should be on the left (was &quot;Login | Cancel&quot;, should be &quot;Cancel | Login&quot;)"
+        errorLine1="        &lt;Button"
+        errorLine2="         ~~~~~~">
+        <location
+            file="src/main/res/layout/dialog_enter_totp.xml"
+            line="90"
+            column="10"/>
     </issue>
 
     <issue
@@ -1584,7 +2003,7 @@
         errorLine2="             ~~~~~~">
         <location
             file="src/main/res/layout/dialog_file_downloading_failed.xml"
-            line="56"
+            line="58"
             column="14"/>
     </issue>
 
@@ -1595,150 +2014,18 @@
         errorLine2="             ~~~~~~">
         <location
             file="src/main/res/layout/dialog_network_error.xml"
-            line="85"
+            line="89"
             column="14"/>
     </issue>
 
     <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="                &lt;Button"
-        errorLine2="                 ~~~~~~">
-        <location
-            file="src/main/res/layout/activity_error_details.xml"
-            line="54"
-            column="18"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="                &lt;Button"
-        errorLine2="                 ~~~~~~">
-        <location
-            file="src/main/res/layout/activity_error_details.xml"
-            line="67"
-            column="18"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_accessibility_service.xml"
-            line="49"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_accessibility_service.xml"
-            line="58"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_administrator_mode.xml"
-            line="49"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_administrator_mode.xml"
-            line="58"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_enter_device_id.xml"
-            line="80"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_enter_device_id.xml"
-            line="88"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_enter_device_id.xml"
-            line="96"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_enter_device_id.xml"
-            line="104"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_enter_password.xml"
-            line="70"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_enter_password.xml"
-            line="78"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
+        id="ButtonOrder"
+        message="Cancel button should be on the left (was &quot;Enable | Cancel&quot;, should be &quot;Cancel | Enable&quot;)"
         errorLine1="        &lt;Button"
         errorLine2="         ~~~~~~">
         <location
-            file="src/main/res/layout/dialog_enter_server.xml"
-            line="72"
+            file="src/main/res/layout/dialog_totp_enroll.xml"
+            line="109"
             column="10"/>
     </issue>
 
@@ -1748,128 +2035,7 @@
         errorLine1="            &lt;Button"
         errorLine2="             ~~~~~~">
         <location
-            file="src/main/res/layout/dialog_enter_server.xml"
-            line="81"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_file_downloading_failed.xml"
-            line="49"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_file_downloading_failed.xml"
-            line="56"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_history_settings.xml"
-            line="49"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_history_settings.xml"
-            line="58"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_network_error.xml"
-            line="61"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_network_error.xml"
-            line="69"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_network_error.xml"
-            line="77"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_network_error.xml"
-            line="85"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_overlay_settings.xml"
-            line="49"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_overlay_settings.xml"
-            line="58"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_permissions.xml"
+            file="src/main/res/layout/layout_application_not_allowed.xml"
             line="50"
             column="14"/>
     </issue>
@@ -1880,64 +2046,9 @@
         errorLine1="            &lt;Button"
         errorLine2="             ~~~~~~">
         <location
-            file="src/main/res/layout/dialog_permissions.xml"
+            file="src/main/res/layout/layout_application_not_allowed.xml"
             line="57"
             column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/layout_application_not_allowed.xml"
-            line="47"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ButtonStyle"
-        message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)"
-        errorLine1="            &lt;Button"
-        errorLine2="             ~~~~~~">
-        <location
-            file="src/main/res/layout/layout_application_not_allowed.xml"
-            line="54"
-            column="14"/>
-    </issue>
-
-    <issue
-        id="ContentDescription"
-        message="Missing `contentDescription` attribute on image"
-        errorLine1="    &lt;ImageView"
-        errorLine2="     ~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_lock.xml"
-            line="26"
-            column="6"/>
-    </issue>
-
-    <issue
-        id="ContentDescription"
-        message="Missing `contentDescription` attribute on image"
-        errorLine1="    &lt;ImageView"
-        errorLine2="     ~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_lock.xml"
-            line="49"
-            column="6"/>
-    </issue>
-
-    <issue
-        id="ContentDescription"
-        message="Missing `contentDescription` attribute on image"
-        errorLine1="    &lt;ImageView"
-        errorLine2="     ~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_lock.xml"
-            line="98"
-            column="6"/>
     </issue>
 
     <issue
@@ -1947,7 +2058,7 @@
         errorLine2="             ~~~~~~~~~">
         <location
             file="src/main/res/layout/activity_main.xml"
-            line="106"
+            line="138"
             column="14"/>
     </issue>
 
@@ -1965,11 +2076,44 @@
     <issue
         id="LabelFor"
         message="Missing accessibility label: provide either a view with an `android:labelFor` that references this view or provide an `android:hint`"
+        errorLine1="    &lt;EditText"
+        errorLine2="     ~~~~~~~~">
+        <location
+            file="src/main/res/layout/dialog_change_password.xml"
+            line="42"
+            column="6"/>
+    </issue>
+
+    <issue
+        id="LabelFor"
+        message="Missing accessibility label: provide either a view with an `android:labelFor` that references this view or provide an `android:hint`"
+        errorLine1="    &lt;EditText"
+        errorLine2="     ~~~~~~~~">
+        <location
+            file="src/main/res/layout/dialog_change_password.xml"
+            line="58"
+            column="6"/>
+    </issue>
+
+    <issue
+        id="LabelFor"
+        message="Missing accessibility label: provide either a view with an `android:labelFor` that references this view or provide an `android:hint`"
+        errorLine1="    &lt;EditText"
+        errorLine2="     ~~~~~~~~">
+        <location
+            file="src/main/res/layout/dialog_confirm_reset.xml"
+            line="51"
+            column="6"/>
+    </issue>
+
+    <issue
+        id="LabelFor"
+        message="Missing accessibility label: provide either a view with an `android:labelFor` that references this view or provide an `android:hint`"
         errorLine1="        &lt;AutoCompleteTextView"
         errorLine2="         ~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_enter_device_id.xml"
-            line="67"
+            line="70"
             column="10"/>
     </issue>
 
@@ -1980,7 +2124,7 @@
         errorLine2="         ~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_enter_password.xml"
-            line="55"
+            line="57"
             column="10"/>
     </issue>
 
@@ -2002,7 +2146,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_device_info.xml"
-            line="64"
+            line="65"
             column="17"/>
     </issue>
 
@@ -2013,7 +2157,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_device_info.xml"
-            line="86"
+            line="87"
             column="17"/>
     </issue>
 
@@ -2024,7 +2168,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_device_info.xml"
-            line="108"
+            line="109"
             column="17"/>
     </issue>
 
@@ -2035,7 +2179,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_device_info.xml"
-            line="130"
+            line="131"
             column="17"/>
     </issue>
 
@@ -2046,7 +2190,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_device_info.xml"
-            line="137"
+            line="138"
             column="17"/>
     </issue>
 
@@ -2057,7 +2201,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_device_info.xml"
-            line="153"
+            line="154"
             column="17"/>
     </issue>
 
@@ -2068,7 +2212,7 @@
         errorLine2="                                       ~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/ui/MainActivity.java"
-            line="1547"
+            line="1540"
             column="40"/>
     </issue>
 
@@ -2079,95 +2223,18 @@
         errorLine2="                                                    ~~~~~">
         <location
             file="src/main/java/kz/qurity/mdm/launcher/pro/ProUtils.java"
-            line="188"
+            line="180"
             column="53"/>
     </issue>
 
     <issue
         id="RtlHardcoded"
-        message="Consider replacing `android:layout_marginLeft` with `android:layout_marginStart=&quot;30dp&quot;` to better support right-to-left layouts"
-        errorLine1="        android:layout_marginLeft=&quot;30dp&quot;"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        message="Consider replacing `android:layout_marginRight` with `android:layout_marginEnd=&quot;8dp&quot;` to better support right-to-left layouts"
+        errorLine1="                android:layout_marginRight=&quot;8dp&quot;"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/layout/activity_lock.xml"
+            file="src/main/res/layout/dialog_accessibility_service.xml"
             line="55"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="RtlHardcoded"
-        message="Consider replacing `android:layout_marginLeft` with `android:layout_marginStart=&quot;10dp&quot;` to better support right-to-left layouts"
-        errorLine1="        android:layout_marginLeft=&quot;10dp&quot;"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_lock.xml"
-            line="64"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="RtlHardcoded"
-        message="Consider replacing `android:layout_toRightOf` with `android:layout_toEndOf=&quot;@id/imgLogoSupervisor&quot;` to better support right-to-left layouts"
-        errorLine1="        android:layout_toRightOf=&quot;@id/imgLogoSupervisor&quot;"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_lock.xml"
-            line="67"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="RtlHardcoded"
-        message="Consider replacing `android:layout_marginLeft` with `android:layout_marginStart=&quot;10dp&quot;` to better support right-to-left layouts"
-        errorLine1="        android:layout_marginLeft=&quot;10dp&quot;"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_lock.xml"
-            line="78"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="RtlHardcoded"
-        message="Consider replacing `android:layout_toRightOf` with `android:layout_toEndOf=&quot;@id/imgLogoSupervisor&quot;` to better support right-to-left layouts"
-        errorLine1="        android:layout_toRightOf=&quot;@id/imgLogoSupervisor&quot;"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_lock.xml"
-            line="80"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="RtlHardcoded"
-        message="Consider replacing `android:layout_marginLeft` with `android:layout_marginStart=&quot;10dp&quot;` to better support right-to-left layouts"
-        errorLine1="        android:layout_marginLeft=&quot;10dp&quot;"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_lock.xml"
-            line="91"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="RtlHardcoded"
-        message="Consider replacing `android:layout_toRightOf` with `android:layout_toEndOf=&quot;@id/imgLogoSupervisor&quot;` to better support right-to-left layouts"
-        errorLine1="        android:layout_toRightOf=&quot;@id/imgLogoSupervisor&quot;"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/activity_lock.xml"
-            line="93"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="RtlHardcoded"
-        message="Consider replacing `android:layout_marginRight` with `android:layout_marginEnd=&quot;8dp&quot;` to better support right-to-left layouts"
-        errorLine1="                android:layout_marginRight=&quot;8dp&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_accessibility_service.xml"
-            line="53"
             column="17"/>
     </issue>
 
@@ -2178,7 +2245,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_accessibility_service.xml"
-            line="62"
+            line="65"
             column="17"/>
     </issue>
 
@@ -2189,7 +2256,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_administrator_mode.xml"
-            line="53"
+            line="55"
             column="17"/>
     </issue>
 
@@ -2200,40 +2267,73 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_administrator_mode.xml"
-            line="62"
+            line="65"
             column="17"/>
     </issue>
 
     <issue
         id="RtlHardcoded"
-        message="Use &quot;`end`&quot; instead of &quot;`right`&quot; to ensure correct behavior in right-to-left locales"
-        errorLine1="                android:gravity=&quot;right&quot;"
-        errorLine2="                                 ~~~~~">
+        message="Consider replacing `android:layout_marginRight` with `android:layout_marginEnd=&quot;8dp&quot;` to better support right-to-left layouts"
+        errorLine1="                android:layout_marginRight=&quot;8dp&quot;"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/layout/dialog_device_info.xml"
-            line="63"
-            column="34"/>
-    </issue>
-
-    <issue
-        id="RtlHardcoded"
-        message="Consider replacing `android:paddingRight` with `android:paddingEnd=&quot;@dimen/activity_horizontal_margin&quot;` to better support right-to-left layouts"
-        errorLine1="                android:paddingRight=&quot;@dimen/activity_horizontal_margin&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/dialog_device_info.xml"
-            line="64"
+            file="src/main/res/layout/dialog_all_files_access.xml"
+            line="56"
             column="17"/>
     </issue>
 
     <issue
         id="RtlHardcoded"
-        message="Use &quot;`end`&quot; instead of &quot;`right`&quot; to ensure correct behavior in right-to-left locales"
-        errorLine1="                android:gravity=&quot;right&quot;"
-        errorLine2="                                 ~~~~~">
+        message="Consider replacing `android:layout_marginLeft` with `android:layout_marginStart=&quot;8dp&quot;` to better support right-to-left layouts"
+        errorLine1="                android:layout_marginLeft=&quot;8dp&quot;"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/layout/dialog_device_info.xml"
+            file="src/main/res/layout/dialog_all_files_access.xml"
+            line="66"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="RtlHardcoded"
+        message="Consider replacing `android:layout_marginRight` with `android:layout_marginEnd=&quot;@dimen/activity_vertical_margin&quot;` to better support right-to-left layouts"
+        errorLine1="            android:layout_marginRight=&quot;@dimen/activity_vertical_margin&quot;"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/layout/dialog_change_password.xml"
+            line="77"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="RtlHardcoded"
+        message="Consider replacing `android:layout_marginRight` with `android:layout_marginEnd=&quot;@dimen/activity_vertical_margin&quot;` to better support right-to-left layouts"
+        errorLine1="            android:layout_marginRight=&quot;@dimen/activity_vertical_margin&quot;"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/layout/dialog_change_password.xml"
             line="85"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="RtlHardcoded"
+        message="Consider replacing `android:layout_marginRight` with `android:layout_marginEnd=&quot;@dimen/activity_vertical_margin&quot;` to better support right-to-left layouts"
+        errorLine1="            android:layout_marginRight=&quot;@dimen/activity_vertical_margin&quot;"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/layout/dialog_confirm_reset.xml"
+            line="70"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="RtlHardcoded"
+        message="Use &quot;`end`&quot; instead of &quot;`right`&quot; to ensure correct behavior in right-to-left locales"
+        errorLine1="                android:gravity=&quot;right&quot;"
+        errorLine2="                                 ~~~~~">
+        <location
+            file="src/main/res/layout/dialog_device_info.xml"
+            line="64"
             column="34"/>
     </issue>
 
@@ -2242,20 +2342,20 @@
         message="Consider replacing `android:paddingRight` with `android:paddingEnd=&quot;@dimen/activity_horizontal_margin&quot;` to better support right-to-left layouts"
         errorLine1="                android:paddingRight=&quot;@dimen/activity_horizontal_margin&quot;"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/layout/dialog_device_info.xml"
+            line="65"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="RtlHardcoded"
+        message="Use &quot;`end`&quot; instead of &quot;`right`&quot; to ensure correct behavior in right-to-left locales"
+        errorLine1="                android:gravity=&quot;right&quot;"
+        errorLine2="                                 ~~~~~">
         <location
             file="src/main/res/layout/dialog_device_info.xml"
             line="86"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="RtlHardcoded"
-        message="Use &quot;`end`&quot; instead of &quot;`right`&quot; to ensure correct behavior in right-to-left locales"
-        errorLine1="                android:gravity=&quot;right&quot;"
-        errorLine2="                                 ~~~~~">
-        <location
-            file="src/main/res/layout/dialog_device_info.xml"
-            line="107"
             column="34"/>
     </issue>
 
@@ -2264,20 +2364,20 @@
         message="Consider replacing `android:paddingRight` with `android:paddingEnd=&quot;@dimen/activity_horizontal_margin&quot;` to better support right-to-left layouts"
         errorLine1="                android:paddingRight=&quot;@dimen/activity_horizontal_margin&quot;"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/layout/dialog_device_info.xml"
+            line="87"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="RtlHardcoded"
+        message="Use &quot;`end`&quot; instead of &quot;`right`&quot; to ensure correct behavior in right-to-left locales"
+        errorLine1="                android:gravity=&quot;right&quot;"
+        errorLine2="                                 ~~~~~">
         <location
             file="src/main/res/layout/dialog_device_info.xml"
             line="108"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="RtlHardcoded"
-        message="Use &quot;`end`&quot; instead of &quot;`right`&quot; to ensure correct behavior in right-to-left locales"
-        errorLine1="                android:gravity=&quot;right&quot;"
-        errorLine2="                                 ~~~~~">
-        <location
-            file="src/main/res/layout/dialog_device_info.xml"
-            line="129"
             column="34"/>
     </issue>
 
@@ -2288,7 +2388,29 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_device_info.xml"
+            line="109"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="RtlHardcoded"
+        message="Use &quot;`end`&quot; instead of &quot;`right`&quot; to ensure correct behavior in right-to-left locales"
+        errorLine1="                android:gravity=&quot;right&quot;"
+        errorLine2="                                 ~~~~~">
+        <location
+            file="src/main/res/layout/dialog_device_info.xml"
             line="130"
+            column="34"/>
+    </issue>
+
+    <issue
+        id="RtlHardcoded"
+        message="Consider replacing `android:paddingRight` with `android:paddingEnd=&quot;@dimen/activity_horizontal_margin&quot;` to better support right-to-left layouts"
+        errorLine1="                android:paddingRight=&quot;@dimen/activity_horizontal_margin&quot;"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/layout/dialog_device_info.xml"
+            line="131"
             column="17"/>
     </issue>
 
@@ -2299,7 +2421,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_device_info.xml"
-            line="137"
+            line="138"
             column="17"/>
     </issue>
 
@@ -2310,7 +2432,7 @@
         errorLine2="                                 ~~~~~">
         <location
             file="src/main/res/layout/dialog_device_info.xml"
-            line="152"
+            line="153"
             column="34"/>
     </issue>
 
@@ -2321,7 +2443,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_device_info.xml"
-            line="153"
+            line="154"
             column="17"/>
     </issue>
 
@@ -2332,7 +2454,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_enter_password.xml"
-            line="73"
+            line="77"
             column="17"/>
     </issue>
 
@@ -2343,7 +2465,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_file_downloading_failed.xml"
-            line="52"
+            line="54"
             column="17"/>
     </issue>
 
@@ -2354,7 +2476,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_history_settings.xml"
-            line="53"
+            line="55"
             column="17"/>
     </issue>
 
@@ -2365,7 +2487,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_history_settings.xml"
-            line="62"
+            line="65"
             column="17"/>
     </issue>
 
@@ -2376,7 +2498,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_miui_permissions.xml"
-            line="53"
+            line="55"
             column="17"/>
     </issue>
 
@@ -2387,7 +2509,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_overlay_settings.xml"
-            line="53"
+            line="55"
             column="17"/>
     </issue>
 
@@ -2398,7 +2520,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_overlay_settings.xml"
-            line="62"
+            line="65"
             column="17"/>
     </issue>
 
@@ -2409,7 +2531,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_permissions.xml"
-            line="61"
+            line="64"
             column="17"/>
     </issue>
 
@@ -2420,7 +2542,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_system_settings.xml"
-            line="57"
+            line="59"
             column="17"/>
     </issue>
 
@@ -2431,7 +2553,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/dialog_unknown_sources.xml"
-            line="52"
+            line="54"
             column="17"/>
     </issue>
 
@@ -2442,7 +2564,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/layout_application_not_allowed.xml"
-            line="60"
+            line="63"
             column="17"/>
     </issue>
 

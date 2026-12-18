@@ -498,12 +498,16 @@ public class ConfigUpdater {
         applyApnSettings();
         // V40: политика «запрет запуска приложений вне списка» (accessibility foreground-монитор).
         applyAppBlockingPolicy();
+        // V57: скрытие отмеченных приложений под Device Owner (setApplicationHidden).
+        applyAppHiddenPolicy();
         // V42: «запрет безопасного режима» — управляемое ограничение каталога (было безусловным
         // на клиенте). Идемпотентно: при снятой политике ограничение явно снимается (важно для
         // уже развёрнутых устройств, где оно «залипло»).
         applySafeBootPolicy();
         // A-GPS (SUPL-релей в закрытой сети): применяем supl_host/supl_port из конфигурации.
         applySuplConfig();
+        // V55: привязка устройства к ICCID — SIM-блокировка при «чужой» карте.
+        applySimBindingPolicy();
         checkAndUpdateFiles();
     }
 
@@ -547,6 +551,22 @@ public class ConfigUpdater {
     }
 
     /**
+     * Скрытие приложений под Device Owner ({@code setApplicationHidden}, V57).
+     *
+     * <p>Системные приложения (Samsung Daily и др.) удалить нельзя — убрать их из киоска можно
+     * только скрытием. Работа идёт через {@link AppHideManager} (чистая политика
+     * {@link kz.qurity.mdm.launcher.util.AppHidePolicy}); вызов дешёвый и при отсутствии
+     * изменений ничего не делает. Применяется на каждой синхронизации конфигурации.
+     */
+    private void applyAppHiddenPolicy() {
+        ServerConfig config = settingsHelper.getConfig();
+        if (config == null) {
+            return;
+        }
+        AppHideManager.apply(context.getApplicationContext(), config);
+    }
+
+    /**
      * Применяет SUPL-сервер (A-GPS в закрытой сети без интернета) в {@code Settings.Global}
      * ({@code supl_host}/{@code supl_port}) — см. {@link SuplConfigApplier}. Клиент применяет
      * настройку только при {@code suplEnabled=true}; при явном выключении снимает свою настройку,
@@ -558,6 +578,18 @@ public class ConfigUpdater {
             return;
         }
         SuplConfigApplier.apply(context, config);
+    }
+
+    /**
+     * Привязка устройства к ICCID (V55): SIM-блокировка при «чужой» карте.
+     *
+     * <p>Оценка вынесена в {@link SimBindingManager} (чистая политика {@code SimBindingPolicy}).
+     * Вызывается на каждой синхронизации — привязка вступает в силу сразу после назначения в
+     * панели, не дожидаясь события смены SIM. Безопасно при выключенной политике (нет привязки —
+     * ничего не делает) и при недоступном ICCID (экран НЕ блокируется).
+     */
+    private void applySimBindingPolicy() {
+        SimBindingManager.enforce(context);
     }
 
     /**

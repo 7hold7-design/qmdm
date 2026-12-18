@@ -104,6 +104,14 @@ public class ServerConfig {
     /** Bluetooth allowlist (V43): TRUE — сопряжение только с разрешёнными устройствами. */
     private Boolean bluetoothEnforceAllowlist;
 
+    /**
+     * Привязка устройства к ICCID (V55, per-device SIM-блокировка): полный ICCID или префикс
+     * (совпадение по «равно или начинается с»), несколько значений через запятую.
+     * {@code null}/пусто — SIM-блокировка выключена. При несовпадении с текущим ICCID(slot 0/1)
+     * клиент показывает экран блокировки.
+     */
+    private String allowedIccid;
+
     private String description;
     private String custom1;
     private String custom2;
@@ -955,6 +963,14 @@ public class ServerConfig {
 
     public void setBluetoothEnforceAllowlist(Boolean bluetoothEnforceAllowlist) {
         this.bluetoothEnforceAllowlist = bluetoothEnforceAllowlist;
+    }
+
+    public String getAllowedIccid() {
+        return allowedIccid;
+    }
+
+    public void setAllowedIccid(String allowedIccid) {
+        this.allowedIccid = allowedIccid;
     }
 
     public String getDescription() {

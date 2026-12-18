@@ -35,7 +35,9 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     //      устраняет дрейф onCreate↔onUpgrade и «duplicate column» при ALTER TABLE
     // v8 — точность/скорость/курс фикса: locations.accuracy/speed/bearing (метаданные
     //      измерения нужны серверу для «разброса» и привязки к дорогам)
-    private static final int DATABASE_VERSION = 8;
+    // v9 — очередь сообщений администратора (messages): сообщение переживает перезапуск
+    //      приложения и дедуплицируется по messageId (приходит и по MQTT, и опросом)
+    private static final int DATABASE_VERSION = 9;
     public static final String DATABASE_NAME = "qurity.mdm.launcher.sqlite";
 
     private static DatabaseHelper sInstance;
@@ -106,10 +108,13 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         db.execSQL(InfoHistoryTable.getCreateTableSql());
         db.execSQL(RemoteFileTable.getCreateTableSql());
         db.execSQL(LocationTable.getCreateTableSql());
+        // v9: очередь сообщений администратора (переживает перезапуск, дедуп по messageId).
+        db.execSQL(MessageTable.getCreateTableSql());
 
         db.execSQL(LogTable.getCreateIndexesSql());
         db.execSQL(LocationTable.getCreateIndexesSql());
         db.execSQL(InfoHistoryTable.getCreateIndexesSql());
+        db.execSQL(MessageTable.getCreateIndexesSql());
 
         // Колонки, появившиеся в v4 (ALTER TABLE ADD COLUMN) — добавляем только если их нет.
         ensureColumn(db, "info_history", "deviceMemoryTotal", "INTEGER");

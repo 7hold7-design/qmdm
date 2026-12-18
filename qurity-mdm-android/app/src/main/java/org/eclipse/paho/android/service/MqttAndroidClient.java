@@ -28,11 +28,13 @@ import android.content.ServiceConnection;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.util.Log;
 import android.util.SparseArray;
 
 import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 
 import kz.qurity.mdm.launcher.BuildConfig;
+import kz.qurity.mdm.launcher.Const;
 
 import org.eclipse.paho.client.mqttv3.DisconnectedBufferOptions;
 import org.eclipse.paho.client.mqttv3.IMqttActionListener;
@@ -527,6 +529,17 @@ public class MqttAndroidClient extends BroadcastReceiver implements
 	public IMqttToken disconnect() throws MqttException {
 		IMqttToken token = new MqttTokenAndroid(this, null,
 				null);
+		if (mqttService == null) {
+			// Modified by Qurity MDM (see FORK-NOTES.md, патч «null-safe disconnect»):
+			// сервис не привязан — отключать нечего. Так бывает, если попытка подключения не
+			// дошла до bindService (например, старт в Direct Boot) или процесс сервиса отвалился
+			// (onServiceDisconnected обнуляет mqttService). MqttConnection создаётся в сервисе
+			// только при успешном getClient(), поэтому при невыполненном bind этого соединения
+			// в сервисе нет. Раньше здесь падал NullPointerException «…on a null object reference»
+			// («MQTT release: disconnect failed», дефект 2026-12-10, техдолг №50-бис).
+			Log.d(Const.LOG_TAG, "MQTT disconnect(): MqttService is not bound, nothing to disconnect");
+			return token;
+		}
 		String activityToken = storeToken(token);
 		mqttService.disconnect(clientHandle, null, activityToken);
 		return token;
@@ -556,6 +569,11 @@ public class MqttAndroidClient extends BroadcastReceiver implements
 	public IMqttToken disconnect(long quiesceTimeout) throws MqttException {
 		IMqttToken token = new MqttTokenAndroid(this, null,
 				null);
+		if (mqttService == null) {
+			// Modified by Qurity MDM: см. патч «null-safe disconnect» в FORK-NOTES.md.
+			Log.d(Const.LOG_TAG, "MQTT disconnect(): MqttService is not bound, nothing to disconnect");
+			return token;
+		}
 		String activityToken = storeToken(token);
 		mqttService.disconnect(clientHandle, quiesceTimeout, null,
 				activityToken);
@@ -588,6 +606,11 @@ public class MqttAndroidClient extends BroadcastReceiver implements
 			IMqttActionListener callback) throws MqttException {
 		IMqttToken token = new MqttTokenAndroid(this, userContext,
 				callback);
+		if (mqttService == null) {
+			// Modified by Qurity MDM: см. патч «null-safe disconnect» в FORK-NOTES.md.
+			Log.d(Const.LOG_TAG, "MQTT disconnect(): MqttService is not bound, nothing to disconnect");
+			return token;
+		}
 		String activityToken = storeToken(token);
 		mqttService.disconnect(clientHandle, null, activityToken);
 		return token;
@@ -641,6 +664,11 @@ public class MqttAndroidClient extends BroadcastReceiver implements
 			IMqttActionListener callback) throws MqttException {
 		IMqttToken token = new MqttTokenAndroid(this, userContext,
 				callback);
+		if (mqttService == null) {
+			// Modified by Qurity MDM: см. патч «null-safe disconnect» в FORK-NOTES.md.
+			Log.d(Const.LOG_TAG, "MQTT disconnect(): MqttService is not bound, nothing to disconnect");
+			return token;
+		}
 		String activityToken = storeToken(token);
 		mqttService.disconnect(clientHandle, quiesceTimeout, null,
 				activityToken);

@@ -56,6 +56,13 @@ public class PushMessage {
     /** Сканирование установленных приложений (V41): ответ идёт снимком списка приложений. */
     public static final String TYPE_SCAN_APPS = "scanApps";
 
+    /**
+     * Сообщение администратора (Этап 1): payload — JSON
+     * {@code {commandId, messageId, from, title, text, severity, requireAck, expiresAt}}.
+     * Показывается пользователю диалогом; показ подтверждается на сервере.
+     */
+    public static final String TYPE_MESSAGE = "message";
+
     // ==================== Удалённое управление (G10) ====================
     //
     // Отличие от B3 (выше) принципиальное: там «команда → один результат», здесь —

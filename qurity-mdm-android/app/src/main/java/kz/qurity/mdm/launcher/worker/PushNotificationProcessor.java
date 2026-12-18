@@ -23,18 +23,23 @@ package kz.qurity.mdm.launcher.worker;
 import android.app.admin.DevicePolicyManager;
 import android.content.Context;
 import android.content.Intent;
+import android.database.sqlite.SQLiteDatabase;
 import android.os.Environment;
 import android.util.Log;
 
 import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 
 import kz.qurity.mdm.launcher.Const;
+import kz.qurity.mdm.launcher.db.DatabaseHelper;
+import kz.qurity.mdm.launcher.db.MessageTable;
 import kz.qurity.mdm.launcher.helper.ConfigUpdater;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.AppInventoryRequest;
 import kz.qurity.mdm.launcher.json.ArtifactDeclareRequest;
 import kz.qurity.mdm.launcher.json.DeviceInfo;
 import kz.qurity.mdm.launcher.json.FileListingRequest;
+import kz.qurity.mdm.launcher.json.LocalMessage;
+import kz.qurity.mdm.launcher.json.MessageAckRequest;
 import kz.qurity.mdm.launcher.json.PushMessage;
 import kz.qurity.mdm.launcher.remote.RemoteControlStarter;
 import kz.qurity.mdm.launcher.server.ServerService;
@@ -46,6 +51,9 @@ import kz.qurity.mdm.launcher.util.FileAccessPolicy;
 import kz.qurity.mdm.launcher.util.InstallUtils;
 import kz.qurity.mdm.launcher.util.InstalledAppsScanner;
 import kz.qurity.mdm.launcher.util.LegacyUtils;
+import kz.qurity.mdm.launcher.util.MessageAckSender;
+import kz.qurity.mdm.launcher.util.MessageDisplayPolicy;
+import kz.qurity.mdm.launcher.util.MessageNotifier;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
 import kz.qurity.mdm.launcher.util.ResponseUtils;
 import kz.qurity.mdm.launcher.util.SystemUtils;
@@ -158,6 +166,11 @@ public class PushNotificationProcessor {
         } else if (message.getMessageType().equals(PushMessage.TYPE_DISABLE_KIOSK)) {
             // Киоск выключен командой (действие геозоны DISABLE_KIOSK).
             setKioskMode(context, false);
+            return;
+        } else if (message.getMessageType().equals(PushMessage.TYPE_MESSAGE)) {
+            // Сообщение администратора (Этап 1): в локальную очередь → показ пользователю
+            // (диалог в лаунчере + уведомление) → подтверждение показа на сервер.
+            handleAdminMessage(context, message);
             return;
         }
 
@@ -764,6 +777,64 @@ public class PushNotificationProcessor {
                     + (inventory.getEntries() != null ? inventory.getEntries().size() : 0) + " entries");
         } catch (Exception e) {
             RemoteLogger.log(context, Const.LOG_WARN, "App scan failed: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Сообщение администратора: очередь → показ → подтверждение.
+     *
+     * <p><b>Почему через локальную БД.</b> Сообщение может прийти, когда лаунчер перезапущен или
+     * устройство ещё заблокировано: запись в {@code messages} гарантирует, что оно дождётся показа
+     * ({@code .clinerules/01-android-client.md} §1.2). Дедупликация по {@code messageId} нужна
+     * потому, что одна рассылка приходит двумя каналами — MQTT (сразу) и опрос (раз в 15 минут).
+     *
+     * <p><b>Просроченное не показываем.</b> Сервер фильтрует срок, но push мог залежаться в очереди
+     * брокера (persistent-сессия хранит сообщения для офлайн-устройства) — тогда объявление
+     * «сегодня до 18:00» пришло бы через день.
+     *
+     * <p>Текст в лог не пишется: только идентификатор и длина
+     * ({@code MessageDisplayPolicy.describeForLog}).
+     */
+    private static void handleAdminMessage(Context context, PushMessage message) {
+        try {
+            LocalMessage incoming = LocalMessage.fromPayload(message.getPayloadJSON());
+            if (incoming == null) {
+                RemoteLogger.log(context, Const.LOG_WARN,
+                        "Admin message ignored: incomplete payload");
+                return;
+            }
+            long now = System.currentTimeMillis();
+            if (MessageDisplayPolicy.isExpired(incoming.getExpiresAt(), now)) {
+                RemoteLogger.log(context, Const.LOG_INFO,
+                        "Admin message expired, skipped: messageId=" + incoming.getMessageId());
+                return;
+            }
+
+            SQLiteDatabase db = DatabaseHelper.instance(context).getWritableDatabase();
+            boolean isNew = MessageTable.save(db, incoming);
+            RemoteLogger.log(context, Const.LOG_INFO, "Admin message received: "
+                    + MessageDisplayPolicy.describeForLog(incoming) + ", new=" + isNew);
+
+            if (isNew) {
+                MessageNotifier.publish(context, incoming);
+                return;
+            }
+
+            // Повторная доставка (MQTT + опрос): не показываем дважды.
+            LocalMessage stored = MessageTable.find(db, incoming.getMessageId());
+            if (stored == null) {
+                return;
+            }
+            if (stored.getShownAt() == 0) {
+                // Показ ещё не состоялся (например, первый push пришёлся на locked-режим) — пробуем снова.
+                MessageNotifier.publish(context, stored);
+            } else {
+                // Показано, но подтверждение могло не уйти (сеть) — повторяем: вызов идемпотентен
+                // и закрывает команду, иначе сервер продолжит считать сообщение недоставленным.
+                MessageAckSender.send(context, stored, MessageAckRequest.STATUS_DELIVERED);
+            }
+        } catch (Exception e) {
+            RemoteLogger.log(context, Const.LOG_WARN, "Admin message failed: " + e.getMessage());
         }
     }
 

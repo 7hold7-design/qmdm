@@ -67,6 +67,19 @@ public class PushNotificationMqttWrapper {
 
     private MqttAndroidClient client;
     private int currentKeepaliveTime = -1;
+    // Параметры текущего соединения: по ним решаем, нужно ли переподключаться (техдолг №50).
+    private String currentHost;
+    private int currentPort;
+    private String currentPushType;
+    private String currentDeviceId;
+    /**
+     * Paho получил {@code connectionLost} и переподключается сам ({@code setAutomaticReconnect(true)}).
+     * Второй {@code connect()} в этот момент создаёт ВТОРУЮ сессию с тем же {@code client id}:
+     * брокер перехватывает сессию, старая сторона видит обрыв и переподключается — шторм
+     * «session taken over» (дефект 2026-12-14, техдолг №50). Пока флаг поднят, {@code connect()}
+     * не трогает соединение: автопереподключение само подпишется в {@code connectComplete()}.
+     */
+    private volatile boolean automaticReconnectInFlight = false;
     private Handler handler = new Handler(Looper.getMainLooper());
     private Handler connectHangupMonitorHandler = new Handler(Looper.getMainLooper());
     private BroadcastReceiver debugReceiver;
@@ -169,20 +182,44 @@ public class PushNotificationMqttWrapper {
                 ? Const.DEFAULT_PUSH_WORKER_KEEPALIVE_TIME_SEC
                 : keepaliveTime;
 
-        if (client != null && client.isConnected()) {
-            if (currentKeepaliveTime == effectiveKeepalive) {
+        // Решение «подключаться или нет» вынесено в чистое правило MqttConnectGuard (JVM-тесты):
+        // дефект №50 родился именно здесь — повторный connect() создавал дубль сессии.
+        boolean identityChanged = MqttConnectGuard.isIdentityChanged(host, port, pushType, deviceId,
+                currentHost, currentPort, currentPushType, currentDeviceId);
+        MqttConnectGuard.Decision decision = MqttConnectGuard.decide(
+                client != null && client.isConnected(), automaticReconnectInFlight, identityChanged,
+                currentKeepaliveTime != effectiveKeepalive);
+        switch (decision) {
+            case SKIP_ALREADY_CONNECTED:
+                // Канал жив и параметры те же — типичный случай обновления конфигурации, которое
+                // push не затрагивает. Переподключение здесь и создавало дубль сессии.
                 if (onSuccess != null) handler.post(onSuccess);
                 return;
-            }
-            RemoteLogger.log(context, Const.LOG_INFO,
-                    "MQTT keepalive changed " + currentKeepaliveTime + " -> " + effectiveKeepalive + ", reconnecting");
-            disconnect(context);
-            //      if (onSuccess != null) {
-            //    handler.post(onSuccess);
-            //}
-            //return;
+            case SKIP_AUTOMATIC_RECONNECT:
+                RemoteLogger.log(context, Const.LOG_DEBUG,
+                        "MQTT automatic reconnect in flight, ignoring duplicate connect request");
+                if (onSuccess != null) handler.post(onSuccess);
+                return;
+            case RECONNECT_KEEPALIVE:
+                RemoteLogger.log(context, Const.LOG_INFO,
+                        "MQTT keepalive changed " + currentKeepaliveTime + " -> " + effectiveKeepalive + ", reconnecting");
+                disconnect(context);
+                break;
+            case RECONNECT_IDENTITY:
+                RemoteLogger.log(context, Const.LOG_INFO,
+                        "MQTT connection parameters changed, reconnecting");
+                releaseClient();
+                break;
+            case CONNECT:
+            default:
+                break;
         }
         currentKeepaliveTime = effectiveKeepalive;
+        currentHost = host;
+        currentPort = port;
+        currentPushType = pushType;
+        currentDeviceId = deviceId;
+        automaticReconnectInFlight = false;
         RemoteLogger.log(context, Const.LOG_DEBUG,
                 "MQTT connect: pushType=" + pushType + ", keepalive=" + effectiveKeepalive);
 
@@ -230,6 +267,9 @@ public class PushNotificationMqttWrapper {
             releaseClient();
         }
 
+        // Номер попытки присваивается ДО создания клиента: callback'и (connectionLost/
+        // connectComplete) должны понимать, принадлежат ли они ещё актуальному клиенту.
+        final int myAttempt = ++attemptSeq;
         client = new MqttAndroidClient(context, serverUri, deviceId);
         client.setTraceEnabled(true);
         client.setDefaultMessageListener(mqttMessageListener);
@@ -241,6 +281,15 @@ public class PushNotificationMqttWrapper {
 
             @Override
             public void connectionLost(Throwable cause) {
+                if (myAttempt != attemptSeq) {
+                    // Обрыв клиента прошлой попытки: код его уже сбросил, реагировать не нужно —
+                    // иначе появился бы третий клиент с тем же client id.
+                    return;
+                }
+                // Paho с setAutomaticReconnect(true) поднимет соединение сам: запоминаем это,
+                // чтобы connect() в это время не создавал вторую сессию (техдолг №50).
+                automaticReconnectInFlight = true;
+                Log.d(Const.LOG_TAG, "MQTT connection lost, automatic reconnect in flight");
             }
 
             @Override
@@ -254,6 +303,11 @@ public class PushNotificationMqttWrapper {
 
             @Override
             public void connectComplete(boolean reconnect, String serverURI) {
+                automaticReconnectInFlight = false;
+                if (myAttempt != attemptSeq) {
+                    // Событие клиента прошлой попытки: подписку выполняет актуальный клиент.
+                    return;
+                }
                 if (reconnect && currentKeepaliveTime > 0) {
                     int configKeepalive = computeConfigKeepalive(context);
                     if (currentKeepaliveTime != configKeepalive) {
@@ -280,8 +334,7 @@ public class PushNotificationMqttWrapper {
                     if (checkConnectionLoop()) {
                         subscribe(context, deviceId, null, null);
                     } else {
-                        RemoteLogger.log(context, Const.LOG_ERROR, "Reconnection loop detected! You have multiple devices with ID=" + deviceId + "! MQTT service stopped.");
-                        disconnect(context);
+                        resetAfterConnectionLoop(context);
                     }
                 }
             }
@@ -292,9 +345,8 @@ public class PushNotificationMqttWrapper {
             connectInProgress = true;
             connectStartedAtMs = System.currentTimeMillis();
             attemptStartedWhileLocked = !StorageHelper.isUserUnlocked(context);
-            // Номер попытки: поздние callback'и снятой попытки не должны трогать новый клиент
-            // (иначе сторож старой попытки сбрасывал бы уже установленное соединение).
-            final int myAttempt = ++attemptSeq;
+            // Номер попытки присвоен выше, перед созданием клиента: поздние callback'и
+            // снятой попытки не должны трогать новый клиент.
 
             // If connection hangs up, consider it as failure and continue the flow
             connectHangupMonitorHandler.postDelayed(() -> {
@@ -382,6 +434,34 @@ public class PushNotificationMqttWrapper {
         }
         connectionLoopProtectionArray.add(now);
         return connectionLoopProtectionArray.size() <= CONNECTION_LOOP_CRITICAL_COUNT;
+    }
+
+    /**
+     * Реакция на предохранитель от цикла переподключений (техдолг №50).
+     *
+     * <p>Раньше здесь писалось «You have multiple devices with ID=…» и делался только
+     * {@code disconnect()}. Сообщение вводило в заблуждение: второй сессии <b>одного</b> client id
+     * достаточно — брокер перехватывает такие сессии, а клиент видит это как обрыв. Хуже того,
+     * канал оставался мёртвым <b>до перезапуска приложения</b> (push не доходил, команды приезжали
+     * только 15-минутным опросом).
+     *
+     * <p>Теперь: полный сброс клиента (снимает «залипшее» соединение из {@code MqttService}),
+     * очистка окна предохранителя и чистый повтор через {@link MqttConnectGuard#LOOP_RESET_RETRY_SEC} —
+     * канал восстанавливается сам.
+     */
+    private void resetAfterConnectionLoop(Context context) {
+        int connectionsPerMinute = connectionLoopProtectionArray.size();
+        RemoteLogger.log(context, Const.LOG_ERROR,
+                "MQTT reconnection loop detected (" + connectionsPerMinute
+                        + " connections per minute with the same client id): resetting client; retry in "
+                        + MqttConnectGuard.LOOP_RESET_RETRY_SEC + " sec");
+        connectionLoopProtectionArray.clear();
+        automaticReconnectInFlight = false;
+        connectInProgress = false;
+        connectHangupMonitorHandler.removeCallbacksAndMessages(null);
+        releaseClient();
+        scheduleReconnectionAfterFailure(context, currentHost, currentPort, currentPushType,
+                currentKeepaliveTime, currentDeviceId, MqttConnectGuard.LOOP_RESET_RETRY_SEC);
     }
 
     /**

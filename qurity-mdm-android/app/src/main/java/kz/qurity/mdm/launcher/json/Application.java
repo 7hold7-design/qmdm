@@ -37,6 +37,11 @@ public class Application {
     private boolean useKiosk;
     private boolean showIcon;
     private boolean remove;
+    /**
+     * Скрыть приложение на устройстве под Device Owner (V57, {@code setApplicationHidden}).
+     * {@code false} — не скрывать. Клиент применяет обратимо.
+     */
+    private boolean hidden;
     private boolean runAfterInstall;
     private boolean runAtBoot;
     private boolean skipVersion;
@@ -112,6 +117,14 @@ public class Application {
 
     public void setRemove(boolean remove) {
         this.remove = remove;
+    }
+
+    public boolean isHidden() {
+        return hidden;
+    }
+
+    public void setHidden(boolean hidden) {
+        this.hidden = hidden;
     }
 
     public boolean isRunAfterInstall() {

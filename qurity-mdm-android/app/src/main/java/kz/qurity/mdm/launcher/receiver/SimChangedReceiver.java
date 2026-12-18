@@ -25,13 +25,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.telephony.TelephonyManager;
 
-import androidx.localbroadcastmanager.content.LocalBroadcastManager;
-
 import kz.qurity.mdm.launcher.Const;
-
-
-import kz.qurity.mdm.launcher.pro.ProUtils;
-import kz.qurity.mdm.launcher.ui.LockActivity;
+import kz.qurity.mdm.launcher.helper.SimBindingManager;
 import kz.qurity.mdm.launcher.util.DeviceInfoProvider;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
 
@@ -44,9 +39,6 @@ import kz.qurity.mdm.launcher.util.RemoteLogger;
  * быть «неубиваемым»: данные от системы (extras) и телеметрии могут быть {@code null}.
  */
 public class SimChangedReceiver extends BroadcastReceiver {
-
-    /** Префикс ICCID «тестовых»/разрешённых SIM-карт: при иной карте блокируем экран. */
-    private static final String ALLOWED_ICCID_PREFIX = "89401030000000";
 
     /**
      * Действие системного события смены состояния SIM.
@@ -106,33 +98,10 @@ public class SimChangedReceiver extends BroadcastReceiver {
         String message = null;
         if ("LOADED".equals(simState)) {
             message = "SIM card loaded";
-            // getIccid() может вернуть null: нет активной подписки, слот пуст, нет разрешения
-            // READ_PHONE_STATE / READ_PRIVILEGED_PHONE_STATE. Раньше вызов contains() на null
-            // приводил к NPE и падению процесса.
-            String iccid0 = safeIccid(context, 0);
-            String iccid1 = safeIccid(context, 1);
-            if (iccid0 == null && iccid1 == null) {
-                // ICCID недоступен: достоверно проверить карту нельзя — экран НЕ блокируем,
-                // иначе получим ложную блокировку на каждом SIM-событии.
-                RemoteLogger.log(context, Const.LOG_WARN,
-                        "SIM state LOADED but ICCID is unavailable, skipping SIM check");
-            } else if (!((iccid0 != null && iccid0.contains(ALLOWED_ICCID_PREFIX))
-                    || (iccid1 != null && iccid1.contains(ALLOWED_ICCID_PREFIX)))) {
-                // Карта читается, но не входит в список разрешённых — блокируем.
-                RemoteLogger.log(context, Const.LOG_WARN,
-                        "SIM card is not recognized, locking the device");
-                try {
-                    new ProUtils().LockScreen(context);
-                } catch (Exception e) {
-                    RemoteLogger.log(context, Const.LOG_WARN,
-                            "Failed to lock the screen on SIM change: " + e.getMessage());
-                }
-            } else {
-                // Разрешённая SIM вернулась — снимаем ранее показанный SIM-экран.
-                // Кнопки UNLOCK на экране блокировки больше нет, поэтому это единственный
-                // автоматический путь выхода из SIM-блокировки (не «забриковываем» устройство).
-                dismissSimLock(context);
-            }
+            // Привязка к ICCID (V55): сравнение с ServerConfig.allowedIccid. Вся логика решения —
+            // в SimBindingManager (чистая политика + безопасная деградация: нет привязки / нет
+            // ICCID — экран НЕ блокируется, поэтому ложных блокировок на SIM-событии не будет).
+            SimBindingManager.enforce(context);
             if (phoneNumber != null && phoneNumber.length() > 0) {
                 message += ". New phone number: " + phoneNumber;
             }
@@ -142,34 +111,6 @@ public class SimChangedReceiver extends BroadcastReceiver {
 
         if (message != null) {
             RemoteLogger.log(context, Const.LOG_INFO, message);
-        }
-    }
-
-    /**
-     * Закрывает экран блокировки, если он был показан именно из-за SIM-события.
-     *
-     * <p>Сигнал идёт через {@link LocalBroadcastManager} (тот же процесс, что и
-     * {@code LockActivity}): экран блокировки пропускает закрытие только при
-     * {@code lockReason == "sim"} и не снимает admin-блокировку
-     * ({@code configurations.lock}). Если экран не показан — сигнал просто игнорируется.
-     */
-    private static void dismissSimLock(final Context context) {
-        try {
-            LocalBroadcastManager.getInstance(context)
-                    .sendBroadcast(new Intent(LockActivity.ACTION_CLOSE_SIM_LOCK));
-            RemoteLogger.log(context, Const.LOG_INFO, "Allowed SIM detected, dismissing SIM lock screen");
-        } catch (Exception e) {
-            RemoteLogger.log(context, Const.LOG_WARN,
-                    "Failed to dismiss SIM lock screen: " + e.getMessage());
-        }
-    }
-
-    /** Безопасное чтение ICCID: исключение/`null` не должны ронять процесс. */
-    private static String safeIccid(final Context context, final int slot) {
-        try {
-            return DeviceInfoProvider.getIccid(context, slot);
-        } catch (Exception e) {
-            return null;
         }
     }
 }

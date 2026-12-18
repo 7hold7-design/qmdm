@@ -28,6 +28,9 @@
         <variable name="showContent" type="Boolean"/>
         <variable name="fileLength" type="Long"/>
         <variable name="downloadedLength" type="Long"/>
+        <!-- Экран обновления (plan-ui-revamp.md §19): пояснение под заголовком и строка версии внизу. -->
+        <variable name="detail" type="String"/>
+        <variable name="versionText" type="String"/>
     </data>
 
     <RelativeLayout
@@ -37,66 +40,101 @@
         android:layout_height="match_parent"
         tools:context="kz.qurity.mdm.launcher.ui.MainActivity">
 
-        <!-- Брендированный фон экрана загрузки/старта (plan-ui-revamp.md §7).
-             Виден только в состоянии loading; при показе контента скрыт. -->
+        <!-- Экран обновления/загрузки клиента (plan-ui-revamp.md §19, 2026-12-18). Фон #060B14 —
+             всегда тёмный: цвета текстов ниже заданы явно, тема их не перекрашивает
+             (в светлой теме тема дала бы тёмный текст на тёмном фоне). -->
         <View
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@color/lock_screen_background"
+            android:background="@color/update_screen_background"
             bind:boolToVisible="@{loading}" />
 
+        <!-- ЦЕНТР экрана: логотип + спиннер 72dp (#FF4500) + заголовок статуса + пояснение + прогресс.
+             Логотип стоит НЕПОСРЕДСТВЕННО над спиннером (владелец: «опусти ниже к спиннеру») — так он
+             остаётся рядом с индикатором на любом экране, а сам спиннер почти не уходит от центра
+             (высота логотипа сверху ≈ высота заголовка с пояснением снизу). -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingBottom="@dimen/activity_vertical_margin"
-            android:paddingLeft="@dimen/activity_horizontal_margin"
-            android:paddingRight="@dimen/activity_horizontal_margin"
-            android:paddingTop="@dimen/activity_vertical_margin"
-            android:orientation="vertical"
             android:layout_centerInParent="true"
-            android:gravity="center">
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingLeft="@dimen/lock_horizontal_padding"
+            android:paddingRight="@dimen/lock_horizontal_padding"
+            bind:boolToVisible="@{loading}">
 
-            <!-- Логотип бренда на экране загрузки (plan-ui-revamp.md §7); виден только при loading. -->
-            <ImageView
+            <!-- Логотип (щит @drawable/ic_qrity_shield + «URITY»): щит — брендовый оранжевый #FF4500. -->
+            <LinearLayout
+                android:id="@+id/main_update_logo"
                 android:layout_width="wrap_content"
-                android:layout_height="@dimen/lock_logo_height"
-                android:layout_marginBottom="@dimen/activity_vertical_margin"
-                android:adjustViewBounds="true"
-                android:contentDescription="@string/app_name"
-                android:src="@drawable/logoqrity"
-                bind:boolToVisible="@{loading}" />
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/update_spinner_margin_bottom"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-            <!-- Брендированный индикатор загрузки (plan-ui-revamp.md §7): ProgressBar сам
+                <ImageView
+                    android:layout_width="wrap_content"
+                    android:layout_height="@dimen/brand_shield_size"
+                    android:adjustViewBounds="true"
+                    android:contentDescription="@string/app_name"
+                    android:src="@drawable/ic_qrity_shield" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="2dp"
+                    android:text="@string/brand_wordmark"
+                    android:textColor="@color/lock_message_text"
+                    android:textSize="@dimen/brand_wordmark_text_size"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Индикатор загрузки: 72dp, брендовый оранжевый (#FF4500). ProgressBar сам
                  запускает AnimatedVectorDrawable из indeterminateDrawable. -->
             <ProgressBar
                 style="?android:attr/progressBarStyle"
-                android:layout_width="@dimen/loader_size"
-                android:layout_height="@dimen/loader_size"
-                android:layout_marginBottom="@dimen/activity_vertical_margin"
+                android:layout_width="@dimen/update_spinner_size"
+                android:layout_height="@dimen/update_spinner_size"
+                android:layout_marginBottom="@dimen/update_spinner_margin_bottom"
                 android:indeterminateDrawable="@drawable/ic_qmdm_loader_animated"
-                android:indeterminateTint="@color/loader_tint"
-                bind:boolToVisible="@{loading}"/>
+                android:indeterminateTint="@color/update_spinner_tint" />
 
-            <!-- Сообщение о ходе обновления (лёгкое «Загрузка конфигурации» и т.п.) идёт ПОВЕРХ
-                 тёмного фона @color/lock_screen_background, который одинаков в обеих темах.
-                 Цвет задан явно (было: цвет темы → в светлой теме тёмный текст на тёмном фоне,
-                 «под спиннером ничего не видно»). -->
+            <!-- Основной заголовок статуса: 20sp, #FFA040, со свечением #99FF6D00 (9.7:1 на фоне). -->
             <TextView
+                android:id="@+id/main_update_status"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:gravity="center"
                 android:text="@{message}"
-                android:textColor="@color/lock_message_text"
-                android:layout_marginBottom="@dimen/activity_vertical_margin"
-                android:gravity="center"/>
+                android:textColor="@color/update_status_text"
+                android:textSize="@dimen/update_status_text_size"
+                android:shadowColor="@color/update_status_shadow"
+                android:shadowDx="0"
+                android:shadowDy="0"
+                android:shadowRadius="8" />
 
+            <!-- Поясняющий текст под заголовком: 14sp, #B0BEC5 (10.3:1). Скрыт, когда пояснять нечего
+                 (например, на «Подготовка к запуску»). -->
+            <TextView
+                android:id="@+id/main_update_detail"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/update_detail_margin_top"
+                android:gravity="center"
+                android:text="@{detail}"
+                android:textColor="@color/update_detail_text"
+                android:textSize="@dimen/update_detail_text_size"
+                bind:textToVisible="@{detail}" />
+
+            <!-- Прогресс загрузки файла/приложения (только в состоянии downloading). -->
             <ProgressBar
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="@dimen/activity_vertical_margin"
+                android:layout_marginTop="@dimen/update_spinner_margin_bottom"
                 android:id="@+id/progress"
                 android:max="100"
                 style="?android:attr/progressBarStyleHorizontal"
-                android:progressTint="@color/qmdm_accent"
+                android:progressTint="@color/update_spinner_tint"
                 bind:boolToVisible="@{downloading}"/>
 
             <LinearLayout
@@ -109,24 +147,41 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:textColor="@color/lock_message_text"
+                    android:textColor="@color/update_detail_text"
+                    android:textSize="@dimen/update_detail_text_size"
                     android:text="@{String.valueOf(downloadedLength)}"/>
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:textColor="@color/lock_message_text"
+                    android:textColor="@color/update_detail_text"
+                    android:textSize="@dimen/update_detail_text_size"
                     android:text="@string/separator_slash"/>
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:textColor="@color/lock_message_text"
+                    android:textColor="@color/update_detail_text"
+                    android:textSize="@dimen/update_detail_text_size"
                     android:text="@{String.valueOf(fileLength)}"/>
 
             </LinearLayout>
 
         </LinearLayout>
+
+        <!-- Номер текущей/новой версии — внизу экрана, ВЫШЕ системной навигации (home/recent/back ≈48dp):
+             12sp, #607D8B (4.5:1 на фоне #060B14). -->
+        <TextView
+            android:id="@+id/main_update_version"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentBottom="true"
+            android:layout_centerHorizontal="true"
+            android:layout_marginBottom="@dimen/update_version_margin_bottom"
+            android:text="@{versionText}"
+            android:textColor="@color/update_version_text"
+            android:textSize="@dimen/update_version_text_size"
+            bind:boolToVisible="@{loading}" />
 
         <RelativeLayout
             android:layout_width="match_parent"

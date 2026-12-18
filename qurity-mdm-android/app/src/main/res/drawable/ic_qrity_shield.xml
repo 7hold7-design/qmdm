@@ -1,0 +1,24 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="100dp"
+    android:height="100dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+
+    <!-- Бренд-лок-ап Qurity (plan-ui-revamp.md §18). Щит образует букву Q: два контура щита
+         и диагональный штрих «хвоста» Q. Цвет вынесен в @color/brand_orange (единый бренд-цвет). -->
+    <!-- Внешний контур щита (разорван справа внизу под штрих Q) -->
+    <path
+        android:fillColor="@color/brand_orange"
+        android:pathData="M5,11 C35,2 65,2 95,11 C91,34 83,55 71,71 L66.5,67.5 C77,53 84.5,35 88,15 C62,7.5 38,7.5 12,15 C18,45 31,70 50,89 C53.5,85.5 57,81.5 60,77.5 L64.5,81 C60.5,86.5 55.5,91.5 50,97 C27,75 12,47 5,11 Z" />
+
+    <!-- Внутренний замкнутый контур щита -->
+    <path
+        android:fillColor="@color/brand_orange"
+        android:pathData="M23,24 C41,18.5 59,18.5 77,24 C72,46 63,63 50,76 C37,63 28,46 23,24 Z M29.5,28 C34,46 41,60 50,69.5 C59,60 66,46 70.5,28 C57,23.5 43,23.5 29.5,28 Z" />
+
+    <!-- Диагональный штрих буквы Q -->
+    <path
+        android:fillColor="@color/brand_orange"
+        android:pathData="M50,55 L54.5,50.5 L78.5,74.5 L74,79 Z" />
+
+</vector>
