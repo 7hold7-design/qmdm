@@ -133,10 +133,13 @@ public final class MessageDialogHelper {
         VISIBLE.add(message.getMessageId());
 
         final boolean requireAck = message.isRequireAck();
-        // Брендовое оформление — то же, что у остальных диалогов клиента (тёмная панель + рамка).
-        final Dialog dialog = DialogStyleHelper.createBranded(activity);
+        // Окно сообщения — ЕДИНСТВЕННОЕ, всегда тёмное (не следует теме): выделяется как уведомление.
+        // Фон окна задаёт САМА ТЕМА (QmdmMessageDialog -> @drawable/bg_message_dialog), поэтому общий
+        // DialogStyleHelper.applyRoundedWindow() здесь вызывать НЕЛЬЗЯ: он ставит тему-зависимый
+        // @drawable/bg_dialog, и в светлой теме окно сообщения становилось белым, а светлый текст
+        // на нём — нечитаемым (поймано прогоном на устройстве 2026-12-19).
+        final Dialog dialog = DialogStyleHelper.createBrandedMessage(activity);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        DialogStyleHelper.applyRoundedWindow(dialog);
         View content = LayoutInflater.from(activity)
                 .inflate(R.layout.dialog_admin_message, null, false);
         dialog.setContentView(content);

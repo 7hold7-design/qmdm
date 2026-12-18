@@ -59,17 +59,36 @@ public final class DialogStyleHelper {
     }
 
     /**
-     * Создаёт диалог в брендовом оформлении клиента: тёмная панель с рамкой, оранжевые
-     * заголовки/кнопки, светлый текст ({@code R.style.QmdmBrandDialog}).
+     * Создаёт диалог в брендовом оформлении клиента: панель с обводкой (следует теме — светлая в
+     * светлой теме, тёмная в тёмной), оранжевые заголовки/кнопки, текст, читаемый на панели
+     * ({@code R.style.QmdmBrandDialog}).
      *
      * <p>Заменяет {@code new Dialog(context)}: {@code ContextThemeWrapper} диалога наследует тему
-     * активности, а она в светлом режиме дала бы тёмный текст на тёмной панели.
+     * активности, поэтому без явной темы цвета текста не совпадали бы с поверхностью панели.
      */
     public static Dialog createBranded(Context context) {
         return new Dialog(context, R.style.QmdmBrandDialog);
     }
 
-    /** Закругляет углы окна диалога и ставит брендовую панель (края окна). */
+    /**
+     * Создаёт диалог «Сообщение администратора» ({@code R.style.QmdmMessageDialog}): панель ВСЕГДА
+     * тёмная со светлым текстом — сообщение должно одинаково выделяться как уведомление в любой теме
+     * (единственное окно клиента, не следующее теме; решение владельца 2026-12-19).
+     */
+    public static Dialog createBrandedMessage(Context context) {
+        return new Dialog(context, R.style.QmdmMessageDialog);
+    }
+
+    /**
+     * Ставит окну СТАНДАРТНЫЙ брендовый фон ({@code @drawable/bg_dialog}) — на случай диалога,
+     * созданного без темы {@code QmdmBrandDialog}. Для диалогов из {@link #createBranded(Context)}
+     * вызов избыточен (фон уже задан темой), но безвреден.
+     *
+     * <p><b>Не вызывать для окна «Сообщение администратора»</b> ({@link #createBrandedMessage(Context)}):
+     * у него свой постоянный фон {@code @drawable/bg_message_dialog}, а этот метод заменил бы его на
+     * тему-зависимый {@code bg_dialog} — в светлой теме сообщение становилось белым, и светлый текст
+     * на нём не читался (дефект найден прогоном на устройстве 2026-12-19).
+     */
     public static void applyRoundedWindow(Dialog dialog) {
         if (dialog == null || dialog.getWindow() == null) {
             return;

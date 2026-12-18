@@ -183,10 +183,10 @@
       </style>
 
       <!--
-        Единая тема диалогов клиента (2026-12-18). Задаёт цвета текста/контролов ДЛЯ ВСЕГО
-        содержимого диалога, потому что панель @drawable/bg_dialog теперь всегда тёмная, а текст
-        по умолчанию берёт цвет из темы (в светлой теме он был бы тёмным на тёмном фоне).
-        Использовать через DialogStyleHelper.createBranded(context) и
+        Тема диалогов клиента (2026-12-18; тема-зависимая с 2026-12-19). Задаёт цвета текста/контролов
+        ДЛЯ ВСЕГО содержимого диалога и фон окна @drawable/bg_dialog, который следует теме.
+        Значения совпадают с панелью, поэтому текст читается: в светлой теме — тёмный на белой панели,
+        в тёмной — светлый на тёмной. Использовать через DialogStyleHelper.createBranded(context) и
         AlertDialog.Builder(context, R.style.QmdmBrandDialog) — вручную тему не подставлять.
 
         Base — общие переопределения; QmdmBrandDialog дополнительно указывает alertDialogTheme,
@@ -212,4 +212,16 @@
           <item name="android:alertDialogTheme">@style/QmdmBrandDialog.Alert</item>
       </style>
       <style name="QmdmBrandDialog.Alert" parent="QmdmBrandDialog.Base" />
+
+      <!--
+        Тема окна «Сообщение администратора» (2026-12-19): ВСЕГДА тёмная панель и светлый текст,
+        независимо от темы приложения (владелец: сообщение должно выделяться в любой теме).
+        Отличается от QmdmBrandDialog.Base только фоном/цветами — их дают фиксированные `message_*`.
+      -->
+      <style name="QmdmMessageDialog" parent="QmdmBrandDialog.Base">
+          <item name="android:windowBackground">@drawable/bg_message_dialog</item>
+          <item name="android:textColorPrimary">@color/message_dialog_text</item>
+          <item name="android:textColorSecondary">@color/message_dialog_text</item>
+          <item name="android:textColorLink">@color/message_dialog_title</item>
+      </style>
   </resources>
