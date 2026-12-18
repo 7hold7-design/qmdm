@@ -5,6 +5,28 @@
 
 **Правило владельца (2026-12-10): после любых изменений — выкатывать на прод.** Изменение в исходниках
 без выкатки задачу не закрывает; порядок и оговорка — `.clinerules/00-project-rules.md` §3, п. 8.
+**Синхронизация дерева в git и выкатка на прод (2026-12-18, 20:30–20:50).** В рабочем дереве была
+незакоммиченная работа нескольких сессий (последний коммит — 15.12). Сгруппировано в **5 коммитов**:
+`9dfe62f` backend (V54–V57: рассылка сообщений, скрытие приложений, привязка ICCID, история настроек
+приложений, D20-пароль), `b28b609` панель, `e8d9a68` Android-клиент (+ UI-ревамп), `898aec9` SUPL-релей,
+`5105215` docs (memory-bank, `.clinerules`, спеки/ADR).
+**Выкатка:** локальные гейты — backend `test` **BUILD SUCCESSFUL**, панель `typecheck:all` + `lint` + `build`
+**ALL_OK**; бэкап `/home/qmdm/backups/pre_sync_20261218-203407/` (backend_src, frontend_src, снимок compose) +
+safety-теги `pre_sync_20261218-203407-{backend,frontend}`; исходники доставлены `git archive` (серверные
+`application.yml`, `frontend/nginx.conf`, `docker-compose.yml` **не перезаписывались** — они отличаются от
+репозитория); `docker compose up -d --build --no-deps backend frontend`.
+**Пост-проверки (§3.8):** `qmdm-backend` **healthy**, `Started QmdmApplication in 17.267 s` без ошибок и без
+`Schema-validation`; **Flyway 57 применена** (V54–V57 `success=t`), таблицы `messages`,
+`device_app_settings_history`, колонки `devices.bound_iccid`, `configuration_applications.hidden` на месте;
+панель `200`, `/api/devices` + `/api/messages` + `/rest/**` → `401`, `/actuator/health` → `200`;
+в прод-бандле — новые маркеры (`/api/messages/recipients`, `hidden` ×8, CSV-экспорт рассылок) и **0**
+`dark:*-gray-*`; vendor-чанки совпадают с локальной сборкой **байт-в-байт** (page-чанки отличаются только
+из-за build-args прод-сборки — `VITE_*` инлайнятся в бандл).
+**Контур устройств:** `GET /rest/public/sync/configuration/{deviceId}` → **200** (смена DTO конфигурации
+не сломала выдачу). Клиент: APK 2.93 МБ установлен на `RF8N90KMN9J`, Device Owner сохранён
+(`DeviceOwner,Affiliated`), в логе — `Configuration updated` / `Update flow completed`, `0 FATAL`.
+
+
 **Экран обновления/загрузки клиента — оформление (2026-12-18, Android, спека — `plan-ui-revamp.md` §19).**
 Экран — это состояние `loading` в `activity_main.xml` (`MainActivity`). Композиция: центр (логотип → спиннер →
 заголовок статуса → пояснение → прогресс) + версия внизу. Значения: фон **#060B14**, спиннер **72dp #FF4500**,
