@@ -43,6 +43,11 @@ docker compose ps
 | **C. Image / provisioning** | fix `/system/etc/hosts` or `SUPL_HOST` in the image | any device, but requires re-imaging | reflash each device |
 
 Recommended: **A + B** (A is one DNS record; B makes it independent of what the vendor stack reads).
+
+> **Owner decision (2026-12-16): option A chosen** — repoint **both** `supl.qrity.kz` (done) and
+> `supl.google.com` (pending) to `10.79.6.195` in the corporate DNS. A product-level **VPN redirect**
+> variant (no root / no DNS / no network change) is specced in `memory-bank/plan-vpn-supl-redirect.md`
+> (decision `memory-bank/adr-024-supl-redirect-vpn.md`); implementation not started (Phase 0 PoC required).
 Enable B only after the address is on the host, otherwise docker cannot bind the port:
 
 ```bash
