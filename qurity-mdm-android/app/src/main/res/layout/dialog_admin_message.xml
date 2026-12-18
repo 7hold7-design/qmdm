@@ -24,8 +24,9 @@
   это выглядело бы как смена приложения и могло «выбить» киоск (см. MessageDialogHelper).
 
   Оформление общее для ВСЕХ диалогов клиента (2026-12-18): тёмная панель + брендовая рамка —
-  см. @drawable/bg_dialog и @style/QmdmBrandDialog. Логотип-щит в шапке приходит из стиля
-  @style/DialogTitleText (android:drawableStart), отдельного ImageView нет.
+  см. @drawable/bg_dialog и @style/QmdmBrandDialog. Логотип-щит в шапке задаёт сама разметка
+  (`android:drawableStart`): это единственный диалог со щитом — в остальных окнах логотипа нет
+  (владелец 2026-12-18).
 
   Текст сообщения помещён в прокручиваемую область: с сервера он приходит длиной до 2000 знаков,
   без ограничения высоты диалог вышел бы за границы экрана (высоту ограничивает MessageDialogHelper).
@@ -40,10 +41,10 @@
     android:paddingRight="@dimen/admin_message_dialog_content_padding"
     android:paddingBottom="@dimen/admin_message_dialog_content_padding">
 
-    <!-- Заголовок одной строкой. Логотип-щит В НАЧАЛЕ заголовка задан САМИМ стилем
-         (@style/DialogTitleText -> android:drawableStart=@drawable/ic_brand_shield_24dp,
-         брендовый оранжевый), поэтому отдельный ImageView не нужен: так оформлены ВСЕ
-         диалоги клиента и вид не может «разъехаться» между разметками. -->
+    <!-- Заголовок одной строкой. Логотип-щит В НАЧАЛЕ заголовка задан ЗДЕСЬ, в разметке
+         (`android:drawableStart=@drawable/ic_brand_shield_24dp`): это ЕДИНСТВЕННЫЙ диалог со
+         щитом — в остальных окнах логотипа нет (решение владельца 2026-12-18), поэтому в
+         @style/DialogTitleText щита тоже нет. -->
     <TextView
         android:id="@+id/adminMessageTitle"
         style="@style/DialogTitleText"

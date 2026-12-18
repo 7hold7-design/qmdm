@@ -34,7 +34,7 @@
     android:paddingRight="@dimen/activity_horizontal_margin">
 
     <TextView
-        style="@style/DialogTitleText.Plain"
+        style="@style/DialogTitleText"
         android:id="@+id/enrollTitle"
         android:layout_width="@dimen/dialog_enter_device_id_width"
         android:layout_height="wrap_content"

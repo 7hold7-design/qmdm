@@ -125,28 +125,19 @@
           <item name="android:background">@drawable/bg_admin_button_danger</item>
       </style>
 
-      <!-- UI-ревамп клиента (plan-ui-revamp.md §12): мастер настройки и диалоги.
-           С 2026-12-18 заголовки диалогов — в едином брендовом стиле (как у диалога
-           «Сообщение администратора»): логотип-щит В НАЧАЛЕ заголовка (@drawable/ic_brand_shield_24dp,
-           брендовый оранжевый) + оранжевый текст @color/brand_title на тёмной панели
-           (@drawable/bg_dialog). Щит задан ЗДЕСЬ, а не в 20 разметках: один источник стиля. -->
+      <!--
+        Заголовок диалога (plan-ui-revamp.md §12). Владелец 2026-12-18: щит-логотип оставлен
+        ТОЛЬКО в трёх местах — диалог «Сообщение администратора» (задаёт `drawableStart` сам),
+        шапка меню администратора (`activity_admin.xml`, `app:logo`) и экран обновления
+        (`activity_main.xml`). Во всех остальных диалогах логотипа быть не должно, поэтому в
+        стиле его нет.
+      -->
       <style name="DialogTitleText">
           <item name="android:textSize">16sp</item>
           <item name="android:textStyle">bold</item>
           <item name="android:gravity">center</item>
           <item name="android:textAlignment">center</item>
           <item name="android:textColor">@color/brand_title</item>
-          <item name="android:drawableStart">@drawable/ic_brand_shield_title</item>
-          <item name="android:drawablePadding">8dp</item>
-      </style>
-      <!--
-        Тот же заголовок БЕЗ щита. Нужен там, где щит не в тему: подписи полей в диалоге смены
-        локального пароля и заголовок диалога TOTP (владелец, 2026-12-18). Отдельный стиль, а не
-        удаление щита из базового: базовый используется остальными диалогами.
-      -->
-      <style name="DialogTitleText.Plain">
-          <item name="android:drawableStart">@null</item>
-          <item name="android:drawablePadding">0dp</item>
       </style>
       <!-- Основная кнопка диалога: брендовый оранжевый (#FF4500) с тёмным текстом (5.35:1). -->
       <style name="QmdmPrimaryButton">
