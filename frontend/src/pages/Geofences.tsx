@@ -265,34 +265,39 @@ export default function Geofences() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap rt-actions">
-                      {/* Переход к журналу по конкретной зоне — чтение, доступно всем ролям. */}
-                      <Link
-                        to={`/alerts?geofenceId=${encodeURIComponent(z.id ?? '')}`}
-                        className="p-1.5 text-gray-400 hover:text-indigo-600 dark:text-indigo-300 hover:bg-gray-100 rounded inline-flex"
-                        title="Оповещения по этой зоне"
-                      >
-                        <BellRing className="h-4 w-4" />
-                      </Link>
-                      {canWrite && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => openEdit(z)}
-                            className="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-gray-100 rounded"
-                            title="Изменить"
-                          >
-                            <Edit2 className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(z)}
-                            className="p-1.5 text-gray-400 hover:text-red-600 dark:text-red-300 hover:bg-red-50 dark:bg-red-500/10 rounded"
-                            title="Удалить"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </>
-                      )}
+                      {/* Иконки действий: в покое нейтральные (серые), при наведении — свой тон.
+                          Приглушение (как в «Приложениях») здесь НЕ применяется: серый и так не
+                          создаёт цветового шума, а понижение прозрачности увело бы контраст ниже 3:1. */}
+                      <div className="flex items-center justify-end gap-1">
+                        {/* Переход к журналу по конкретной зоне — чтение, доступно всем ролям. */}
+                        <Link
+                          to={`/alerts?geofenceId=${encodeURIComponent(z.id ?? '')}`}
+                          className="row-action row-action-bell touch-target"
+                          title="Оповещения по этой зоне"
+                        >
+                          <BellRing className="h-4 w-4" />
+                        </Link>
+                        {canWrite && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openEdit(z)}
+                              className="row-action row-action-edit touch-target"
+                              title="Изменить"
+                            >
+                              <Edit2 className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(z)}
+                              className="row-action row-action-delete touch-target"
+                              title="Удалить"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

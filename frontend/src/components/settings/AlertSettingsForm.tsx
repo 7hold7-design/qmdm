@@ -22,6 +22,7 @@ export interface AlertSettingsFormProps {
 
 export default function AlertSettingsForm({ value, saving, canEdit, onSubmit }: AlertSettingsFormProps) {
   const [enabled, setEnabled] = useState(value.geofenceEnabled);
+  const [appSettingsEnabled, setAppSettingsEnabled] = useState(value.appSettingsEnabled);
   const [webhookEnabled, setWebhookEnabled] = useState(value.webhookEnabled);
   const [emailEnabled, setEmailEnabled] = useState(value.emailEnabled);
   const [recipients, setRecipients] = useState<string[]>(value.emailRecipients ?? []);
@@ -45,6 +46,7 @@ export default function AlertSettingsForm({ value, saving, canEdit, onSubmit }: 
     const days = Number.parseInt(retentionDays, 10);
     onSubmit({
       geofenceEnabled: enabled,
+      appSettingsEnabled,
       webhookEnabled,
       emailEnabled,
       emailRecipients: recipients,
@@ -67,6 +69,24 @@ export default function AlertSettingsForm({ value, saving, canEdit, onSubmit }: 
           <span className={HINT_CLS + ' block'}>
             При выключении сервер перестаёт сравнивать координаты с зонами — оповещения не
             создаются (журнал и зоны сохраняются).
+          </span>
+        </span>
+      </label>
+
+      <label className="flex items-start space-x-2 text-sm text-gray-700 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={appSettingsEnabled}
+          disabled={!canEdit}
+          onChange={(e) => setAppSettingsEnabled(e.target.checked)}
+          className="mt-0.5 rounded border-border-strong text-primary-600 focus:ring-indigo-500"
+        />
+        <span>
+          <span className="font-medium">Оповещать об изменениях настроек приложений</span>
+          <span className={HINT_CLS + ' block'}>
+            Изменение значения «Настройки приложения» на устройстве создаёт оповещение
+            (журнал «Оповещения», webhook, e-mail). Значения настройки в оповещение не включаются —
+            их видно в истории устройства.
           </span>
         </span>
       </label>

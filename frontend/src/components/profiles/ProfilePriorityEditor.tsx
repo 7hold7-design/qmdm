@@ -112,7 +112,7 @@ export default function ProfilePriorityEditor({
                 </span>
                 <button
                   type="button"
-                  className="rounded p-1 text-gray-400 hover:text-gray-700 disabled:opacity-30"
+                  className="row-action row-action-menu touch-target disabled:opacity-30"
                   aria-label={`Выше: ${name}`}
                   disabled={index === 0}
                   onClick={() => move(index, -1)}
@@ -121,7 +121,7 @@ export default function ProfilePriorityEditor({
                 </button>
                 <button
                   type="button"
-                  className="rounded p-1 text-gray-400 hover:text-gray-700 disabled:opacity-30"
+                  className="row-action row-action-menu touch-target disabled:opacity-30"
                   aria-label={`Ниже: ${name}`}
                   disabled={index === order.length - 1}
                   onClick={() => move(index, 1)}
@@ -130,7 +130,7 @@ export default function ProfilePriorityEditor({
                 </button>
                 <button
                   type="button"
-                  className="rounded p-1 text-gray-400 hover:text-red-600"
+                  className="row-action row-action-delete touch-target"
                   aria-label={`Снять: ${name}`}
                   onClick={() => remove(index)}
                 >

@@ -202,9 +202,11 @@ export default function InstalledAppsPanel({
               role="region"
               aria-label="Установленные приложения устройства"
               tabIndex={0}
-              className="overflow-x-auto border border-border rounded-lg"
+              className="rt-wrap"
             >
-              <table className="min-w-full text-sm">
+                              <div className="rt-scroll">
+<table className="rt min-w-full text-sm">
+                <caption className="sr-only">Установленные приложения устройства</caption>
                 <thead className="bg-gray-50">
                   <tr>
                     <th scope="col" className="px-3 py-2 text-left w-10">
@@ -218,14 +220,14 @@ export default function InstalledAppsPanel({
                 <tbody>
                   {filtered.map((app) => (
                     <tr key={app.pkg} className="border-t border-border">
-                      <td className="px-3 py-2">
+                      <td data-label="Выбрать" className="px-3 py-2">
                         <input
                           type="checkbox"
                           checked={selected.has(app.pkg)}
                           onChange={() => toggle(app.pkg)}
                         />
                       </td>
-                      <td className="px-3 py-2">
+                      <td data-label="Приложение" className="px-3 py-2">
                         <span className="flex items-center gap-2">
                           {app.name || app.pkg}
                           {app.system && (
@@ -238,16 +240,17 @@ export default function InstalledAppsPanel({
                           )}
                         </span>
                       </td>
-                      <td className="px-3 py-2 font-mono text-xs text-gray-600">
+                      <td data-label="Пакет" className="px-3 py-2 font-mono text-xs text-gray-600">
                         {app.pkg}
                       </td>
-                      <td className="px-3 py-2 text-xs text-gray-600">
+                      <td data-label="Версия" className="px-3 py-2 text-xs text-gray-600">
                         {app.version || '—'}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+                </div>
             </div>
           )}
 

@@ -67,3 +67,25 @@ export const useAcknowledgeAlert = () => {
     },
   });
 };
+
+/**
+ * Подтверждение ВСЕХ неподтверждённых оповещений («подтвердить все»).
+ *
+ * Подтверждается весь журнал, а не только текущая страница или выборка фильтра — так кнопка
+ * однозначна (это проговаривают её подпись и диалог подтверждения). Сервер выполняет один
+ * массовый `UPDATE`: подтверждённые записи не перезаписываются (идемпотентность), записи
+ * не удаляются — история событий безопасности сохраняется. Возвращает число подтверждённых.
+ */
+export const useAcknowledgeAllAlerts = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const { data } = await apiClient.post<{ acknowledged: number }>('/api/alerts/acknowledge-all');
+      return data.acknowledged;
+    },
+    onSuccess: () => {
+      // Инвалидация всего семейства `alerts`: журнал и бейдж неподтверждённых в навигации.
+      qc.invalidateQueries({ queryKey: ['alerts'] });
+    },
+  });
+};

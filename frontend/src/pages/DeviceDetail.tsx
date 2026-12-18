@@ -35,6 +35,9 @@ import RemoteSupportPanel from '../components/artifacts/RemoteSupportPanel';
 import InstalledAppsPanel from '../components/apps/InstalledAppsPanel';
 import DeviceProfilesCard from '../components/profiles/DeviceProfilesCard';
 import EffectiveSettingsCard from '../components/profiles/EffectiveSettingsCard';
+import SimBindingCard from '../components/devices/SimBindingCard';
+import AdminPasswordCard from '../components/devices/AdminPasswordCard';
+import { parseDeviceInfo } from '../utils/dashboardMetrics';
 import MqttStatusBanner from '../components/ui/MqttStatusBanner';
 import Collapsible from '../components/ui/Collapsible';
 import RemoteControlPanel from '../components/remote/RemoteControlPanel';
@@ -71,6 +74,9 @@ const getCommandName = (type: string) => {
     REQUEST_SCREENSHOT: 'Запрос снимка экрана',
     LIST_FILES: 'Список файлов',
     PULL_FILE: 'Выгрузка файла',
+    // Сообщение администратора (Этап 1): статус доставки — SENT (забрал опрос),
+    // DELIVERED (показано), COMPLETED («Ознакомлен»).
+    SHOW_MESSAGE: 'Сообщение администратора',
   };
   return map[type] || type;
 };
@@ -248,6 +254,13 @@ export default function DeviceDetail() {
       toast.error('Не удалось изменить группу');
     }
   };
+
+  /**
+   * Разобранный `device.info` — источник текущего ICCID для карточки привязки к SIM.
+   * Вычисляется ДО ранних `return` (загрузка/«не найдено»): `useMemo` — хук, и его нельзя
+   * вызывать условно (react-hooks/rules-of-hooks).
+   */
+  const deviceInfo = useMemo(() => (device ? parseDeviceInfo(device.info) : null), [device]);
 
   if (isLoading) {
     return (
@@ -484,6 +497,29 @@ export default function DeviceDetail() {
         </div>
       )}
 
+      {/* ПРИВЯЗКА К SIM (ICCID, V55): per-device SIM-блокировка при «чужой» карте.
+          Устройство работает только с привязанной SIM; при замене карты экран блокируется. */}
+      {device.deviceId && (
+        <div className="mb-6">
+          <SimBindingCard
+            deviceId={device.deviceId}
+            boundIccid={device.boundIccid ?? null}
+            iccid={deviceInfo?.iccid ?? null}
+            iccid2={deviceInfo?.iccid2 ?? null}
+            canWrite={canWrite}
+          />
+        </div>
+      )}
+
+      {/* ПАРОЛЬ АДМИНИСТРАТОРА (производный, D20): доступ к админ-панели устройства.
+          Запрашивается только по кнопке (факт выдачи идёт в аудит); роли без права
+          `device:write` карточку не видят — сервер всё равно ответит 403. */}
+      {device.deviceId && canWrite && (
+        <div className="mb-6">
+          <AdminPasswordCard deviceId={device.deviceId} />
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Левая колонка: Действия и Назначения */}
         <div className="lg:col-span-1 space-y-6">
@@ -702,12 +738,13 @@ export default function DeviceDetail() {
                     className="mt-2"
                     summary={`${locations.length}`}
                   >
-                  <div className="max-h-48 overflow-auto -mx-2">
-                    <table className="min-w-full text-xs">
+                  <div className="max-h-48 overflow-auto -mx-2 rt-host">
+                    <table className="rt min-w-full text-xs">
+                      <caption className="sr-only">История точек</caption>
                       <thead className="text-gray-400">
                         <tr>
-                          <th className="text-left px-2 py-1 font-medium">Координаты</th>
-                          <th className="text-right px-2 py-1 font-medium">Принято</th>
+                          <th scope="col" className="text-left px-2 py-1 font-medium">Координаты</th>
+                          <th scope="col" className="text-right px-2 py-1 font-medium">Принято</th>
                         </tr>
                       </thead>
                       <tbody className="text-gray-600">
@@ -715,10 +752,10 @@ export default function DeviceDetail() {
                           const rd = parseServerDate(loc.receivedAt);
                           return (
                             <tr key={loc.id} className="border-t border-border">
-                              <td className="px-2 py-1 font-mono">
+                              <td data-label="Координаты" className="px-2 py-1 font-mono">
                                 {loc.lat.toFixed(4)}, {loc.lon.toFixed(4)}
                               </td>
-                              <td className="px-2 py-1 text-right whitespace-nowrap">
+                              <td data-label="Принято" className="px-2 py-1 text-right whitespace-nowrap">
                                 {rd ? format(rd, 'dd.MM HH:mm') : '—'}
                               </td>
                             </tr>
@@ -758,14 +795,15 @@ export default function DeviceDetail() {
               tabIndex={0}
               role="region"
               aria-labelledby={historyTitleId}
-              className="flex-1 min-h-0 overflow-auto -mx-6"
+              className="flex-1 min-h-0 overflow-auto -mx-6 rt-host"
             >
-              <table className="min-w-full">
+              <table className="rt min-w-full">
+                <caption className="sr-only">История событий</caption>
                 <thead className="sticky top-0 z-10 bg-surface">
                   <tr className="border-b border-border">
-                    <th className="px-6 pb-3 bg-surface text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Событие</th>
-                    <th className="px-6 pb-3 bg-surface text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Статус</th>
-                    <th className="px-6 pb-3 bg-surface text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Дата</th>
+                    <th scope="col" className="px-6 pb-3 bg-surface text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Событие</th>
+                    <th scope="col" className="px-6 pb-3 bg-surface text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Статус</th>
+                    <th scope="col" className="px-6 pb-3 bg-surface text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Дата</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -774,7 +812,7 @@ export default function DeviceDetail() {
                       const statusInfo = getStatusInfo(item.status);
                       return (
                         <tr key={item.id} className="hover:bg-gray-50/50 transition-colors">
-                          <td className="px-6 py-3.5 whitespace-nowrap text-sm">
+                          <td data-label="Событие" className="px-6 py-3.5 whitespace-nowrap text-sm">
                             <div className="flex items-center space-x-2">
                               <span className={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider ${
                                 item.kind === 'COMMAND'
@@ -786,12 +824,12 @@ export default function DeviceDetail() {
                               <span className="font-medium text-gray-900">{item.name}</span>
                             </div>
                           </td>
-                          <td className="px-6 py-3.5 whitespace-nowrap">
+                          <td data-label="Статус" className="px-6 py-3.5 whitespace-nowrap">
                             <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${statusInfo.cls}`}>
                               {statusInfo.text}
                             </span>
                           </td>
-                          <td className="px-6 py-3.5 whitespace-nowrap text-sm text-gray-500">
+                          <td data-label="Дата" className="px-6 py-3.5 whitespace-nowrap text-sm text-gray-500">
                             {formatDistanceToNow(parseServerDate(item.createdAt) ?? new Date(), { addSuffix: true, locale: ru })}
                           </td>
                         </tr>

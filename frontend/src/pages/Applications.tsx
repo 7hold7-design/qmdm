@@ -9,7 +9,7 @@ import {
   useDeleteApplicationVersion,
 } from '../api/applications';
 import { useConfigurations } from '../api/configurations';
-import { Plus, Edit, Trash2, Link, Eye, Layers, Search } from 'lucide-react';
+import { Plus, Edit, Trash2, Link, Layers, Search } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { uploadApkInfo } from '../api/files';
 import { apiClient } from '../api/client';
@@ -326,52 +326,73 @@ export default function Applications() {
                 <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Название</th>
                 <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Версия</th>
                 <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">URL</th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Ярлык</th>
+                {/* Колонка «Ярлык» убрана: значение `showIcon` больше не редактируется в каталоге —
+                    настройка перенесена в конфигурацию (ADR-020), и связь всегда её переопределяет.
+                    Поле осталось в API/БД как значение по умолчанию для старых конфигураций. */}
                 <th scope="col" className="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider">Действия</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {filteredApps?.map(app => (
-                <tr key={app.id} className="hover:bg-gray-50 transition-colors">
+                <tr key={app.id} className="group hover:bg-gray-50 transition-colors">
                   <td data-label="ID пакета" className="px-6 py-4 text-sm text-gray-900">{app.packageName}</td>
                   <td data-label="Название" className="px-6 py-4 text-sm text-gray-900">{app.name}</td>
                   <td data-label="Версия" className="px-6 py-4 text-sm text-gray-500">{app.version || '-'}</td>
                   <td data-label="URL" className="px-6 py-4 text-sm text-gray-500 truncate max-w-xs">{app.apkUrl || '-'}</td>
-                  <td data-label="Ярлык" className="px-6 py-4">
-                    {app.showIcon ? <Eye className="w-4 h-4 text-green-600 dark:text-green-300" /> : <span className="text-gray-400">—</span>}
-                  </td>
-                  <td className="px-6 py-4 text-right space-x-2 whitespace-nowrap rt-actions">
-                    <button onClick={() => openEditModal(app)} className="text-indigo-600 dark:text-indigo-300 hover:text-indigo-900 dark:text-indigo-200 transition-colors" title="Редактировать">
-                      <Edit className="w-4 h-4" />
-                    </button>
-                    <button onClick={() => setVersionAppId(app.id)} className="text-emerald-600 dark:text-emerald-300 hover:text-emerald-900 dark:text-emerald-200 transition-colors" title="Версии">
-                      <Layers className="w-4 h-4" />
-                    </button>
-                    <button onClick={() => openAttachModal(app.id)} className="text-blue-600 dark:text-blue-300 hover:text-blue-900 dark:text-blue-200 transition-colors" title="Привязать к конфигурациям">
-                      <Link className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={async () => {
-                        if (!window.confirm(`Вы уверены, что хотите удалить приложение "${app.name}"?`)) return;
-                        try {
-                          await deleteApp.mutateAsync(app.id);
-                          toast.success('Приложение удалено');
-                        } catch (err) {
-                          const message = getApiErrorMessage(err, 'Ошибка удаления');
-                          if (message.includes('привязано к конфигурациям')) {
-                            toast.error('Нельзя удалить приложение, так как оно привязано к конфигурациям. Сначала удалите привязки.');
-                          } else if (message.includes('есть версии')) {
-                            toast.error('Сначала удалите все версии приложения (кнопка Версии).');
-                          } else {
-                            toast.error('Ошибка удаления: ' + message);
+                  <td className="px-6 py-4 whitespace-nowrap rt-actions">
+                    {/* «Компромиссный режим» иконок действий: в покое группа приглушена
+                        (класс `row-actions`), при наведении на строку / фокусе в ней — 100 %,
+                        при наведении на кнопку появляется цветная подложка. Иконки — 16 px,
+                        тач-цель на сенсорных экранах — класс `touch-target` (≥ 44 px). */}
+                    <div className="row-actions flex items-center justify-end gap-1">
+                      <button
+                        onClick={() => openEditModal(app)}
+                        className="row-action row-action-edit touch-target"
+                        title="Редактировать"
+                        aria-label={`Редактировать ${app.name}`}
+                      >
+                        <Edit className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => setVersionAppId(app.id)}
+                        className="row-action row-action-versions touch-target"
+                        title="Версии"
+                        aria-label={`Версии: ${app.name}`}
+                      >
+                        <Layers className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => openAttachModal(app.id)}
+                        className="row-action row-action-link touch-target"
+                        title="Привязать к конфигурациям"
+                        aria-label={`Привязать к конфигурациям: ${app.name}`}
+                      >
+                        <Link className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={async () => {
+                          if (!window.confirm(`Вы уверены, что хотите удалить приложение "${app.name}"?`)) return;
+                          try {
+                            await deleteApp.mutateAsync(app.id);
+                            toast.success('Приложение удалено');
+                          } catch (err) {
+                            const message = getApiErrorMessage(err, 'Ошибка удаления');
+                            if (message.includes('привязано к конфигурациям')) {
+                              toast.error('Нельзя удалить приложение, так как оно привязано к конфигурациям. Сначала удалите привязки.');
+                            } else if (message.includes('есть версии')) {
+                              toast.error('Сначала удалите все версии приложения (кнопка Версии).');
+                            } else {
+                              toast.error('Ошибка удаления: ' + message);
+                            }
                           }
-                        }
-                      }}
-                      className="text-red-600 dark:text-red-300 hover:text-red-900 dark:text-red-200 transition-colors"
-                      title="Удалить"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                        }}
+                        className="row-action row-action-delete touch-target"
+                        title="Удалить"
+                        aria-label={`Удалить ${app.name}`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -507,9 +528,11 @@ export default function Applications() {
                 const current = attachActions[cfg.id];
                 return (
                   <div key={cfg.id} className="border rounded-lg p-4">
-                    <div className="flex justify-between items-center">
-                      <span className="font-medium">{cfg.name}</span>
-                      <div className="flex gap-4">
+                    {/* На узком экране имя и переключатели — в столбик: в одну строку
+                        («Установить / Удалить / Не устанавливать») они выезжали за экран. */}
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <span className="font-medium break-words">{cfg.name}</span>
+                      <div className="flex flex-wrap gap-x-4 gap-y-2">
                         <label className="flex items-center gap-1">
                           <input type="radio" name={`action-${cfg.id}`} value="install" checked={current?.action === 'install'} onChange={() => setAttachActions(prev => ({ ...prev, [cfg.id]: { ...prev[cfg.id], action: 'install' } }))} />
                           <span className="text-sm">Установить</span>
@@ -813,10 +836,11 @@ function VersionModal({
                           if (!window.confirm('Удалить версию?')) return;
                           await deleteVersion.mutateAsync({ appId, versionId: v.id });
                         }}
-                        className="text-red-600 dark:text-red-300 hover:text-red-900 dark:text-red-200"
+                        className="row-action row-action-delete touch-target"
                         title="Удалить версию"
+                        aria-label="Удалить версию"
                       >
-                        <Trash2 className="w-4 h-4 ml-auto" />
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </td>
                   </tr>

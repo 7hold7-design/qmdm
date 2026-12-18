@@ -71,34 +71,36 @@ export default function EffectiveSettingsCard({ deviceId }: EffectiveSettingsCar
             {onlyOverridden ? 'Профили ничего не переопределяют.' : 'Нет данных для отображения.'}
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-sm">
+          <div className="rt-wrap">
+                          <div className="rt-scroll">
+<table className="rt min-w-full text-sm">
+              <caption className="sr-only">Эффективные настройки</caption>
               <thead>
                 <tr className="text-left text-xs uppercase text-gray-500">
-                  <th className="px-2 py-1">Настройка</th>
-                  <th className="px-2 py-1">Значение</th>
-                  <th className="px-2 py-1">Было (конфигурация)</th>
-                  <th className="px-2 py-1">Источник</th>
+                  <th scope="col" className="px-2 py-1">Настройка</th>
+                  <th scope="col" className="px-2 py-1">Значение</th>
+                  <th scope="col" className="px-2 py-1">Было (конфигурация)</th>
+                  <th scope="col" className="px-2 py-1">Источник</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((setting) => (
                   <tr key={setting.key} className="border-t border-gray-100">
-                    <td className="px-2 py-1">
+                    <td data-label="Настройка" className="px-2 py-1">
                       <span className="block text-gray-800">{setting.label}</span>
                       <span className="block text-xs text-gray-400">
                         {setting.section} · {setting.key}
                       </span>
                     </td>
-                    <td className="px-2 py-1 font-medium text-gray-800">
+                    <td data-label="Значение" className="px-2 py-1 font-medium text-gray-800">
                       {setting.value === null || setting.value === '' ? '—' : setting.value}
                     </td>
-                    <td className="px-2 py-1 text-gray-500">
+                    <td data-label="Было (конфигурация)" className="px-2 py-1 text-gray-500">
                       {setting.baseValue === null || setting.baseValue === ''
                         ? '—'
                         : setting.baseValue}
                     </td>
-                    <td className="px-2 py-1">
+                    <td data-label="Источник" className="px-2 py-1">
                       {setting.source === 'PROFILE' ? (
                         <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
                           Профиль: {setting.profileName ?? '—'}
@@ -114,6 +116,7 @@ export default function EffectiveSettingsCard({ deviceId }: EffectiveSettingsCar
                 ))}
               </tbody>
             </table>
+              </div>
           </div>
         )}
       </div>

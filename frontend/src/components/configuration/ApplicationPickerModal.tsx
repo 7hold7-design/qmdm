@@ -334,9 +334,11 @@ export default function ApplicationPickerModal({
               role="region"
               aria-label="Приложения каталога"
               tabIndex={0}
-              className="table-scroll rounded-lg border border-border"
+              className="rt-wrap"
             >
-              <table className="min-w-full divide-y divide-border">
+                              <div className="rt-scroll">
+<table className="rt min-w-full divide-y divide-border">
+                <caption className="sr-only">Приложения каталога</caption>
                 <thead className="bg-gray-50">
                   <tr>
                     <th scope="col" className="px-3 py-3 text-left w-10">
@@ -366,7 +368,7 @@ export default function ApplicationPickerModal({
                     const id = String(app.id);
                     return (
                       <tr key={id} className="hover:bg-gray-50 transition-colors">
-                        <td className="px-3 py-4">
+                        <td data-label="Выбрать" className="px-3 py-4">
                           <input
                             type="checkbox"
                             checked={selected.has(id)}
@@ -374,7 +376,7 @@ export default function ApplicationPickerModal({
                             aria-label={`Выбрать ${app.name || app.packageName}`}
                           />
                         </td>
-                        <td className="px-3 py-4 text-sm text-gray-900">
+                        <td data-label="Приложение" className="px-3 py-4 text-sm text-gray-900">
                           <span className="flex flex-wrap items-center gap-2">
                             {app.name || app.packageName}
                             {app.systemApp && (
@@ -392,8 +394,8 @@ export default function ApplicationPickerModal({
                             )}
                           </span>
                         </td>
-                        <td className="px-3 py-4 font-mono text-xs text-gray-600">{app.packageName}</td>
-                        <td className="px-3 py-4">
+                        <td data-label="Пакет" className="px-3 py-4 font-mono text-xs text-gray-600">{app.packageName}</td>
+                        <td data-label="Архитектура" className="px-3 py-4">
                           <select
                             value={app.archType ?? ''}
                             onChange={(e) => changeArch(app, e.target.value as ApplicationArchType)}
@@ -409,12 +411,13 @@ export default function ApplicationPickerModal({
                             ))}
                           </select>
                         </td>
-                        <td className="px-3 py-4 text-xs text-gray-600">{app.version || '—'}</td>
+                        <td data-label="Версия" className="px-3 py-4 text-xs text-gray-600">{app.version || '—'}</td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
+                </div>
             </div>
           )}
         </div>

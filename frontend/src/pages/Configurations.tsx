@@ -189,20 +189,22 @@ export default function Configurations() {
                       }
                     </td>
                     <td className="px-6 py-4 text-sm text-gray-500 whitespace-nowrap text-right rt-actions">
-                      {/* Кнопки появляются только при наведении на строку */}
-                      {/*<div className="flex items-center justify-end space-x-1 opacity-0 group-hover:opacity-100 transition-opacity duration-150">*/}
-                        <div className="flex items-center justify-end space-x-1">
-                          <button
+                      {/* «Компромиссный режим» иконок действий: в покое группа приглушена
+                          (класс `row-actions`), при наведении на строку / фокусе в ней — 100 %. */}
+                      <div className="row-actions flex items-center justify-end gap-1">
+                        <button
                           onClick={() => navigate(`/configurations/${config.id}`)}
                           title="Редактировать"
-                          className="text-indigo-600 dark:text-indigo-300 hover:text-indigo-900 dark:text-indigo-200 transition-colors"
+                          aria-label={`Редактировать ${config.name}`}
+                          className="row-action row-action-edit touch-target"
                         >
                           <Edit className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => handleDelete(config.id)}
                           title="Удалить"
-                          className="text-red-600 dark:text-red-300 hover:text-red-900 dark:text-red-200 transition-colors"
+                          aria-label={`Удалить ${config.name}`}
+                          className="row-action row-action-delete touch-target"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>

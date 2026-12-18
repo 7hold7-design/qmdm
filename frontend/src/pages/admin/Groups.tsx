@@ -38,7 +38,7 @@ import { flattenGroupTree, groupPathLabel } from '../../utils/groupTree';
 import { getApiErrorMessage } from '../../utils/apiError';
 import Collapsible from '../../components/ui/Collapsible';
 
-const ROW_BTN_CLS = 'p-1.5 rounded hover:bg-gray-100 text-gray-500';
+const ROW_BTN_CLS = 'row-action row-action-menu touch-target';
 
 interface GroupRowProps {
   group: Group;
@@ -153,7 +153,7 @@ function GroupRow({
           <button
             type="button"
             onClick={() => onEdit(group)}
-            className={ROW_BTN_CLS}
+            className="row-action row-action-edit touch-target"
             title="Изменить"
             aria-label={`Изменить «${group.name}»`}
           >

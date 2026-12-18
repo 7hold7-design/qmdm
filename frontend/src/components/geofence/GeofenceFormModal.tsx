@@ -353,7 +353,7 @@ function PolygonFields({ points, onRemove }: PolygonFieldsProps) {
               <button
                 type="button"
                 onClick={() => onRemove(i)}
-                className="p-1 text-gray-400 hover:text-red-600 dark:text-red-300 hover:bg-red-50 dark:bg-red-500/10 rounded"
+                className="row-action row-action-delete touch-target"
                 title="Удалить вершину"
               >
                 <Trash2 className="h-3.5 w-3.5" />

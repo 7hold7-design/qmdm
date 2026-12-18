@@ -33,20 +33,22 @@ export default function UsersTable({
 
   return (
     <div className="bg-surface rounded-xl border border-border overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-border">
+      <div className="rt-wrap">
+                  <div className="rt-scroll">
+<table className="rt min-w-full divide-y divide-border">
+          <caption className="sr-only">Пользователи панели</caption>
           <thead className="bg-gray-50">
             <tr>
-              <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Пользователь</th>
-              <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Роли</th>
-              <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Состояние</th>
-              <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase">Действия</th>
+              <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Пользователь</th>
+              <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Роли</th>
+              <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Состояние</th>
+              <th scope="col" className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase">Действия</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
             {users.map((u) => (
-              <tr key={u.id} className="hover:bg-gray-50/50">
-                <td className="px-4 py-3">
+              <tr key={u.id} className="hover:bg-gray-50/50 transition-colors">
+                <td data-label="Пользователь" className="px-4 py-3">
                   <div className="flex items-center space-x-3">
                     <div className="w-9 h-9 rounded-full gradient-primary flex items-center justify-center text-white text-sm font-semibold flex-shrink-0">
                       {u.username.charAt(0).toUpperCase()}
@@ -63,7 +65,7 @@ export default function UsersTable({
                     </div>
                   </div>
                 </td>
-                <td className="px-4 py-3">
+                <td data-label="Роли" className="px-4 py-3">
                   <div className="flex flex-wrap gap-1">
                     {u.roles.map((r) => (
                       <span
@@ -90,7 +92,7 @@ export default function UsersTable({
                     </span>
                   </div>
                 </td>
-                <td className="px-4 py-3">
+                <td data-label="Состояние" className="px-4 py-3">
                   {u.enabled ? (
                     <span className="inline-flex items-center text-xs font-medium text-emerald-700 dark:text-emerald-300">
                       <ShieldCheck className="w-3.5 h-3.5 mr-1" /> Активен
@@ -101,12 +103,12 @@ export default function UsersTable({
                     </span>
                   )}
                 </td>
-                <td className="px-4 py-3">
-                  <div className="flex items-center justify-end space-x-1">
+                <td className="px-4 py-3 rt-actions">
+                  <div className="flex items-center justify-end gap-1">
                     <button
                       type="button"
                       onClick={() => onEdit(u)}
-                      className="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-gray-50 rounded"
+                      className="row-action row-action-edit touch-target"
                       title="Изменить"
                     >
                       <Edit2 className="w-4 h-4" />
@@ -114,7 +116,7 @@ export default function UsersTable({
                     <button
                       type="button"
                       onClick={() => onResetPassword(u)}
-                      className="p-1.5 text-gray-400 hover:text-amber-600 dark:text-amber-300 hover:bg-amber-50 dark:bg-amber-500/10 rounded"
+                      className="row-action row-action-key touch-target"
                       title="Сбросить пароль"
                     >
                       <KeyRound className="w-4 h-4" />
@@ -126,7 +128,7 @@ export default function UsersTable({
                       <button
                         type="button"
                         onClick={() => onResetTotp(u)}
-                        className="p-1.5 text-gray-400 hover:text-orange-600 dark:text-orange-300 hover:bg-orange-50 dark:bg-orange-500/10 rounded"
+                        className="row-action row-action-totp touch-target"
                         title="Снять второй фактор (TOTP)"
                       >
                         <ShieldOff className="w-4 h-4" />
@@ -136,7 +138,7 @@ export default function UsersTable({
                       type="button"
                       onClick={() => onDelete(u)}
                       disabled={isSelf(u)}
-                      className="p-1.5 text-gray-400 hover:text-red-600 dark:text-red-300 hover:bg-red-50 dark:bg-red-500/10 rounded disabled:opacity-30"
+                      className="row-action row-action-delete touch-target disabled:opacity-30"
                       title={isSelf(u) ? 'Нельзя удалить свою учётную запись' : 'Удалить'}
                     >
                       <Trash2 className="w-4 h-4" />
@@ -147,6 +149,7 @@ export default function UsersTable({
             ))}
           </tbody>
         </table>
+          </div>
       </div>
     </div>
   );

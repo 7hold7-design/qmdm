@@ -1,6 +1,11 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from './client';
-import type { ApplyReportedSettingRequest, ConfigurationApplicationSetting } from '../types';
+import type { PageResponse } from './locations';
+import type {
+  ApplyReportedSettingRequest,
+  AppSettingHistoryEntry,
+  ConfigurationApplicationSetting,
+} from '../types';
 
 /**
  * Применение значения «Настройки приложения», сообщённого устройством, в конфигурацию устройства
@@ -30,5 +35,30 @@ export const useApplyReportedSetting = (deviceId: string, configurationId?: stri
       queryClient.invalidateQueries({ queryKey: ['devices'] });
       queryClient.invalidateQueries({ queryKey: ['audit'] });
     },
+  });
+};
+
+/**
+ * История изменений «Настроек приложений» устройства (D18, техдолг №45.3).
+ *
+ * Append-only журнал: записи появляются только при изменении значения на устройстве.
+ * `enabled` включает запрос — панель грузит историю по требованию, а не при каждом
+ * открытии карточки устройства (история может быть длинной).
+ */
+export const useAppSettingHistory = (
+  deviceId: string,
+  enabled: boolean,
+  page = 0,
+  size = 50,
+) => {
+  return useQuery({
+    queryKey: ['app-settings-history', deviceId, page, size],
+    queryFn: async () => {
+      const { data } = await apiClient.get<PageResponse<AppSettingHistoryEntry>>(
+        `/api/devices/${encodeURIComponent(deviceId)}/app-settings/history?page=${page}&size=${size}`,
+      );
+      return data;
+    },
+    enabled: enabled && !!deviceId,
   });
 };

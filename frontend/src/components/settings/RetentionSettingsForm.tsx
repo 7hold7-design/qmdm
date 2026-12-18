@@ -48,6 +48,12 @@ const FIELDS: FieldDef[] = [
     hint: 'Журнал доступа к экрану устройства' },
   { key: 'refreshTokenDays', label: 'Refresh-токены (истёкшие/отозванные)', max: 3650,
     hint: 'Недействующие токены продления сессии панели' },
+  { key: 'appSettingsHistoryDays', label: 'История настроек приложений', max: 3650,
+    hint: 'Журнал изменений значений «Настроек приложений» на устройствах' },
+  { key: 'commandDays', label: 'Команды устройств', max: 3650,
+    hint: 'Завершённые команды (доставлено/показано/сбой). Незавершённые — не удаляются' },
+  { key: 'messageDays', label: 'История рассылок сообщений', max: 3650,
+    hint: 'Что и кому объявляли администраторы (нужно для разбора)' },
 ];
 
 export default function RetentionSettingsForm({ value, saving, canEdit, onSubmit }: RetentionSettingsFormProps) {

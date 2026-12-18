@@ -21,6 +21,12 @@ export interface Device {
   locked?: boolean;
   lockMessage?: string | null;
   /**
+   * Привязка устройства к ICCID (V55, per-device SIM-блокировка): полный ICCID или префикс
+   * (совпадение по «равно или начинается с»), несколько значений через запятую. `null`/пусто —
+   * привязки нет. При несовпадении с текущей SIM устройство блокирует экран.
+   */
+  boundIccid?: string | null;
+  /**
    * Результат оценки соответствия политике (B1.1). `null`/undefined — политика
    * не применяется (нет конфигурации либо оценка выключена).
    */
@@ -60,6 +66,31 @@ export interface Device {
    * `false` — включить нельзя: мониторинг остаётся слепым, нужен доступ к устройству.
    */
   securityAccessibilityCanEnable?: boolean | null;
+}
+
+/**
+ * Производный пароль администратора клиента (контракт D20).
+ * Соответствует Java `DeviceAdminPasswordDto` слово-в-слово.
+ *
+ * Значение не является секретом (выводится из серийного номера, который панель и так показывает),
+ * но это доступ к админ-панели устройства: запрос выполняется только по явному действию
+ * администратора и фиксируется в аудите.
+ */
+export interface DeviceAdminPassword {
+  /** Номер устройства (`devices.device_id`). */
+  deviceId: string;
+  /** От чего посчитано значение: серийный номер, IMEI или идентификатор устройства. */
+  identitySource: 'SERIAL' | 'IMEI' | 'DEVICE_ID' | 'NONE';
+  /** Значение identity, использованное для расчёта (`null`, если источника нет). */
+  identity?: string | null;
+  /** Производный пароль — 6 цифр (`null`, если источника нет). */
+  derivedPassword?: string | null;
+  /** Задан ли онлайн-пароль в конфигурации устройства (тогда производный не действует). */
+  onlinePasswordSet: boolean;
+  /** Какой пароль действует фактически: `ONLINE` | `DERIVED` | `NONE`. */
+  effectiveSource: 'ONLINE' | 'DERIVED' | 'NONE';
+  /** Оговорки для UI (локальный пароль на устройстве серверу не виден; identity не от serial). */
+  warning?: string | null;
 }
 
 /** Статус соответствия устройства требованиям политики. */
@@ -139,6 +170,94 @@ export interface AdminPushRequest {
   payload?: string | null;
 }
 
+// ==================== Сообщения администратора (Этап 1) ====================
+//
+// Сервер создаёт по одной команде `SHOW_MESSAGE` на устройство (durable-очередь): сообщение
+// доезжает и онлайн (MQTT), и офлайн-устройству (опрос раз в 15 минут). Статус доставки виден
+// в карточке устройства: SENT — «забрал опрос», DELIVERED — «показано», COMPLETED — «Ознакомлен».
+
+/** Кому адресована рассылка. `GROUP` — узел **и всё его поддерево**. */
+export type MessageTarget = 'DEVICE' | 'GROUP' | 'CONFIGURATION' | 'ALL';
+
+/** Важность сообщения: влияет на оформление диалога на устройстве. */
+export type MessageSeverity = 'INFO' | 'WARNING' | 'CRITICAL';
+
+/** Запрос рассылки (`POST /api/messages`). */
+export interface MessageSendRequest {
+  target: MessageTarget;
+  deviceId?: string;
+  groupId?: string;
+  configurationId?: string;
+  /** Заголовок (необязательно) — короткая строка над текстом. */
+  title?: string;
+  /** Текст сообщения; показывается как обычный текст (разметка не поддерживается). */
+  text: string;
+  severity?: MessageSeverity;
+  /** Требовать подтверждение «Ознакомлен» (по умолчанию — нет). */
+  requireAck?: boolean;
+  /** Срок актуальности в минутах (5..10080; по умолчанию сутки). */
+  ttlMinutes?: number;
+  /** Для `target=ALL`: включать приостановленные/выведенные устройства (по умолчанию только ACTIVE). */
+  includeInactive?: boolean;
+}
+
+/** Предпросмотр получателей (`GET /api/messages/recipients`). */
+export interface MessageRecipients {
+  count: number;
+  limit: number;
+  /** Получателей больше потолка — рассылка покроет только часть парка. */
+  truncated: boolean;
+  /** Первые номера устройств — «видно, кому уйдёт». */
+  sample: string[];
+}
+
+/** Ответ на отправку (`POST /api/messages`). */
+export interface MessageSendResponse {
+  messageId: string;
+  recipients: number;
+  truncated: boolean;
+}
+
+/**
+ * Статистика доставки рассылки (Этап 2). Числа означают ровно то, что означают:
+ * `pending` — ещё не показано, `delivered` — диалог был показан, `read` — «Ознакомлен»,
+ * `failed` — сбой/просрочено/отменено.
+ */
+export interface MessageStats {
+  recipients: number;
+  pending: number;
+  delivered: number;
+  read: number;
+  failed: number;
+}
+
+/** Рассылка в истории панели (`GET /api/messages`). */
+export interface MessageBroadcast {
+  id: string;
+  createdBy: string | null;
+  title: string | null;
+  body: string | null;
+  severity: MessageSeverity;
+  requireAck: boolean;
+  target: MessageTarget;
+  targetId: string | null;
+  recipients: number;
+  truncated: boolean;
+  cancelled: boolean;
+  createdAt: string;
+  expiresAt: string | null;
+  stats: MessageStats;
+}
+
+/** Строка детализации: как отреагировало конкретное устройство (`GET /api/messages/{id}/deliveries`). */
+export interface MessageDelivery {
+  deviceId: string;
+  status: 'PENDING' | 'SENT' | 'DELIVERED' | 'COMPLETED' | 'FAILED' | 'EXPIRED';
+  sentAt: string | null;
+  completedAt: string | null;
+  errorMessage: string | null;
+}
+
 export type CommandType =
   | 'LOCK_DEVICE'
   | 'UNLOCK_DEVICE'
@@ -159,7 +278,10 @@ export type CommandType =
   // только из белого списка каталогов).
   | 'REQUEST_SCREENSHOT'
   | 'LIST_FILES'
-  | 'PULL_FILE';
+  | 'PULL_FILE'
+  // Сообщение администратора (Этап 1): показывается пользователю на устройстве и подтверждается
+  // показом (DELIVERED) и «Ознакомлен» (COMPLETED).
+  | 'SHOW_MESSAGE';
 
 export interface Command {
   id: string
@@ -256,6 +378,13 @@ export interface ConfigurationApplicationInfo {
   iconText?: string | null;
   /** Своя картинка ярлыка (per-config, V51, только http/https). `null`/пусто — системная иконка. */
   iconUrl?: string | null;
+  /**
+   * Скрыть приложение на устройстве под Device Owner (`setApplicationHidden`, миграция V57).
+   *
+   * Единственный способ убрать из киоска системные приложения (Samsung Daily и др.) — их нельзя
+   * удалить. Клиент применяет обратимо; критичные пакеты (лаунчер, SystemUI, клавиатура) не скрыть.
+   */
+  hidden?: boolean | null;
   /** null = auto-latest под arch устройства; иначе — pinned version id */
   applicationVersionId?: number | null;
 }
@@ -460,6 +589,8 @@ export interface ConfigurationApplicationRequest {
   keycode: number;
   bottom: boolean;
   longtap: boolean;
+  /** Скрыть приложение на устройстве под Device Owner (`setApplicationHidden`, V57). */
+  hidden?: boolean;
   /** null = auto-latest; иначе — pinned version id */
   versionId?: number | null;
 }
@@ -648,6 +779,26 @@ export interface DeviceInfoApplicationSetting {
   name?: string;
   value?: string;
   lastUpdate?: number;
+}
+
+/**
+ * Запись истории изменений «Настроек приложений» (техдолг №45.3).
+ * Соответствует Java `deviceinfo.AppSettingHistoryDto`. Append-only журнал:
+ * строка появляется только при изменении/появлении/исчезновении значения на устройстве.
+ */
+export interface AppSettingHistoryEntry {
+  id: number;
+  /** Номер устройства (`devices.device_id`). */
+  deviceId: string;
+  packageId: string;
+  name: string;
+  /** Значение; `null` при `changeType = 'REMOVED'`. */
+  value?: string | null;
+  changeType: 'FIRST_SEEN' | 'CHANGED' | 'REMOVED';
+  /** `lastUpdate` с устройства (мс); может быть `0`. */
+  reportedAt?: number | null;
+  /** «Стенное» время сервера (ISO-8601 без зоны). */
+  detectedAt: string;
 }
 
 export interface DeviceInfo {
@@ -1167,6 +1318,8 @@ export interface AlertFilter {
  */
 export interface AlertSettings {
   geofenceEnabled: boolean;
+  /** Оповещать об изменениях «Настроек приложений» (№45.3); по умолчанию выключено. */
+  appSettingsEnabled: boolean;
   webhookEnabled: boolean;
   webhookConfigured?: boolean;
   emailEnabled: boolean;
@@ -1303,6 +1456,15 @@ export interface RetentionSettings {
   remoteSessionDays: number;
   /** Отозванные/просроченные refresh-токены панели (`refresh_tokens`). */
   refreshTokenDays: number;
+  /** История изменений «Настроек приложений» (`device_app_settings_history`, №45.3). */
+  appSettingsHistoryDays: number;
+  /**
+   * Завершённые команды устройств (`commands`, Этап 2 рассылки сообщений).
+   * Удаляются только терминальные статусы — `PENDING` не трогается никогда.
+   */
+  commandDays: number;
+  /** История рассылок сообщений администратора (`messages`). */
+  messageDays: number;
 }
 
 /**

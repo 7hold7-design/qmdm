@@ -24,7 +24,8 @@ import {
   BellRing,
   ShieldCheck,
   LineChart,
-  SlidersHorizontal
+  SlidersHorizontal,
+  MessageSquare
 } from 'lucide-react';
 import { useAuth } from '../contexts/auth';
 import { useServerEvents } from '../api/events';
@@ -219,6 +220,22 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         <Send className="w-4 h-4 mr-2" />
         <span className="font-medium">Push-сообщения</span>
       </Link>
+      {isAdmin && (
+      <Link
+        to="/messages"
+        onClick={() => setSidebarOpen(false)}
+        className={`
+          flex items-center px-3 py-2 rounded-lg text-sm transition-all duration-200
+          ${location.pathname === '/messages'
+            ? 'gradient-primary text-white shadow-md'
+            : 'text-gray-600 hover:bg-gray-50 hover:text-primary-600'
+          }
+        `}
+      >
+        <MessageSquare className="w-4 h-4 mr-2" />
+        <span className="font-medium">Сообщения</span>
+      </Link>
+      )}
       {isAdmin && (
       <Link
         to="/admin/audit"

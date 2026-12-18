@@ -1,4 +1,4 @@
-import { useId, useMemo } from 'react';
+import { useId, useMemo, useState } from 'react';
 import {
   X, Smartphone, Cpu, Battery, Wifi, MapPin, Activity, Signal, Clock, FileSpreadsheet, FileText,
   Settings, AlertTriangle,
@@ -10,6 +10,7 @@ import type {
   DetailedInfoWifi,
   DetailedInfoGps,
   DetailedInfoMobile,
+  AppSettingHistoryEntry,
 } from '../types';
 
 import { buildInfoRows } from '../utils/buildInfoRows';
@@ -17,8 +18,9 @@ import { exportToCsv, makeExportFilename } from '../utils/exportCsv';
 import { exportToPdf } from '../utils/exportPdf';
 import { useModalDialog } from '../hooks/useModalDialog';
 import { useConfiguration } from '../api/configurations';
-import { useApplyReportedSetting } from '../api/appSettings';
+import { useApplyReportedSetting, useAppSettingHistory } from '../api/appSettings';
 import { compareReportedSettings } from '../utils/appSettingsDiff';
+import { parseServerDate } from '../utils/date';
 
 interface DeviceInfoModalProps {
   isOpen: boolean;
@@ -46,6 +48,14 @@ const formatBool = (v?: boolean | null) =>
 
 const formatDate = (ts?: number | null) =>
   ts ? new Date(ts).toLocaleString() : '—';
+
+/** Подписи типов перехода истории «Настроек приложений» (D18, №45.3). */
+const CHANGE_TYPE_LABELS: Record<AppSettingHistoryEntry['changeType'], string> = {
+  FIRST_SEEN: 'появилась',
+  CHANGED: 'изменено',
+  REMOVED: 'удалено',
+};
+const changeTypeLabel = (t: AppSettingHistoryEntry['changeType']) => CHANGE_TYPE_LABELS[t];
 
 const PERMISSION_LABELS = [
   'Администратор устройства',
@@ -108,6 +118,10 @@ function LegacyInfoSections({
     [info.applicationSettings, configuration],
   );
   const applyError = applyReported.error instanceof Error ? applyReported.error.message : null;
+
+  // История изменений (№45.3) грузится по требованию: журнал может быть длинным.
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const history = useAppSettingHistory(info.deviceId ?? '', historyOpen);
 
   return (
     <>
@@ -172,21 +186,32 @@ function LegacyInfoSections({
           <h3 className="text-md font-semibold text-gray-800 mb-3 flex items-center">
             <Activity className="w-4 h-4 mr-2" /> Приложения ({info.applications.length})
           </h3>
-          <div className="bg-gray-50 rounded-lg p-4 max-h-60 overflow-auto">
-            <table className="min-w-full text-sm">
+          {/* Карточный режим `rt` (гайд `responsive-table`): на узком экране строки становятся
+              карточками, на широком остаётся таблица Название / Пакет / Версия. Контейнер помечен
+              `rt-host` — у него уже есть своя прокрутка (`max-h-60`), поэтому второй слой
+              прокрутки (`.rt-scroll`) не добавляется; `role="region"` + `tabIndex` сохранены
+              (доступность прокрутки, WCAG 1.4.10). */}
+          <div
+            className="table-scroll max-h-60 overflow-y-auto rounded-lg bg-gray-50 p-4 rt-host"
+            tabIndex={0}
+            role="region"
+            aria-label="Приложения устройства"
+          >
+            <table className="rt min-w-full text-sm">
+              <caption className="sr-only">Приложения устройства</caption>
               <thead className="text-gray-500">
                 <tr>
-                  <th className="text-left py-1">Название</th>
-                  <th className="text-left py-1">Пакет</th>
-                  <th className="text-left py-1">Версия</th>
+                  <th scope="col" className="whitespace-nowrap py-1 pr-4 text-left">Название</th>
+                  <th scope="col" className="whitespace-nowrap py-1 pr-4 text-left">Пакет</th>
+                  <th scope="col" className="whitespace-nowrap py-1 text-left">Версия</th>
                 </tr>
               </thead>
               <tbody>
                 {info.applications.map((app, idx) => (
                   <tr key={idx} className="border-t border-border">
-                    <td className="py-1">{app.name || '—'}</td>
-                    <td className="py-1">{app.pkg || '—'}</td>
-                    <td className="py-1">{app.version || app.versionCode || '—'}</td>
+                    <td data-label="Название" className="py-1 pr-4">{app.name || '—'}</td>
+                    <td data-label="Пакет" className="py-1 pr-4">{app.pkg || '—'}</td>
+                    <td data-label="Версия" className="py-1">{app.version || app.versionCode || '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -215,20 +240,21 @@ function LegacyInfoSections({
                 `role="region"` + доступное имя + `tabIndex`, а класс `.table-scroll`
                 (см. index.css) даёт горизонтальную прокрутку на узких экранах. */}
             <div
-              className="table-scroll max-h-60 overflow-y-auto"
+              className="table-scroll max-h-60 overflow-y-auto rt-host"
               tabIndex={0}
               role="region"
               aria-label="Настройки приложений (с устройства)"
             >
-              <table className="min-w-full text-sm">
+              <table className="rt min-w-full text-sm">
+                <caption className="sr-only">Настройки приложений (с устройства)</caption>
                 <thead className="text-gray-500">
                   <tr className="sticky top-0 bg-gray-50 text-left">
-                    <th className="text-left py-1">Приложение</th>
-                    <th className="text-left py-1">Настройка</th>
-                    <th className="text-left py-1">На устройстве</th>
-                    <th className="text-left py-1">В конфигурации</th>
-                    <th className="text-left py-1">Обновлено</th>
-                    {canWrite && <th className="text-left py-1">Действие</th>}
+                    <th scope="col" className="text-left py-1">Приложение</th>
+                    <th scope="col" className="text-left py-1">Настройка</th>
+                    <th scope="col" className="text-left py-1">На устройстве</th>
+                    <th scope="col" className="text-left py-1">В конфигурации</th>
+                    <th scope="col" className="text-left py-1">Обновлено</th>
+                    {canWrite && <th scope="col" className="text-left py-1">Действие</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -237,10 +263,10 @@ function LegacyInfoSections({
                       key={`${row.packageId}.${row.name}`}
                       className="border-t border-border align-top"
                     >
-                      <td className="py-1 font-mono text-xs">{row.packageId || '—'}</td>
-                      <td className="py-1 font-mono text-xs">{row.name || '—'}</td>
-                      <td className="py-1 break-all">{row.reportedValue !== '' ? row.reportedValue : '—'}</td>
-                      <td className="py-1 break-all">
+                      <td data-label="Приложение" className="py-1 font-mono text-xs">{row.packageId || '—'}</td>
+                      <td data-label="Настройка" className="py-1 font-mono text-xs">{row.name || '—'}</td>
+                      <td data-label="На устройстве" className="py-1 break-all">{row.reportedValue !== '' ? row.reportedValue : '—'}</td>
+                      <td data-label="В конфигурации" className="py-1 break-all">
                         {row.configValue === null || row.configValue === '' ? '—' : row.configValue}
                         <span className="block text-xs">
                           {row.state === 'match' && (
@@ -257,11 +283,11 @@ function LegacyInfoSections({
                           )}
                         </span>
                       </td>
-                      <td className="py-1 whitespace-nowrap">
+                      <td data-label="Обновлено" className="py-1 whitespace-nowrap">
                         {row.lastUpdate ? new Date(row.lastUpdate).toLocaleString() : '—'}
                       </td>
                       {canWrite && (
-                        <td className="py-1 whitespace-nowrap">
+                        <td data-label="Действие" className="py-1 whitespace-nowrap">
                           {row.state === 'match' ? (
                             <span className="text-xs text-gray-400">не требуется</span>
                           ) : (
@@ -284,6 +310,81 @@ function LegacyInfoSections({
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+      )}
+
+      {info.deviceId && (
+        <div>
+          <h3 className="text-md font-semibold text-gray-800 mb-3 flex items-center">
+            <Clock className="w-4 h-4 mr-2" /> История настроек приложений
+          </h3>
+          <div className="bg-gray-50 rounded-lg p-4">
+            <button
+              type="button"
+              onClick={() => setHistoryOpen((open) => !open)}
+              aria-expanded={historyOpen}
+              className="text-sm font-medium text-indigo-600 dark:text-indigo-300 hover:text-indigo-700"
+            >
+              {historyOpen ? 'Скрыть историю изменений' : 'Показать историю изменений'}
+            </button>
+
+            {historyOpen && (
+              <div className="mt-3">
+                {history.isLoading && (
+                  <p className="text-xs text-gray-500">Загрузка…</p>
+                )}
+                {history.error && (
+                  <p className="text-xs text-red-600 dark:text-red-400" role="alert">
+                    Не удалось загрузить историю изменений.
+                  </p>
+                )}
+                {history.data && history.data.content.length === 0 && (
+                  <p className="text-xs text-gray-500">
+                    Изменений пока не зафиксировано (журнал заполняется при изменении значений
+                    на устройстве).
+                  </p>
+                )}
+                {history.data && history.data.content.length > 0 && (
+                  <div
+                    className="table-scroll max-h-60 overflow-y-auto rt-host"
+                    tabIndex={0}
+                    role="region"
+                    aria-label="История изменений настроек приложений"
+                  >
+                    <table className="rt min-w-full text-sm">
+                      <caption className="sr-only">История изменений настроек приложений</caption>
+                      <thead className="text-gray-500">
+                        <tr className="sticky top-0 bg-gray-50 text-left">
+                          <th scope="col" className="text-left py-1">Когда</th>
+                          <th scope="col" className="text-left py-1">Настройка</th>
+                          <th scope="col" className="text-left py-1">Значение</th>
+                          <th scope="col" className="text-left py-1">Тип</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {history.data.content.map((entry) => (
+                          <tr key={entry.id} className="border-t border-border align-top">
+                            <td data-label="Когда" className="py-1 whitespace-nowrap">
+                              {parseServerDate(entry.detectedAt)?.toLocaleString() ?? '—'}
+                            </td>
+                            <td data-label="Настройка" className="py-1 font-mono text-xs">
+                              {entry.packageId}.{entry.name}
+                            </td>
+                            <td data-label="Значение" className="py-1 break-all">
+                              {entry.value ? entry.value : '—'}
+                            </td>
+                            <td data-label="Тип" className="py-1 whitespace-nowrap">
+                              {changeTypeLabel(entry.changeType)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

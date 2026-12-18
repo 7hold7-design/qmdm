@@ -185,7 +185,7 @@ function ActionRow({ action, configurations, onChange, onRemove }: ActionRowProp
         <button
           type="button"
           onClick={onRemove}
-          className="ml-auto p-1.5 text-gray-400 hover:text-red-600 dark:text-red-300 hover:bg-red-50 dark:bg-red-500/10 rounded"
+          className="ml-auto row-action row-action-delete touch-target"
           title="Удалить действие"
           aria-label="Удалить действие"
         >

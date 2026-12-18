@@ -256,7 +256,7 @@ function TemplatesDialog({ templates, canWrite, isAdmin, saving, onApply, onClos
             type="button"
             onClick={() => dialogRef.current?.close()}
             aria-label="Закрыть"
-            className="touch-target flex-shrink-0 rounded p-1 hover:bg-gray-100"
+            className="row-action row-action-menu touch-target flex-shrink-0"
           >
             <X className="h-5 w-5 text-gray-500" />
           </button>
@@ -364,7 +364,7 @@ function SimulateDialog({
             type="button"
             onClick={() => dialogRef.current?.close()}
             aria-label="Закрыть"
-            className="touch-target flex-shrink-0 rounded p-1 hover:bg-gray-100"
+            className="row-action row-action-menu touch-target flex-shrink-0"
           >
             <X className="h-5 w-5 text-gray-500" />
           </button>
@@ -533,7 +533,7 @@ function ImportDialog({
             type="button"
             onClick={() => dialogRef.current?.close()}
             aria-label="Закрыть"
-            className="touch-target flex-shrink-0 rounded p-1 hover:bg-gray-100"
+            className="row-action row-action-menu touch-target flex-shrink-0"
           >
             <X className="h-5 w-5 text-gray-500" />
           </button>

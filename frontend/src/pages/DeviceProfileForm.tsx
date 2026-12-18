@@ -179,28 +179,55 @@ export default function DeviceProfileForm() {
   const { data: configurations } = useConfigurations();
 
   /**
-   * Заполнение формы по загруженному профилю + **сброс** при смене маршрута.
+   * Заполнение формы: сброс при смене маршрута и заполнение — когда данные профиля
+   * **действительно загрузились**.
    *
    * <p>Роуты `/profiles/new` и `/profiles/:id` рендерят один и тот же компонент, поэтому React
    * переиспользует его и состояние «перетекает» между профилями (а для нового профиля оставалось
-   * значение предыдущего). Ключевое условие — сравнение по `id` маршрута, а не по объекту профиля.
-   * Значения берём через `?? ''`: состояние не должно становиться `undefined` (иначе падает
+   * значение предыдущего) — поэтому сброс привязан к идентификатору маршрута.
+   *
+   * <p><b>Дефект (найден 2026-12-15 после очистки кэша браузера):</b> заполнение выполнялось в
+   * первой же отрисовке, когда `profile` ещё не пришёл (`undefined`). Если кэш React Query был
+   * прогрет переходом со списка, поля заполнялись; при **пустом** кэше форма открывалась пустой —
+   * ни названия/описания, ни базы сравнения, поэтому не работала и подсветка изменённых полей.
+   * Теперь заполнение идёт один раз на маршрут, но только когда запрос завершён
+   * (`profileLoading === false`).
+   *
+   * <p>Значения берём через `?? ''`: состояние не должно становиться `undefined` (иначе падает
    * `name.trim()` при отрисовке кнопки).
    */
-  const [loadedId, setLoadedId] = useState<string | undefined>(undefined);
-  if (id !== loadedId) {
-    setLoadedId(id);
-    setName(profile?.name ?? '');
-    setDescription(profile?.description ?? '');
-    setEnabled(profile?.enabled ?? true);
-    setSettings({ ...(profile?.settings ?? {}) });
+  const [resetFor, setResetFor] = useState<string | undefined>(undefined);
+  const [hydratedFor, setHydratedFor] = useState<string | undefined>(undefined);
+  const routeKey = id ?? 'new';
+
+  // (1) Смена маршрута — обнуляем форму: значения прошлого профиля не «перетекают» в новый.
+  if (resetFor !== routeKey) {
+    setResetFor(routeKey);
+    setHydratedFor(undefined);
+    setName('');
+    setDescription('');
+    setEnabled(true);
+    setSettings({});
+    setBaseline({ name: '', description: '', enabled: true, settings: {} });
+    setCollections([]);
+    setConfirmDangerous(false);
+  }
+
+  // (2) Данные профиля загружены — заполняем форму и базу сравнения (один раз на маршрут).
+  if (hydratedFor !== routeKey && (isNew || !profileLoading)) {
+    setHydratedFor(routeKey);
+    const source = isNew ? undefined : profile;
+    setName(source?.name ?? '');
+    setDescription(source?.description ?? '');
+    setEnabled(source?.enabled ?? true);
+    setSettings({ ...(source?.settings ?? {}) });
     setBaseline({
-      name: profile?.name ?? '',
-      description: profile?.description ?? '',
-      enabled: profile?.enabled ?? true,
-      settings: { ...(profile?.settings ?? {}) },
+      name: source?.name ?? '',
+      description: source?.description ?? '',
+      enabled: source?.enabled ?? true,
+      settings: { ...(source?.settings ?? {}) },
     });
-    setCollections(profile?.collections ?? []);
+    setCollections(source?.collections ?? []);
     setConfirmDangerous(false);
   }
 
@@ -323,6 +350,17 @@ export default function DeviceProfileForm() {
       <div className="flex justify-center items-center p-20 h-64">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
         <span className="ml-3 text-gray-500">Загрузка...</span>
+      </div>
+    );
+  }
+
+  /** Пока профиль грузится, «Профиль не найден» показывать нельзя — это ложная ошибка. */
+  if (!isNew && profileLoading) {
+    return (
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="rounded-xl border border-border bg-surface px-6 py-8 text-center text-sm text-gray-500">
+          Загрузка профиля…
+        </div>
       </div>
     );
   }

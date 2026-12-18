@@ -1,5 +1,4 @@
-import React, { useEffect, useId, useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
+import React, { useId, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useDevices, useDeleteDevice } from '../api/devices'
 import { useAuth } from '../contexts/auth'
@@ -7,7 +6,7 @@ import { useGroups, useBulkAssignGroup } from '../api/groups'
 import { formatDistanceToNow } from 'date-fns'
 import { ru } from 'date-fns/locale'
 import {
-  Smartphone, MoreVertical, CheckSquare, Square, X,
+  Smartphone, CheckSquare, Square, X,
   Layers, Eye, Pencil, Trash2, AlertTriangle, QrCode,
 } from 'lucide-react'
 import type { ComplianceStatus, Device, DeviceInfo, DetailedInfo } from '../types'
@@ -15,6 +14,7 @@ import DeviceInfoModal from './DeviceInfoModal';
 import { useTick } from '../hooks/useTick';
 import { useModalDialog } from '../hooks/useModalDialog';
 import { parseServerDate } from '../utils/date';
+import { formatRelativeShort } from '../utils/relativeTime';
 import { getEffectiveStatus } from '../utils/deviceStatus';
 import { flattenGroupTree, groupPathLabel } from '../utils/groupTree';
 import toast from 'react-hot-toast';
@@ -81,9 +81,10 @@ function ComplianceBadge({ status, violations }: { status?: ComplianceStatus | n
   return (
     <span
       title={title ?? (status === 'UNKNOWN' ? 'Устройство ещё не присылало данные' : undefined)}
-      className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${presentation.cls}`}
+      className={`inline-flex max-w-full items-center px-2 text-xs leading-5 font-semibold rounded-full ${presentation.cls}`}
     >
-      {presentation.label}
+      {/* Обрезка по ширине колонки: бейдж не должен вылезать за ячейку (полный текст — в `title`). */}
+      <span className="truncate">{presentation.label}</span>
     </span>
   );
 }
@@ -110,41 +111,6 @@ export default function DevicesTable({
   const bulkAssign = useBulkAssignGroup();
   const deleteMut = useDeleteDevice();
 
-  const [menuOpenFor, setMenuOpenFor] = useState<string | null>(null);
-  /**
-   * Координаты выпадающего меню действий.
-   *
-   * Меню рисуется в портале с `position: fixed`, а не как `absolute` внутри ячейки:
-   * контейнер таблицы теперь прокручивается по горизонтали (`.table-scroll`,
-   * `overflow-x: auto`), а любой `overflow` у предка обрезает `absolute`-потомка.
-   * Портал + `fixed` выводят меню из системы координат таблицы, поэтому оно
-   * остаётся видимым на узких экранах (гайд `viewport-aware-dropdowns`, вариант
-   * без anchor-positioning — он у нас не Baseline).
-   */
-  const [menuAnchor, setMenuAnchor] = useState<{ right: number; top: number } | null>(null);
-  /** Устройство, для которого открыто меню действий (нужен полный объект: id → объект). */
-  const menuDevice = useMemo(
-    () => (menuOpenFor ? (devices ?? []).find((d) => d.id === menuOpenFor) ?? null : null),
-    [menuOpenFor, devices],
-  );
-  /**
-   * Меню действий закрывается по `Escape`. Прокрутка/изменение размеров сдвинули бы
-   * кнопку относительно меню (`fixed`-координаты посчитаны в момент открытия), поэтому
-   * закрываем и в этом случае — «висящее» меню хуже, чем повторное открытие.
-   */
-  useEffect(() => {
-    if (!menuOpenFor) return;
-    const close = () => { setMenuOpenFor(null); setMenuAnchor(null); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('resize', close);
-    window.addEventListener('scroll', close, true);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', close, true);
-    };
-  }, [menuOpenFor]);
   const [infoModalOpen, setInfoModalOpen] = useState(false);
   const { user } = useAuth();
   /**
@@ -291,7 +257,6 @@ export default function DevicesTable({
     setSelectedInfo(parsedInfo);
     setSelectedDetailed(parsedDetailed);
     setInfoModalOpen(true);
-    setMenuOpenFor(null);
   };
 
   return (
@@ -348,11 +313,26 @@ export default function DevicesTable({
         aria-label="Таблица устройств"
       >
                   <div className="rt-scroll">
-<table className="rt min-w-full divide-y divide-border">
+                {/* В карточном режиме шапка таблицы скрыта (гайд `responsive-table`), поэтому
+                    «выбрать все» выносим отдельной строкой над карточками — видна только на узком
+                    контейнере (класс `cards-only`), в табличном режиме работает контрол из шапки. */}
+                <div className="cards-only px-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={toggleAll}
+                    className="inline-flex items-center gap-2 text-xs font-medium text-gray-600 hover:text-gray-900 transition-colors"
+                  >
+                    {allVisibleSelected
+                      ? <CheckSquare className="w-4 h-4 text-indigo-600 dark:text-indigo-300" />
+                      : <Square className="w-4 h-4" />}
+                    {allVisibleSelected ? 'Снять все' : 'Выбрать все'}
+                  </button>
+                </div>
+<table className="rt min-w-full table-fixed divide-y divide-border">
           <caption className="sr-only">Таблица устройств</caption>
           <thead className="bg-gray-50">
             <tr>
-              <th scope="col" className="px-3 py-3 w-10">
+              <th scope="col" className="w-10 px-3 py-3 text-left align-middle">
                 <button
                   type="button"
                   onClick={toggleAll}
@@ -364,13 +344,13 @@ export default function DevicesTable({
                     : <Square className="w-4 h-4" />}
                 </button>
               </th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Устройство</th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Модель</th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Статус</th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Соответствие</th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">2FA</th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Последняя активность</th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Действия</th>
+              <th scope="col" className="w-[15%] px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider leading-tight align-middle break-words">Устройство</th>
+              <th scope="col" className="w-[9%] px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider leading-tight align-middle break-words">Модель</th>
+              <th scope="col" className="w-[10%] px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider leading-tight align-middle break-words">Статус</th>
+              <th scope="col" className="w-[13%] px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider leading-tight align-middle break-words">Соответствие</th>
+              <th scope="col" className="w-[10%] px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider leading-tight align-middle break-words">2FA</th>
+              <th scope="col" className="w-[12%] px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider leading-tight align-middle break-words">Последняя активность</th>
+              <th scope="col" className="w-44 px-3 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider leading-tight align-middle break-words">Действия</th>
             </tr>
           </thead>
           <tbody className="bg-surface divide-y divide-border">
@@ -379,6 +359,11 @@ export default function DevicesTable({
               const StatusIcon = st.icon;
               const d = parseServerDate(device.lastSeen);
               const isChecked = selected.has(device.id);
+              // Текст «последней активности» считаем один раз: он нужен и в ячейке (обрезается),
+              // и в `title` — полный текст остаётся доступен (гайд `single-line-overflow`).
+              // Компактный текст для таблицы («2 ч назад»); полная формулировка — в `title` ячейки.
+              const lastSeenShort = d ? formatRelativeShort(d) : '—';
+              const lastSeenFull = d ? formatDistanceToNow(d, { addSuffix: true, locale: ru }) : '—';
 
               return (
                 <tr
@@ -400,44 +385,52 @@ export default function DevicesTable({
                     </button>
                   </td>
 
-                  <td data-label="Устройство" className="px-6 py-4 whitespace-nowrap">
-                    <div className="flex items-center">
-                      <Smartphone className="h-5 w-5 text-gray-400 mr-3" />
-                      <div>
-                        <div className="text-sm font-medium text-gray-900">
+                  <td data-label="Устройство" className="px-3 py-4">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Smartphone className="h-5 w-5 shrink-0 text-gray-400" />
+                      <div className="min-w-0">
+                        <div
+                          className="truncate text-sm font-medium text-gray-900"
+                          title={device.name || device.deviceId}
+                        >
                           {device.name || device.deviceId}
                         </div>
-                        <div className="text-sm text-gray-500">{device.deviceId}</div>
+                        <div className="truncate text-sm text-gray-500" title={device.deviceId}>
+                          {device.deviceId}
+                        </div>
                       </div>
                     </div>
                   </td>
 
-                  <td data-label="Модель" className="px-6 py-4 whitespace-nowrap">
-                    <div className="text-sm text-gray-900">{device.model || '—'}</div>
-                    <div className="text-sm text-gray-500">
+                  <td data-label="Модель" className="px-3 py-4 text-sm">
+                    {/* Значения — столбиком друг под другом; каждое обрезается по ширине колонки,
+                        полный текст — в `title` (гайд `single-line-overflow`). */}
+                    <div className="truncate text-gray-900" title={device.model || '—'}>
+                      {device.model || '—'}
+                    </div>
+                    <div className="truncate text-gray-500" title={device.manufacturer || '—'}>
                       {device.manufacturer || '—'}
-                      {device.androidVersion && device.androidVersion !== '0'
-                        ? ` · Android ${device.androidVersion}`
-                        : ''}
-                      {device.apiLevel ? ` (API ${device.apiLevel})` : ''}
                     </div>
                   </td>
 
-                  <td data-label="Статус" className="px-6 py-4 whitespace-nowrap">
-                    <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${st.bg} ${st.color}`}>
-                      <StatusIcon className="h-4 w-4 mr-1" />
-                      {st.label}
+                  <td data-label="Статус" className="px-3 py-4 whitespace-nowrap">
+                    <span
+                      title={st.label}
+                      className={`inline-flex max-w-full items-center px-2 text-xs leading-5 font-semibold rounded-full ${st.bg} ${st.color}`}
+                    >
+                      <StatusIcon className="h-4 w-4 mr-1 shrink-0" />
+                      <span className="truncate">{st.label}</span>
                     </span>
                   </td>
 
-                  <td data-label="Соответствие" className="px-6 py-4 whitespace-nowrap">
-                    <div className="flex items-center gap-2">
+                  <td data-label="Соответствие" className="px-3 py-4">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <ComplianceBadge status={device.complianceStatus} violations={device.complianceViolations} />
                       {/* Root — отдельно от compliance: виден даже когда политика соответствия снята. */}
                       {device.securityRooted === true && (
                         <span
                           title="На устройстве обнаружен root или отладочная сборка ОС"
-                          className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-600 text-white"
+                          className="inline-flex max-w-full shrink-0 items-center px-2 text-xs leading-5 font-semibold rounded-full bg-red-600 text-white"
                         >
                           ROOT
                         </span>
@@ -447,20 +440,20 @@ export default function DevicesTable({
 
                   {/* Второй фактор (TOTP) на устройстве — состояние с устройства, а не настройка (V49).
                       «Нет данных» (прочерк) — не то же самое, что «выключено»: старые APK признак не сообщают. */}
-                  <td data-label="2FA" className="px-6 py-4 whitespace-nowrap">
+                  <td data-label="2FA" className="px-3 py-4 text-left whitespace-nowrap">
                     {device.securityTotpEnabled === true ? (
                       <span
                         title="На устройстве включён второй фактор (TOTP) для входа в админ-панель"
-                        className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300"
+                        className="inline-flex max-w-full items-center px-2 text-xs leading-5 font-semibold rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300"
                       >
-                        2FA
+                        <span className="truncate">2FA</span>
                       </span>
                     ) : device.securityTotpEnabled === false ? (
                       <span
                         title="Второй фактор на устройстве не включён"
-                        className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300"
+                        className="inline-flex max-w-full items-center px-2 text-xs leading-5 font-semibold rounded-full bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300"
                       >
-                        нет 2FA
+                        <span className="truncate">нет 2FA</span>
                       </span>
                     ) : (
                       <span
@@ -472,36 +465,61 @@ export default function DevicesTable({
                     )}
                   </td>
 
-                  <td data-label="Последняя активность" className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                    {d ? formatDistanceToNow(d, { addSuffix: true, locale: ru }) : '—'}
+                  <td data-label="Последняя активность" className="px-3 py-4 text-sm text-gray-500">
+                    <span className="block truncate" title={lastSeenFull}>{lastSeenShort}</span>
                   </td>
 
-                  <td className="px-4 py-4 whitespace-nowrap text-sm font-medium sm:px-6 rt-actions">
-                    <div className="flex justify-end">
+                  <td className="px-3 py-4 whitespace-nowrap rt-actions">
+                    {/* Действия — рядом иконок (как в «Конфигурациях»): меню-«три точки» заменено
+                        на явные кнопки. Паттерн `row-actions`/`row-action-*` (index.css): в покое
+                        группа приглушена, при наведении на строку — полный тон. */}
+                    <div className="row-actions flex items-center justify-center gap-1">
+                      {onShowQr && (
+                        <button
+                          type="button"
+                          title="QR-код для развёртывания"
+                          aria-label={`QR-код для развёртывания: ${device.name || device.deviceId}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onShowQr({ id: device.deviceId, name: device.name || device.deviceId });
+                          }}
+                          className="row-action row-action-link touch-target"
+                        >
+                          <QrCode className="h-4 w-4" />
+                        </button>
+                      )}
                       <button
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          if (menuOpenFor === device.id) {
-                            setMenuOpenFor(null);
-                            setMenuAnchor(null);
-                            return;
-                          }
-                          // Координаты считаем от кнопки (`fixed`-позиционирование):
-                          // `right` — от правого края окна, чтобы меню не уезжало
-                          // за экран на телефоне.
-                          const rect = e.currentTarget.getBoundingClientRect();
-                          setMenuAnchor({
-                            right: Math.max(8, window.innerWidth - rect.right),
-                            top: rect.bottom + 4,
-                          });
-                          setMenuOpenFor(device.id);
-                        }}
-                        aria-label={`Действия: ${device.name || device.deviceId}`}
-                        aria-expanded={menuOpenFor === device.id}
-                        className="touch-target text-gray-400 hover:text-gray-600 p-2 rounded-full hover:bg-gray-100 transition-colors"
+                        type="button"
+                        title="Детальная информация"
+                        aria-label={`Детальная информация: ${device.name || device.deviceId}`}
+                        onClick={(e) => handleInfoClick(e, device)}
+                        className="row-action row-action-info touch-target"
                       >
-                        <MoreVertical className="h-5 w-5" />
+                        <Eye className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Редактировать"
+                        aria-label={`Редактировать: ${device.name || device.deviceId}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditDevice(device);
+                        }}
+                        className="row-action row-action-edit touch-target"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Удалить"
+                        aria-label={`Удалить: ${device.name || device.deviceId}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteTarget(device);
+                        }}
+                        className="row-action row-action-delete touch-target"
+                      >
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
                   </td>
@@ -512,82 +530,6 @@ export default function DevicesTable({
         </table>
           </div>
       </div>
-
-      {/*
-        Выпадающее меню действий — в портале с `position: fixed`.
-        Внутри ячейки оно было бы обрезано прокруткой контейнера таблицы
-        (`.table-scroll` → `overflow-x: auto`); координаты берём от кнопки.
-      */}
-      {menuOpenFor && menuAnchor && menuDevice && createPortal(
-        <>
-          <div
-            className="fixed inset-0 z-40"
-            onClick={(e) => { e.stopPropagation(); setMenuOpenFor(null); setMenuAnchor(null); }}
-          />
-          <div
-            style={{ top: menuAnchor.top, right: menuAnchor.right }}
-            className="fixed z-50 w-56 max-w-[calc(100vw-1rem)] bg-surface rounded-lg shadow-xl border border-border py-1 ring-1 ring-black ring-opacity-5"
-          >
-            {onShowQr && (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setMenuOpenFor(null);
-                  setMenuAnchor(null);
-                  onShowQr({
-                    id: menuDevice.deviceId,
-                    name: menuDevice.name || menuDevice.deviceId,
-                  });
-                }}
-                className="w-full text-left px-4 py-3 text-sm text-gray-700 hover:bg-blue-50 dark:bg-blue-500/10 hover:text-blue-700 dark:text-blue-300 flex items-center transition-colors"
-              >
-                <QrCode className="w-4 h-4 mr-3 text-blue-500 dark:text-blue-400" />
-                QR-код для развертывания
-              </button>
-            )}
-
-            <button
-              onClick={(e) => {
-                // Меню теперь вне таблицы (портал), поэтому закрываем его явно —
-                // иначе оно осталось бы висеть поверх открытой модалки.
-                setMenuOpenFor(null);
-                setMenuAnchor(null);
-                handleInfoClick(e, menuDevice);
-              }}
-              className="w-full text-left px-4 py-3 text-sm text-gray-700 hover:bg-indigo-50 dark:bg-indigo-500/10 hover:text-indigo-700 dark:text-indigo-300 flex items-center transition-colors"
-            >
-              <Eye className="w-4 h-4 mr-3 text-indigo-500 dark:text-indigo-400" />
-              Детальная информация
-            </button>
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                setMenuOpenFor(null);
-                setMenuAnchor(null);
-                setEditDevice(menuDevice);
-              }}
-              className="w-full text-left px-4 py-3 text-sm text-gray-700 hover:bg-emerald-50 dark:bg-emerald-500/10 hover:text-emerald-700 dark:text-emerald-300 flex items-center transition-colors"
-            >
-              <Pencil className="w-4 h-4 mr-3 text-emerald-600 dark:text-emerald-300" />
-              Редактировать
-            </button>
-            <div className="border-t border-border my-1" />
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                setMenuOpenFor(null);
-                setMenuAnchor(null);
-                setDeleteTarget(menuDevice);
-              }}
-              className="w-full text-left px-4 py-3 text-sm text-red-600 dark:text-red-300 hover:bg-red-50 dark:bg-red-500/10 flex items-center transition-colors"
-            >
-              <Trash2 className="w-4 h-4 mr-3 text-red-500 dark:text-red-400" />
-              Удалить
-            </button>
-          </div>
-        </>,
-        document.body,
-      )}
 
       {editDevice && (
         <DeviceFormModal

@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { ShieldAlert, CheckCircle2, MapPinned, Filter } from 'lucide-react';
+import { ShieldAlert, CheckCircle2, CheckCheck, MapPinned, Filter, AlertTriangle } from 'lucide-react';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
-import { useAlerts, useAcknowledgeAlert } from '../api/alerts';
+import { useAlerts, useAcknowledgeAlert, useAcknowledgeAllAlerts, useUnacknowledgedAlertCount } from '../api/alerts';
+import { useModalDialog } from '../hooks/useModalDialog';
 import { useGeofences } from '../api/geofences';
 import { buildPointMapHref } from '../config/map';
 import { useAuth } from '../contexts/auth';
@@ -80,6 +81,18 @@ export default function Alerts() {
   const { data: zones } = useGeofences();
   const acknowledgeMut = useAcknowledgeAlert();
 
+  // «Подтвердить все»: подтверждается ВЕСЬ журнал, поэтому счётчик берём глобальный
+  // (тот же, что в бейдже навигации), а не число строк на странице — иначе подпись кнопки
+  // обещала бы не то, что сделает сервер.
+  const acknowledgeAllMut = useAcknowledgeAllAlerts();
+  const unackCount = useUnacknowledgedAlertCount();
+  const unacknowledged = unackCount.data ?? 0;
+  const [confirmAllOpen, setConfirmAllOpen] = useState(false);
+  const confirmAllTitleId = useId();
+  // Подтверждение массовой операции — без «светлого отката»: случайный клик по фону
+  // не должен подтверждать журнал (`04-security-mdm.md` §3).
+  const confirmAllDialogRef = useModalDialog(() => setConfirmAllOpen(false), confirmAllOpen);
+
   const filter = useMemo<AlertFilter>(
     () => ({ ...applied, page, size: PAGE_SIZE }),
     [applied, page]
@@ -115,6 +128,18 @@ export default function Alerts() {
     }
   };
 
+  const handleAcknowledgeAll = async () => {
+    try {
+      const count = await acknowledgeAllMut.mutateAsync();
+      setConfirmAllOpen(false);
+      toast.success(
+        count > 0 ? `Подтверждено оповещений: ${count}` : 'Неподтверждённых оповещений не было'
+      );
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Не удалось подтвердить оповещения'));
+    }
+  };
+
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       <div className="flex flex-wrap items-start justify-between gap-4 mb-8">
@@ -124,14 +149,33 @@ export default function Alerts() {
             События пересечения границ геозон: кто вышел за периметр, когда и где.
           </p>
         </div>
-        <Link
-          to="/geofences"
-          className="inline-flex items-center px-4 py-2 border border-border rounded-lg text-sm
-                     text-gray-700 hover:bg-gray-50"
-        >
-          <MapPinned className="w-4 h-4 mr-1.5" />
-          Управление геозонами
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          {canWrite && (
+            <button
+              type="button"
+              onClick={() => setConfirmAllOpen(true)}
+              disabled={unacknowledged === 0 || acknowledgeAllMut.isPending}
+              title={
+                unacknowledged === 0
+                  ? 'Неподтверждённых оповещений нет'
+                  : 'Подтвердить все неподтверждённые оповещения журнала'
+              }
+              className="touch-target inline-flex items-center px-4 py-2 border border-border rounded-lg text-sm
+                         text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            >
+              <CheckCheck className="w-4 h-4 mr-1.5" />
+              Подтвердить все{unacknowledged > 0 ? ` (${unacknowledged})` : ''}
+            </button>
+          )}
+          <Link
+            to="/geofences"
+            className="inline-flex items-center px-4 py-2 border border-border rounded-lg text-sm
+                       text-gray-700 hover:bg-gray-50"
+          >
+            <MapPinned className="w-4 h-4 mr-1.5" />
+            Управление геозонами
+          </Link>
+        </div>
       </div>
 
       <div className="bg-surface rounded-2xl shadow-sm border border-border">
@@ -145,6 +189,7 @@ export default function Alerts() {
               { value: '', label: 'Все' },
               { value: 'GEOFENCE_ENTER', label: 'Вход в зону' },
               { value: 'GEOFENCE_EXIT', label: 'Выход из зоны' },
+              { value: 'APP_SETTING_CHANGED', label: 'Изменение настройки приложения' },
             ]}
           />
           <FilterSelect
@@ -325,6 +370,51 @@ export default function Alerts() {
         <ShieldAlert className="h-4 w-4 mt-0.5" />
         <span>Подтверждение не удаляет оповещение: история событий безопасности сохраняется.</span>
       </div>
+
+      {/* Массовое подтверждение — нативный `<dialog>` (техдолг №28). «Светлый откат» выключен:
+          случайный клик по фону не должен подтверждать журнал (`04-security-mdm.md` §3);
+          автофокус — на безопасном действии («Отмена»). */}
+      <dialog
+        ref={confirmAllDialogRef}
+        className="modal-dialog is-card max-w-md w-full p-6"
+        aria-labelledby={confirmAllTitleId}
+      >
+        <div className="flex items-start gap-3 mb-4">
+          <div className="p-2 bg-amber-50 dark:bg-amber-500/10 rounded-lg flex-shrink-0">
+            <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400" />
+          </div>
+          <div>
+            <h3 id={confirmAllTitleId} className="text-lg font-semibold text-gray-900">
+              Подтвердить все оповещения?
+            </h3>
+            <p className="text-sm text-gray-600 mt-2">
+              Будут подтверждены все неподтверждённые оповещения журнала
+              {unacknowledged > 0 ? ` — ${unacknowledged} шт.` : ''} — не только на текущей
+              странице; фильтры на это действие не влияют. Записи не удаляются: история событий
+              безопасности сохраняется.
+            </p>
+          </div>
+        </div>
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            autoFocus
+            onClick={() => setConfirmAllOpen(false)}
+            disabled={acknowledgeAllMut.isPending}
+            className="touch-target px-4 py-2 bg-gray-50 text-gray-700 rounded-lg hover:bg-gray-100 border border-border text-sm font-medium disabled:opacity-50"
+          >
+            Отмена
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleAcknowledgeAll()}
+            disabled={acknowledgeAllMut.isPending}
+            className="touch-target px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm font-medium disabled:opacity-50"
+          >
+            {acknowledgeAllMut.isPending ? 'Подтверждение…' : 'Подтвердить все'}
+          </button>
+        </div>
+      </dialog>
     </div>
   );
 }

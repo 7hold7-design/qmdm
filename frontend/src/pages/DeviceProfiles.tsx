@@ -190,7 +190,7 @@ export default function DeviceProfiles() {
               </thead>
               <tbody>
                 {filtered.map((profile) => (
-                  <tr key={profile.id} className="border-t border-gray-100">
+                  <tr key={profile.id} className="border-t border-gray-100 hover:bg-gray-50/50 transition-colors">
                     <td data-label="Профиль" className="px-3 py-2">
                       <span className="flex items-center gap-2">
                         <Layers size={16} className="text-gray-400" aria-hidden="true" />
@@ -226,20 +226,22 @@ export default function DeviceProfiles() {
                       <div className="flex items-center justify-end gap-1">
                         <button
                           type="button"
-                          className="rounded p-1 text-gray-400 hover:text-indigo-600"
+                          className="row-action row-action-edit touch-target"
                           aria-label={`Изменить профиль ${profile.name}`}
+                          title="Изменить"
                           onClick={() => navigate(`/profiles/${profile.id}`)}
                         >
-                          <Pencil size={16} />
+                          <Pencil className="w-4 h-4" />
                         </button>
                         {isAdmin && (
                           <button
                             type="button"
-                            className="rounded p-1 text-gray-400 hover:text-red-600"
+                            className="row-action row-action-delete touch-target"
                             aria-label={`Удалить профиль ${profile.name}`}
+                            title="Удалить"
                             onClick={() => setToDelete(profile)}
                           >
-                            <Trash2 size={16} />
+                            <Trash2 className="w-4 h-4" />
                           </button>
                         )}
                       </div>

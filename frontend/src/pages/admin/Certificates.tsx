@@ -118,46 +118,53 @@ const CertificatesTable = ({ certificates, isLoading, onDelete }: CertificatesTa
   }
   return (
     <div
-      className="table-scroll bg-surface rounded-xl shadow-sm border border-border"
+      className="bg-surface shadow-sm rt-wrap"
       tabIndex={0}
       role="region"
       aria-label="Список сертификатов"
     >
-      <table className="min-w-full divide-y divide-border">
+              <div className="rt-scroll">
+<table className="rt min-w-full divide-y divide-border">
+        <caption className="sr-only">Список сертификатов</caption>
         <thead className="bg-gray-50">
           <tr>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Имя</th>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Subject</th>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Действует до</th>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Использований</th>
-            <th className="px-4 py-3" />
+            <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Имя</th>
+            <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Subject</th>
+            <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Действует до</th>
+            <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Использований</th>
+            <th scope="col" className="px-4 py-3" />
           </tr>
         </thead>
         <tbody className="divide-y divide-border">
           {certificates.map((c) => (
-            <tr key={c.id} className="hover:bg-gray-50">
-              <td className="px-4 py-3 text-sm font-medium text-gray-900">
+            <tr key={c.id} className="group hover:bg-gray-50 transition-colors">
+              <td data-label="Имя" className="px-4 py-3 text-sm font-medium text-gray-900">
                 {c.name}
                 {c.expired && <span className="ml-2 text-xs text-red-600 dark:text-red-300">(истёк)</span>}
               </td>
-              <td className="px-4 py-3 text-sm text-gray-600 break-all max-w-xs">{c.subject}</td>
-              <td className="px-4 py-3 text-sm text-gray-600">
+              <td data-label="Subject" className="px-4 py-3 text-sm text-gray-600 break-all max-w-xs">{c.subject}</td>
+              <td data-label="Действует до" className="px-4 py-3 text-sm text-gray-600">
                 {c.notAfter ? formatDate(c.notAfter) : '—'}
               </td>
-              <td className="px-4 py-3 text-sm text-gray-600">{c.usedByConfigurations ?? 0}</td>
-              <td className="px-4 py-3 text-right">
-                <button
-                  onClick={() => onDelete(c)}
-                  className="text-red-600 dark:text-red-300 hover:text-red-700 dark:text-red-300 p-2 touch-target"
-                  aria-label={`Удалить сертификат ${c.name}`}
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+              <td data-label="Использований" className="px-4 py-3 text-sm text-gray-600">{c.usedByConfigurations ?? 0}</td>
+              <td className="px-4 py-3 text-right rt-actions">
+                {/* «Компромиссный режим»: в покое кнопка приглушена, при наведении на строку — 100 %. */}
+                <div className="row-actions flex items-center justify-end gap-1">
+                  <button
+                    onClick={() => onDelete(c)}
+                    className="row-action row-action-delete touch-target"
+                    aria-label={`Удалить сертификат ${c.name}`}
+                    title="Удалить"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </td>
             </tr>
           ))}
         </tbody>
       </table>
+        </div>
     </div>
   );
 };

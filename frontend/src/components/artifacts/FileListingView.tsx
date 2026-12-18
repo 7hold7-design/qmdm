@@ -82,19 +82,20 @@ export default function FileListingView({
           Каталог пуст или недоступен для чтения.
         </p>
       ) : (
-        <div className="max-h-72 overflow-auto">
-          <table className="min-w-full text-xs">
+        <div className="max-h-72 overflow-auto rt-host">
+          <table className="rt min-w-full text-xs">
+            <caption className="sr-only">Содержимое каталога</caption>
             <thead className="text-gray-400 sticky top-0 bg-surface">
               <tr>
-                <th className="text-left px-3 py-1.5 font-medium">Имя</th>
-                <th className="text-right px-3 py-1.5 font-medium whitespace-nowrap">Размер</th>
-                <th className="text-right px-3 py-1.5 font-medium">Действие</th>
+                <th scope="col" className="text-left px-3 py-1.5 font-medium">Имя</th>
+                <th scope="col" className="text-right px-3 py-1.5 font-medium whitespace-nowrap">Размер</th>
+                <th scope="col" className="text-right px-3 py-1.5 font-medium">Действие</th>
               </tr>
             </thead>
             <tbody className="text-gray-700">
               {entries.map((entry, index) => (
                 <tr key={entry.path ?? `row-${index}`} className="border-t border-border">
-                  <td className="px-3 py-1.5">
+                  <td data-label="Имя" className="px-3 py-1.5">
                     <button
                       type="button"
                       disabled={busy || !entry.directory || !entry.path}
@@ -113,10 +114,10 @@ export default function FileListingView({
                       ) : null}
                     </button>
                   </td>
-                  <td className="px-3 py-1.5 text-right whitespace-nowrap text-gray-500">
+                  <td data-label="Размер" className="px-3 py-1.5 text-right whitespace-nowrap text-gray-500">
                     {entry.directory ? '—' : formatBytes(entry.size)}
                   </td>
-                  <td className="px-3 py-1.5 text-right">
+                  <td data-label="Действие" className="px-3 py-1.5 text-right">
                     {entry.directory || entry.readable === false ? (
                       <span className="text-gray-300">—</span>
                     ) : (

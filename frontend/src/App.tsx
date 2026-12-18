@@ -26,6 +26,7 @@ const ConfigurationForm = lazy(() => import('./pages/ConfigurationForm'));
 const Applications = lazy(() => import('./pages/Applications'));
 const DeviceLogs = lazy(() => import('./pages/DeviceLogs'));
 const PushMessages = lazy(() => import('./pages/PushMessages'));
+const Messages = lazy(() => import('./pages/Messages'));
 const Groups = lazy(() => import('./pages/admin/Groups'));
 const UsersPage = lazy(() => import('./pages/admin/Users'));
 const CertificatesPage = lazy(() => import('./pages/admin/Certificates'));
@@ -165,6 +166,7 @@ function AppRoutes() {
   </ProtectedRoute>
 } />
 <Route path="/admin/push" element={<ProtectedRoute> <MainLayout><PushMessages /></MainLayout></ProtectedRoute>} />
+        <Route path="/messages" element={<ProtectedRoute> <MainLayout><Messages /></MainLayout></ProtectedRoute>} />
 <Route path="/admin/groups" element={
   <ProtectedRoute>
     <MainLayout><Groups /></MainLayout>

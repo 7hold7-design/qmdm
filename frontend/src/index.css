@@ -259,6 +259,136 @@
     }
   }
 
+  /*
+   * Группа иконок действий в строке таблицы — «компромиссный режим» (владелец, 2026-12-16).
+   *
+   * В покое иконки приглушены и таблица не превращается в «радугу» из цветных кнопок; при
+   * наведении на строку группа проявляется. Семантический цвет каждой иконки остаётся своим —
+   * он виден и в покое, просто тише. Состояние не передаётся одним лишь цветом: у кнопок есть
+   * `title`/`aria-label`, а цветная подложка появляется при наведении на саму кнопку.
+   *
+   * Приглушение снимается там, где оно мешает:
+   *   • тач-экраны (`hover: none`) — события `:hover` нет, иконки всегда полные;
+   *   • клавиатура — `:focus-within` на строке (`group`), чтобы дошедший табом до кнопки
+   *     пользователь видел её в полном цвете;
+   *   • `prefers-contrast: more` — пониженная непрозрачность снижает контраст иконки к фону
+   *     (WCAG 1.4.11: ≥ 3:1 для элементов интерфейса), поэтому здесь она отключается.
+   */
+  .row-actions {
+    /*
+     * 0.75, а не 0.6: при 0.6 контраст цветных иконок к белому падал ниже требуемых
+     * WCAG 1.4.11 3:1 (синий ≈2.9:1, изумрудный ≈2.4:1). При 0.75 значения держатся
+     * на границе и выше (синий ≈3.0:1, красный ≈3.2:1, изумрудный-700 ≈3.1:1), а визуально
+     * «компромиссный режим» сохраняется: в покое иконки тише, при наведении — полный тон.
+     */
+    opacity: 0.75;
+    transition: opacity 150ms ease;
+  }
+
+  .group:hover .row-actions,
+  .group:focus-within .row-actions {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .row-actions {
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-contrast: more) {
+    .row-actions {
+      opacity: 1;
+    }
+  }
+
+  /*
+   * Кнопка-иконка действия в строке (общая геометрия + тон из токенов `--action-*`).
+   *
+   * Роль задаётся вторым классом (`row-action-edit`, `row-action-delete`, …), который лишь
+   * подставляет три переменные: тон иконки, подложку наведения и подложку нажатия. Благодаря
+   * этому цвет иконки одинаков во всех таблицах и окнах (замечание владельца, 2026-12-16).
+   */
+  .row-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 2rem;
+    block-size: 2rem;
+    border-radius: 0.5rem;
+    color: var(--action-fg, currentColor);
+    transition: color 150ms ease, background-color 150ms ease;
+  }
+
+  .row-action:hover {
+    background-color: var(--action-bg);
+  }
+
+  .row-action:active {
+    background-color: var(--action-active-bg);
+  }
+
+  .row-action:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
+
+  /* Роли: только подстановка трёх переменных. */
+  .row-action-edit {
+    --action-fg: var(--action-edit-fg);
+    --action-bg: var(--action-edit-bg);
+    --action-active-bg: var(--action-edit-active-bg);
+  }
+
+  .row-action-versions {
+    --action-fg: var(--action-versions-fg);
+    --action-bg: var(--action-versions-bg);
+    --action-active-bg: var(--action-versions-active-bg);
+  }
+
+  /* Детальная информация (глаз) */
+  .row-action-info {
+    --action-fg: var(--action-info-fg);
+    --action-bg: var(--action-info-bg);
+    --action-active-bg: var(--action-info-active-bg);
+  }
+
+  .row-action-link {
+    --action-fg: var(--action-link-fg);
+    --action-bg: var(--action-link-bg);
+    --action-active-bg: var(--action-link-active-bg);
+  }
+
+  .row-action-bell {
+    --action-fg: var(--action-bell-fg);
+    --action-bg: var(--action-bell-bg);
+    --action-active-bg: var(--action-bell-active-bg);
+  }
+
+  .row-action-key {
+    --action-fg: var(--action-key-fg);
+    --action-bg: var(--action-key-bg);
+    --action-active-bg: var(--action-key-active-bg);
+  }
+
+  .row-action-totp {
+    --action-fg: var(--action-totp-fg);
+    --action-bg: var(--action-totp-bg);
+    --action-active-bg: var(--action-totp-active-bg);
+  }
+
+  .row-action-delete {
+    --action-fg: var(--action-delete-fg);
+    --action-bg: var(--action-delete-bg);
+    --action-active-bg: var(--action-delete-active-bg);
+  }
+
+  .row-action-menu {
+    --action-fg: var(--action-menu-fg);
+    --action-bg: var(--action-menu-bg);
+    --action-active-bg: var(--action-menu-active-bg);
+  }
+
   /* Карточки */
   .card {
     background-color: var(--color-surface);
@@ -438,6 +568,89 @@ filter: invert(27%) sepia(51%) saturate(2878%) hue-rotate(346deg) brightness(104
 }
 
 /*
+ * ИКОНКИ ДЕЙСТВИЙ (таблицы и окна): один источник цвета на всё приложение.
+ *
+ * Зачем токены: раньше каждая таблица задавала цвет «своими» утилитами, и они разъезжались —
+ * карандаш в «Профилях» был серым, корзина не красной, колокольчик без своего тона
+ * (замечание владельца, 2026-12-16). Теперь роль иконки задаёт тон, подложку наведения и
+ * подложку нажатия, а разметка выбирает только роль: `row-action row-action-edit`.
+ *
+ * Тёмная тема: акценты панели в ней ОСВЕТЛЯЮТСЯ (как и в обычных кнопках), а подложки
+ * становятся тонированными, поэтому значения переопределены в `:root.dark` ниже.
+ * Значения колокольчика — от владельца (`--action-bell-*`), остальные тона выровнены с
+ * существующей палитрой панели.
+ */
+:root {
+  /* Редактировать (карандаш) */
+  --action-edit-fg: var(--color-blue-600);
+  --action-edit-bg: var(--color-blue-50);
+  --action-edit-active-bg: var(--color-blue-100);
+  /* Версии (слои) */
+  --action-versions-fg: var(--color-emerald-600);
+  --action-versions-bg: var(--color-emerald-50);
+  --action-versions-active-bg: var(--color-emerald-100);
+  /* Детальная информация (глаз) */
+  --action-info-fg: var(--color-indigo-600);
+  --action-info-bg: var(--color-indigo-50);
+  --action-info-active-bg: var(--color-indigo-100);
+  /* Привязка/ссылка (звено) */
+  --action-link-fg: var(--color-violet-600);
+  --action-link-bg: var(--color-violet-50);
+  --action-link-active-bg: var(--color-violet-100);
+  /* Оповещения по зоне (колокольчик) — значения владельца */
+  --action-bell-fg: #d97706;
+  --action-bell-bg: #fef3c7;
+  --action-bell-active-bg: #fffbeb;
+  /* Сброс пароля (ключ) */
+  --action-key-fg: var(--color-amber-600);
+  --action-key-bg: var(--color-amber-50);
+  --action-key-active-bg: var(--color-amber-100);
+  /* Снятие второго фактора */
+  --action-totp-fg: var(--color-orange-600);
+  --action-totp-bg: var(--color-orange-50);
+  --action-totp-active-bg: var(--color-orange-100);
+  /* Удалить (корзина) */
+  --action-delete-fg: var(--color-red-600);
+  --action-delete-bg: var(--color-red-50);
+  --action-delete-active-bg: var(--color-red-100);
+  /* Нейтральное действие (меню «три точки», порядок списка) */
+  --action-menu-fg: var(--color-gray-500);
+  --action-menu-bg: var(--color-gray-100);
+  --action-menu-active-bg: var(--color-gray-200);
+}
+
+:root.dark {
+  --action-edit-fg: var(--color-blue-400);
+  --action-edit-bg: rgb(59 130 246 / 0.15);
+  --action-edit-active-bg: rgb(59 130 246 / 0.25);
+  --action-versions-fg: var(--color-emerald-400);
+  --action-versions-bg: rgb(16 185 129 / 0.15);
+  --action-versions-active-bg: rgb(16 185 129 / 0.25);
+  --action-info-fg: var(--color-indigo-400);
+  --action-info-bg: rgb(99 102 241 / 0.15);
+  --action-info-active-bg: rgb(99 102 241 / 0.25);
+  --action-link-fg: var(--color-violet-400);
+  --action-link-bg: rgb(139 92 246 / 0.15);
+  --action-link-active-bg: rgb(139 92 246 / 0.25);
+  --action-bell-fg: var(--color-amber-400);
+  --action-bell-bg: rgb(245 158 11 / 0.18);
+  --action-bell-active-bg: rgb(245 158 11 / 0.28);
+  --action-key-fg: var(--color-amber-400);
+  --action-key-bg: rgb(245 158 11 / 0.15);
+  --action-key-active-bg: rgb(245 158 11 / 0.25);
+  --action-totp-fg: var(--color-orange-400);
+  --action-totp-bg: rgb(249 115 22 / 0.15);
+  --action-totp-active-bg: rgb(249 115 22 / 0.25);
+  --action-delete-fg: var(--color-red-400);
+  --action-delete-bg: rgb(239 68 68 / 0.15);
+  --action-delete-active-bg: rgb(239 68 68 / 0.25);
+  /* `gray-*` в тёмной теме уже инвертируется токенами — здесь только подложки */
+  --action-menu-fg: var(--color-gray-400);
+  --action-menu-bg: rgb(148 163 184 / 0.15);
+  --action-menu-active-bg: rgb(148 163 184 / 0.25);
+}
+
+/*
  * ВЫСОКАЯ КОНТРАСТНОСТЬ (Windows «High Contrast» / настройки ОС).
  *
  * Гайд `color`: «Reach for `@media (prefers-contrast: more)` when the design uses
@@ -551,6 +764,27 @@ filter: invert(27%) sepia(51%) saturate(2878%) hue-rotate(346deg) brightness(104
   container-name: rt-table;
 }
 
+/*
+ * Альтернатива `.rt-wrap` для таблиц ВНУТРИ диалогов и панелей: там уже есть свой
+ * прокручиваемый бокс с ограничением высоты (`max-h-*`), поэтому второй слой прокрутки
+ * (`.rt-scroll`) не добавляется — контейнером запросов становится сам бокс.
+ * Карточный режим при этом работает тот же: правила запроса нацелены на `.rt …` и не
+ * трогают сам хост, поэтому его `max-h`/`overflow` сохраняются.
+ */
+.rt-host {
+  container-type: inline-size;
+  container-name: rt-table;
+}
+
+/*
+ * Элемент, нужный ТОЛЬКО в карточном режиме (например, «выбрать все» для списка устройств:
+ * в таблице этот контрол живёт в скрываемой шапке). Скрыт по умолчанию и показывается
+ * внутри узкого `rt`-контейнера — правило включения лежит в блоке `@container` ниже.
+ */
+.cards-only {
+  display: none;
+}
+
 /* Уровень 2 — область прокрутки. По WCAG 1.4.10 двумерные данные прокручиваются ВНУТРИ
    своего контейнера (страница не переполняется); `tabindex="0"` + `role="region"` из
    разметки делают прокрутку доступной с клавиатуры и понятной скринридеру.
@@ -628,6 +862,10 @@ filter: invert(27%) sepia(51%) saturate(2878%) hue-rotate(346deg) brightness(104
   }
 
   /* Разбираем таблицу: каждая строка — карточка. */
+  .cards-only {
+    display: block;
+  }
+
   .rt,
   .rt thead,
   .rt tbody,
@@ -702,7 +940,7 @@ filter: invert(27%) sepia(51%) saturate(2878%) hue-rotate(346deg) brightness(104
      у пустого состояния (`colspan`, без `data-label`) остаётся собственный `text-center`. */
   .rt td {
     display: grid;
-    grid-template-columns: minmax(6.5rem, 45%) 1fr;
+    grid-template-columns: minmax(6.5rem, 45%) minmax(0, 1fr);
     align-items: center;
     justify-items: start;
     gap: 0.5rem;
@@ -711,6 +949,18 @@ filter: invert(27%) sepia(51%) saturate(2878%) hue-rotate(346deg) brightness(104
 
   .rt td[data-label] {
     text-align: start;
+    /* В карточке значение ПЕРЕНОСИТСЯ: `whitespace-nowrap` ячейки (на широком экране он
+       полезен) иначе выносил длинные значения за пределы карточки. `minmax(0, 1fr)`
+       выше нужен по той же причине — иначе колонка значений не могла сжаться. */
+    white-space: normal;
+  }
+
+  /* `truncate`-обёртки внутри ячеек в карточке тоже переносим: многоточие здесь не нужно,
+     а `white-space: nowrap` из утилиты снова растягивал бы колонку. */
+  .rt td[data-label] .truncate {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
   }
 
   /* MANDATORY: подпись столбца впрыскивается из `data-label`; она остаётся текстом, поэтому

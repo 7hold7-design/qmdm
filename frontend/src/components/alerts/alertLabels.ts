@@ -9,6 +9,7 @@
 export const TYPE_LABELS: Record<string, string> = {
   GEOFENCE_ENTER: 'Вход в зону',
   GEOFENCE_EXIT: 'Выход из зоны',
+  APP_SETTING_CHANGED: 'Изменение настройки приложения',
 };
 
 /** Важность → подпись. */
