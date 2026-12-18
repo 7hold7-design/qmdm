@@ -146,6 +146,10 @@ public class SecurityConfig {
                 // фильтрация по authority в EventStreamService).
                 .requestMatchers("/api/events/**").hasAnyRole("ADMIN", "OPERATOR", "VIEWER")
                 // Отчёты: чтение — все роли; экспорт аудита дополнительно ограничен @PreAuthorize.
+                // Выгрузка истории рассылок содержит тексты объявлений и цели — как и сам раздел
+                // «Сообщения», только ADMIN. Правило идёт ВЫШЕ общего /api/reports/** (Spring
+                // применяет первое совпавшее), иначе OPERATOR получил бы тексты выгрузкой.
+                .requestMatchers(HttpMethod.GET, "/api/reports/messages").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/reports/**").hasAnyRole("ADMIN", "OPERATOR", "VIEWER")
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 // Лицензия (офлайн-модель): статус читают все роли, перечитывание файла — только ADMIN.
@@ -164,6 +168,10 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.DELETE, "/api/geofences/**").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/alerts/**").hasAnyRole("ADMIN", "OPERATOR", "VIEWER")
                 .requestMatchers("/api/alerts/**").hasAnyRole("ADMIN", "OPERATOR")
+                // Сообщения администратора (рассылка на парк/группу/устройство): текст видят
+                // пользователи устройств, и он выглядит как системное уведомление MDM — это канал
+                // массовой коммуникации (риск фишинга «от имени администратора»), поэтому только ADMIN.
+                .requestMatchers("/api/messages", "/api/messages/**").hasRole("ADMIN")
                 // Эндпоинты для конфигураций
                 .requestMatchers(HttpMethod.GET, "/api/configurations/**").hasAnyRole("ADMIN", "OPERATOR", "VIEWER")
                 .requestMatchers(HttpMethod.POST, "/api/configurations/**").hasAnyRole("ADMIN", "OPERATOR")

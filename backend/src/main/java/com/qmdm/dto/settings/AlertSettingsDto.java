@@ -26,6 +26,12 @@ public class AlertSettingsDto {
     /** Включена ли оценка геозон (при выключении оповещения не создаются). */
     private Boolean geofenceEnabled = true;
 
+    /**
+     * Оповещать ли об изменениях «Настроек приложений» на устройстве (№45.3).
+     * По умолчанию <b>выключено</b>: иначе новый контур сразу получил бы поток оповещений.
+     */
+    private Boolean appSettingsEnabled = false;
+
     /** Включена ли отправка на webhook. */
     private Boolean webhookEnabled = false;
 

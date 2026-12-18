@@ -15,9 +15,9 @@ import org.mapstruct.factory.Mappers;
  * <p>Поля берутся с трёх уровней:
  * <ul>
  *   <li>{@code application.*} — {@code id}, {@code name}, {@code pkg};</li>
- *   <li>сама связь — {@code remove}, {@code showIcon}, {@code sortOrder}, {@code keycode},
- *       {@code bottom}, {@code longtap} (нормализуются из {@code null} в дефолты,
- *       как в прежнем ручном коде);</li>
+ *   <li>сама связь — {@code remove}, {@code showIcon}, {@code hidden}, {@code sortOrder},
+ *       {@code keycode}, {@code bottom}, {@code longtap} (нормализуются из {@code null}
+ *       в дефолты, как в прежнем ручном коде);</li>
  *   <li>вложенная связь {@code applicationVersion.id} — {@code applicationVersionId}
  *       (доступ к LAZY-связи должен идти внутри транзакции сервиса).</li>
  * </ul>
@@ -44,6 +44,7 @@ public interface ConfigurationApplicationMapper {
     @Mapping(target = "pkg", source = "application.pkg")
     @Mapping(target = "remove", expression = "java(ca.getRemove() != null ? ca.getRemove() : false)")
     @Mapping(target = "showIcon", expression = "java(ca.getShowIcon() != null ? ca.getShowIcon() : true)")
+    @Mapping(target = "hidden", expression = "java(ca.getHidden() != null ? ca.getHidden() : false)")
     @Mapping(target = "sortOrder", expression = "java(ca.getSortOrder() != null ? ca.getSortOrder() : 0)")
     @Mapping(target = "keycode", expression = "java(ca.getKeycode() != null ? ca.getKeycode() : 0)")
     @Mapping(target = "bottom", expression = "java(ca.getBottom() != null ? ca.getBottom() : false)")

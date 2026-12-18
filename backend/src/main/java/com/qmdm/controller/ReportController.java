@@ -96,6 +96,21 @@ public class ReportController {
         return csv("compliance.csv", content);
     }
 
+    /**
+     * История рассылок сообщений администратора (Этап 2 — выгрузка).
+     *
+     * <p>Только {@code ROLE_ADMIN}: файл содержит тексты объявлений и цели рассылок — та же область
+     * доступа, что у раздела «Сообщения». Выгрузка не должна становиться обходным путём к данным,
+     * закрытым для OPERATOR/VIEWER ({@code 04-security-mdm.md} §6).
+     */
+    @GetMapping("/messages")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<byte[]> messages() {
+        String content = reportService.messagesCsv();
+        auditExport("messages", null);
+        return csv("messages.csv", content);
+    }
+
     /** Фиксирует факт выгрузки отчёта. Секретов и данных отчёта в details нет. */
     private void auditExport(String reportKind, Map<String, Object> details) {
         Map<String, Object> d = details != null ? details : new HashMap<>();

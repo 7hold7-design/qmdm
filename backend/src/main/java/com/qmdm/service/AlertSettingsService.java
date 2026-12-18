@@ -45,6 +45,8 @@ public class AlertSettingsService {
     public static final String KEY_EMAIL_RECIPIENTS = "alerts.email.recipients";
     /** Срок хранения оповещений (дни). */
     public static final String KEY_RETENTION_DAYS = "alerts.retention.days";
+    /** Оповещать ли об изменениях «Настроек приложений» (№45.3). */
+    public static final String KEY_APP_SETTINGS_ENABLED = "alerts.app.settings.enabled";
 
     /** Максимум получателей (защита от случайной рассылки «на весь отдел»). */
     static final int MAX_RECIPIENTS = 50;
@@ -64,6 +66,7 @@ public class AlertSettingsService {
     public AlertSettingsDto getSettings() {
         AlertSettingsDto dto = new AlertSettingsDto();
         dto.setGeofenceEnabled(readBoolean(KEY_GEOFENCE_ENABLED, true));
+        dto.setAppSettingsEnabled(readBoolean(KEY_APP_SETTINGS_ENABLED, false));
         dto.setWebhookEnabled(readBoolean(KEY_WEBHOOK_ENABLED, false));
         dto.setEmailEnabled(readBoolean(KEY_EMAIL_ENABLED, false));
         dto.setEmailRecipients(readRecipients());
@@ -77,6 +80,12 @@ public class AlertSettingsService {
     @Transactional(readOnly = true)
     public boolean isGeofenceEnabled() {
         return readBoolean(KEY_GEOFENCE_ENABLED, true);
+    }
+
+    /** Быстрая проверка для потока отчёта устройства: оповещать ли об изменениях настроек (№45.3). */
+    @Transactional(readOnly = true)
+    public boolean isAppSettingsEnabled() {
+        return readBoolean(KEY_APP_SETTINGS_ENABLED, false);
     }
 
     /** Полная конфигурация каналов для сервиса доставки. */
@@ -109,6 +118,7 @@ public class AlertSettingsService {
         AlertSettingsDto current = getSettings();
 
         boolean geofenceEnabled = pick(request.getGeofenceEnabled(), current.getGeofenceEnabled());
+        boolean appSettingsEnabled = pick(request.getAppSettingsEnabled(), current.getAppSettingsEnabled());
         boolean webhookEnabled = pick(request.getWebhookEnabled(), current.getWebhookEnabled());
         boolean emailEnabled = pick(request.getEmailEnabled(), current.getEmailEnabled());
         List<String> recipients = sanitizeRecipients(request.getEmailRecipients());
@@ -117,6 +127,8 @@ public class AlertSettingsService {
 
         save(KEY_GEOFENCE_ENABLED, String.valueOf(geofenceEnabled),
                 "Включена ли оценка геозон и создание оповещений");
+        save(KEY_APP_SETTINGS_ENABLED, String.valueOf(appSettingsEnabled),
+                "Оповещать ли об изменениях «Настроек приложений» (№45.3)");
         save(KEY_WEBHOOK_ENABLED, String.valueOf(webhookEnabled),
                 "Включена ли отправка оповещений на webhook (адрес — только из окружения)");
         save(KEY_EMAIL_ENABLED, String.valueOf(emailEnabled),
@@ -126,13 +138,14 @@ public class AlertSettingsService {
         save(KEY_RETENTION_DAYS, String.valueOf(retention),
                 "Срок хранения оповещений (дни). 0 — не удалять автоматически");
 
-        log.info("Alert settings updated: geofence={} webhook={} email={} recipients={}",
-                geofenceEnabled, webhookEnabled, emailEnabled, recipients.size());
+        log.info("Alert settings updated: geofence={} appSettings={} webhook={} email={} recipients={}",
+                geofenceEnabled, appSettingsEnabled, webhookEnabled, emailEnabled, recipients.size());
 
         // Возвращаем именно сохранённые значения (а не результат повторного чтения):
         // ответ панели не должен зависеть от кэша/флеша и совпадать с тем, что принято.
         AlertSettingsDto saved = new AlertSettingsDto();
         saved.setGeofenceEnabled(geofenceEnabled);
+        saved.setAppSettingsEnabled(appSettingsEnabled);
         saved.setWebhookEnabled(webhookEnabled);
         saved.setEmailEnabled(emailEnabled);
         saved.setEmailRecipients(recipients);
@@ -146,6 +159,7 @@ public class AlertSettingsService {
     public Map<String, Object> describe(AlertSettingsDto dto) {
         return Map.of(
                 "geofenceEnabled", dto.getGeofenceEnabled() != null && dto.getGeofenceEnabled(),
+                "appSettingsEnabled", dto.getAppSettingsEnabled() != null && dto.getAppSettingsEnabled(),
                 "webhookEnabled", dto.getWebhookEnabled() != null && dto.getWebhookEnabled(),
                 "emailEnabled", dto.getEmailEnabled() != null && dto.getEmailEnabled(),
                 "recipientCount", dto.getEmailRecipients() == null ? 0 : dto.getEmailRecipients().size(),

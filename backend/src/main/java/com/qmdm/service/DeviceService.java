@@ -16,6 +16,7 @@ import com.qmdm.mapper.RemoteFileMapper;
 import com.qmdm.mapper.ServerConfigMapper;
 import com.qmdm.mqtt.MqttPublisher;
 import com.qmdm.repository.*;
+import com.qmdm.service.deviceinfo.AppSettingsHistoryService;
 import com.qmdm.service.deviceinfo.DeviceReportedSettingsPolicy;
 import com.qmdm.service.group.GroupTreePolicy;
 import com.qmdm.service.profile.DeviceProfileCollectionService;
@@ -43,6 +44,8 @@ import java.util.stream.Collectors;
 public class DeviceService {
 
     private final DeviceRepository deviceRepository;
+    /** История изменений «Настроек приложений» (техдолг №45.3): запись переходов при отчёте R3. */
+    private final AppSettingsHistoryService appSettingsHistoryService;
     private final CommandRepository commandRepository;
     private final MqttPublisher mqttPublisher;
     /** Лицензия (офлайн-модель): лимит абонентов и блокировка при недействительной/истёкшей лицензии. */
@@ -296,13 +299,22 @@ public class DeviceService {
         }
         boolean published = mqttPublisher.publishPushMessage(deviceId, prepared.push());
         if (published) {
-            commandRepository.findById(prepared.id()).ifPresent(command -> {
-                command.setStatus(Command.CommandStatus.SENT);
-                command.setSentAt(LocalDateTime.now());
-                commandRepository.save(command);
-            });
-            eventPublisher.commandStatus(deviceId, prepared.id());
-            log.info("Command published to device {}: {}", deviceId, type);
+            if (awaitsDeviceConfirmation(type)) {
+                // Сообщение администратора: «брокер принял» ≠ «устройство получило». Оставляем
+                // PENDING, чтобы опрос (≤15 минут) доставил его офлайн-устройству или устройству
+                // с истёкшей сессией брокера; терминальный статус поставит подтверждение устройства
+                // (DELIVERED/COMPLETED), а срок закроет CommandExpiryJob.
+                log.info("Message push published for command {}, device {}: stays PENDING until device ack",
+                        prepared.id(), deviceId);
+            } else {
+                commandRepository.findById(prepared.id()).ifPresent(command -> {
+                    command.setStatus(Command.CommandStatus.SENT);
+                    command.setSentAt(LocalDateTime.now());
+                    commandRepository.save(command);
+                });
+                eventPublisher.commandStatus(deviceId, prepared.id());
+                log.info("Command published to device {}: {}", deviceId, type);
+            }
         } else {
             // MQTT недоступен: устройство заберёт команду polling-ом (не теряется).
             log.warn("Push not published for command {} ({}), device {}: left PENDING for polling",
@@ -311,6 +323,18 @@ public class DeviceService {
         // G7: метрика отправки команды (по типу) — общий счётчик панельных и геозонных команд.
         metrics.commandSent(type == null ? null : type.name());
         return published ? Delivery.PUBLISHED : Delivery.QUEUED_FOR_POLLING;
+    }
+
+    /**
+     * Типы команд, для которых подтверждение устройства важнее факта публикации: {@code SHOW_MESSAGE}.
+     *
+     * <p>Брокер принимает публикацию и для офлайн-устройства (persistent-сессия клиента хранит
+     * QoS-1 очередь), но очередь истекает ({@code persistent_client_expiration 1d}) и теряется при
+     * сбросе сессии. Поэтому для сообщения «опубликовано» ≠ «доставлено»: статус ставит устройство
+     * своим подтверждением ({@code MessageService.acknowledge}).
+     */
+    private static boolean awaitsDeviceConfirmation(Command.CommandType type) {
+        return type == Command.CommandType.SHOW_MESSAGE;
     }
 
     /** Результат доставки команды устройству (см. {@link #sendCommandToDevice}). */
@@ -661,6 +685,10 @@ public class DeviceService {
                         ? deviceLockMessage
                         : config.getLockMessage());
 
+        // Привязка устройства к ICCID (V55, per-device): SIM-блокировка при «чужой» карте.
+        // Значение device-специфично, поэтому профилями не переопределяется (см. ServerConfigMapper).
+        serverConfig.setAllowedIccid(device.getBoundIccid());
+
         serverConfig.setApplications(buildApplicationsForConfig(configApps, cpuArch));
 
         // Настройки приложений
@@ -719,6 +747,104 @@ public class DeviceService {
         return response;
     }
 
+    // ==================== Привязка к ICCID (per-device SIM-блокировка, V55) ====================
+
+    /** Токен ICCID/префикса: только цифры, длина 4..32. */
+    private static final java.util.regex.Pattern ICCID_TOKEN =
+            java.util.regex.Pattern.compile("[0-9]{4,32}");
+    /** Максимум значений в привязке (полный ICCID/префикс на слот + запас). */
+    private static final int MAX_ICCID_VALUES = 20;
+
+    /**
+     * Привязывает устройство к ICCID, <b>сообщённому устройством</b> (снимок {@code devices.info}).
+     *
+     * <p>Источник — то, что реально прислало устройство, а не значение из браузера: подсунуть
+     * произвольную строку администратором нельзя (`.clinerules/04-security-mdm.md` §2).
+     * Если ICCID ещё не сообщён — {@code 400}.
+     */
+    public DeviceDTO bindSimToReported(String deviceId) {
+        Device device = deviceRepository.findByDeviceId(deviceId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Устройство не найдено"));
+        String reported = reportedIccids(device.getInfo());
+        if (reported == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Устройство ещё не сообщало ICCID — привязка к текущей SIM невозможна");
+        }
+        device.setBoundIccid(reported);
+        deviceRepository.save(device);
+        return DeviceDTO.fromEntity(device);
+    }
+
+    /**
+     * Привязывает устройство к указанному ICCID/префиксу (ручной ввод панели). Недопустимое
+     * значение → {@code 400}. Несколько значений — через запятую.
+     */
+    public DeviceDTO bindSim(String deviceId, String iccid) {
+        Device device = deviceRepository.findByDeviceId(deviceId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Устройство не найдено"));
+        String normalized = normalizeIccidList(iccid);
+        if (normalized == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Некорректный ICCID: ожидаются цифры (4..32), несколько значений — через запятую");
+        }
+        device.setBoundIccid(normalized);
+        deviceRepository.save(device);
+        return DeviceDTO.fromEntity(device);
+    }
+
+    /** Снимает привязку к ICCID (политика SIM-блокировки выключается). */
+    public DeviceDTO unbindSim(String deviceId) {
+        Device device = deviceRepository.findByDeviceId(deviceId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Устройство не найдено"));
+        device.setBoundIccid(null);
+        deviceRepository.save(device);
+        return DeviceDTO.fromEntity(device);
+    }
+
+    /** ICCID(slot 0/1) из снимка device info — нормализованный CSV или {@code null}. */
+    private static String reportedIccids(String infoJson) {
+        if (infoJson == null || infoJson.isBlank()) {
+            return null;
+        }
+        try {
+            ObjectMapper mapper = new ObjectMapper().configure(
+                    com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+            DeviceInfo info = mapper.readValue(infoJson, DeviceInfo.class);
+            List<String> values = new ArrayList<>();
+            if (info.getIccid() != null) {
+                values.add(info.getIccid());
+            }
+            if (info.getIccid2() != null) {
+                values.add(info.getIccid2());
+            }
+            return normalizeIccidList(String.join(",", values));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * Нормализует список ICCID/префиксов (недоверенный ввод устройства и ручной ввод панели):
+     * trim, только цифры длиной 4..32, дедупликация с сохранением порядка, лимит числа значений.
+     * Пустой/непригодный результат → {@code null}.
+     */
+    private static String normalizeIccidList(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        for (String part : raw.split(",")) {
+            String token = part.trim();
+            if (!token.isEmpty() && ICCID_TOKEN.matcher(token).matches()) {
+                out.add(token);
+                if (out.size() >= MAX_ICCID_VALUES) {
+                    break;
+                }
+            }
+        }
+        return out.isEmpty() ? null : String.join(",", out);
+    }
+
     /**
      * Приложения конфигурации в том виде, в каком они уходят устройству: резолв версии по
      * архитектуре, «запуск после установки/при загрузке» с fallback на каталог (ADR-020),
@@ -767,6 +893,8 @@ public class DeviceService {
                     : (appEntity.getRunAtBoot() != null ? appEntity.getRunAtBoot() : false));
             dto.setShowIcon(ca.getShowIcon());
             dto.setRemove(ca.getRemove());
+            // Скрытие приложения (V57): true — устройство вызовет setApplicationHidden.
+            dto.setHidden(ca.getHidden());
             dto.setType("app");
             dto.setUseKiosk(false);
             // Свой ярлык (per-config): название подписи и картинка. null = системные значения
@@ -851,6 +979,12 @@ public class DeviceService {
         // Провенанс сборки клиента — тоже недоверенный ввод: принимаем только короткий hex
         // (git-commit) или маркер «unknown», иначе null (чужую строку в UI не рисуем).
         deviceInfo.setGitCommit(sanitizeGitCommit(deviceInfo.getGitCommit()));
+
+        // История «Настроек приложений» (техдолг №45.3): сравнить со СТАРЫМ снимком (devices.info) и
+        // записать изменения — строго ДО перезаписи снимка. Класс @Transactional ⇒ снимок и журнал
+        // коммитятся вместе. Значения уже санитизированы выше (недоверенный ввод).
+        appSettingsHistoryService.recordTransitions(
+                device.getInfo(), device, deviceInfo.getApplicationSettings());
 
         try {
             ObjectMapper mapper = new ObjectMapper();
@@ -954,8 +1088,10 @@ public class DeviceService {
 
     @Transactional
     public List<com.qmdm.dto.hmdm.PushMessage> getPendingPushMessages(String deviceNumber) {
-        List<Command> commands = commandRepository.findByDeviceIdAndStatus(
-                deviceNumber, Command.CommandStatus.PENDING);
+        // Просроченные команды не выдаём: срок жизни — часть смысла команды (сообщение
+        // «сегодня до 18:00» не должно приехать через неделю). Закрытие записей — CommandExpiryJob.
+        List<Command> commands = commandRepository.findPendingForDelivery(
+                deviceNumber, LocalDateTime.now());
 
         List<com.qmdm.dto.hmdm.PushMessage> pushes = new ArrayList<>();
         for (Command cmd : commands) {
@@ -1175,6 +1311,22 @@ public class DeviceService {
                 push.setPayload(null);
                 return push;
 
+            // ==================== Сообщения администратора (Этап 1) ====================
+            //
+            // Единственная команда, показывающая пользователю произвольный текст. Payload
+            // собирается Jackson-ом (текст может содержать кавычки/переводы строк), а статус
+            // меняется по подтверждению устройства, не по факту публикации (см. publishPrepared).
+            case SHOW_MESSAGE: {
+                String messagePayload = buildMessagePayload(params, cmd);
+                if (messagePayload == null) {
+                    // Без payload показывать нечего — команду не отдаём вовсе.
+                    return null;
+                }
+                push.setMessageType("message");
+                push.setPayload(messagePayload);
+                return push;
+            }
+
             default:
                 log.warn("No HMDM push mapping for {}", cmd.getType());
                 return null;
@@ -1198,6 +1350,46 @@ public class DeviceService {
             return null;
         }
         return "{\"sessionId\":" + sessionId + "}";
+    }
+
+    /**
+     * Payload сообщения администратора.
+     *
+     * <p><b>Почему Jackson, а не склейка строк.</b> Текст произвольный (кавычки, переводы строк,
+     * эмодзи) — ручная сборка JSON, как в {@link #buildArtifactPayload}, сломалась бы на первом же
+     * сообщении с кавычкой. Значения формирует сервер, но текст — данные администратора.
+     *
+     * <p>{@code commandId} нужен устройству, чтобы подтвердить показ именно этой команды;
+     * {@code messageId} — чтобы отсечь повторную доставку (MQTT + опрос); {@code expiresAt} —
+     * чтобы залежавшееся в очереди сообщение не показывалось после истечения срока.
+     * Секретов в payload нет ({@code 04-security-mdm.md} §7).
+     */
+    private String buildMessagePayload(Map<String, Object> params, Command cmd) {
+        if (params == null) {
+            return null;
+        }
+        String text = params.get("text") == null ? null : String.valueOf(params.get("text"));
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        java.util.Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        payload.put("commandId", cmd.getId());
+        payload.put("messageId", params.get("messageId"));
+        payload.put("from", params.get("from"));
+        payload.put("title", params.get("title"));
+        payload.put("text", text);
+        payload.put("severity", params.get("severity") == null
+                ? "INFO" : String.valueOf(params.get("severity")));
+        payload.put("requireAck", Boolean.TRUE.equals(params.get("requireAck")));
+        payload.put("expiresAt", cmd.getExpiresAt() == null ? null
+                : cmd.getExpiresAt().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli());
+        try {
+            return new ObjectMapper().writeValueAsString(payload);
+        } catch (Exception e) {
+            // Без payload устройство не покажет сообщение — команду лучше не отдавать вовсе.
+            log.warn("Failed to build message payload for command {}", cmd.getId());
+            return null;
+        }
     }
 
     /**

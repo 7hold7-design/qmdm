@@ -52,6 +52,18 @@ public class Command {
     
     @Column(name = "retry_count")
     private Integer retryCount = 0;
+
+    /**
+     * Рассылка сообщения ({@code messages.id}) для команд {@code SHOW_MESSAGE}; {@code null} —
+     * команда создана не рассылкой.
+     *
+     * <p><b>Зачем отдельная колонка, а не разбор JSONB.</b> Агрегаты («доставлено/прочитано») и
+     * отмена недоставленных должны ходить в БД обычным JPQL: запрос по {@code parameters->>'messageId'}
+     * был бы native-SQL, а его ошибки (тип-инференс параметров) видны только на боевом Postgres.
+     * Колонка + индекс решают это без риска (V56).
+     */
+    @Column(name = "message_id", length = 36)
+    private String messageId;
     
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
@@ -131,7 +143,24 @@ public class Command {
          * Устройство обязано снять уведомление-индикатор — иначе пункт «сессия видима»
          * перестал бы выполняться.
          */
-        STOP_REMOTE_CONTROL
+        STOP_REMOTE_CONTROL,
+
+        // ==================== Сообщения администратора (Этап 1) ====================
+        //
+        // Текст сообщения показывается пользователю устройства. Доезжать должно и до офлайн-устройств,
+        // поэтому статус меняется не по факту публикации в MQTT, а по подтверждению устройства:
+        // PENDING → (забрал опрос) SENT → (показано) DELIVERED → (Ознакомлен) COMPLETED.
+        // Разбор решений — memory-bank/adr-026-message-delivery.md.
+
+        /**
+         * Показать пользователю сообщение администратора.
+         *
+         * <p>В {@code parameters}: {@code messageId} (один на всю рассылку — по нему клиент
+         * отсекает повторную доставку), {@code from}, {@code title}, {@code text},
+         * {@code severity}, {@code requireAck}. Текст — недоверенный ввод: клиент показывает его
+         * как обычный текст, в логи не пишет.
+         */
+        SHOW_MESSAGE
     }
     
     public enum CommandStatus {

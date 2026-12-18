@@ -24,6 +24,8 @@ public class HmdmPublicApiController {
     private final com.qmdm.service.ArtifactService artifactService;
     private final com.qmdm.service.remote.RemoteSessionService remoteSessionService;
     private final com.qmdm.service.DeviceSecurityService deviceSecurityService;
+    /** Подтверждения сообщений администратора (Этап 1): DELIVERED/READ от устройства. */
+    private final com.qmdm.service.message.MessageService messageService;
 
     // ==================== Удалённое управление (G10) ====================
     //
@@ -307,6 +309,31 @@ public class HmdmPublicApiController {
         auditService.record(com.qmdm.service.AuditService.ACTION_DEVICE_CONFIRM,
                 com.qmdm.service.AuditService.ENTITY_DEVICE, number,
                 Map.of("confirmation", "password_reset"));
+        return ResponseEntity.ok().build();
+    }
+
+    // ==================== Сообщения администратора (Этап 1) ====================
+
+    /**
+     * Подтверждение сообщения устройством: {@code DELIVERED} (показано) или {@code READ} («Ознакомлен»).
+     *
+     * <p><b>Зачем отдельный вызов.</b> Сообщение остаётся {@code PENDING} до подтверждения:
+     * публикация в брокер означает лишь «брокер принял», а офлайн-устройство забирает команду
+     * опросом (≤15 минут). Только подтверждение устройства делает статус правдивым — иначе
+     * в панели было бы «отправлено» для сообщения, которого никто не видел.
+     *
+     * <p>Номер устройства берётся из <b>пути</b> и сверяется с владельцем команды: подтвердить
+     * чужое сообщение нельзя ({@code 04-security-mdm.md} §2.2). Ответ на «чужой id» и «чужой номер»
+     * одинаков — перебором нельзя узнать, существует ли команда.
+     */
+    @PostMapping("/plugins/devicemessages/public/{number}/ack")
+    public ResponseEntity<Void> messageAck(
+            @PathVariable String number,
+            @jakarta.validation.Valid @RequestBody MessageAckRequest request) {
+        if (!messageService.acknowledge(number, request)) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN,
+                    "Сообщение не найдено для устройства");
+        }
         return ResponseEntity.ok().build();
     }
 }

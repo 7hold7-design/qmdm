@@ -63,6 +63,16 @@ public class AuditService {
     public static final String ACTION_EXPORT = "EXPORT";
 
     /**
+     * Рассылка сообщения на устройства (Этап 1).
+     *
+     * <p><b>Почему отдельное действие.</b> Сообщение видят все пользователи устройств, и оно
+     * выглядит как системное уведомление MDM: администратор должен иметь возможность ответить
+     * на вопрос «кто и когда что-то показывал парку», не разбирая журнал команд. Текст сообщения
+     * в {@code details} <b>не пишется</b> — только длина ({@code 04-security-mdm.md} §7).
+     */
+    public static final String ACTION_MESSAGE_SEND = "MESSAGE_SEND";
+
+    /**
      * Сессия удалённого управления (G10): запрос, старт, остановка, закрытие.
      *
      * <p><b>Почему отдельное действие, а не {@code SEND_COMMAND}.</b> Наблюдение за экраном
@@ -88,6 +98,9 @@ public class AuditService {
 
     /** Оповещение MDM (геозона) — событие безопасности, удаление фиксируется в аудите. */
     public static final String ENTITY_ALERT = "ALERT";
+
+    /** Тип сущности «сообщение» (рассылка администратора, Этап 1). */
+    public static final String ENTITY_MESSAGE = "MESSAGE";
 
     /** Геозона (правило geo-fencing) — изменение правила слежения фиксируется в аудите. */
     public static final String ENTITY_GEOFENCE = "GEOFENCE";

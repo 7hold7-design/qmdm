@@ -38,6 +38,12 @@ public class ServerConfig {
     private Boolean reboot;
     private Boolean lock;
     private String lockMessage;
+    /**
+     * Привязка устройства к ICCID (V55): полный ICCID или префикс (совпадение по «равно или
+     * начинается с»), несколько значений через запятую. {@code null}/пусто — SIM-блокировка
+     * выключена. Клиент сравнивает с текущим ICCID(slot 0/1); при несовпадении — экран блокировки.
+     */
+    private String allowedIccid;
     private String passwordReset;
     private String pushOptions;
     private Integer keepaliveTime;

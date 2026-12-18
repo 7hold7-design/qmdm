@@ -179,6 +179,9 @@ public class AlertChannelService {
     }
 
     private String buildSubject(Alert alert) {
+        if (Alert.TYPE_APP_SETTING_CHANGED.equals(alert.getType())) {
+            return "MDM: изменение настройки приложения — " + alert.getDeviceId();
+        }
         String prefix = Alert.TYPE_GEOFENCE_EXIT.equals(alert.getType())
                 ? "MDM: выход из зоны"
                 : "MDM: вход в зону";

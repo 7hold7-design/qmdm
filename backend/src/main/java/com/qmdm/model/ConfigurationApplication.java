@@ -62,4 +62,17 @@ public class ConfigurationApplication {
      */
     @Column(name = "icon_url", length = 1024)
     private String iconUrl;
+
+    /**
+     * Скрыть приложение на устройстве под Device Owner
+     * ({@code DevicePolicyManager.setApplicationHidden}).
+     *
+     * <p>{@code null}/false — не скрывать. Единственный способ убрать из киоска системные
+     * приложения (удалить их нельзя). Применяется клиентом обратимо: при снятии отметки
+     * приложение возвращается. Критичные пакеты (свой пакет, HOME-лаунчер, клавиатура,
+     * SystemUI, GSF, установщик, Настройки) скрыть нельзя — список ведёт клиентский
+     * {@code util/AppHidePolicy}.
+     */
+    @Column(name = "hidden")
+    private Boolean hidden;
 }

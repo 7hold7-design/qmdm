@@ -34,6 +34,15 @@ public class PushMessage {
     public static final String TYPE_LIST_FILES = "listFiles";
     public static final String TYPE_PULL_FILE = "pullFile";
 
+    /**
+     * Сообщение администратора (Этап 1): payload — JSON
+     * {@code {commandId, messageId, from, title, text, severity, requireAck, expiresAt}}.
+     *
+     * <p>Клиент показывает текст пользователю и подтверждает показ
+     * ({@code POST /rest/plugins/devicemessages/public/{number}/ack}).
+     */
+    public static final String TYPE_MESSAGE = "message";
+
     // Вспомогательный метод для получения payload как JSONObject (опционально)
     public JSONObject getPayloadJSON() {
         if (payload != null) {

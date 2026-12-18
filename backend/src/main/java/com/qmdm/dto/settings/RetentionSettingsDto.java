@@ -61,4 +61,22 @@ public class RetentionSettingsDto {
      */
     @Min(0) @Max(3650)
     private Integer refreshTokenDays;
+
+    /** История изменений «Настроек приложений» ({@code device_app_settings_history}, V54). */
+    @Min(0) @Max(3650)
+    private Integer appSettingsHistoryDays;
+
+    /**
+     * Завершённые команды устройств ({@code commands}, Этап 2 рассылки сообщений).
+     *
+     * <p><b>Зачем.</b> Таблица команд не ротировалась вовсе: одна рассылка на 20 000 устройств
+     * добавляет 20 000 строк. Удаляются только <b>терминальные</b> статусы (доставлено/показано/
+     * подтверждено/сбой/просрочено) — {@code PENDING} не трогается, команда ещё ждёт устройство.
+     */
+    @Min(0) @Max(3650)
+    private Integer commandDays;
+
+    /** История рассылок сообщений администратора ({@code messages}, V56). */
+    @Min(0) @Max(3650)
+    private Integer messageDays;
 }

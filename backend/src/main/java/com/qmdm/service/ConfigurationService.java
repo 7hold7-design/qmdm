@@ -439,6 +439,8 @@ public class ConfigurationService {
                 }
                 ca.setRemove(Boolean.TRUE.equals(appReq.getRemove()));
                 ca.setShowIcon(!Boolean.FALSE.equals(appReq.getShowIcon()));
+                // Скрытие приложения (V57): true — скрыть под Device Owner. null/false — не скрывать.
+                ca.setHidden(Boolean.TRUE.equals(appReq.getHidden()));
                 if (appReq.getSortOrder() != null) ca.setSortOrder(appReq.getSortOrder());
                 if (appReq.getKeycode()   != null) ca.setKeycode(appReq.getKeycode());
                 if (appReq.getBottom()    != null) ca.setBottom(appReq.getBottom());

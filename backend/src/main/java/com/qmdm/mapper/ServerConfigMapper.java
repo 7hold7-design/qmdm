@@ -102,6 +102,8 @@ public interface ServerConfigMapper {
     // --- заполняется сервисом (нужны устройство / репозитории / резолв версий) ---
     @Mapping(target = "lock", ignore = true)
     @Mapping(target = "lockMessage", ignore = true)
+    // Привязка к ICCID — per-device поле (devices.bound_iccid), ставится в DeviceService.
+    @Mapping(target = "allowedIccid", ignore = true)
     @Mapping(target = "applications", ignore = true)
     @Mapping(target = "applicationSettings", ignore = true)
     @Mapping(target = "files", ignore = true)

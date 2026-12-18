@@ -30,6 +30,9 @@ public class Alert {
     /** Устройство вышло из зоны. */
     public static final String TYPE_GEOFENCE_EXIT = "GEOFENCE_EXIT";
 
+    /** Изменилась настройка приложения на устройстве (обратная запись, №45.3). */
+    public static final String TYPE_APP_SETTING_CHANGED = "APP_SETTING_CHANGED";
+
     /** Уровни важности (для UI-фильтра). */
     public static final String SEVERITY_INFO = "INFO";
     public static final String SEVERITY_WARNING = "WARNING";

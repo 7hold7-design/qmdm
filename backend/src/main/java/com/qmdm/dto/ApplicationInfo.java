@@ -34,4 +34,9 @@ public class ApplicationInfo {
     private Boolean longtap;
     /** null = auto-latest; иначе — pinned version id */
     private Long applicationVersionId;
+    /**
+     * Скрыть приложение на устройстве под Device Owner ({@code setApplicationHidden}, V57).
+     * {@code null}/false — не скрывать.
+     */
+    private Boolean hidden;
 }

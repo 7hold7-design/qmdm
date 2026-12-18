@@ -50,9 +50,45 @@ class ReportServiceTest {
     private AuditService auditService;
     @Mock
     private DeviceLogService deviceLogService;
+    /** История рассылок сообщений — источник отчёта «messages». */
+    @Mock
+    private com.qmdm.service.message.MessageService messageService;
 
     @InjectMocks
     private ReportService service;
+
+    @Test
+    @DisplayName("messagesCsv: BOM, статистика доставки и нейтрализация формулы в тексте объявления")
+    void messagesCsvIncludesStatsAndNeutralizesFormulas() {
+        com.qmdm.dto.message.MessageBroadcastDto dto = new com.qmdm.dto.message.MessageBroadcastDto();
+        dto.setId("m1");
+        dto.setCreatedAt(LocalDateTime.of(2026, 12, 18, 12, 0));
+        dto.setCreatedBy("admin");
+        dto.setTitle("Заголовок");
+        dto.setBody("=1+1; строка");
+        dto.setSeverity("WARNING");
+        dto.setRequireAck(true);
+        dto.setTarget("ALL");
+        dto.setCancelled(false);
+        com.qmdm.dto.message.MessageBroadcastDto.Stats stats =
+                new com.qmdm.dto.message.MessageBroadcastDto.Stats();
+        stats.setRecipients(3);
+        stats.setDelivered(2);
+        stats.setRead(1);
+        stats.setFailed(1);
+        dto.setStats(stats);
+        when(messageService.historyForExport(anyInt())).thenReturn(List.of(dto));
+
+        String csv = service.messagesCsv();
+
+        // Формат как у остальных отчётов: BOM (Excel + кириллица) и разделитель `;`.
+        assertTrue(csv.startsWith("\uFEFF"), "CSV должен начинаться с BOM");
+        assertTrue(csv.contains("\"Отправлено\";\"Отправитель\""), "ожидается заголовок с разделителем ;");
+        // Текст объявления — недоверенный ввод: формула нейтрализована, `;` внутри ячейки экранирован.
+        assertTrue(csv.contains("\"'=1+1; строка\""), "формула Excel должна быть нейтрализована");
+        // Статистика доставки попадает в файл (получателей; показано; прочитано; не доставлено).
+        assertTrue(csv.contains("\"3\";\"2\";\"1\";\"1\""), "ожидается статистика рассылки");
+    }
 
     private static Device device(String deviceId, String name) {
         Device d = new Device();

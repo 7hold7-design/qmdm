@@ -14,6 +14,11 @@ public class Application {
     private String versionName;
     private Boolean system;
     private Boolean remove;
+    /**
+     * Скрыть приложение на устройстве под Device Owner ({@code setApplicationHidden}, V57).
+     * {@code null}/false — не скрывать. Клиент применяет обратимо.
+     */
+    private Boolean hidden;
     private Integer code;
     private String type;
     private Boolean runAfterInstall;

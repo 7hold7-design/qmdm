@@ -2,12 +2,14 @@ package com.qmdm.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.qmdm.dto.DeviceAdminPasswordDto;
 import com.qmdm.dto.DeviceDTO;
 import com.qmdm.dto.CommandDTO;
 import com.qmdm.dto.CommandResult;
 import com.qmdm.dto.ConfigurationResponse;
 import com.qmdm.dto.ConfigurationApplicationSettingResponse;
 import com.qmdm.dto.ApplyReportedSettingRequest;
+import com.qmdm.dto.IccidBindingRequest;
 import com.qmdm.dto.BulkGroupRequest;
 import com.qmdm.dto.DeviceRequest;
 import com.qmdm.dto.location.DeviceLocationDto;
@@ -24,7 +26,10 @@ import com.qmdm.service.ConfigurationService;
 import com.qmdm.service.GroupService;
 import com.qmdm.service.LocationService;
 import com.qmdm.service.deviceinfo.DeviceAppSettingsService;
+import com.qmdm.service.deviceinfo.AppSettingsHistoryService;
+import com.qmdm.dto.deviceinfo.AppSettingHistoryDto;
 import com.qmdm.service.RemoteSupportService;
+import com.qmdm.service.security.AdminPasswordService;
 import com.qmdm.event.DomainEventPublisher;
 
 import lombok.RequiredArgsConstructor;
@@ -72,6 +77,10 @@ public class DeviceController {
     private final com.qmdm.service.profile.DeviceProfileService deviceProfileService;
     /** Применение значения «Настройки приложения», сообщённого устройством, в конфигурацию (№45.2). */
     private final DeviceAppSettingsService deviceAppSettingsService;
+    /** Производный пароль администратора клиента (D20): выдача значения для карточки устройства. */
+    private final AdminPasswordService adminPasswordService;
+    /** История изменений «Настроек приложений» (техдолг №45.3, D18). */
+    private final AppSettingsHistoryService appSettingsHistoryService;
     private final ObjectMapper objectMapper;
     /** Событие «устройство изменилось» для живого обновления панели (SSE). */
     private final DomainEventPublisher eventPublisher;
@@ -404,6 +413,90 @@ public class DeviceController {
                         "name", request.getName(),
                         "appliedFrom", "device"));
         return ResponseEntity.ok(response);
+    }
+
+    /**
+     * Привязка устройства к ICCID — per-device SIM-блокировка (D19, миграция V55).
+     *
+     * <p>Устройство работает только с «своей» SIM: при несовпадении текущего ICCID(slot 0/1) с
+     * привязанным значением клиент блокирует экран (`ServerConfig.allowedIccid`). Совпадение —
+     * «равно или начинается с» (полный ICCID либо префикс), несколько значений через запятую.
+     * Пустое значение = политика выключена. Полный ICCID в аудит не пишется.
+     */
+    @PostMapping("/{deviceId}/sim-binding")
+    @PreAuthorize("hasAuthority('device:write')")
+    public ResponseEntity<DeviceDTO> bindSimToReported(@PathVariable String deviceId) {
+        DeviceDTO dto = deviceService.bindSimToReported(deviceId);
+        auditService.record(com.qmdm.service.AuditService.ACTION_UPDATE,
+                com.qmdm.service.AuditService.ENTITY_DEVICE, deviceId,
+                Map.of("simBinding", "bound_to_reported"));
+        return ResponseEntity.ok(dto);
+    }
+
+    /** Привязка устройства к ICCID/префиксу вручную (D19). Недопустимое значение → {@code 400}. */
+    @PutMapping("/{deviceId}/sim-binding")
+    @PreAuthorize("hasAuthority('device:write')")
+    public ResponseEntity<DeviceDTO> bindSim(@PathVariable String deviceId,
+                                             @Valid @RequestBody IccidBindingRequest request) {
+        DeviceDTO dto = deviceService.bindSim(deviceId, request.getIccid());
+        auditService.record(com.qmdm.service.AuditService.ACTION_UPDATE,
+                com.qmdm.service.AuditService.ENTITY_DEVICE, deviceId,
+                Map.of("simBinding", "bound_manual"));
+        return ResponseEntity.ok(dto);
+    }
+
+    /** Снятие привязки устройства к ICCID (D19): SIM-блокировка выключается. */
+    @DeleteMapping("/{deviceId}/sim-binding")
+    @PreAuthorize("hasAuthority('device:write')")
+    public ResponseEntity<DeviceDTO> unbindSim(@PathVariable String deviceId) {
+        DeviceDTO dto = deviceService.unbindSim(deviceId);
+        auditService.record(com.qmdm.service.AuditService.ACTION_UPDATE,
+                com.qmdm.service.AuditService.ENTITY_DEVICE, deviceId,
+                Map.of("simBinding", "cleared"));
+        return ResponseEntity.ok(dto);
+    }
+
+    /**
+     * Производный пароль администратора клиента (D20): значение, которым устройство пускает в
+     * админ-панель, когда в конфигурации не задан онлайн-пароль (клиентский
+     * {@code AdminPasswordManager.deriveDefault}: serial → IMEI → deviceId, последние 6 цифр).
+     *
+     * <p><b>Права и аудит.</b> Значение — доступ к админ-панели устройства, поэтому выдача ограничена
+     * правом {@code device:write} (ADMIN/OPERATOR; VIEWER — нет) и фиксируется в аудите. Само значение
+     * в аудит и логи <b>не пишется</b> (`.clinerules/04-security-mdm.md` §1.2, §6, §7).
+     * Честная граница: серийный номер устройства виден и роли VIEWER, поэтому значение вычислимо —
+     * гейт здесь гигиена и явность, а не криптографическая защита (`memory-bank/adr-025`).
+     */
+    @GetMapping("/{deviceId}/admin-password")
+    @PreAuthorize("hasAuthority('device:write')")
+    public ResponseEntity<DeviceAdminPasswordDto> describeAdminPassword(@PathVariable String deviceId) {
+        DeviceAdminPasswordDto dto = adminPasswordService.describe(deviceId);
+        auditService.record(com.qmdm.service.AuditService.ACTION_EXPORT,
+                com.qmdm.service.AuditService.ENTITY_DEVICE, deviceId,
+                Map.of("purpose", "admin-password"));
+        return ResponseEntity.ok(dto);
+    }
+
+    /**
+     * История изменений «Настроек приложений» устройства (техдолг №45.3, D18).
+     *
+     * <p><b>Append-only журнал:</b> записи появляются только при изменении значения на устройстве
+     * (см. {@code DeviceService.processDeviceInfo}). Фильтры {@code packageId}+{@code name} сужают
+     * выборку до таймлайна одной настройки. Значения — недоверенные данные устройства, рендерятся
+     * в панели как текст.
+     */
+    @GetMapping("/{deviceId}/app-settings/history")
+    @PreAuthorize("hasAuthority('device:read')")
+    public ResponseEntity<Page<AppSettingHistoryDto>> getAppSettingsHistory(
+            @PathVariable String deviceId,
+            @RequestParam(required = false) String packageId,
+            @RequestParam(required = false) String name,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size) {
+        if (deviceRepository.findByDeviceId(deviceId).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Устройство не найдено");
+        }
+        return ResponseEntity.ok(appSettingsHistoryService.page(deviceId, packageId, name, page, size));
     }
 
     // ============================================================

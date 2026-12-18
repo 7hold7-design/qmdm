@@ -44,6 +44,21 @@ public class RetentionSettingsService {
     public static final String KEY_DETAILED_INFO_DAYS = "retention.detailed.info.days";
     /** Срок хранения отозванных/просроченных refresh-токенов (V35). */
     public static final String KEY_REFRESH_TOKEN_DAYS = "retention.refresh.token.days";
+    /** История изменений «Настроек приложений» (V54, №45.3). */
+    public static final String KEY_APP_SETTINGS_HISTORY_DAYS = "retention.app.settings.history.days";
+
+    /**
+     * Сроки хранения рассылок сообщений и очереди команд (Этап 2 рассылки).
+     *
+     * <p>Ключи вводятся здесь (миграция не нужна: таблица {@code app_settings} уже есть, значения
+     * создаются при сохранении формы). Дефолты — безопасные: 30 дней для терминальных команд
+     * (иначе таблица растёт от каждой рассылки) и 90 дней для истории рассылок.
+     */
+    public static final String KEY_COMMAND_DAYS = "retention.command.days";
+    public static final String KEY_MESSAGE_DAYS = "retention.message.days";
+
+    private static final int DEFAULT_COMMAND_DAYS = 30;
+    private static final int DEFAULT_MESSAGE_DAYS = 90;
 
     // ---- Переиспользуемые ключи (существующие сервисы) ----
     public static final String KEY_ALERT_DAYS = "alerts.retention.days";
@@ -61,6 +76,8 @@ public class RetentionSettingsService {
     static final int DEFAULT_REMOTE_SESSION_DAYS = 30;
     /** Отозванные/просроченные refresh-токены храним недолго (V35). */
     static final int DEFAULT_REFRESH_TOKEN_DAYS = 30;
+    /** История «Настроек приложений» (V54): по умолчанию 90 дней, как история push-сообщений. */
+    static final int DEFAULT_APP_SETTINGS_HISTORY_DAYS = 90;
 
     private final AppSettingRepository repository;
 
@@ -78,6 +95,10 @@ public class RetentionSettingsService {
         dto.setArtifactDays(readInt(KEY_ARTIFACT_DAYS, DEFAULT_ARTIFACT_DAYS, 0, 365));
         dto.setRemoteSessionDays(readInt(KEY_REMOTE_SESSION_DAYS, DEFAULT_REMOTE_SESSION_DAYS, 0, 3650));
         dto.setRefreshTokenDays(readInt(KEY_REFRESH_TOKEN_DAYS, DEFAULT_REFRESH_TOKEN_DAYS, 0, 3650));
+        dto.setAppSettingsHistoryDays(
+                readInt(KEY_APP_SETTINGS_HISTORY_DAYS, DEFAULT_APP_SETTINGS_HISTORY_DAYS, 0, 3650));
+        dto.setCommandDays(readInt(KEY_COMMAND_DAYS, DEFAULT_COMMAND_DAYS, 0, 3650));
+        dto.setMessageDays(readInt(KEY_MESSAGE_DAYS, DEFAULT_MESSAGE_DAYS, 0, 3650));
         return dto;
     }
 
@@ -101,10 +122,17 @@ public class RetentionSettingsService {
                 "Срок хранения записей о сессиях удалённого управления (дни). 0 — не удалять");
         save(KEY_REFRESH_TOKEN_DAYS, clamp(request.getRefreshTokenDays(), DEFAULT_REFRESH_TOKEN_DAYS, 3650),
                 "Срок хранения отозванных/просроченных refresh-токенов панели (дни). 0 — не удалять");
+        save(KEY_APP_SETTINGS_HISTORY_DAYS,
+                clamp(request.getAppSettingsHistoryDays(), DEFAULT_APP_SETTINGS_HISTORY_DAYS, 3650),
+                "Срок хранения истории изменений «Настроек приложений» (дни). 0 — не удалять");
 
-        log.info("Retention settings updated (deviceLog={}, detailedInfo={}, location={}, auditLog={}, pushHistory={})",
+        log.info("Retention settings updated (deviceLog={}, detailedInfo={}, location={}, auditLog={}, pushHistory={}, appSettingsHistory={})",
                 request.getDeviceLogDays(), request.getDetailedInfoDays(), request.getLocationDays(),
-                request.getAuditLogDays(), request.getPushHistoryDays());
+                request.getAuditLogDays(), request.getPushHistoryDays(), request.getAppSettingsHistoryDays());
+        save(KEY_COMMAND_DAYS, clamp(request.getCommandDays(), DEFAULT_COMMAND_DAYS, 3650),
+                "Срок хранения завершённых команд устройств (дни). 0 — не удалять. PENDING-команды не удаляются никогда");
+        save(KEY_MESSAGE_DAYS, clamp(request.getMessageDays(), DEFAULT_MESSAGE_DAYS, 3650),
+                "Срок хранения истории рассылок сообщений администратора (дни). 0 — не удалять");
         return getSettings();
     }
 
@@ -149,6 +177,24 @@ public class RetentionSettingsService {
         return readInt(KEY_REFRESH_TOKEN_DAYS, DEFAULT_REFRESH_TOKEN_DAYS, 0, 3650);
     }
 
+    /** Срок хранения истории изменений «Настроек приложений» (дни). {@code 0} — не удалять. */
+    @Transactional(readOnly = true)
+    public int getAppSettingsHistoryDays() {
+        return readInt(KEY_APP_SETTINGS_HISTORY_DAYS, DEFAULT_APP_SETTINGS_HISTORY_DAYS, 0, 3650);
+    }
+
+    /** Срок хранения завершённых команд устройств (дни). {@code 0} — не удалять. */
+    @Transactional(readOnly = true)
+    public int getCommandDays() {
+        return readInt(KEY_COMMAND_DAYS, DEFAULT_COMMAND_DAYS, 0, 3650);
+    }
+
+    /** Срок хранения истории рассылок сообщений (дни). {@code 0} — не удалять. */
+    @Transactional(readOnly = true)
+    public int getMessageDays() {
+        return readInt(KEY_MESSAGE_DAYS, DEFAULT_MESSAGE_DAYS, 0, 3650);
+    }
+
     /** Настройки в виде карты «ключ → значение» (для аудита; секретов нет). */
     public Map<String, Object> describe(RetentionSettingsDto dto) {
         Map<String, Object> details = new LinkedHashMap<>();
@@ -161,6 +207,7 @@ public class RetentionSettingsService {
         details.put("artifactDays", dto.getArtifactDays());
         details.put("remoteSessionDays", dto.getRemoteSessionDays());
         details.put("refreshTokenDays", dto.getRefreshTokenDays());
+        details.put("appSettingsHistoryDays", dto.getAppSettingsHistoryDays());
         return details;
     }
 

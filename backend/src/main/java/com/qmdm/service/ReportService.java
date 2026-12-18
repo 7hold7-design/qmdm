@@ -37,6 +37,8 @@ public class ReportService {
     private final CommandRepository commandRepository;
     private final AuditService auditService;
     private final DeviceLogService deviceLogService;
+    /** История рассылок сообщений (Этап 2) — для выгрузки в CSV. */
+    private final com.qmdm.service.message.MessageService messageService;
 
     /** Инвентаризация парка устройств. */
     @Transactional(readOnly = true)
@@ -147,6 +149,36 @@ public class ReportService {
     }
 
     private static String str(Object v) { return v == null ? "" : String.valueOf(v); }
+
+    /**
+     * История рассылок сообщений администратора (Этап 2): текст, цель и статистика доставки.
+     *
+     * <p><b>Почему отдельный отчёт.</b> Раздел «Сообщения» показывает те же данные постранично,
+     * но администратору нужен файл для разбора/передачи (кто что объявлял и дошло ли). Текст —
+     * недоверенный ввод из панели: {@code CsvReport} экранирует разделители и нейтрализует
+     * «инъекцию формул» Excel, поэтому ячейка с текстом, начинающимся с {@code =}, не выполнится.
+     */
+    public String messagesCsv() {
+        String[] header = {"Отправлено", "Отправитель", "Заголовок", "Текст", "Важность",
+                "Требует подтверждения", "Кому", "Цель", "Получателей", "Показано",
+                "Прочитано", "Не доставлено", "Отменена"};
+        List<String[]> rows = new ArrayList<>();
+        for (com.qmdm.dto.message.MessageBroadcastDto m : messageService.historyForExport(MAX_ROWS)) {
+            com.qmdm.dto.message.MessageBroadcastDto.Stats s = m.getStats();
+            rows.add(new String[]{
+                    fmt(m.getCreatedAt()), str(m.getCreatedBy()), str(m.getTitle()), str(m.getBody()),
+                    str(m.getSeverity()), Boolean.TRUE.equals(m.getRequireAck()) ? "да" : "нет",
+                    str(m.getTarget()), str(m.getTargetId()),
+                    str(s == null ? m.getRecipients() : s.getRecipients()),
+                    str(s == null ? 0 : s.getDelivered()),
+                    str(s == null ? 0 : s.getRead()),
+                    str(s == null ? 0 : s.getFailed()),
+                    Boolean.TRUE.equals(m.getCancelled()) ? "да" : "нет"
+            });
+        }
+        log.info("Messages report: {} rows", rows.size());
+        return CsvReport.build(header, rows);
+    }
 
     private static String fmt(LocalDateTime v) { return v == null ? "" : DTF.format(v); }
 }
