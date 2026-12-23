@@ -11,6 +11,11 @@
 `CHANGELOG.md`; guard-тесты `BuildInfoContractTest`, `VersionSourceContractTest` (backend — BUILD
 SUCCESSFUL). Проверки: панель `typecheck:all`/`lint`/`build` = 0 (версия в бандле есть), build-скрипты
 Android/backend разбираются (`gradlew help` BUILD SUCCESSFUL). Разбор — `memory-bank/adr-028-product-versioning.md`.
+**«Содержимое каталога» (Удалённая поддержка) — снова обычная таблица (2026-12-24).** Убран карточный
+режим `rt-host`/`rt`/`data-label` в `components/artifacts/FileListingView.tsx` (запрос владельца: панель
+узкая, карточки мешали). Исключение — `.clinerules/06-frontend-modern-web.md` §6b. Выкачено на прод
+(чанк `DeviceDetail-BasDOL-a.js` md5 `f1450a84…` = локальной сборке).
+
 **Имя организации выводится на экран блокировки — исправлено (2026-12-23).** Владелец: надпись на
 локскрине не менялась при вводе «Название организации». `setOrganizationName` имя задаёт, но текст
 локскрина — нет. Фикс (клиент): `Utils.setOwnerLockScreenInfo` + `applyOrganizationLockScreenInfo`
