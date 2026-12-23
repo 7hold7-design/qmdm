@@ -11,6 +11,10 @@
 `CHANGELOG.md`; guard-тесты `BuildInfoContractTest`, `VersionSourceContractTest` (backend — BUILD
 SUCCESSFUL). Проверки: панель `typecheck:all`/`lint`/`build` = 0 (версия в бандле есть), build-скрипты
 Android/backend разбираются (`gradlew help` BUILD SUCCESSFUL). Разбор — `memory-bank/adr-028-product-versioning.md`.
+**Шум «Password minimum … not applied» убран (2026-12-24).** 8 ложных WARN на каждой синхронизации
+(режим пароля «нет» ⇒ quality=UNSPECIFIED, а `setPasswordMinimum*` вызывались). `Utils.applyMinimum`
+пропускает заведомо отклоняемые платформой вызовы. Правило §1.4.5 `01-android-client.md` обновлено.
+
 **«Содержимое каталога» (Удалённая поддержка) — снова обычная таблица (2026-12-24).** Убран карточный
 режим `rt-host`/`rt`/`data-label` в `components/artifacts/FileListingView.tsx` (запрос владельца: панель
 узкая, карточки мешали). Исключение — `.clinerules/06-frontend-modern-web.md` §6b. Выкачено на прод

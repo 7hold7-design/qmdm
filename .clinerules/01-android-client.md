@@ -432,9 +432,10 @@ Retrofit **2.9.0** этих правил ещё не содержит; они п
 | Локации | `Network location update: lat=…, lon=…` → выгрузка |
 | `lib` AAR | `proguard.txt` упакован внутрь, содержит keep для `IMdmApi` |
 
-Единственное предупреждение — «Failed to reset password minimums» (Samsung
-`DevicePolicyManager` требует password quality ≥ 131072; `Utils.java:764` обрабатывает
-это как WARN). **Предсуществующее поведение, не связано с R8.**
+Предупреждение «Password minimum … not applied» (Samsung `DevicePolicyManager` требует
+password quality ≥ 131072/393216) **больше не появляется**: `Utils.applyMinimum` пропускает
+заведомо отклоняемые платформой вызовы (при режиме «нет» качество = `UNSPECIFIED`) — раньше это
+давало 8 ложных `WARN` на каждой синхронизации (дефект `RF8N90KMN9J`, 2026-12-24). **Не связано с R8.**
 
 #### е) Техдолг №31 — переход на оптимизации (`proguard-android-optimize.txt`)
 

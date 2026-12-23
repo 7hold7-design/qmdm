@@ -957,14 +957,49 @@ public class Utils {
      * <p>Нужно потому, что прошивки (в т.ч. Samsung) требуют {@code passwordQuality >= NUMERIC}
      * для {@code setPasswordMinimumLength} и бросают {@code IllegalStateException}; раньше единый
      * {@code try} обрывал всю цепочку настроек (см. {@link #applyExtendedPasswordPolicy}).
+     *
+     * <p><b>Заведомо отклоняемые вызовы пропускаются (без ложного WARN).</b> Платформа отклоняет
+     * установку минимума, если текущее качество пароля ниже требуемого
+     * («password quality should be at least …»). При режиме «нет» качество = {@code UNSPECIFIED},
+     * и каждый вызов падал с WARN на <b>каждой</b> синхронизации (шум, из-за которого терялись
+     * настоящие сбои — дефект RF8N90KMN9J, 2026-12-24). Результат пропуска тот же, что и у
+     * неудавшегося вызова: минимум не меняется.
      */
     private static void applyMinimum(Context context, DevicePolicyManager dpm, ComponentName admin,
                                      String name, int value, PasswordMinimumSetter setter) {
+        if (!passwordQualityAllows(dpm, admin, requiredQualityFor(name))) {
+            return; // платформа всё равно отклонит — молча пропускаем (иначе WARN на каждой синхронизации)
+        }
         try {
             setter.apply(dpm, admin, value);
         } catch (Exception e) {
             RemoteLogger.log(context, Const.LOG_WARN,
                     "Password minimum " + name + "=" + value + " not applied: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Минимальное качество пароля, требуемое платформой для сеттера минимума:
+     * {@code setPasswordMinimumLength} требует {@code >= NUMERIC}, остальные минимумы
+     * (lowerCase/upperCase/numeric/symbols/letters/nonLetter) — {@code >= COMPLEX}.
+     */
+    private static int requiredQualityFor(String name) {
+        return "length".equals(name)
+                ? DevicePolicyManager.PASSWORD_QUALITY_NUMERIC
+                : DevicePolicyManager.PASSWORD_QUALITY_COMPLEX;
+    }
+
+    /**
+     * Достаточно ли текущее качество пароля для вызова сеттера минимума.
+     * «Прочитать не удалось» трактуется как «достаточно» — тогда поведение прежнее (пробуем и
+     * ловим исключение), чтобы не потерять установку минимума на прошивках без чтения.
+     */
+    private static boolean passwordQualityAllows(DevicePolicyManager dpm, ComponentName admin,
+                                                 int requiredQuality) {
+        try {
+            return dpm.getPasswordQuality(admin) >= requiredQuality;
+        } catch (Exception e) {
+            return true;
         }
     }
 
