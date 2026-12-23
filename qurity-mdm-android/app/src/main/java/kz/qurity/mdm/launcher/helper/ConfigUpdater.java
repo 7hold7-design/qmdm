@@ -483,6 +483,24 @@ public class ConfigUpdater {
             }
         }
 
+        // «Ранние» неинтерактивные политики состояния: передача данных в роуминге (V61),
+        // политика системных обновлений, Bluetooth, часовой пояс, яркость, тайм-аут экрана,
+        // «держать экран включённым», громкость, запрет скриншотов.
+        // ВАЖНО: применяются ЗДЕСЬ, а не только из UI (MainActivity.onConfigLoaded): фоновая
+        // синхронизация идёт с uiNotifier=null (ConfigUpdater.forceConfigUpdate из
+        // PushNotificationWorker/ServiceHelper), поэтому onConfigLoaded() не вызывается — без этого
+        // передача данных в роуминге «не включалась с конфигурации» до открытия приложения / смены
+        // сети (дефект найден на RF8NA0A7SPB, 2026-12-22).
+        ServerConfig earlyConfig = settingsHelper.getConfig();
+        if (earlyConfig != null) {
+            // Передача данных в роуминге (V61) — ТОЛЬКО отсюда: updatePolicies() вызывается в конце
+            // УСПЕШНОЙ синхронизации, значит earlyConfig — свежий. Из событий жизненного цикла
+            // (MainActivity.onConfigLoaded/onCreate, InitialSetupActivity) значение НЕ применяется:
+            // устаревший флаг в офлайне гасил роуминг и рвал связь с сервером (RF8N90KMN9J, 2026-12-23).
+            Utils.applyDataRoaming(context, earlyConfig);
+            Utils.applyEarlyNonInteractivePolicies(context, earlyConfig);
+        }
+
         if (uiNotifier != null) {
             uiNotifier.onPoliciesUpdated();
         }
@@ -500,6 +518,8 @@ public class ConfigUpdater {
         applyAppBlockingPolicy();
         // V57: скрытие отмеченных приложений под Device Owner (setApplicationHidden).
         applyAppHiddenPolicy();
+        // V59: отключение (приостанов) скрытых приложений — флаг конфигурации suspendHiddenApps.
+        applyAppSuspendPolicy();
         // V42: «запрет безопасного режима» — управляемое ограничение каталога (было безусловным
         // на клиенте). Идемпотентно: при снятой политике ограничение явно снимается (важно для
         // уже развёрнутых устройств, где оно «залипло»).
@@ -564,6 +584,24 @@ public class ConfigUpdater {
             return;
         }
         AppHideManager.apply(context.getApplicationContext(), config);
+    }
+
+    /**
+     * Отключение (приостанов) скрытых приложений ({@code setPackagesSuspended}, V59).
+     *
+     * <p>Флаг конфигурации {@code suspendHiddenApps}: приложения с отметкой «скрыть» дополнительно
+     * приостанавливаются — их фоновые процессы останавливаются (в отличие от одного скрытия,
+     * которое только убирает иконку). Вызов идемпотентный и дешёвый: при отсутствии изменений
+     * {@link AppSuspendManager} ничего не делает. Применяется на каждой синхронизации — так
+     * политика вступает в силу сразу после изменения в панели и обратима (снятие флага/отметки
+     * возвращает приложения).
+     */
+    private void applyAppSuspendPolicy() {
+        ServerConfig config = settingsHelper.getConfig();
+        if (config == null) {
+            return;
+        }
+        AppSuspendManager.apply(context.getApplicationContext(), config);
     }
 
     /**

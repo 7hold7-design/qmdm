@@ -62,4 +62,59 @@ public final class ScreenOnPolicy {
     public static String stayOnWhilePluggedInValue(boolean enabled) {
         return enabled ? String.valueOf(PLUGGED_ANY) : "0";
     }
+
+    /** Что произошло с настройкой на устройстве после записи. */
+    public enum ApplyOutcome {
+        /** Значение на устройстве совпало с запрошенным — политика действует. */
+        EFFECTIVE,
+        /**
+         * Запись пропущена платформой: активен {@code maximumTimeToLock}
+         * (см. {@link #lockTimeoutBlocksStayOn}).
+         */
+        SKIPPED_BY_LOCK_TIMEOUT,
+        /** Значение не совпало по иной причине. */
+        MISMATCH,
+        /** Прочитать фактическое значение не удалось — судить не о чем. */
+        UNKNOWN
+    }
+
+    /**
+     * Мешает ли заданный тайм-аут блокировки экрана записи {@code STAY_ON_WHILE_PLUGGED_IN}.
+     *
+     * <p><b>Почему это отдельная проверка.</b> Ветка {@code setGlobalSetting} в
+     * {@code DevicePolicyManagerService} <b>молча возвращается, ничего не записав</b>, если у админа
+     * задан {@code setMaximumTimeToLock(t)} и {@code 0 < t < Long.MAX_VALUE}: исключения нет, панель
+     * о расхождении не узнаёт, а «Держать экран включённым» просто не действует. Это тот же
+     * класс ошибки, что «молчаливый игнор» неизвестного ключа ограничения.
+     *
+     * <p>Значение {@code 0} и отсутствие тайм-аута платформа сводит к {@code Long.MAX_VALUE}
+     * («админ не участвует») — записи они не мешают, поэтому {@code null}/{@code 0}/
+     * {@code Long.MAX_VALUE} дают {@code false}.
+     *
+     * @param maxTimeToLockMs действующий тайм-аут блокировки экрана или {@code null}, если прочитать не удалось
+     */
+    public static boolean lockTimeoutBlocksStayOn(Long maxTimeToLockMs) {
+        return maxTimeToLockMs != null && maxTimeToLockMs > 0 && maxTimeToLockMs < Long.MAX_VALUE;
+    }
+
+    /**
+     * Сверяет запрошенное состояние с фактическим значением настройки на устройстве.
+     *
+     * @param enabled           запрошено ли «держать экран включённым»
+     * @param actualValue       фактическое {@code Settings.Global.STAY_ON_WHILE_PLUGGED_IN}
+     *                          ({@code null} — прочитать не удалось)
+     * @param lockTimeoutActive активен ли {@code maximumTimeToLock}
+     *                          (см. {@link #lockTimeoutBlocksStayOn})
+     */
+    public static ApplyOutcome evaluate(boolean enabled, Integer actualValue, boolean lockTimeoutActive) {
+        if (actualValue == null) {
+            // «Не смогли прочитать» — не отказ: выдавать это за неработающую политику нельзя.
+            return ApplyOutcome.UNKNOWN;
+        }
+        int requested = enabled ? PLUGGED_ANY : 0;
+        if (actualValue == requested) {
+            return ApplyOutcome.EFFECTIVE;
+        }
+        return lockTimeoutActive ? ApplyOutcome.SKIPPED_BY_LOCK_TIMEOUT : ApplyOutcome.MISMATCH;
+    }
 }

@@ -6,6 +6,10 @@ WORKDIR /app
 
 # Копируем файлы конфигурации
 COPY build.gradle settings.gradle gradle.properties ./
+# Зеркало версии продукта (SemVer): docker-контекст = ./backend, поэтому корневой
+# version.properties недоступен. Без этого файла /actuator/info не сможет назвать версию.
+# См. memory-bank/adr-028-product-versioning.md.
+COPY version.properties ./
 COPY gradle gradle
 
 # Копируем исходный код

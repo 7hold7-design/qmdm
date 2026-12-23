@@ -80,6 +80,8 @@ public interface ServerConfigMapper {
             expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getPermissive()))")
     @Mapping(target = "blockUnlistedApps",
             expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getBlockUnlistedApps()))")
+    @Mapping(target = "suspendHiddenApps",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getSuspendHiddenApps()))")
     @Mapping(target = "adminTotpAllowed",
             expression = "java(com.qmdm.mapper.MapperSupport.boolOrTrue(config.getAdminTotpAllowed()))")
     @Mapping(target = "kioskExit",
@@ -88,6 +90,15 @@ public interface ServerConfigMapper {
             expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getDisableScreenshots()))")
     @Mapping(target = "autostartForeground",
             expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getAutostartForeground()))")
+    /**
+     * Wi-Fi: учитывает правило «гасить Wi-Fi при активном APN и роуминге» (V61). Решение принимает
+     * сервер (на устройство уходит готовое значение {@code wifi}), поэтому клиентский код переключения
+     * Wi-Fi не меняется — см. {@link MapperSupport#effectiveWifi}.
+     */
+    @Mapping(target = "wifi",
+            expression = "java(com.qmdm.mapper.MapperSupport.effectiveWifi(config.getWifi(),"
+                    + " config.getApnOverrideEnabled(), config.getAllowDataRoaming(),"
+                    + " config.getTurnOffWifiWithApn()))")
     @Mapping(target = "showWifi",
             expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getShowWifi()))")
 

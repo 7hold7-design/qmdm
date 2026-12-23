@@ -23,8 +23,10 @@
   активности (MainActivity/LockActivity) — отдельную Activity не запускаем, иначе поверх lock task
   это выглядело бы как смена приложения и могло «выбить» киоск (см. MessageDialogHelper).
 
-  Оформление общее для ВСЕХ диалогов клиента (2026-12-18): тёмная панель + брендовая рамка —
-  см. @drawable/bg_dialog и @style/QmdmBrandDialog. Логотип-щит в шапке задаёт сама разметка
+  Оформление — ОБЩИЙ брендовый стиль диалогов клиента (2026-12-18; тема-зависимый с 2026-12-19):
+  панель и текст берутся из темы (@style/QmdmBrandDialog -> @drawable/bg_dialog, @color/brand_title,
+  @color/brand_text) — как у всех прочих окон (решение владельца 2026-12-19: окно сообщения больше НЕ
+  исключение «всегда тёмное»). Логотип-щит в шапке задаёт сама разметка
   (`android:drawableStart`): это единственный диалог со щитом — в остальных окнах логотипа нет
   (владелец 2026-12-18).
 
@@ -53,7 +55,7 @@
         android:gravity="start|center_vertical"
         android:textAlignment="viewStart"
         android:drawableStart="@drawable/ic_brand_shield_24dp"
-        android:textColor="@color/message_dialog_title"
+        android:textColor="@color/brand_title"
         android:text="@string/admin_message_title_default" />
 
     <!-- Текст сообщения; при длинном тексте высоту ограничивает MessageDialogHelper.capBodyHeight(). -->
@@ -68,7 +70,7 @@
             android:id="@+id/adminMessageBody"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="@color/message_dialog_text"
+            android:textColor="@color/brand_text"
             android:textSize="15sp"
             android:lineSpacingMultiplier="1.15" />
     </ScrollView>

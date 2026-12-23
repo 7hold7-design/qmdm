@@ -25,7 +25,9 @@ import {
   ShieldCheck,
   LineChart,
   SlidersHorizontal,
-  MessageSquare
+  MessageSquare,
+  QrCode,
+  KeyRound
 } from 'lucide-react';
 import { useAuth } from '../contexts/auth';
 import { useServerEvents } from '../api/events';
@@ -44,6 +46,13 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = React.useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = React.useState(false);
   const location = useLocation();
+  /**
+   * Раздел «Администрирование» активен. Включает и пункт «Профиль и безопасность»,
+   * перенесённый в это подменю (решение владельца): иначе при открытой странице профиля
+   * родительская группа оставалась бы без подсветки, хотя её дочерний пункт активен.
+   */
+  const adminSectionActive =
+    location.pathname.startsWith('/admin') || location.pathname === '/profile';
   const { user, logout } = useAuth();
   // Глобальное ручное обновление. Live (SSE) обновляет страницы сам, но кнопка остаётся
   // как «сделать сейчас»: при офлайн-режиме (разрыв потока) и для данных без доменного
@@ -53,9 +62,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   const handleRefreshAll = React.useCallback(() => {
     void queryClient.invalidateQueries();
   }, [queryClient]);
-  const [adminOpen, setAdminOpen] = React.useState(
-    location.pathname.startsWith('/admin')
-  );
+  const [adminOpen, setAdminOpen] = React.useState(adminSectionActive);
   const [prevPath, setPrevPath] = React.useState(location.pathname);
   /** ADMIN-доступные разделы (Аудит) — скрываем от оператора/наблюдателя. */
   const isAdmin = user?.roles?.includes('ROLE_ADMIN') ?? false;
@@ -67,7 +74,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   // а не setState в эффекте (react-hooks/set-state-in-effect).
   if (prevPath !== location.pathname) {
     setPrevPath(location.pathname);
-    if (location.pathname.startsWith('/admin')) {
+    if (adminSectionActive) {
       setAdminOpen(true);
     }
   }
@@ -156,37 +163,22 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
             );
           })}
 
-         <Link
-    to="/profile"
-    onClick={() => setSidebarOpen(false)}
-    className={`
-      flex items-center px-4 py-3 rounded-xl transition-all duration-200
-      ${location.pathname === '/profile'
-        ? 'gradient-primary text-white shadow-md'
-        : 'text-gray-600 hover:bg-gray-50 hover:text-primary-600'
-      }
-    `}
-  >
-    <UserCog className="w-5 h-5 mr-3 flex-shrink-0" />
-    <span className="font-medium">Профиль и безопасность</span>
-  </Link>
-
          <button
     type="button"
     onClick={() => setAdminOpen(v => !v)}
     className={`
       w-full flex items-center px-4 py-3 rounded-xl transition-all duration-200
-      ${location.pathname.startsWith('/admin')
+      ${adminSectionActive
         ? 'gradient-primary text-white shadow-md'
         : 'text-gray-600 hover:bg-gray-50 hover:text-primary-600'
       }
     `}
   >
-    <Shield className={`w-5 h-5 mr-3 flex-shrink-0 ${location.pathname.startsWith('/admin') ? 'text-white' : ''}`} />
+    <Shield className={`w-5 h-5 mr-3 flex-shrink-0 ${adminSectionActive ? 'text-white' : ''}`} />
     <span className="font-medium flex-1 text-left">Администрирование</span>
     <ChevronDown
       className={`w-4 h-4 transition-transform ${adminOpen ? 'rotate-180' : ''} ${
-        location.pathname.startsWith('/admin') ? 'text-white' : 'text-gray-400'
+        adminSectionActive ? 'text-white' : 'text-gray-400'
       }`}
     />
   </button>
@@ -206,6 +198,21 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   <Users className="w-4 h-4 mr-2" />
   <span className="font-medium">Компании и группы</span>
 </Link>
+      {/* Генератор QR-кода для группы (развёртывание «чистых» устройств сразу в узел дерева).
+          Виден всем ролям — как и дерево групп. */}
+      <Link
+        to="/admin/qr"
+        onClick={() => setSidebarOpen(false)}
+        className={`
+          flex items-center px-3 py-2 rounded-lg text-sm transition-all duration-200
+          ${location.pathname === '/admin/qr'
+            ? 'gradient-primary text-white shadow-md'
+            : 'text-gray-600 hover:bg-gray-50 hover:text-primary-600'}
+        `}
+      >
+        <QrCode className="w-4 h-4 mr-2" />
+        <span className="font-medium">Генератор QR-кода</span>
+      </Link>
       <Link
         to="/admin/push"
         onClick={() => setSidebarOpen(false)}
@@ -268,6 +275,25 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         <span className="font-medium">Пользователи</span>
       </Link>
       )}
+      {/* Профиль и безопасность — своя учётная запись (второй фактор TOTP, коды восстановления).
+          Перенесено в «Администрирование» (решение владельца). Пункт виден всем ролям —
+          как и раньше: страница доступна любому аутентифицированному пользователю, а
+          подменю администрирования целиком ролями не гейтится (гейтятся лишь Аудит/Пользователи/
+          Сообщения/Сертификаты). */}
+      <Link
+        to="/profile"
+        onClick={() => setSidebarOpen(false)}
+        className={`
+          flex items-center px-3 py-2 rounded-lg text-sm transition-all duration-200
+          ${location.pathname === '/profile'
+            ? 'gradient-primary text-white shadow-md'
+            : 'text-gray-600 hover:bg-gray-50 hover:text-primary-600'
+          }
+        `}
+      >
+        <KeyRound className="w-4 h-4 mr-2" />
+        <span className="font-medium">Профиль и безопасность</span>
+      </Link>
       {isAdmin && (
       <Link
         to="/admin/certificates"
@@ -288,6 +314,12 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   )}
   
         </nav>
+
+        {/* Версия продукта (SemVer) — из version.properties через Vite define (__APP_VERSION__).
+            См. memory-bank/adr-028-product-versioning.md. */}
+        <div className="px-4 py-3 border-t border-border text-center text-xs text-gray-400 select-none">
+          Qurity MDM&nbsp;{__APP_VERSION__}
+        </div>
       </aside>
 
       {/* Main content */}

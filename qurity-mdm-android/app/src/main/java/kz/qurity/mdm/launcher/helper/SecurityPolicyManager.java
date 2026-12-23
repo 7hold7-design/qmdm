@@ -29,6 +29,7 @@ import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.json.CaCertificate;
 import kz.qurity.mdm.launcher.json.DeviceSecurityReport;
 import kz.qurity.mdm.launcher.util.AccessibilityServiceHelper;
+import kz.qurity.mdm.launcher.util.KeyguardFeaturePolicy;
 import kz.qurity.mdm.launcher.util.LegacyUtils;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
 import kz.qurity.mdm.launcher.util.RootPolicy;
@@ -97,6 +98,8 @@ public final class SecurityPolicyManager {
         if (config != null) {
             List<String> installed = installCaCertificates(context, config.getCaCertificates());
             applyVpnPolicy(context, config);
+            // V60: ограничения экрана блокировки (setKeyguardDisabledFeatures) — политика киоска.
+            applyKeyguardFeatures(context, config);
             // Парольная политика (G9) — ЕДИНАЯ точка применения: режим (passwordMode) + длина/
             // срок/тайм-аут. Раньше режим применялся из MainActivity отдельно от этих полей —
             // гонка, из-за которой заданная «Мин. длина» перезаписывалась значением режима.
@@ -122,6 +125,60 @@ public final class SecurityPolicyManager {
         report.setAccessibilityEnabled(AccessibilityServiceHelper.isEnabled(context));
         report.setAccessibilityCanEnable(AccessibilityServiceHelper.canWriteSecureSettings(context));
         return report;
+    }
+
+    // ================= Ограничения экрана блокировки (V60) =================
+
+    /**
+     * Ограничения экрана блокировки (V60): {@code setKeyguardDisabledFeatures}.
+     *
+     * <p>Флаг конфигурации {@code keyguardDisabledFeatures} (CSV имён каталога) превращается в
+     * битовую маску на клиенте ({@link KeyguardFeaturePolicy}) — с учётом уровня API устройства:
+     * недоступную на этом API функцию платформе не отправляем (иначе получили бы ложный {@code WARN}).
+     *
+     * <p>Пустой набор = маска {@code 0} ({@code KEYGUARD_DISABLE_FEATURES_NONE}) — политика
+     * <b>обратима</b>: снятие всех пунктов в панели возвращает локскрин в исходное состояние.
+     *
+     * <p>Идемпотентно: при совпадении текущей маски с желаемой вызовов и записей в лог нет.
+     * После применения маска <b>читается обратно</b> ({@code getKeyguardDisabledFeatures}) —
+     * платформа умеет «принять и не сохранить», расхождение пишется {@code WARN} (урок
+     * «молчаливого игнора»). Оговорка: прочитанная маска доказывает, что политика <b>сохранена</b>,
+     * а не что вендор её исполняет (на One UI часть битов может не действовать) — поэтому финальная
+     * проверка делается на устройстве (скриншот экрана блокировки), а не по коду.
+     */
+    private static void applyKeyguardFeatures(Context context,
+                                              kz.qurity.mdm.launcher.json.ServerConfig config) {
+        if (!Utils.isDeviceOwner(context)) {
+            return;
+        }
+        DevicePolicyManager dpm =
+                (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
+        ComponentName admin = LegacyUtils.getAdminComponentName(context);
+        if (dpm == null || admin == null) {
+            return;
+        }
+        int desired = KeyguardFeaturePolicy.maskFor(
+                config.getKeyguardDisabledFeatures(), Build.VERSION.SDK_INT);
+        try {
+            int current = dpm.getKeyguardDisabledFeatures(admin);
+            if (current != desired) {
+                dpm.setKeyguardDisabledFeatures(admin, desired);
+                int actual = dpm.getKeyguardDisabledFeatures(admin);
+                if (actual == desired) {
+                    RemoteLogger.log(context, Const.LOG_INFO,
+                            "Keyguard disabled features applied: "
+                                    + KeyguardFeaturePolicy.describe(desired));
+                } else {
+                    RemoteLogger.log(context, Const.LOG_WARN,
+                            "Keyguard features not applied (setKeyguardDisabledFeatures): requested="
+                                    + KeyguardFeaturePolicy.describe(desired)
+                                    + " actual=" + KeyguardFeaturePolicy.describe(actual));
+                }
+            }
+        } catch (Exception e) {
+            RemoteLogger.log(context, Const.LOG_WARN,
+                    "Failed to set keyguard disabled features: " + e.getMessage());
+        }
     }
 
     // ================= CA-сертификаты =================

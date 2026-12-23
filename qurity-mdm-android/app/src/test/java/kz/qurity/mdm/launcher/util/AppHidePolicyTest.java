@@ -128,4 +128,36 @@ public class AppHidePolicyTest {
         Set<String> current = new LinkedHashSet<>(Arrays.asList("com.a", "com.b"));
         assertEquals(current, AppHidePolicy.toUnhide(current, new LinkedHashSet<>()));
     }
+
+    @Test
+    public void newlyReportedSkipsAlreadyReported() {
+        // «Пакета нет» — состояние, а не событие: повторно о нём не сообщаем, иначе журнал
+        // устройства заполняется одинаковыми WARN на каждой синхронизации конфигурации.
+        Set<String> reported = new LinkedHashSet<>(Arrays.asList("com.absent.a", "com.absent.b"));
+        Set<String> skippedNow = new LinkedHashSet<>(Arrays.asList(
+                "com.absent.a", "com.absent.b", "com.absent.c"));
+        assertEquals(new LinkedHashSet<>(Arrays.asList("com.absent.c")),
+                AppHidePolicy.newlyReported(reported, skippedNow));
+    }
+
+    @Test
+    public void newlyReportedRepeatsAfterSituationChanges() {
+        // Пакет убрали из конфигурации (набор пропущенных стал пуст), затем вернули —
+        // сообщение должно появиться снова, а не «залипнуть» отключённым.
+        Set<String> reported = new LinkedHashSet<>(Arrays.asList("com.absent.a"));
+        assertEquals(new LinkedHashSet<String>(),
+                AppHidePolicy.newlyReported(reported, new LinkedHashSet<String>()));
+        assertEquals(new LinkedHashSet<>(Arrays.asList("com.absent.a")),
+                AppHidePolicy.newlyReported(new LinkedHashSet<String>(),
+                        new LinkedHashSet<>(Arrays.asList("com.absent.a"))));
+    }
+
+    @Test
+    public void newlyReportedHandlesNulls() {
+        assertEquals(new LinkedHashSet<>(Arrays.asList("com.absent.a")),
+                AppHidePolicy.newlyReported(null,
+                        new LinkedHashSet<>(Arrays.asList("com.absent.a"))));
+        assertTrue(AppHidePolicy.newlyReported(null, null).isEmpty());
+        assertTrue(AppHidePolicy.newlyReported(new LinkedHashSet<String>(), null).isEmpty());
+    }
 }

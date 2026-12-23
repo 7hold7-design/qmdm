@@ -136,6 +136,17 @@ public class Const {
     public static final String QR_CONFIG_ATTR = "kz.qurity.mdm.CONFIG";
     public static final String QR_GROUP_ATTR = "kz.qurity.mdm.GROUP";
     public static final String QR_OPEN_WIFI_ATTR = "kz.qurity.mdm.OPEN_WIFI";
+    /**
+     * APN для применения сразу при развёртывании (JSON-массив точек) — чтобы мобильные данные
+     * поднялись до первой синхронизации конфигурации. Разбирается {@code QrApnPolicy}.
+     */
+    public static final String QR_APN_ATTR = "kz.qurity.mdm.APN";
+    /**
+     * Разрешение передачи данных в роуминге при развёртывании ({@code "true"}). Нужно, когда APN
+     * оператора работает только в роуминге: сервер MDM доступен лишь по этому APN, а конфигурация
+     * приезжает по связи — значит флаг обязан попасть в QR.
+     */
+    public static final String QR_DATA_ROAMING_ATTR = "kz.qurity.mdm.DATA_ROAMING";
 
     public static final int KIOSK_UNLOCK_CLICK_COUNT = 4;
 

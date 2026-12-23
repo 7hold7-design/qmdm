@@ -149,21 +149,22 @@
           <item name="android:paddingStart">20dp</item>
           <item name="android:paddingEnd">20dp</item>
       </style>
-      <!-- Вторая кнопка диалога: контурная (прозрачная с оранжевой рамкой) — «Отмена»/«Пропустить». -->
+      <!-- Вторая кнопка диалога: контурная (палитра temp/theme.txt) — «Отмена»/«Пропустить». -->
       <style name="QmdmSecondaryButton">
           <item name="android:minHeight">48dp</item>
           <item name="android:textAllCaps">false</item>
-          <item name="android:textColor">@color/brand_title</item>
+          <item name="android:textColor">@color/mdm_btn_secondary_text</item>
           <item name="android:background">@drawable/bg_brand_button_secondary</item>
           <item name="android:paddingStart">16dp</item>
           <item name="android:paddingEnd">16dp</item>
       </style>
-      <!-- Опасное действие в диалоге (необратимая операция): сплошная красная с белым текстом. -->
+      <!-- Опасное действие в диалоге (необратимая операция): мягкий danger-тон палитры
+           (mdm_danger_bg/border, текст @color/mdm_danger_text). -->
       <style name="QmdmDangerButton">
           <item name="android:minHeight">48dp</item>
           <item name="android:textAllCaps">false</item>
           <item name="android:textStyle">bold</item>
-          <item name="android:textColor">@color/brand_danger_text</item>
+          <item name="android:textColor">@color/mdm_danger_text</item>
           <item name="android:background">@drawable/bg_brand_button_danger</item>
           <item name="android:paddingStart">20dp</item>
           <item name="android:paddingEnd">20dp</item>
@@ -183,11 +184,14 @@
       </style>
 
       <!--
-        Тема диалогов клиента (2026-12-18; тема-зависимая с 2026-12-19). Задаёт цвета текста/контролов
-        ДЛЯ ВСЕГО содержимого диалога и фон окна @drawable/bg_dialog, который следует теме.
-        Значения совпадают с панелью, поэтому текст читается: в светлой теме — тёмный на белой панели,
-        в тёмной — светлый на тёмной. Использовать через DialogStyleHelper.createBranded(context) и
+        Тема диалогов клиента (2026-12-18; тема-зависимая с 2026-12-19; палитра temp/theme.txt).
+        Задаёт цвета текста/контролов ДЛЯ ВСЕГО содержимого диалога и фон окна @drawable/bg_dialog,
+        который следует теме (компонентные токены @color/brand_* ссылаются на палитру mdm_*).
+        Использовать через DialogStyleHelper.createBranded(context) и
         AlertDialog.Builder(context, R.style.QmdmBrandDialog) — вручную тему не подставлять.
+
+        Акцент диалога — @color/mdm_accent_primary; логотип/щит @color/brand_orange здесь не
+        используется: обводку панели теперь задаёт нейтральная @color/mdm_border_subtle.
 
         Base — общие переопределения; QmdmBrandDialog дополнительно указывает alertDialogTheme,
         чтобы содержимое AlertDialog (setTitle/setMessage) тоже было брендовым.
@@ -197,14 +201,14 @@
           <item name="android:textColorPrimary">@color/brand_text</item>
           <item name="android:textColorSecondary">@color/brand_text_muted</item>
           <item name="android:textColorHint">@color/brand_text_muted</item>
-          <item name="android:textColorLink">@color/brand_title</item>
-          <item name="colorAccent">@color/brand_orange</item>
-          <item name="android:colorAccent">@color/brand_orange</item>
-          <item name="colorPrimary">@color/brand_orange</item>
-          <item name="colorControlNormal">@color/brand_orange</item>
-          <item name="colorControlActivated">@color/brand_orange</item>
-          <item name="android:colorControlNormal">@color/brand_orange</item>
-          <item name="android:colorControlActivated">@color/brand_orange</item>
+          <item name="android:textColorLink">@color/mdm_accent_primary</item>
+          <item name="colorAccent">@color/mdm_accent_primary</item>
+          <item name="android:colorAccent">@color/mdm_accent_primary</item>
+          <item name="colorPrimary">@color/mdm_accent_primary</item>
+          <item name="colorControlNormal">@color/mdm_accent_primary</item>
+          <item name="colorControlActivated">@color/mdm_accent_primary</item>
+          <item name="android:colorControlNormal">@color/mdm_accent_primary</item>
+          <item name="android:colorControlActivated">@color/mdm_accent_primary</item>
           <item name="android:colorControlHighlight">@color/brand_dialog_stroke</item>
       </style>
       <style name="QmdmBrandDialog" parent="QmdmBrandDialog.Base">
@@ -212,16 +216,4 @@
           <item name="android:alertDialogTheme">@style/QmdmBrandDialog.Alert</item>
       </style>
       <style name="QmdmBrandDialog.Alert" parent="QmdmBrandDialog.Base" />
-
-      <!--
-        Тема окна «Сообщение администратора» (2026-12-19): ВСЕГДА тёмная панель и светлый текст,
-        независимо от темы приложения (владелец: сообщение должно выделяться в любой теме).
-        Отличается от QmdmBrandDialog.Base только фоном/цветами — их дают фиксированные `message_*`.
-      -->
-      <style name="QmdmMessageDialog" parent="QmdmBrandDialog.Base">
-          <item name="android:windowBackground">@drawable/bg_message_dialog</item>
-          <item name="android:textColorPrimary">@color/message_dialog_text</item>
-          <item name="android:textColorSecondary">@color/message_dialog_text</item>
-          <item name="android:textColorLink">@color/message_dialog_title</item>
-      </style>
   </resources>

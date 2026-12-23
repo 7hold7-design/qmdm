@@ -48,6 +48,7 @@
 | 1 | `Settings.Global.STAY_ON_WHILE_PLUGGED_IN` — битовая маска `BatteryManager.BATTERY_PLUGGED_{AC=1, USB=2, WIRELESS=4}`; `0` = штатное засыпание | Значение политики: `"7"` / `"0"` |
 | 2 | Device Owner меняет ключ через `DevicePolicyManager.setGlobalSetting` (API 21+); `minSdk 24` → guard не нужен | Пишем под `isDeviceOwner` |
 | 3 | Ключ не всегда в allowlist на всех сборках → `SecurityException` возможен | `try/catch` → `WARN` в `RemoteLogger`, без падения (управляемая деградация) |
+| 4 | Пока у админа задан `setMaximumTimeToLock(t)`, `0 < t < Long.MAX_VALUE`, запись `STAY_ON_WHILE_PLUGGED_IN` **молча не выполняется** (AOSP, API 31); при **задании** тайм-аута платформа сама зануляет ключ | После записи читать значение обратно → `WARN` (см. §9) |
 
 ## 4. Решение
 
@@ -94,3 +95,29 @@
 Порядок: backend (без изменений) → панель → APK → устройство. Миграций нет — откат кода
 безопасен. Откат панели — снять поле из формы; откат клиента — предыдущий APK (поле игнорируется,
 настройка остаётся на устройстве до смены флага).
+
+## 9. Доработка 2026-12-20 (§11.9): проверка факта применения
+
+**Причина.** Авторитетная сверка allowlist (`plan-samsung-debloat.md` §9.1, §11.5) нашла, что политика
+может «молча не сработать»: в `DevicePolicyManagerService` (ветка `setGlobalSetting`, API 31 — L12060–12067)
+обработчик `STAY_ON_WHILE_PLUGGED_IN` **возвращается, ничего не записав**, если у админа задан
+`setMaximumTimeToLock(t)`, `0 < t < Long.MAX_VALUE` — исключения нет. Клиент вызывает
+`setMaximumTimeToLock` из `Utils.applyExtendedPasswordPolicy` (поле `keyguardTimeoutSecs`), поэтому
+«Держать экран включённым» + «Тайм-аут блокировки» давали **тихий отказ**. Дополнительно (L5220–5232):
+при **задании** тайм-аута платформа **сама зануляет** настройку («KEEP_SCREEN_ON … bypassing of the
+maximum time to lock»), а `setMaximumTimeToLock(admin, 0)` сводится к `Long.MAX_VALUE`
+(`getMaximumTimeToLockPolicyFromAdmins` игнорирует `0`) ⇒ снятие тайм-аута записи не мешает.
+
+**Решение.** `ScreenOnPolicy` дополнена `enum ApplyOutcome {EFFECTIVE, SKIPPED_BY_LOCK_TIMEOUT, MISMATCH,
+UNKNOWN}`, `lockTimeoutBlocksStayOn(Long)` и `evaluate(enabled, actualValue, lockTimeoutActive)`.
+`Utils.setStayOnWhilePluggedIn` после записи читает `Settings.Global.STAY_ON_WHILE_PLUGGED_IN` и
+`DevicePolicyManager.getMaximumTimeToLock(admin)`; расхождение → `WARN`
+`kioskScreenOn not applied: …` (для тайм-аута — с прямой причиной). **«Прочитать не удалось» — не отказ**
+(`UNKNOWN` → `DEBUG`, возврат `true`), уже достигнутое желаемое состояние `WARN` **не** даёт.
+Форма маршрутов и схема БД не меняются; миграций нет.
+
+**Проверка (`RF8N90KMN9J`, 2026-12-20).** A) `kioskScreenOn=true`, тайм-аут снят →
+`stay_on_while_plugged_in=7`, WARN **0**; B) тот же флаг + `keyguardTimeoutSecs=60` → `stay_on=0` +
+`W kioskScreenOn not applied: maximum time to lock is set (keyguardTimeoutSecs)`; откат → устойчивое
+состояние `lockMs=0`, WARN **0** (ложных нет), конфигурация и настройка возвращены к baseline.
+Тесты: `ScreenOnPolicyTest` **11** (+8), клиент **350/350**, lint 0, R8-релиз APK 3.0 MB (v2+v3).

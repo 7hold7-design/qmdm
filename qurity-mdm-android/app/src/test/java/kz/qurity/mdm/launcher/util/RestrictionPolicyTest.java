@@ -27,6 +27,7 @@ import org.junit.Test;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 
 /**
  * Тесты планирования ограничений устройства ({@link RestrictionPolicy}).
@@ -57,9 +58,9 @@ public class RestrictionPolicyTest {
         // => добавить camera, снять install, wifi не трогать
         RestrictionPolicy.Plan plan = RestrictionPolicy.plan(
                 "no_config_wifi,no_install_apps",
-                "no_config_wifi,no_camera");
+                "no_config_wifi,disallow_camera_toggle");
 
-        assertEquals(Collections.singletonList("no_camera"), plan.toAdd);
+        assertEquals(Collections.singletonList("disallow_camera_toggle"), plan.toAdd);
         assertEquals(Collections.singletonList("no_install_apps"), plan.toRemove);
         assertFalse(plan.isEmpty());
     }
@@ -67,39 +68,96 @@ public class RestrictionPolicyTest {
     @Test
     public void planNoChangesIsEmpty() {
         RestrictionPolicy.Plan plan = RestrictionPolicy.plan(
-                "no_config_wifi,no_camera",
-                "no_camera,no_config_wifi");
+                "no_config_wifi,disallow_camera_toggle",
+                "disallow_camera_toggle,no_config_wifi");
         assertTrue(plan.isEmpty());
     }
 
     @Test
     public void planFromEmptyAddsAll() {
-        RestrictionPolicy.Plan plan = RestrictionPolicy.plan("", "no_camera,no_config_wifi");
-        assertEquals(Arrays.asList("no_camera", "no_config_wifi"), plan.toAdd);
+        RestrictionPolicy.Plan plan = RestrictionPolicy.plan("", "disallow_camera_toggle,no_config_wifi");
+        assertEquals(Arrays.asList("disallow_camera_toggle", "no_config_wifi"), plan.toAdd);
         assertTrue(plan.toRemove.isEmpty());
     }
 
     @Test
     public void planToEmptyRemovesAll() {
-        RestrictionPolicy.Plan plan = RestrictionPolicy.plan("no_camera,no_config_wifi", null);
-        assertEquals(Arrays.asList("no_camera", "no_config_wifi"), plan.toRemove);
+        RestrictionPolicy.Plan plan = RestrictionPolicy.plan("disallow_camera_toggle,no_config_wifi", null);
+        assertEquals(Arrays.asList("disallow_camera_toggle", "no_config_wifi"), plan.toRemove);
         assertTrue(plan.toAdd.isEmpty());
     }
 
     @Test
     public void withoutRemovesValues() {
         assertEquals(
-                Collections.singletonList("no_camera"),
+                Collections.singletonList("disallow_camera_toggle"),
                 RestrictionPolicy.without(
-                        Arrays.asList("no_install_apps", "no_camera", "no_uninstall_apps"),
+                        Arrays.asList("no_install_apps", "disallow_camera_toggle", "no_uninstall_apps"),
                         "no_install_apps,no_uninstall_apps"));
         assertTrue(RestrictionPolicy.without(null, "no_install_apps").isEmpty());
     }
 
     @Test
     public void toCsvRoundTrip() {
-        assertEquals("no_camera,no_config_wifi",
-                RestrictionPolicy.toCsv(Arrays.asList("no_camera", "no_config_wifi")));
+        assertEquals("disallow_camera_toggle,no_config_wifi",
+                RestrictionPolicy.toCsv(Arrays.asList("disallow_camera_toggle", "no_config_wifi")));
         assertEquals("", RestrictionPolicy.toCsv(Collections.<String>emptyList()));
+    }
+
+    /**
+     * Дефект §10 (платформа молча игнорирует неизвестный ключ): исключения нет, но ограничение
+     * не сохранено — состояние «запрошено → фактически» обязано быть видно.
+     */
+    @Test
+    public void mismatchedDetectsSilentlyIgnoredKey() {
+        assertEquals(
+                Collections.singletonList("disallow_config_private_dns"),
+                RestrictionPolicy.mismatched(
+                        Arrays.asList("disallow_config_private_dns", "no_control_apps"),
+                        true,
+                        new LinkedHashSet<>(Collections.singletonList("no_control_apps"))));
+    }
+
+    @Test
+    public void mismatchedEmptyWhenAllApplied() {
+        assertTrue(RestrictionPolicy.mismatched(
+                Arrays.asList("no_control_apps", "disallow_camera_toggle"),
+                true,
+                new LinkedHashSet<>(Arrays.asList("no_control_apps", "disallow_camera_toggle")))
+                .isEmpty());
+    }
+
+    /** Снятие: ключ просили убрать, а он остался («залип») — расхождение; убран — тишина. */
+    @Test
+    public void mismatchedForRemovalDetectsStuckKey() {
+        assertEquals(
+                Collections.singletonList("no_control_apps"),
+                RestrictionPolicy.mismatched(
+                        Collections.singletonList("no_control_apps"),
+                        false,
+                        new LinkedHashSet<>(Collections.singletonList("no_control_apps"))));
+        assertTrue(RestrictionPolicy.mismatched(
+                Collections.singletonList("no_control_apps"),
+                false,
+                new LinkedHashSet<String>())
+                .isEmpty());
+    }
+
+    /** «Не смог прочитать фактический набор» ≠ «не применилось»: ложных предупреждений быть не должно. */
+    @Test
+    public void mismatchedUnreadableStateIsNotReported() {
+        assertTrue(RestrictionPolicy.mismatched(
+                Collections.singletonList("no_control_apps"), true, null).isEmpty());
+        assertTrue(RestrictionPolicy.mismatched(null, true, new LinkedHashSet<String>()).isEmpty());
+    }
+
+    @Test
+    public void mismatchedSkipsBlanksAndDuplicates() {
+        assertEquals(
+                Collections.singletonList("disallow_camera_toggle"),
+                RestrictionPolicy.mismatched(
+                        Arrays.asList(" ", "disallow_camera_toggle", "disallow_camera_toggle", null),
+                        true,
+                        new LinkedHashSet<String>()));
     }
 }

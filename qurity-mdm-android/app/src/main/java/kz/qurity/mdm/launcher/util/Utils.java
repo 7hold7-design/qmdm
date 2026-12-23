@@ -41,6 +41,7 @@ import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.ProxyInfo;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.UserManager;
 import android.provider.Settings;
 import android.util.Log;
@@ -63,6 +64,8 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -539,6 +542,17 @@ public class Utils {
      * <p><b>Отказ не выпускается наружу.</b> Ключ может отсутствовать в Device-Owner-allowlist на
      * отдельной сборке — тогда {@code setGlobalSetting} бросает {@code SecurityException}; ловим,
      * пишем {@code WARN} и возвращаем {@code false} (управляемая деградация, без падения).
+     *
+     * <p><b>Проверка факта применения ({@link ScreenOnPolicy}, бэклог §11.9).</b> Платформа умеет
+     * «принять вызов и не записать значение»: пока у админа задан {@code setMaximumTimeToLock}
+     * (поле {@code keyguardTimeoutSecs}), ветка {@code setGlobalSetting} в
+     * {@code DevicePolicyManagerService} <b>молча возвращается</b>. Поэтому после записи значение
+     * читается обратно ({@code Settings.Global.STAY_ON_WHILE_PLUGGED_IN}) и расхождение с
+     * запрошенным даёт {@code WARN} с причиной. Прочитать не удалось — это не отказ (возвращаем
+     * {@code true}, пишем {@code DEBUG}): «не смогли проверить» ≠ «не применилось».
+     *
+     * @return {@code true} — запись принята и подтверждена чтением (или подтвердить не удалось);
+     *         {@code false} — политика не применена
      */
     public static boolean setStayOnWhilePluggedIn(boolean enabled, Context context) {
         if (!isDeviceOwner(context)) {
@@ -554,11 +568,64 @@ public class Utils {
             devicePolicyManager.setGlobalSetting(adminComponentName,
                     Settings.Global.STAY_ON_WHILE_PLUGGED_IN,
                     ScreenOnPolicy.stayOnWhilePluggedInValue(enabled));
-            return true;
         } catch (Exception e) {
             RemoteLogger.log(context, Const.LOG_WARN,
                     "Failed to set STAY_ON_WHILE_PLUGGED_IN: " + e.getMessage());
             return false;
+        }
+
+        // Проверяем ФАКТ применения: платформа умеет «принять вызов и не записать значение».
+        // Пока активен maximumTimeToLock, AOSP молча пропускает запись STAY_ON_WHILE_PLUGGED_IN
+        // (исключения нет) — отсюда «Держать экран включённым» + «Тайм-аут блокировки» = тихий
+        // отказ, который без чтения обратно не виден ни в панели, ни в логе (бэклог §11.9).
+        Integer actual = readStayOnWhilePluggedIn(context);
+        boolean lockTimeoutActive = ScreenOnPolicy.lockTimeoutBlocksStayOn(
+                readMaximumTimeToLock(devicePolicyManager, adminComponentName));
+        ScreenOnPolicy.ApplyOutcome outcome = ScreenOnPolicy.evaluate(enabled, actual, lockTimeoutActive);
+        if (outcome == ScreenOnPolicy.ApplyOutcome.EFFECTIVE) {
+            return true;
+        }
+        if (outcome == ScreenOnPolicy.ApplyOutcome.UNKNOWN) {
+            // «Не смогли прочитать» — не отказ: выдавать это за неработающую политику нельзя.
+            RemoteLogger.log(context, Const.LOG_DEBUG,
+                    "kioskScreenOn: cannot read back STAY_ON_WHILE_PLUGGED_IN");
+            return true;
+        }
+        if (outcome == ScreenOnPolicy.ApplyOutcome.SKIPPED_BY_LOCK_TIMEOUT) {
+            RemoteLogger.log(context, Const.LOG_WARN,
+                    "kioskScreenOn not applied: maximum time to lock is set (keyguardTimeoutSecs) —"
+                            + " platform skips STAY_ON_WHILE_PLUGGED_IN");
+            return false;
+        }
+        RemoteLogger.log(context, Const.LOG_WARN,
+                "kioskScreenOn not applied: STAY_ON_WHILE_PLUGGED_IN=" + actual
+                        + ", requested " + ScreenOnPolicy.stayOnWhilePluggedInValue(enabled));
+        return false;
+    }
+
+    /**
+     * Фактическое значение {@code Settings.Global.STAY_ON_WHILE_PLUGGED_IN}.
+     * {@code null} — прочитать не удалось (тогда расхождение не объявляется: см. {@link ScreenOnPolicy}).
+     */
+    private static Integer readStayOnWhilePluggedIn(Context context) {
+        try {
+            return Settings.Global.getInt(context.getContentResolver(),
+                    Settings.Global.STAY_ON_WHILE_PLUGGED_IN, 0);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * Действующий тайм-аут блокировки экрана администратора (мс) или {@code null}, если прочитать
+     * не удалось. Платформа отдаёт {@code Long.MAX_VALUE}, когда тайм-аут не задан.
+     */
+    private static Long readMaximumTimeToLock(DevicePolicyManager devicePolicyManager,
+                                              ComponentName adminComponentName) {
+        try {
+            return devicePolicyManager.getMaximumTimeToLock(adminComponentName);
+        } catch (Exception e) {
+            return null;
         }
     }
 
@@ -1215,8 +1282,15 @@ public class Utils {
             try {
                 dpm.clearUserRestriction(adminComponentName, r.trim());
             } catch (Exception e) {
+                // Пустой catch скрывал отказ платформы: ограничение с неизвестным ключом не давало
+                // эффекта МОЛЧА (дефект каталога ключей 2026-12-19 — memory-bank/plan-samsung-debloat.md §10).
+                e.printStackTrace();
+                RemoteLogger.log(context, Const.LOG_WARN,
+                        "clearUserRestriction failed for '" + r.trim() + "': " + e.getMessage());
             }
         }
+        logIneffectiveRestrictions(context, "clearUserRestriction", restrictionList, false, dpm,
+                adminComponentName);
     }
 
     public static void lockUserRestrictions(Context context, String restrictions) {
@@ -1231,8 +1305,15 @@ public class Utils {
             try {
                 dpm.addUserRestriction(adminComponentName, r.trim());
             } catch (Exception e) {
+                // Отказ платформы больше не проглатывается: именно пустой catch делал невидимым
+                // дефект ключей ограничений (2026-12-19 — memory-bank/plan-samsung-debloat.md §10).
+                e.printStackTrace();
+                RemoteLogger.log(context, Const.LOG_WARN,
+                        "addUserRestriction failed for '" + r.trim() + "': " + e.getMessage());
             }
         }
+        logIneffectiveRestrictions(context, "addUserRestriction", restrictionList, true, dpm,
+                adminComponentName);
     }
 
     public static void unlockUserRestrictions(Context context, String restrictions) {
@@ -1247,7 +1328,56 @@ public class Utils {
             try {
                 dpm.clearUserRestriction(adminComponentName, r.trim());
             } catch (Exception e) {
+                e.printStackTrace();
+                RemoteLogger.log(context, Const.LOG_WARN,
+                        "clearUserRestriction (unlock) failed for '" + r.trim() + "': " + e.getMessage());
             }
+        }
+        logIneffectiveRestrictions(context, "clearUserRestriction (unlock)", restrictionList, false, dpm,
+                adminComponentName);
+    }
+
+    /**
+     * Проверка результата применения ограничений: сверяет фактический набор
+     * ({@code DevicePolicyManager.getUserRestrictions(admin)}) с тем, что только что запросили.
+     *
+     * <p>Платформа <b>молча игнорирует</b> неизвестные ключи (исключения нет, ограничение не
+     * сохраняется — доказано на стенде 2026-12-19, {@code memory-bank/plan-samsung-debloat.md} §10),
+     * поэтому одного отсутствия исключения недостаточно: без этой проверки опечатка в ключе
+     * выглядела бы как «применено» и на панели, и на устройстве.
+     */
+    private static void logIneffectiveRestrictions(Context context, String operation, String[] keys,
+                                                   boolean mustBeSet, DevicePolicyManager dpm,
+                                                   ComponentName admin) {
+        List<String> bad = RestrictionPolicy.mismatched(
+                Arrays.asList(keys), mustBeSet, readUserRestrictions(dpm, admin));
+        if (!bad.isEmpty()) {
+            RemoteLogger.log(context, Const.LOG_WARN,
+                    "User restrictions not " + (mustBeSet ? "applied" : "removed") + " (" + operation
+                            + "): " + RestrictionPolicy.toCsv(bad));
+        }
+    }
+
+    /**
+     * Фактический набор ограничений, установленных нашим администратором.
+     * {@code null}, если прочитать не удалось: «не смог прочитать» ≠ «не применилось»,
+     * из этого не должно рождаться ложное предупреждение.
+     */
+    private static Set<String> readUserRestrictions(DevicePolicyManager dpm, ComponentName admin) {
+        try {
+            Bundle restrictions = dpm.getUserRestrictions(admin);
+            if (restrictions == null) {
+                return null;
+            }
+            Set<String> result = new LinkedHashSet<>();
+            for (String key : restrictions.keySet()) {
+                if (restrictions.getBoolean(key, false)) {
+                    result.add(key);
+                }
+            }
+            return result;
+        } catch (Exception e) {
+            return null;
         }
     }
 
@@ -1357,7 +1487,248 @@ public class Utils {
      * администратором устройства — bootstrap описан в adr-009-appsec-hardening.md §6.
      */
     @SuppressLint("MissingPermission")
+    /**
+     * Передача данных в роуминге (V61): Device Owner выставляет {@link Settings.Global#DATA_ROAMING}
+     * и <b>читает значение обратно</b>.
+     *
+     * <p><b>Почему чтение обратно.</b> Платформа умеет «принять вызов и не сохранить» (например,
+     * ключ вне allowlist на отдельной сборке) — без проверки тихий отказ выглядел бы как «работает»
+     * (тот же урок, что по `kioskScreenOn`, §11.9 плана де-блоата).
+     *
+     * <p><b>Обратимость.</b> При выключенном флаге значение явно сбрасывается в {@code "0"} —
+     * иначе политика «залипла» бы на устройстве. Ключ {@code data_roaming} входит в
+     * {@code GLOBAL_SETTINGS_ALLOWLIST} (проверено по AOSP, план де-блоата §9.1).
+     */
+    public static void applyDataRoaming(Context context, ServerConfig config) {
+        if (config == null || config.getAllowDataRoaming() == null) {
+            return; // в конфигурации флага нет — не вмешиваемся
+        }
+        applyDataRoaming(context, Boolean.TRUE.equals(config.getAllowDataRoaming()));
+    }
+
+    /**
+     * Ядро политики: выставить передачу данных в роуминге и <b>прочитать значение обратно</b>.
+     * Используется и конфигурацией, и bootstrap-путём из QR (до первой синхронизации).
+     */
+    public static void applyDataRoaming(Context context, boolean desired) {
+        if (context == null) {
+            return;
+        }
+        if (!Utils.isDeviceOwner(context)) {
+            return; // политика доступна только Device Owner
+        }
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
+            ComponentName admin = LegacyUtils.getAdminComponentName(context);
+            if (dpm == null || admin == null) {
+                return;
+            }
+            int before = Settings.Global.getInt(context.getContentResolver(),
+                    Settings.Global.DATA_ROAMING, -1);
+            if (before >= 0 && (before == 1) == desired) {
+                return; // уже в нужном состоянии — не пишем и не шумим в лог (синхронизация частая)
+            }
+            dpm.setGlobalSetting(admin, Settings.Global.DATA_ROAMING, desired ? "1" : "0");
+            int actual = Settings.Global.getInt(context.getContentResolver(),
+                    Settings.Global.DATA_ROAMING, -1);
+            if (actual >= 0 && (actual == 1) == desired) {
+                // Значения настройки не секретны — фиксируем ФАКТ применения: без этого «тихий
+                // отказ» (запись прошла, а значение не изменилось) остаётся невидимым.
+                RemoteLogger.log(context, Const.LOG_INFO, "data_roaming set to " + (desired ? 1 : 0));
+            } else {
+                RemoteLogger.log(context, Const.LOG_WARN, "data_roaming not applied: expected "
+                        + (desired ? 1 : 0) + ", actual " + actual);
+            }
+        } catch (Exception e) {
+            RemoteLogger.log(context, Const.LOG_WARN,
+                    "data_roaming not applied (" + e.getClass().getSimpleName() + ")");
+        }
+    }
+
+    /**
+     * Название организации (V62): Device Owner выставляет {@code DevicePolicyManager.setOrganizationName}.
+     *
+     * <p><b>Зачем.</b> Платформа (Samsung One UI) сама рисует на organization-owned устройстве
+     * «Это устройство принадлежит организации», но <b>без имени</b>. Имя задаётся единственным
+     * способом — этим DO-API; раньше клиент его не вызывал, поэтому показывалась общая формулировка.
+     *
+     * <p><b>Чтение значения — best-effort.</b> На Android 10 платформа <b>запрещает</b>
+     * {@code getOrganizationName} вне managed profile («You can not get organization name outside a
+     * managed profile») — найдено прогоном на {@code RF8NA0A7SPB} (24.12). Это ограничение
+     * <b>чтения</b>, а не запрет {@code setOrganizationName}. Поэтому чтение обёрнуто отдельно и не
+     * считается отказом: при недоступном чтении факт применения запоминается локально (несекретно),
+     * чтобы не повторять запись на каждой синхронизации. На API 30+ чтение доступно и служит проверкой
+     * «платформа приняла и сохранила».
+     *
+     * <p><b>Обратимость.</b> Пустое значение передаётся как {@code null} — платформа возвращается к
+     * общей формулировке. Значение в лог не пишется — только факт.
+     */
+    public static void applyOrganizationName(Context context, ServerConfig config) {
+        if (config == null || config.getOrganizationName() == null) {
+            return; // в конфигурации поля нет — не вмешиваемся
+        }
+        applyOrganizationName(context, config.getOrganizationName());
+        // Экран блокировки (V62-бис): платформенная надпись «Этим устройством владеет организация»
+        // имя НЕ отражает (проверено на RF8N90KMN9J, 2026-12-23), поэтому имя выводим на локскрин
+        // явно — через setDeviceOwnerLockScreenInfo (единственный API для текста экрана блокировки).
+        // Пока устройство MDM-заблокировано, там показывается ПРИЧИНА блокировки
+        // (MainActivity.showLockScreen) — в этом состоянии имя не перетираем.
+        boolean locked = config.getLock() != null && config.getLock();
+        if (!locked) {
+            applyOrganizationLockScreenInfo(context, config.getOrganizationName());
+        }
+    }
+
+    /**
+     * Владелец (DO): задаёт «информацию владельца» на экране блокировки
+     * ({@code DevicePolicyManager.setDeviceOwnerLockScreenInfo}). Пусто/{@code null} — снять
+     * (платформа вернёт свою формулировку). Локально (несекретно) запоминает применённое значение,
+     * чтобы {@link #applyOrganizationLockScreenInfo} не писал на каждой синхронизации.
+     */
+    public static boolean setOwnerLockScreenInfo(Context context, String info) {
+        if (context == null || !Utils.isDeviceOwner(context)) {
+            return false;
+        }
+        final String desired = (info == null || info.trim().isEmpty()) ? null : info.trim();
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
+            ComponentName admin = LegacyUtils.getAdminComponentName(context);
+            if (dpm == null || admin == null) {
+                return false;
+            }
+            dpm.setDeviceOwnerLockScreenInfo(admin, desired);
+            context.getSharedPreferences(ORG_NAME_PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(ORG_LOCKINFO_KEY, appliedMarker(desired)).apply();
+            return true;
+        } catch (Exception e) {
+            RemoteLogger.log(context, Const.LOG_WARN,
+                    "lock screen info not applied (" + e.getClass().getSimpleName() + ")");
+            return false;
+        }
+    }
+
+    /** Идемпотентно синхронизирует «информацию владельца» локскрина с именем организации. */
+    public static void applyOrganizationLockScreenInfo(Context context, String organizationName) {
+        if (context == null) {
+            return;
+        }
+        final String desired = (organizationName == null || organizationName.trim().isEmpty())
+                ? null : organizationName.trim();
+        String last = context.getSharedPreferences(ORG_NAME_PREFS, Context.MODE_PRIVATE)
+                .getString(ORG_LOCKINFO_KEY, ORG_NAME_UNKNOWN);
+        if (appliedMarker(desired).equals(last)) {
+            return; // уже применено — не пишем и не шумим (синхронизация частая)
+        }
+        setOwnerLockScreenInfo(context, desired);
+    }
+
+    /** Локальный (несекретный) учёт применённого имени: чтение недоступно на Android 10. */
+    private static final String ORG_NAME_PREFS = "mdm_org_name";
+    private static final String ORG_NAME_KEY = "applied";
+    /** Учёт применённой «информации владельца» на экране блокировки (setDeviceOwnerLockScreenInfo). */
+    private static final String ORG_LOCKINFO_KEY = "lockinfo";
+
+    /** Сентинел «прочитать не удалось» (реальное имя не может начинаться с NUL). */
+    private static final String ORG_NAME_UNKNOWN = "\u0000__unknown__";
+
+    /** Ядро политики: выставить (или снять) название организации; чтение/проверка — best-effort. */
+    public static void applyOrganizationName(Context context, String name) {
+        if (context == null || !Utils.isDeviceOwner(context)) {
+            return; // политика доступна только Device Owner (API 24+; minSdk 24)
+        }
+        final String desired = (name == null || name.trim().isEmpty()) ? null : name.trim();
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
+            ComponentName admin = LegacyUtils.getAdminComponentName(context);
+            if (dpm == null || admin == null) {
+                return;
+            }
+            // Чтение — best-effort: на Android 10 вне managed profile платформа бросает
+            // SecurityException (это ограничение ЧТЕНИЯ, а не запрет setOrganizationName).
+            String current = readOrganizationName(dpm, admin);
+            if (!ORG_NAME_UNKNOWN.equals(current)) {
+                if (desired == null ? current == null : desired.equals(current)) {
+                    return; // уже в нужном состоянии — не пишем и не шумим в лог (синхронизация частая)
+                }
+            } else if (sameAsLastApplied(context, desired)) {
+                return; // прочитать нельзя, но ровно это значение уже применяли — не повторяем запись
+            }
+            dpm.setOrganizationName(admin, desired);
+            String actual = readOrganizationName(dpm, admin);
+            if (ORG_NAME_UNKNOWN.equals(actual) || (desired == null ? actual == null : desired.equals(actual))) {
+                // Значение записано (подтвердить чтением удалось не на всех версиях ОС).
+                RemoteLogger.log(context, Const.LOG_INFO,
+                        desired == null ? "organization name cleared" : "organization name set");
+                rememberApplied(context, desired);
+            } else {
+                // Платформа умеет «принять и не сохранить» — без проверки отказ был бы невидим.
+                RemoteLogger.log(context, Const.LOG_WARN, "organization name not applied");
+            }
+        } catch (SecurityException se) {
+            // setOrganizationName отвергнут платформой (OEM/уровень API) — фиксируем, не падаем.
+            RemoteLogger.log(context, Const.LOG_WARN,
+                    "organization name not applied (" + se.getClass().getSimpleName()
+                            + (se.getMessage() != null ? ": " + se.getMessage() : "") + ")");
+        } catch (Exception e) {
+            RemoteLogger.log(context, Const.LOG_WARN,
+                    "organization name not applied (" + e.getClass().getSimpleName() + ")");
+        }
+    }
+
+    /**
+     * Читает текущее имя организации. Возвращает само значение, {@code null} («не задано») или
+     * {@link #ORG_NAME_UNKNOWN}, если платформа не разрешает чтение (Android 10 вне managed profile).
+     */
+    private static String readOrganizationName(DevicePolicyManager dpm, ComponentName admin) {
+        try {
+            CharSequence cs = dpm.getOrganizationName(admin);
+            return cs == null ? null : cs.toString();
+        } catch (Exception e) {
+            return ORG_NAME_UNKNOWN;
+        }
+    }
+
+    private static boolean sameAsLastApplied(Context context, String desired) {
+        String last = context.getSharedPreferences(ORG_NAME_PREFS, Context.MODE_PRIVATE)
+                .getString(ORG_NAME_KEY, ORG_NAME_UNKNOWN);
+        return appliedMarker(desired).equals(last);
+    }
+
+    private static void rememberApplied(Context context, String desired) {
+        context.getSharedPreferences(ORG_NAME_PREFS, Context.MODE_PRIVATE)
+                .edit().putString(ORG_NAME_KEY, appliedMarker(desired)).apply();
+    }
+
+    /** Маркер применённого значения: пустая строка кодирует «снято» ({@code null}). */
+    private static String appliedMarker(String desired) {
+        return desired == null ? "" : desired;
+    }
+
+    /**
+     * Применяет «ранние» неинтерактивные политики состояния (системные обновления, Bluetooth).
+     *
+     * <p><b>Передача данных в роуминге здесь НЕ применяется.</b> Раньше {@code applyDataRoaming()}
+     * вызывался отсюда, а метод дёргается на событиях жизненного цикла
+     * ({@code MainActivity.onConfigLoaded}/{@code applyEarlyPolicies}, {@code InitialSetupActivity}) —
+     * то есть из <b>кэшированной</b> конфигурации. В офлайне это давало «замкнутый круг»: устаревший
+     * флаг {@code allowDataRoaming=false} гасил роуминг — единственный канал данных (SIM, где интернет
+     * доступен только в роуминге) — и устройство не могло получить свежую конфигурацию с сервера
+     * (дефект на {@code RF8N90KMN9J}, 2026-12-23). Теперь роуминг применяется <b>только</b> из
+     * свежеполученной конфигурации — {@code ConfigUpdater.updatePolicies()} после успешной
+     * синхронизации (там и вызывается {@code applyDataRoaming}).
+     *
+     * <p>{@code @SuppressLint("MissingPermission")}: приложение — Device Owner, нужные разрешения
+     * (в т.ч. {@code BLUETOOTH_CONNECT} на API 31+) объявлены в манифесте и выдаются при
+     * provisioning, вызовы обёрнуты в {@code try/catch} (отказ — без падения). Тот же приём, что в
+     * {@link #applyDataRoaming(Context, boolean)} ({@code 01-android-client.md} §1.7 п.23).
+     */
+    @SuppressLint("MissingPermission")
     public static void applyEarlyNonInteractivePolicies(Context context, ServerConfig config) {
+        // ВАЖНО: передача данных в роуминге (V61) здесь НЕ применяется — см. javadoc выше.
+        // Только из свежеполученной конфигурации: ConfigUpdater.updatePolicies().
+        // Название организации (V62): Device Owner выставляет setOrganizationName (платформа
+        // выводит его на экране принадлежности устройства организации).
+        applyOrganizationName(context, config);
         if (config.getSystemUpdateType() != null && Utils.isDeviceOwner(context)) {
             // SYSTEM_UPDATE_DEFAULT тоже применяем: это СНЯТИЕ политики (setSystemUpdatePolicy
             // с null). Раньше вызов пропускался, и ранее заданная политика оставалась на устройстве.

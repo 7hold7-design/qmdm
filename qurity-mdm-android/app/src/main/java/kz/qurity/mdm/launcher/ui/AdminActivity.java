@@ -348,6 +348,10 @@ public class AdminActivity extends BaseActivity {
 
         try {
             dialog.show();
+            // Ширину окна задаём ПОСЛЕ show(): setContentView/installDecor перезаписывают атрибуты
+            // окна, поэтому ширина, назначенная раньше, теряется (иначе длинный заголовок/подпись
+            // кнопки выходят за границы панели — дефект «текст заезжает за окно», 2026-12-22).
+            DialogStyleHelper.applyDialogWidth(this, dialog);
         } catch (Exception e) {
             RemoteLogger.log(AdminActivity.this, Const.LOG_WARN,
                     "Failed to show factory reset dialog: " + e.getMessage());

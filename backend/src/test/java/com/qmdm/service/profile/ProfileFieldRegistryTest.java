@@ -39,6 +39,7 @@ class ProfileFieldRegistryTest {
             Map.entry("timeZone", "Asia/Almaty"),
             // Опасные поля (Phase 2) с проверкой по каталогам проекта.
             Map.entry("restrictions", "no_usb_file_transfer,no_physical_media"),
+            Map.entry("keyguardDisabledFeatures", "secure_camera,secure_notifications"),
             Map.entry("bluetoothAllowedDevices", "Сканер|AA:BB:CC:DD:EE:FF"),
             Map.entry("newServerUrl", "https://qmdm.qrity.kz/rest"),
             Map.entry("vpnPackage", "kz.qurity.vpn"));

@@ -6,7 +6,25 @@ plugins {
 }
 
 group = 'com.qmdm'
-version = '1.0.0-SNAPSHOT'
+
+// Единая версия продукта (SemVer). Единственный источник истины — version.properties
+// в КОРНЕ репозитория; для docker-сборки (build-context = ./backend, см. docker-compose.yml)
+// используется зеркало backend/version.properties, т.к. корень репозитория в контекст
+// не попадает. Порядок поиска: корень → зеркало. Разбор — memory-bank/adr-028-product-versioning.md.
+def qmdmVersionFile = file("${rootDir}/../version.properties")
+if (!qmdmVersionFile.exists()) {
+    qmdmVersionFile = file("${projectDir}/version.properties")
+}
+if (!qmdmVersionFile.exists()) {
+    throw new GradleException("version.properties не найден (ни в корне репозитория, ни в backend/)")
+}
+def qmdmVersionProps = new Properties()
+qmdmVersionFile.withInputStream { qmdmVersionProps.load(it) }
+def qmdmVersion = qmdmVersionProps.getProperty('version')?.trim()
+if (qmdmVersion == null || !(qmdmVersion ==~ /\d+\.\d+\.\d+/)) {
+    throw new GradleException("Некорректная version в ${qmdmVersionFile}: '${qmdmVersion}' (ожидается MAJOR.MINOR.PATCH)")
+}
+version = qmdmVersion
 
 java {
     sourceCompatibility = '21'
@@ -115,6 +133,10 @@ tasks.named('test') {
     if (System.getProperty('api.snapshot.update') != null) {
         systemProperty 'api.snapshot.update', System.getProperty('api.snapshot.update')
     }
+    // Версия продукта (SemVer) — пробрасывается в тесты: BuildInfoContractTest сверяет её
+    // с build-info.properties, а VersionSourceContractTest — зеркало с корневым файлом.
+    // Один источник истины (version.properties) → тесты, IDE и prod-контур видят одно значение.
+    systemProperty 'qmdm.product.version', version.toString()
 }
 
 // Осознанная перегенерация снимка контракта API (Contract Guard).

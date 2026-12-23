@@ -103,7 +103,7 @@
 | Что | Факт |
 |---|---|
 | Парк устройств | **отсутствует** — боевого парка киосков нет |
-| Устройств в работе | **одно тестовое**: `RF8N90KMN9J` (Samsung SM-A315F, Android 12/API 31, Device Owner); в более ранних записях — `test3` |
+| Устройств в работе | **тестовые**: `RF8N90KMN9J` (Samsung SM-A315F, **Android 12/API 31**, Device Owner; в более ранних записях — `test3`) и подключённый владельцем **2026-12-22** `RF8NA0A7SPB` (Samsung SM-A315F, **Android 10/API 29**, Device Owner) — на нём найден platform-запрет переключения Wi-Fi приложением (`plan-qr-apn.md` §10) |
 | Что разрешено | **проводить обновления и изменения клиентской И серверной части** — без оглядки на «уже развёрнутые устройства» |
 | Что остаётся | правила безопасности `04-security-mdm.md` (они про природу MDM, а не про текущий парк) |
 
@@ -134,6 +134,25 @@
 > `03-api-contracts`: «распространение кода на парк») — это про назначение продукта,
 > менять не нужно. В **правилах и инструкциях** формулировки приведены к факту: одно
 > тестовое устройство.
+
+### 3.0a. Версионирование продукта (SemVer, ADR-028)
+
+Версия продукта задаётся **единственным источником истины** — `version.properties` в корне
+репозитория (`version=MAJOR.MINOR.PATCH`, MAJOR=5 — «поколение»). Бампается **только**
+скриптом `tools/bump-version.ps1` (обновляет корень + зеркала `backend/`, `frontend/`).
+
+| Артефакт | Откуда берёт версию | Где видно |
+|---|---|---|
+| Android `:app`, `:wifi-off-helper` | `rootProject.file('../version.properties')` | `versionName`, экран обновления, стартовый лог |
+| Backend | `backend/build.gradle` (корень → зеркало `backend/version.properties` для docker-сборки) | `/actuator/info` (`build-info`) |
+| Frontend | `frontend/vite.config.ts` (`__APP_VERSION__`; корень → зеркало `frontend/version.properties`) | боковая панель |
+
+- `versionCode` **выводится из SemVer**: `MAJOR*1_000_000 + MINOR*1_000 + PATCH` (5.26.0 → `5026000`).
+- **Зеркала** нужны потому, что docker-контексты — `./backend` и `./frontend` (корень в них не
+  попадает: `docker-compose.yml build.context`).
+- **Guard-тесты** (CI): `BuildInfoContractTest`, `VersionSourceContractTest` (backend).
+- **Релиз:** бамп → `CHANGELOG.md` → сборка → прогон на `RF8N90KMN9J` → загрузка APK в панель →
+  выкатка → `git tag vX.Y.Z`. Полный регламент и обоснование — `memory-bank/adr-028-product-versioning.md`.
 
 ### 3.1. Весь стек (Docker)
 
@@ -795,6 +814,21 @@ npm run build          # production-сборка
 npm run lint           # eslint
 ```
 
+### 3.1c. Проверка UI панели агентом (Chrome + CDP)
+
+> **Решение владельца (2026-12-23): агент проверяет интерфейс панели сам.** Протокол, ограничения
+> и известное состояние — `memory-bank/panel-ui-verification.md`; правило безопасности —
+> `.clinerules/04-security-mdm.md` §7.5.
+
+| Что | Как |
+|---|---|
+| Браузер | Chrome (`C:\Program Files\Google\Chrome\Application\chrome.exe`) с `--remote-debugging-port=<порт>` и отдельным `--user-data-dir` (профиль); Edge — тоже годится |
+| Сессия панели | **предпочтительно** профиль с живой сессией: владелец **один раз** входит в панель в окне с отладкой, дальше SPA сама ротирует refresh-токен. **Резерв** — пара `temp/token.txt` / `temp/refresh.txt` + обязательная **запись новых значений обратно** после `POST /api/auth/refresh` |
+| Готовые скрипты | `temp/panelcheck/profile_ui.mjs` (шаблон: готовность → факты DOM → скриншоты), `temp/cdp_token.mjs` (снять `token`/`refreshToken` из `localStorage` уже открытого окна) |
+| Артефакты | скриншоты и логи — `temp/**` (вне git); **токены не печатаются** |
+| Состояние на 2026-12-23 | harness **рабочий** (Chrome 159 + CDP, скриншоты снимаются); сохранённые профили (`chrome-cdp`, `debloat/ui-profile`, `ux-verify/edge-profile`) и `temp/refresh.txt` — **без действующей сессии** (`/api/auth/refresh` → 401), нужен вход владельца |
+
+
 ## 4. Конфигурация и переменные окружения
 
 Backend читает параметры из `application.yml` с подстановкой `${ENV:default}`
@@ -854,25 +888,34 @@ Backend читает параметры из `application.yml` с подстан
 | Пароли пользователей (сервер) | Только хэш **BCrypt** (`BCryptPasswordEncoder`). Не логировать, не возвращать в DTO. |
 | Секреты сервера | Только через переменные окружения / secrets, **никогда в репозитории**: `JWT_SECRET`, `qmdm.security.shared-secret`, `QMDM_ALERT_WEBHOOK_URL`, `QMDM_ALERT_SMTP_PASSWORD`, пароли БД/Redis/MQTT. |
 | Транспорт | Только **HTTPS** (TLS 1.2+). `TRUST_ANY_CERTIFICATE` — исключение для LAN, в production `false`. |
-| Целостность загрузок | APK проверяется по **SHA-256** (`applications.signature_checksum`, `PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM`); файлы — по MD5-контрольной сумме. |
+| Целостность загрузок | APK проверяется по **SHA-256** (`applications.signature_checksum`, `PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM`); файлы конфигурации и пароль киоск-конфигурации — тоже **SHA-256** (техдолг №18 закрыт 2026-11-29; обратная совместимость по длине значения: 32 hex = MD5, 64 hex = SHA-256). |
 | Данные на устройстве | Чувствительные данные (токены, ключи) — в Keystore-защищённом хранилище, не в открытых файлах. |
 
 ### 5.2. Известные риски текущей реализации (технический долг)
 
 Обнаружено в коде; нельзя «забыть», но и нельзя молча менять без согласования:
 
-1. **Захардкоженные секреты в клиенте** — `REQUEST_SIGNATURE` и `LIBRARY_API_KEY` заданы прямо
-   в `app/build.gradle` через `buildConfigField`. Секрет извлекается из APK → подпись запросов
-   не защищает от целевого злоумышленника.
-2. **Захардкоженный shared-secret сервера** — `qmdm.security.shared-secret` в `application.yml`.
-3. **HMAC-SHA1** вместо `HmacSHA256` (см. `HmacSignatureValidator`).
+1. ✅ **Секреты клиента вынесены из репозитория (2026-11-12):** `REQUEST_SIGNATURE` и
+   `LIBRARY_API_KEY` берутся из `local.properties` (`QMDM_REQUEST_SIGNATURE`/`QMDM_LIBRARY_API_KEY`,
+   файл в `.gitignore`; техдолг №1/№2 закрыт). **Остаточный риск:** значения попадают в APK как
+   compile-time константы (`buildConfigField`) → подпись запросов не защищает от целевого
+   злоумышленника; полностью закрывается серверной проверкой владения устройством (Keystore
+   к compile-time константе неприменим).
+2. ✅ **Shared-secret сервера — только env (2026-11-12):** `qmdm.security.shared-secret` =
+   `${QMDM_SHARED_SECRET}` (техдолг №3 закрыт); в `application.yml` остаётся dev-заглушка-дефолт,
+   боевое значение задаётся в `.env` контура.
+3. ✅ **HMAC-SHA256 (2026-11-12):** `HmacSignatureValidator` (`HMAC_ALGORITHM = "HmacSHA256"`,
+   сравнение constant-time); SHA-1 не используется (техдолг №4 закрыт).
 4. ~~**HMAC-фильтр не блокирует** запросы без подписи~~ ✅ **Устранено 2026-11-13** — на проде
    включён строгий режим (`require-signature: true`): запросы без валидной подписи к `/rest/**`
    отклоняются (401). Подпись клиента включена и подтверждена на устройстве. См. `activeContext.md` §0.0.22–0.0.23.
-5. **Mosquitto: `allow_anonymous true`** — брокер принимает анонимные подключения.
-6. **CORS**: `setAllowedHeaders(List.of("*"))` вместе с `allowCredentials(true)`.
-7. **Секреты/чувствительные файлы в рабочей копии** — `open-webui.env`, `mosquitto/config/passwd*`,
-   `ssl/*` (сертификаты и ключи), `device.csv`, `local.properties`. Обращаться как с секретами.
+5. ✅ **Mosquitto закрыт (2026-11-12):** `allow_anonymous false` + `password_file` + `acl_file`.
+6. ✅ **CORS сужен (2026-11-12):** явный список заголовков, origins из конфигурации
+   (без `AllowedHeaders("*")` при `allowCredentials(true)`).
+7. ⚠️ **Секреты/чувствительные файлы в рабочей копии** — `open-webui.env`, `mosquitto/config/passwd*`,
+   `ssl/*` (сертификаты и ключи), `device.csv`, `local.properties`. Проверено `git check-ignore` +
+   `git ls-files`: **игнорируются и не отслеживаются** (техдолг №8 закрыт 2026-12-16, ротация не
+   требуется). Обращаться как с секретами.
 
 ### 5.3. Обязательные правила при работе с секретами
 

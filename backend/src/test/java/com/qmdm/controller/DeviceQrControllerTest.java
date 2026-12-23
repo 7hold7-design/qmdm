@@ -7,6 +7,7 @@ import com.qmdm.model.Device;
 import com.qmdm.repository.ApplicationRepository;
 import com.qmdm.repository.ConfigurationRepository;
 import com.qmdm.repository.DeviceRepository;
+import com.qmdm.service.provisioning.QrProvisioningService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -50,20 +51,23 @@ class DeviceQrControllerTest {
     @Mock private ConfigurationRepository configurationRepository;
     @Mock private ApplicationRepository applicationRepository;
 
+    private QrProvisioningService qrService;
     private DeviceQrController controller;
 
     @BeforeEach
     void setUp() {
-        controller = new DeviceQrController(deviceRepository, configurationRepository,
-                applicationRepository, new ObjectMapper());
-        ReflectionTestUtils.setField(controller, "serverUrl", "https://mdm.example");
-        ReflectionTestUtils.setField(controller, "dpcPackage", "kz.qurity.mdm.launcher");
-        ReflectionTestUtils.setField(controller, "dpcComponent", "");
-        ReflectionTestUtils.setField(controller, "dpcSignatureChecksum", "");
-        ReflectionTestUtils.setField(controller, "dpcApkUrlOverride", "");
-        ReflectionTestUtils.setField(controller, "skipEncryption", false);
-        ReflectionTestUtils.setField(controller, "leaveAllSystemAppsEnabled", true);
-        ReflectionTestUtils.setField(controller, "includeWifi", true);
+        // Сборка payload живёт в QrProvisioningService (общий с групповым QR) — поля-настройки
+        // теперь у него; контроллер лишь находит сущности и делегирует.
+        qrService = new QrProvisioningService(applicationRepository, new ObjectMapper());
+        ReflectionTestUtils.setField(qrService, "serverUrl", "https://mdm.example");
+        ReflectionTestUtils.setField(qrService, "dpcPackage", "kz.qurity.mdm.launcher");
+        ReflectionTestUtils.setField(qrService, "dpcComponent", "");
+        ReflectionTestUtils.setField(qrService, "dpcSignatureChecksum", "");
+        ReflectionTestUtils.setField(qrService, "dpcApkUrlOverride", "");
+        ReflectionTestUtils.setField(qrService, "skipEncryption", false);
+        ReflectionTestUtils.setField(qrService, "leaveAllSystemAppsEnabled", true);
+        ReflectionTestUtils.setField(qrService, "includeWifi", true);
+        controller = new DeviceQrController(deviceRepository, configurationRepository, qrService);
     }
 
     private void givenDevice(Device device) {
@@ -184,7 +188,7 @@ class DeviceQrControllerTest {
     @Test
     @DisplayName("Компонент, заданный настройкой БЕЗ слэша, приводится к плоской форме")
     void bareComponentFromSettingsIsFlattened() throws Exception {
-        ReflectionTestUtils.setField(controller, "dpcComponent", "kz.qurity.mdm.launcher.AdminReceiver");
+        ReflectionTestUtils.setField(qrService, "dpcComponent", "kz.qurity.mdm.launcher.AdminReceiver");
         givenDevice(device("test3", null));
         when(applicationRepository.findByPkg("kz.qurity.mdm.launcher")).thenReturn(Optional.of(dpcApp()));
 
@@ -195,7 +199,7 @@ class DeviceQrControllerTest {
     @Test
     @DisplayName("Компонент, заданный уже плоским, сохраняется без искажений")
     void flattenedComponentFromSettingsKept() throws Exception {
-        ReflectionTestUtils.setField(controller, "dpcComponent",
+        ReflectionTestUtils.setField(qrService, "dpcComponent",
                 "kz.qurity.mdm.launcher/kz.qurity.mdm.launcher.CustomReceiver");
         givenDevice(device("test3", null));
         when(applicationRepository.findByPkg("kz.qurity.mdm.launcher")).thenReturn(Optional.of(dpcApp()));

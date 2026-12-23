@@ -20,6 +20,8 @@
 package kz.qurity.mdm.launcher.util;
 
 import android.Manifest;
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.provider.Settings;
@@ -206,6 +208,11 @@ public final class AccessibilityServiceHelper {
      * инициализации, чтобы сервис не остался выключенным после factory reset, ручной
      * правки настроек или обновления уже развёрнутого устройства.
      *
+     * <p><b>Порядок шагов важен:</b> сначала снимается возможный запрет списка разрешённых
+     * сторонних accessibility-сервисов ({@link #ensurePermittedAccessibilityService(Context)},
+     * Device Owner API). Иначе запись в настройку дала бы «включён, но не работает»:
+     * сервис есть в списке, а система его не поднимает.
+     *
      * @return {@code true}, если сервис включён (был или стал)
      */
     public static boolean ensureEnabled(Context context) {
@@ -215,7 +222,147 @@ public final class AccessibilityServiceHelper {
         if (isEnabled(context)) {
             return true;
         }
+        ensurePermittedAccessibilityService(context);
         return enable(context);
+    }
+
+    /**
+     * Гарантирует, что <b>наш пакет разрешён</b> списком сторонних accessibility-сервисов
+     * ({@code DevicePolicyManager.setPermittedAccessibilityServices}, API 21+).
+     *
+     * <p><b>Зачем.</b> Если список разрешённых сторонних сервисов ограничен (например, политикой
+     * другого администратора), наш сервис включить нельзя: он окажется в настройке включённых,
+     * но система его не поднимет — «снимок экрана» (B3), удалённое управление (G10) и контроль
+     * foreground-приложения (V40) молча перестанут работать. Мы <b>только добавляем свой
+     * пакет</b> к текущему списку (плюс сохраняем уже включённые сервисы — этого требует
+     * платформа). Передавать {@code null} («разрешить все сторонние сервисы») <b>запрещено</b>:
+     * это сняло бы защиту, а не добавило нам право.
+     *
+     * <p><b>Почему нельзя «выдать себе право».</b> Для записи в {@code Settings.Secure} нужно
+     * {@code WRITE_SECURE_SETTINGS}, но выдать его через Device Owner <b>невозможно</b>:
+     * {@code setPermissionGrantState} принимает только runtime-разрешения
+     * (AOSP {@code DevicePolicyManagerService}: {@code if (!isRuntimePermission(permission))
+     * return false;}, где runtime = {@code protectionLevel == dangerous}), а у
+     * {@code WRITE_SECURE_SETTINGS} уровень {@code signature|privileged|development}. Поэтому
+     * право выдаётся один раз при развёртывании:
+     * {@code adb shell pm grant kz.qurity.mdm.launcher android.permission.WRITE_SECURE_SETTINGS}.
+     *
+     * <p><b>Проверки платформы:</b> вызывать может только Device Owner (владелец профиля);
+     * отдельного {@code uses-policy} в {@code device_admin.xml} политика <b>не требует</b>
+     * (проверено по AOSP: {@code isDefaultDeviceOwner(caller) || isProfileOwner(caller)}).
+     * Вызов возвращает {@code false}, если список не содержит <i>уже включённых</i> сторонних
+     * сервисов, поэтому список строится из текущего значения настройки
+     * ({@link #permittedAllowlist(List, List, String)}).
+     *
+     * @return {@code true} — наш пакет разрешён (был или стал) либо список не ограничен;
+     *         {@code false} — нет прав Device Owner, вызов отклонён платформой или сбой чтения
+     */
+    public static boolean ensurePermittedAccessibilityService(Context context) {
+        if (context == null || !Utils.isDeviceOwner(context)) {
+            return false;
+        }
+        DevicePolicyManager dpm = (DevicePolicyManager) context.getSystemService(
+                Context.DEVICE_POLICY_SERVICE);
+        ComponentName admin = LegacyUtils.getAdminComponentName(context);
+        if (dpm == null || admin == null) {
+            return false;
+        }
+        try {
+            // null = список не ограничен (любой сторонний сервис разрешён) — ничего не меняем.
+            List<String> permitted = dpm.getPermittedAccessibilityServices(admin);
+            if (permitted == null) {
+                return true;
+            }
+            String ownPackage = context.getPackageName();
+            if (permitted.contains(ownPackage)) {
+                // Уже разрешён: лишний вызов платформы не делаем (журнал не «шумит»).
+                return true;
+            }
+            List<String> updated = permittedAllowlist(permitted,
+                    componentsOf(getEnabledServicesValue(context)), ownPackage);
+            boolean applied = dpm.setPermittedAccessibilityServices(admin, updated);
+            if (applied) {
+                RemoteLogger.log(context, Const.LOG_INFO,
+                        "Accessibility allowlist extended: own service permitted");
+            } else {
+                RemoteLogger.log(context, Const.LOG_WARN,
+                        "Accessibility allowlist NOT updated: our service may stay inoperative");
+            }
+            return applied;
+        } catch (Exception e) {
+            // SecurityException — не Device Owner/владелец профиля. Наружу не выпускаем.
+            Log.w(Const.LOG_TAG, "ensurePermittedAccessibilityService failed: " + e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Строит список пакетов для {@code setPermittedAccessibilityServices}: текущий список +
+     * наш пакет + пакеты <b>уже включённых</b> сервисов.
+     *
+     * <p>Последнее — не «на всякий случай»: платформа отклоняет вызов, если в списке нет
+     * включённого стороннего сервиса (AOSP: {@code checkPackagesInPermittedListOrSystem(...)
+     * → return false}), и тогда наша политика молча не применилась бы.
+     *
+     * <p>Чистая функция (JVM-тесты): порядок сохраняется, дубликаты и мусорные токены
+     * (флаги вида {@code "0"}, пустые строки, компоненты с {@code '/'}) отбрасываются.
+     *
+     * @param permitted         текущий список разрешённых пакетов ({@code null} — не ограничен)
+     * @param enabledComponents компоненты из {@code ENABLED_ACCESSIBILITY_SERVICES}
+     * @param ownPackage        наш пакет
+     */
+    public static List<String> permittedAllowlist(List<String> permitted,
+            List<String> enabledComponents, String ownPackage) {
+        List<String> result = new ArrayList<String>();
+        if (permitted != null) {
+            for (String pkg : permitted) {
+                addPackage(result, pkg);
+            }
+        }
+        addPackage(result, ownPackage);
+        if (enabledComponents != null) {
+            for (String component : enabledComponents) {
+                if (component == null) {
+                    continue;
+                }
+                int slash = component.indexOf('/');
+                if (slash > 0) {
+                    addPackage(result, component.substring(0, slash));
+                }
+            }
+        }
+        return result;
+    }
+
+    /** Добавляет имя пакета в список, если оно корректно и ещё не добавлено. */
+    private static void addPackage(List<String> target, String pkg) {
+        if (target == null || pkg == null) {
+            return;
+        }
+        String trimmed = pkg.trim();
+        if (isPackageToken(trimmed) && !target.contains(trimmed)) {
+            target.add(trimmed);
+        }
+    }
+
+    /**
+     * Является ли токен именем пакета. Отсекает флаги («0»), компоненты с «/», пустые строки
+     * и прочий мусор, который встречается в живых значениях настроек: невалидное имя в списке
+     * разрешённых бессмысленно (платформа его не сопоставит), а лишний вызов — шум.
+     */
+    public static boolean isPackageToken(String value) {
+        if (value == null || value.isEmpty() || value.indexOf('.') <= 0) {
+            return false;
+        }
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            boolean allowed = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c == '.' || c == '_';
+            if (!allowed) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Токен является компонентом (а не флагом): содержит {@code '/'}. */

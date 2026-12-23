@@ -1,8 +1,41 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { existsSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, resolve } from 'node:path'
+
+// Единая версия продукта (SemVer) — единственный источник истины в КОРНЕ репозитория
+// (version.properties). Для docker-сборки (context=./frontend, см. docker-compose.yml)
+// корень в контекст не попадает → читается зеркало frontend/version.properties.
+// Разбор — memory-bank/adr-028-product-versioning.md, бамп — tools/bump-version.ps1.
+const projectDir = dirname(fileURLToPath(import.meta.url))
+function readProductVersion(): string {
+  const candidates = [
+    resolve(projectDir, '..', 'version.properties'),
+    resolve(projectDir, 'version.properties'),
+  ]
+  for (const file of candidates) {
+    if (existsSync(file)) {
+      const match = /^\s*version\s*=\s*(.+?)\s*$/m.exec(readFileSync(file, 'utf8'))
+      if (match) {
+        const value = match[1].trim()
+        if (!/^\d+\.\d+\.\d+$/.test(value)) {
+          throw new Error(`Некорректная version в ${file}: '${value}' (ожидается MAJOR.MINOR.PATCH)`)
+        }
+        return value
+      }
+    }
+  }
+  throw new Error('version.properties не найден (ни в корне репозитория, ни в frontend/)')
+}
+const appVersion = readProductVersion()
 
 export default defineConfig({
+  // Инъекция версии продукта в бандл (доступна как __APP_VERSION__ / import в коде панели).
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+  },
   plugins: [react(), tailwindcss()],
   resolve: {
     // КРИТИЧНО: заставляет все импорты React идти в одну копию

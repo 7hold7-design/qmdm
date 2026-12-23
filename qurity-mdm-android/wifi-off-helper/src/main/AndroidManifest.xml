@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Микропомощник «Wi-Fi off» (targetSdk 28) — единственный способ ВЫКЛЮЧИТЬ РАДИО Wi-Fi
+  на Android 10: платформа отвергает WifiManager.setWifiEnabled для targetSdk >= 29 даже
+  Device Owner. Спецификация — memory-bank/plan-wifi-off-helper-apk.md, решение — adr-027.
+
+  Поверхность минимальна ОСОЗНАННО (F5 спецификации): нет INTERNET, нет активностей (UI нет),
+  нет чтения секретов — только два нормальных Wi-Fi-разрешения и один сервис.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+
+    <!--
+      Защита вызова — уровень signature (F3): команду принимает ТОЛЬКО приложение,
+      подписанное ключом лаунчера. Компонент exported БЕЗ разрешения — дефект
+      (.clinerules/04-security-mdm.md §3a).
+    -->
+    <permission
+        android:name="kz.qurity.mdm.permission.WIFI_CONTROL"
+        android:protectionLevel="signature" />
+
+    <application
+        android:allowBackup="false"
+        android:label="Qurity Wi-Fi helper"
+        android:supportsRtl="false"
+        android:usesCleartextTraffic="false">
+
+        <!--
+          Приём команды. Приёмник (а не Service): Android 8+ запрещает фоновый старт сервиса,
+          и вызов лаунчера (он в этот момент в фоне) падал с
+          «Background start not allowed: service Intent … to kz.qurity.mdm.wifioff/.WifiOffService»
+          (дефект найден прогоном на RF8NA0A7SPB 2026-12-23). Явный broadcast этой блокировке
+          не подвержен.
+        -->
+        <receiver
+            android:name=".WifiOffReceiver"
+            android:exported="true"
+            android:permission="kz.qurity.mdm.permission.WIFI_CONTROL" />
+    </application>
+</manifest>

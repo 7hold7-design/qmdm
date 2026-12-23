@@ -63,22 +63,19 @@ push-команде). Если модифицирующий вызов API **н�
 
 ---
 
-## 4. Открытые замечания (не блокируют, к сведению)
+## 4. Замечания (к сведению; §4.1 закрыто 2026-12-23, оставлено как история)
 
-### 4.1. `autoSetAccessibilityPermission()` перезаписывает список accessibility-сервисов
+### 4.1. `autoSetAccessibilityPermission()` — ✅ ЗАКРЫТО (2026-11-17, уточнено 2026-12-23)
 
-`util/SystemUtils.java`:
-```java
-Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-        packageName + "/" + className);   // ПЕРЕЗАПИСЬ всего списка
-Settings.Secure.putString(cr, Settings.Secure.ACCESSIBILITY_ENABLED, "1");
-```
-**Риск:** если на устройстве уже включены другие accessibility-сервисы (специальные
-возможности пользователя), вызов их «затрёт». Сейчас это осознанно (включается только
-собственный сервис MDM), но метод **не идемпотентен по смыслу набора**.
+Прежнее замечание (метод **перезаписывал** `ENABLED_ACCESSIBILITY_SERVICES` одной строкой и «затирал»
+чужие accessibility-сервисы) **устранено**: `util/SystemUtils.autoSetAccessibilityPermission` теперь
+проверяет `WRITE_SECURE_SETTINGS`, **объединяет** список (`AccessibilityServiceHelper.addComponent`),
+пишет только при изменении и подтверждает результат чтением (`componentsOf(now).contains(component)`) —
+возвращает `boolean`. Дополнительно (2026-12-23) `AccessibilityServiceHelper.ensurePermittedAccessibilityService`
+вносит в `permittedAccessibilityServices` **свой пакет** и уже включённые сторонние сервисы
+(`null` — «разрешить все» — **не передаётся**: это сняло бы защиту устройства).
 
-**Рекомендация (при касании темы):** читать текущее значение `ENABLED_ACCESSIBILITY_SERVICES`,
-добавлять свой сервис к списку (не заменяя), либо явно документировать, что список ведётся MDM.
+Правило — `.clinerules/01-android-client.md` §2.13; тесты — `AccessibilityServiceHelperTest` (19).
 
 ### 4.2. `setOrientation` меняет ориентацию активити
 

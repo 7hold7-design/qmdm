@@ -21,46 +21,43 @@
 <!--
   Тёмная тема (plan-ui-revamp.md §13). Ночные значения токенов интерфейса.
   Применяются, когда система в тёмном режиме — AppTheme = Theme.AppCompat.DayNight.
-  Экран блокировки/загрузки уже тёмные (lock_*/qmdm_accent — общих значений достаточно);
-  здесь переопределяются «светлые» поверхности меню администратора (диалоги — брендовые, §см. colors.xml).
+  Экран блокировки/загрузки/обновления — фиксированно тёмные (свои токены lock_*/update_*),
+  их значения здесь не меняются.
 -->
 <resources>
-    <color name="admin_window_bg">#121821</color>
-    <color name="admin_button_bg">#1E2530</color>
-    <color name="admin_button_danger_bg">#3A1A1A</color>
-    <color name="admin_section_text">#9AA6B2</color>
-    <color name="admin_text">#E6EAF0</color>
-
-    <!-- Акцент в тёмной теме — светлый cyan: 9.13:1 на admin_button_bg (#1E2530),
-         10.55:1 на admin_window_bg (#121821). -->
-    <color name="colorAccent">#87D3E1</color>
-
-    <!-- Текст/иконка НА акцентной кнопке: акцент светлый → контраст тёмный (9.95:1). -->
-    <color name="accent_contrast">#0B2027</color>
-
-    <!-- Ripple на акцентной кнопке: тёмный 20 %. -->
-    <color name="accent_ripple">#330B2027</color>
-
     <!--
-      Диалоги СЛЕДУЮТ ТЕМЕ (2026-12-19): в тёмной теме панель тёмная со светлым текстом (значения
-      для светлой темы — в values/colors.xml). Брендовые акценты (обводка `brand_dialog_stroke`,
-      кнопки) в обеих темах одинаковы и здесь не переопределяются. Окно «Сообщение администратора»
-      использует фиксированные `message_dialog_*` (в values/colors.xml) и здесь не меняется.
+      ===========================================================================
+      ПАЛИТРА Qurity MDM — ТЁМНАЯ тема (адаптация temp/theme.txt, «Палитра Dark Theme»).
+      ===========================================================================
+      Вводятся только ночные значения семантических токенов mdm_* (дословно из ТЗ).
+      Компонентные токены (`admin_*`, `brand_*`, `colorAccent`, `danger_text`) здесь БОЛЬШЕ
+      НЕ переопределяются: в values/colors.xml они ССЫЛАЮТСЯ на `@color/mdm_*`, поэтому
+      ночной вариант подставляется автоматически. Дублировать их значило бы «залипнуть»
+      на прежних значениях и проигнорировать палитру.
+      Логотип/щит бренда — @color/brand_orange (#FF4500) в обеих темах (решение владельца).
     -->
-    <color name="brand_surface">#0C1424</color>
-    <!-- Заголовок: #FFA040 на #0C1424 — 9.1:1. -->
-    <color name="brand_title">#FFA040</color>
-    <!-- Основной текст: #E6EAF0 — 13.4:1. -->
-    <color name="brand_text">#E6EAF0</color>
-    <!-- Подсказка/второстепенный текст: #B0BEC5 — 10.3:1. -->
-    <color name="brand_text_muted">#B0BEC5</color>
+    <color name="mdm_bg_primary">#0B111E</color>
+    <color name="mdm_bg_surface">#131C2E</color>
+    <color name="mdm_border_subtle">#25334D</color>
+    <color name="mdm_text_primary">#F1F5F9</color>
+    <color name="mdm_text_secondary">#8A99B5</color>
+    <color name="mdm_accent_primary">#E85D04</color>
+    <color name="mdm_btn_secondary_bg">#1D293F</color>
+    <color name="mdm_btn_secondary_border">#36486B</color>
+    <color name="mdm_btn_secondary_text">#CBD5E1</color>
+    <color name="mdm_danger_bg">#241419</color>
+    <color name="mdm_danger_border">#5C232C</color>
+    <color name="mdm_danger_text">#F87171</color>
+    <color name="mdm_ripple">#33FFFFFF</color>
+    <color name="mdm_control_highlight">#1FFFFFFF</color>
 
-    <!-- Глиф внутри двухцветных иконок: в тёмной теме admin_text светлый → глиф тёмный. -->
-    <color name="admin_icon_knockout">#1E2530</color>
+    <!-- Глиф внутри двухцветных иконок: в тёмной теме admin_text светлый → глиф тёмный и должен
+         совпадать с фоном карточки (@color/mdm_bg_surface ночью = #131C2E). -->
+    <color name="admin_icon_knockout">#131C2E</color>
 
     <!--
       Разноцветные иконки меню администратора (2026-12-13) — ночные значения: светлее дневных,
-      чтобы читались на тёмной карточке (#1E2530, >=5:1). См. values/colors.xml.
+      чтобы читались на тёмной карточке (#131C2E, >=5:1). См. values/colors.xml.
     -->
     <color name="admin_icon_teal">#67C7DC</color>
     <color name="admin_icon_green">#6EE7B7</color>
@@ -68,12 +65,9 @@
     <color name="admin_icon_violet">#C4B5FD</color>
     <color name="admin_icon_amber">#FBBF24</color>
 
-    <!-- Опасное действие: 5.64:1 на admin_button_danger_bg (#3A1A1A) вместо 3.52:1 у #EA1E31. -->
-    <color name="danger_text">#FF6B6B</color>
-
     <!-- Ошибка в диалогах: 6.35:1 на тёмной поверхности вместо 1.71:1 у хардкода #CC0000. -->
     <color name="qmdm_error_text">#FF8080</color>
 
-    <!-- Заголовок «супервизор» на экране блокировки (фон там тот же #39424B) — как в светлой теме. -->
+    <!-- Заголовок «супервизор» на экране блокировки (фон там фиксированный #39424B) — как в светлой теме. -->
     <color name="lock_supervisor_title">#FF8A93</color>
 </resources>

@@ -139,4 +139,21 @@ public final class AppHidePolicy {
         }
         return result;
     }
+
+    /**
+     * Пакеты, о которых нужно сообщить сейчас: {@code skipped \ reported}.
+     *
+     * <p><b>Зачем.</b> «Пакета нет на устройстве» — <b>состояние</b>, а не событие: оно не меняется
+     * между синхронизациями конфигурации. Если писать о нём каждый раз, журнал устройства
+     * заполняется одинаковыми строками (на Android 10 с пресетом, снятым с другой модели, это
+     * 2 пакета × 2 политики каждые 15 минут), и настоящие сбои в нём теряются. Сообщаем один раз
+     * на изменение — тот же приём, что в {@code AccessibilityServiceHelper}
+     * («логируем только фактическое изменение»).
+     *
+     * <p>Алгебра — та же, что у {@link #toHide} ({@code desired \ current}): {@code skipped} без
+     * тех, о которых уже писали.
+     */
+    public static Set<String> newlyReported(Set<String> reported, Set<String> skipped) {
+        return toHide(reported, skipped);
+    }
 }

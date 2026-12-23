@@ -67,6 +67,8 @@ public class ConfigurationResponse {
     private Boolean kioskLockButtons;
     private Boolean kioskScreenOn;
     private String restrictions;
+    /** Ограничения экрана блокировки (V60): CSV имён каталога KeyguardFeatureCatalog. */
+    private String keyguardDisabledFeatures;
     // Bluetooth allowlist (V43): строки "<метка>|<MAC>" + флаг режима.
     private String bluetoothAllowedDevices;
     private Boolean bluetoothEnforceAllowlist;
@@ -79,6 +81,8 @@ public class ConfigurationResponse {
     private Boolean permissive;
     /** Запрет запуска приложений вне списка конфигурации (V40). */
     private Boolean blockUnlistedApps;
+    /** Отключение скрытых приложений (V59): true — приложения с отметкой «скрыть» приостановлены. */
+    private Boolean suspendHiddenApps;
     /** Разрешить второй фактор (TOTP) админ-доступа клиента (V46). */
     private Boolean adminTotpAllowed;
     private Boolean kioskExit;
@@ -87,6 +91,8 @@ public class ConfigurationResponse {
     private Boolean showWifi;
     private String appName;
     private String vendor;
+    /** Название организации (Device Owner, setOrganizationName; V62). */
+    private String organizationName;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     private Boolean useDefaultDesign;
@@ -156,6 +162,12 @@ public class ConfigurationResponse {
 
     /** Применять APN как override APN на устройстве (Device Owner, API 28+). */
     private Boolean apnOverrideEnabled;
+
+    /** Передача данных в роуминге (V61). */
+    private Boolean allowDataRoaming;
+
+    /** Гасить Wi-Fi при активных APN и роуминге (V61). */
+    private Boolean turnOffWifiWithApn;
 
     /** Точки доступа конфигурации (пароль — учётные данные, в логи не пишется). */
     private List<ConfigurationApnResponse> apnSettings = new ArrayList<>();

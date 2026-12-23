@@ -51,4 +51,66 @@ public class ScreenOnPolicyTest {
         assertTrue((ScreenOnPolicy.PLUGGED_ANY & ScreenOnPolicy.BATTERY_PLUGGED_WIRELESS) != 0);
         assertEquals(7, ScreenOnPolicy.PLUGGED_ANY);
     }
+
+    // --- Проверка факта применения (бэклог §11.9) ---
+
+    @Test
+    public void evaluateEffectiveWhenEnabledValueMatchesRequest() {
+        assertEquals(ScreenOnPolicy.ApplyOutcome.EFFECTIVE,
+                ScreenOnPolicy.evaluate(true, 7, false));
+    }
+
+    @Test
+    public void evaluateEffectiveWhenDisabledAndValueCleared() {
+        assertEquals(ScreenOnPolicy.ApplyOutcome.EFFECTIVE,
+                ScreenOnPolicy.evaluate(false, 0, false));
+    }
+
+    @Test
+    public void evaluateEffectiveWhenDesiredStateAlreadyPresentDespiteLockTimeout() {
+        // Тайм-аут задан, но на устройстве уже нужное значение: желаемое состояние достигнуто,
+        // повода для предупреждения нет (иначе был бы ложный сигнал на каждой синхронизации).
+        assertEquals(ScreenOnPolicy.ApplyOutcome.EFFECTIVE,
+                ScreenOnPolicy.evaluate(false, 0, true));
+    }
+
+    @Test
+    public void evaluateSkippedByLockTimeoutWhenEnablingBlocked() {
+        // Ровно дефект §11.9: kioskScreenOn=true + keyguardTimeoutSecs>0 → платформа не записала 7.
+        assertEquals(ScreenOnPolicy.ApplyOutcome.SKIPPED_BY_LOCK_TIMEOUT,
+                ScreenOnPolicy.evaluate(true, 0, true));
+    }
+
+    @Test
+    public void evaluateSkippedByLockTimeoutWhenClearingBlocked() {
+        // Обратная сторона: снять политику тоже нельзя, пока задан тайм-аут блокировки.
+        assertEquals(ScreenOnPolicy.ApplyOutcome.SKIPPED_BY_LOCK_TIMEOUT,
+                ScreenOnPolicy.evaluate(false, 7, true));
+    }
+
+    @Test
+    public void evaluateMismatchWithoutLockTimeout() {
+        assertEquals(ScreenOnPolicy.ApplyOutcome.MISMATCH,
+                ScreenOnPolicy.evaluate(true, 0, false));
+        assertEquals(ScreenOnPolicy.ApplyOutcome.MISMATCH,
+                ScreenOnPolicy.evaluate(true, 3, false));
+    }
+
+    @Test
+    public void evaluateUnknownWhenValueUnreadable() {
+        // «Не смогли прочитать» не должно превращаться в «политика не применилась».
+        assertEquals(ScreenOnPolicy.ApplyOutcome.UNKNOWN,
+                ScreenOnPolicy.evaluate(true, null, false));
+        assertEquals(ScreenOnPolicy.ApplyOutcome.UNKNOWN,
+                ScreenOnPolicy.evaluate(true, null, true));
+    }
+
+    @Test
+    public void lockTimeoutBlocksOnlyFinitePositiveValues() {
+        assertTrue(ScreenOnPolicy.lockTimeoutBlocksStayOn(60_000L));
+        assertTrue(ScreenOnPolicy.lockTimeoutBlocksStayOn(1L));
+        assertEquals(false, ScreenOnPolicy.lockTimeoutBlocksStayOn(0L));
+        assertEquals(false, ScreenOnPolicy.lockTimeoutBlocksStayOn(Long.MAX_VALUE));
+        assertEquals(false, ScreenOnPolicy.lockTimeoutBlocksStayOn(null));
+    }
 }

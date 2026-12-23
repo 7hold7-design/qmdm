@@ -1,14 +1,29 @@
 import React, { useId, useRef, useState } from 'react';
-import { X, Upload, AlertTriangle } from 'lucide-react';
+import { X, Upload, AlertTriangle, Download } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useImportDevices } from '../api/devices';
 import { getApiErrorMessage } from '../utils/apiError';
 import type { DeviceRequest, ImportResult } from '../types';
 import { useModalDialog } from '../hooks/useModalDialog';
+import {
+  detectDelimiter,
+  firstLine,
+  parseDelimited,
+  rowsToDeviceRequests,
+  type ParsedImportRows,
+} from '../utils/importTable';
+import { readXlsxRows } from '../utils/xlsxRows';
+import { downloadDeviceImportTemplate } from '../utils/deviceImportTemplate';
 
 interface Props {
   onClose: () => void;
 }
+
+/** Верхняя граница строк: защита от «залипания» браузера на огромной таблице. */
+const MAX_ROWS = 5000;
+
+const XLSX_FILE = /\.xlsx$/i;
+const JSON_FILE = /\.json$/i;
 
 const EXAMPLE_JSON = `[
   {
@@ -23,60 +38,87 @@ const EXAMPLE_JSON = `[
   }
 ]`;
 
-const EXAMPLE_CSV = `deviceId,name,model,manufacturer,imei,serial,groupName,configurationName
-tablet-001,Tablet #1,Galaxy Tab A,Samsung,123456789012345,SN123ABC,Test Group,Test Config
-tablet-002,Tablet #2,Galaxy Tab A,Samsung,123456789012346,SN124ABC,Test Group,Test Config`;
+const EXAMPLE_CSV = `deviceId;name;model;manufacturer;imei;serial;groupName;configurationName
+tablet-001;Tablet #1;Galaxy Tab A;Samsung;123456789012345;SN123ABC;Test Group;Test Config
+tablet-002;Tablet #2;Galaxy Tab A;Samsung;123456789012346;SN124ABC;Test Group;Test Config`;
 
 export default function ImportDevicesModal({ onClose }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const importMut = useImportDevices();
   const titleId = useId();
+  // Отдельный id для блока подсказок — связан с textarea через aria-describedby
+  // (правило гайда forms: help text связан с полем программно).
+  const hintId = useId();
   const dialogRef = useModalDialog<HTMLDialogElement>(onClose);
   const [file, setFile] = useState<File | null>(null);
   const [text, setText] = useState('');
   const [format, setFormat] = useState<'json' | 'csv'>('json');
   const [result, setResult] = useState<ImportResult | null>(null);
+  const [fromFile, setFromFile] = useState<ParsedImportRows | null>(null);
+  const [parseError, setParseError] = useState<string | null>(null);
+  const [parsing, setParsing] = useState(false);
+
+  const jsonToRows = (raw: string): ParsedImportRows => {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) throw new Error('JSON должен быть массивом объектов');
+    const requests = parsed as DeviceRequest[];
+    return { requests, dataRowCount: requests.length, ignoredColumns: [] };
+  };
+
+  const parseText = (raw: string, name?: string): ParsedImportRows => {
+    if (name && JSON_FILE.test(name)) return jsonToRows(raw);
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('[') || trimmed.startsWith('{')) return jsonToRows(raw);
+    return rowsToDeviceRequests(parseDelimited(raw, detectDelimiter(firstLine(raw))));
+  };
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     if (!f) return;
     setFile(f);
     setResult(null);
-    const content = await f.text();
-    setText(content);
-    const trimmed = content.trim();
-    if (trimmed.startsWith('[') || trimmed.startsWith('{')) setFormat('json');
-    else setFormat('csv');
+    setFromFile(null);
+    setParseError(null);
+    setText('');
+    setParsing(true);
+    try {
+      if (XLSX_FILE.test(f.name)) {
+        setFromFile(rowsToDeviceRequests(await readXlsxRows(f)));
+      } else {
+        setFromFile(parseText(await f.text(), f.name));
+      }
+    } catch (err) {
+      setParseError(err instanceof Error ? err.message : 'Не удалось прочитать файл');
+    } finally {
+      setParsing(false);
+    }
   };
 
-  const parseInput = (): DeviceRequest[] => {
+  const buildRows = (): ParsedImportRows => {
+    if (fromFile) return fromFile;
     if (!text.trim()) throw new Error('Пустой ввод');
-    if (format === 'json') {
-      const parsed = JSON.parse(text);
-      if (!Array.isArray(parsed)) throw new Error('JSON должен быть массивом объектов');
-      return parsed;
-    }
-    // CSV без кавычек (простой формат)
-    const lines = text.split('\n').filter((l) => l.trim());
-    if (lines.length < 2) throw new Error('CSV должен содержать заголовок и хотя бы одну строку');
-    const headers = lines[0].split(',').map((h) => h.trim());
-    return lines.slice(1).map((line) => {
-      const vals = line.split(',').map((v) => v.trim());
-      const obj: Record<string, string> = {};
-      headers.forEach((h, i) => { obj[h] = vals[i] ?? ''; });
-      return obj as DeviceRequest;
-    });
+    if (format === 'json') return jsonToRows(text);
+    return rowsToDeviceRequests(parseDelimited(text, detectDelimiter(firstLine(text))));
   };
 
   const handleImport = async () => {
     try {
-      const items = parseInput();
-      const res = await importMut.mutateAsync(items);
+      const input = buildRows();
+      if (input.dataRowCount > MAX_ROWS) {
+        throw new Error(`Слишком много строк: ${input.dataRowCount} (максимум ${MAX_ROWS})`);
+      }
+      const res = await importMut.mutateAsync(input.requests);
       setResult(res);
       toast.success(`Создано: ${res.created}, обновлено: ${res.updated}, пропущено: ${res.skipped}`);
     } catch (err) {
       toast.error(getApiErrorMessage(err, 'Ошибка импорта'));
     }
+  };
+
+  const resetParsed = () => {
+    setFromFile(null);
+    setParseError(null);
+    setResult(null);
   };
 
   return (
@@ -85,7 +127,7 @@ export default function ImportDevicesModal({ onClose }: Props) {
         <div className="flex items-center justify-between gap-3 px-4 py-4 border-b border-border flex-shrink-0 sm:px-6">
           <div className="min-w-0">
             <h2 id={titleId} className="text-lg font-semibold text-gray-900">Импорт устройств</h2>
-            <p className="text-xs text-gray-500 mt-0.5">JSON или CSV. Upsert по deviceId.</p>
+            <p className="text-xs text-gray-500 mt-0.5">CSV, XLSX или JSON. Upsert по deviceId.</p>
           </div>
           <button
             onClick={() => dialogRef.current?.close()}
@@ -97,24 +139,54 @@ export default function ImportDevicesModal({ onClose }: Props) {
         </div>
 
         <div className="flex-1 min-h-0 overflow-auto p-4 space-y-4 sm:p-6">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <input
               ref={fileRef}
               type="file"
-              accept=".json,.csv,application/json,text/csv"
+              accept=".json,.csv,.txt,.xlsx,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               className="hidden"
               onChange={handleFile}
             />
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
-              className="flex items-center px-4 py-2 border border-border-strong text-gray-700 rounded-lg hover:bg-gray-50"
+              disabled={parsing}
+              className="flex items-center px-4 py-2 border border-border-strong text-gray-700 rounded-lg hover:bg-gray-50 disabled:opacity-50"
             >
               <Upload className="w-4 h-4 mr-2" />
               {file ? file.name : 'Выбрать файл'}
             </button>
+            <button
+              type="button"
+              onClick={downloadDeviceImportTemplate}
+              className="flex items-center px-4 py-2 border border-border-strong text-gray-700 rounded-lg hover:bg-gray-50"
+            >
+              <Download className="w-4 h-4 mr-2" />
+              Скачать шаблон
+            </button>
             <span className="text-sm text-gray-500">или вставьте текст ниже</span>
           </div>
+
+          {parsing && <p className="text-sm text-gray-500">Чтение файла…</p>}
+
+          {parseError && (
+            <p className="text-sm text-red-600" role="alert">
+              {parseError}
+            </p>
+          )}
+
+          {fromFile && !parseError && (
+            <div className="rounded-lg p-3 border border-border bg-gray-50">
+              <p className="text-sm text-gray-700">
+                Распознано строк: <b>{fromFile.dataRowCount}</b>
+              </p>
+              {fromFile.ignoredColumns.length > 0 && (
+                <p className="mt-1 text-xs text-amber-600 dark:text-amber-300">
+                  Проигнорированы неизвестные колонки: {fromFile.ignoredColumns.join(', ')}
+                </p>
+              )}
+            </div>
+          )}
 
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Формат</label>
@@ -132,12 +204,13 @@ export default function ImportDevicesModal({ onClose }: Props) {
             <label className="block text-sm font-medium text-gray-700 mb-1">Содержимое</label>
             <textarea
               value={text}
-              onChange={(e) => { setText(e.target.value); setFile(null); setResult(null); }}
+              onChange={(e) => { setText(e.target.value); setFile(null); resetParsed(); }}
               placeholder={format === 'json' ? EXAMPLE_JSON : EXAMPLE_CSV}
+              aria-describedby={hintId}
               rows={10}
               className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-xs px-4 py-2 font-mono"
             />
-            <p className="text-xs text-gray-500 mt-1">
+            <p id={hintId} className="text-xs text-gray-500 mt-1">
               Поля: <code className="px-1 bg-gray-100 rounded">deviceId</code>,{' '}
               <code className="px-1 bg-gray-100 rounded">name</code>,{' '}
               <code className="px-1 bg-gray-100 rounded">model</code>,{' '}
@@ -145,7 +218,10 @@ export default function ImportDevicesModal({ onClose }: Props) {
               <code className="px-1 bg-gray-100 rounded">imei</code>,{' '}
               <code className="px-1 bg-gray-100 rounded">serial</code>,{' '}
               <code className="px-1 bg-gray-100 rounded">groupName</code>,{' '}
-              <code className="px-1 bg-gray-100 rounded">configurationName</code>
+              <code className="px-1 bg-gray-100 rounded">configurationName</code>{' '}
+              (также принимаются <code className="px-1 bg-gray-100 rounded">groupId</code>,{' '}
+              <code className="px-1 bg-gray-100 rounded">configurationId</code>,{' '}
+              <code className="px-1 bg-gray-100 rounded">phone</code>)
             </p>
              <p className="text-xs text-gray-500 mt-1">
   <code className="px-1 bg-gray-100 rounded">groupName</code> и{' '}
@@ -154,11 +230,10 @@ export default function ImportDevicesModal({ onClose }: Props) {
   Оставьте пустым, чтобы не менять. Используйте{' '}
   <code className="px-1 bg-gray-100 rounded">__none__</code>, чтобы снять.
 </p>
-            {format === 'csv' && (
-              <p className="text-xs text-amber-600 dark:text-amber-300 mt-1">
-                Простой CSV без кавычек и экранирования запятых.
-              </p>
-            )}
+            <p className="text-xs text-gray-500 mt-1">
+              Первая строка — всегда заголовок. Разделитель CSV определяется по заголовку:
+              подходит и запятая, и точка с запятой (шаблон — с «;»). В XLSX читается первый лист.
+            </p>
           </div>
 
           {result && (
@@ -196,7 +271,7 @@ export default function ImportDevicesModal({ onClose }: Props) {
           </button>
           <button
             onClick={handleImport}
-            disabled={importMut.isPending || !text.trim()}
+            disabled={importMut.isPending || parsing || (!fromFile && !text.trim())}
             className="inline-flex items-center px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50 font-medium"
           >
             <Upload className="w-4 h-4 mr-2" />

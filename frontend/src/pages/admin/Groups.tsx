@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
 import {
   Building2,
   ChevronRight,
@@ -9,6 +10,7 @@ import {
   Layers,
   ListTree,
   Plus,
+  QrCode,
   Search,
   Settings2,
   ShieldAlert,
@@ -53,6 +55,8 @@ interface GroupRowProps {
   onDelete: (group: Group) => void;
   /** Профили узла (наследуются поддеревом) — доступно всем ролям: наследование нужно и для чтения. */
   onProfiles: (group: Group) => void;
+  /** QR-код развёртывания для группы — доступно всем ролям (данные не секретны). */
+  onQr: (group: Group) => void;
 }
 
 /**
@@ -75,6 +79,7 @@ function GroupRow({
   onMove,
   onDelete,
   onProfiles,
+  onQr,
 }: GroupRowProps) {
   const path = groupPathLabel(group);
   const isCompany = depth === 0;
@@ -198,6 +203,16 @@ function GroupRow({
       >
         <ListTree className="w-4 h-4" />
       </button>
+      {/* Генератор QR-кода для узла: виден всем ролям — данные не секретны. */}
+      <button
+        type="button"
+        onClick={() => onQr(group)}
+        className={ROW_BTN_CLS}
+        title="Сгенерировать QR-код для группы"
+        aria-label={`Сгенерировать QR-код для «${group.name}»`}
+      >
+        <QrCode className="w-4 h-4" />
+      </button>
     </div>
   );
 }
@@ -220,6 +235,8 @@ function GroupRow({
  */
 export default function Groups() {
   const { user } = useAuth();
+  /** Переход к конструктору QR-кода для выбранного узла (раздел «Администрирование»). */
+  const navigate = useNavigate();
   const isAdmin = user?.roles?.includes('ROLE_ADMIN') ?? false;
   /**
    * Профили узлов меняют настройки поддерева — сервер разрешает это ADMIN и OPERATOR
@@ -477,6 +494,7 @@ export default function Groups() {
               onMove={setMoveTarget}
               onDelete={setDeleteTarget}
               onProfiles={setProfilesTarget}
+              onQr={(group) => navigate(`/admin/qr?groupId=${encodeURIComponent(group.id)}`)}
             />
           ))
         )}

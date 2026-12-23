@@ -84,7 +84,11 @@
 1. **Схему меняет только Flyway.** `ddl-auto: validate` — Hibernate лишь проверяет соответствие.
    **Никогда не включать `ddl-auto: update/create`** на рабочем контуре.
 2. Новая миграция — новый файл `V<N>__<snake_case_описание>.sql` в
-   `backend/src/main/resources/db/migration/`. **Следующий свободный номер — V31.**
+   `backend/src/main/resources/db/migration/`. **Следующий свободный номер — V62** (факт на
+   2026-12-23: последняя применённая — `V61__configuration_roaming_wifi.sql`). ⚠️ **Перед созданием
+   миграции номер проверять фактически, а не по этой строке** (фиксированное число протухает — так
+   и появилась ошибочная запись «V31»):
+   `Get-ChildItem backend\src\main\resources\db\migration -Filter 'V*.sql' | Sort-Object {[int]($_.Name -replace '^V(\d+).*','$1')} | Select-Object -Last 3`
 3. Миграция должна быть идемпотентной там, где возможно (`IF NOT EXISTS`), и безопасной для
    существующих данных (нормализация перед добавлением CHECK-констрейнта — эталон
    `V13__logging_rules_package_id_check.sql`).

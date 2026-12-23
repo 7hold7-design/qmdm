@@ -126,7 +126,7 @@ class ConfigurationServiceRestrictionTest {
     void usbStorageRequestValueIgnored() {
         ConfigurationRequest request = new ConfigurationRequest();
         request.setName("test-config");
-        request.setRestrictions("no_camera");
+        request.setRestrictions("disallow_camera_toggle");
         request.setUsbStorage(Boolean.TRUE); // устаревшее поле из старого клиента панели
         ConfigurationResponse response = service.createConfiguration(request);
         assertEquals(Boolean.FALSE, response.getUsbStorage(),

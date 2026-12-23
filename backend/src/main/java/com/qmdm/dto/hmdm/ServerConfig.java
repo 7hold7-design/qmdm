@@ -70,6 +70,8 @@ public class ServerConfig {
     private Boolean kioskLockButtons;
     private Boolean kioskScreenOn;
     private String restrictions;
+    /** Ограничения экрана блокировки (V60): CSV имён каталога KeyguardFeatureCatalog. */
+    private String keyguardDisabledFeatures;
     /** Bluetooth allowlist (V43): строки "<метка>|<MAC>" (одна на строку). */
     private String bluetoothAllowedDevices;
     /** Bluetooth allowlist (V43): TRUE — сопряжение только с разрешёнными устройствами. */
@@ -87,6 +89,8 @@ public class ServerConfig {
     private Boolean adminTotpAllowed;
 
     private Boolean blockUnlistedApps;
+    /** Отключение скрытых приложений (V59): true — приложения с отметкой «скрыть» приостанавливаются. */
+    private Boolean suspendHiddenApps;
     private Boolean kioskExit;
     private Boolean disableScreenshots;
     private Boolean autostartForeground;
@@ -94,6 +98,11 @@ public class ServerConfig {
     private String appName;
     private Boolean scheduleAppUpdate;
     private String vendor;
+    /**
+     * Название организации (V62): клиент применяет через {@code DevicePolicyManager
+     * .setOrganizationName} под Device Owner. {@code null}/пусто — не задавать.
+     */
+    private String organizationName;
 
     // ================= Политики безопасности (G9) =================
     // Устройство получает требования; статус их выполнения возвращает отчётом
@@ -110,6 +119,9 @@ public class ServerConfig {
 
     /** Включён ли override APN этой конфигурации (Device Owner, API 28+). */
     private Boolean apnOverrideEnabled;
+
+    /** Передача данных в роуминге (V61). */
+    private Boolean allowDataRoaming;
 
     /**
      * Порог точности фикса геолокации на устройстве, метры ({@code 0} — не фильтровать).

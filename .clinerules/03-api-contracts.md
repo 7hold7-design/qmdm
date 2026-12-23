@@ -240,19 +240,19 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 |---|---|---|
 | `customer` | `String` | — |
 | `configuration` | `String` | — |
-| `groups` | `List<String>` | сеттеры принимают `String[]` / `Set<String>` / CSV-`String` |
+| `groups` | `List<String>` | **обе формы принимаются** (десериализатор `DeviceEnrollOptions.GroupPathListDeserializer`): JSON-массив — так шлют наши сборки клиента (`"groups":["My Company"]`), CSV-строка — историческая форма HMDM (`"groups":"Sales,Kiosks"`); элемент массива тоже может быть CSV. Пустые элементы отбрасываются, «ничего» → `null`. **Дефект 2026-12-21:** до исправления у свойства было три сеттера (`String[]`/`Set`/`String`), Jackson выбирал строковый, и массив от клиента давал **400 на enrollment** (`Cannot deserialize value of type java.lang.String from Array value`) — устройство не получало конфигурацию (а с ней и APN). Регрессия закрыта тестом `DeviceEnrollOptionsJsonTest` (8) |
 
 **`ServerConfigResponse`** → `data: ServerConfig`. `ServerConfig` — конфигурация (полный список полей):
 
 | Группа | Поля |
 |---|---|
-| Идентификация/текст | `newNumber`, `phone`, `imei`, `title`, `description`, `appName`, `vendor` |
+| Идентификация/текст | `newNumber`, `phone`, `imei`, `title`, `description`, `appName`, `vendor`, **`organizationName`** (V62) |
 | Дизайн | `backgroundColor`, `textColor`, `backgroundImageUrl`, `lockScreenImageUrl`, `wallpaperChangeMode`, `iconSize`, `displayStatus` |
 | Политики | `gps`, `bluetooth`, `wifi`, `mobileData`, `disableLocation`, `usbStorage`, `autoBrightness`, `brightness`, `manageTimeout`, `timeout`, `lockVolume`, `manageVolume`, `volume`, `passwordMode`, `lockStatusBar`, `lockSafeSettings`, `permissive`, `disableScreenshots`, `autostartForeground`, `showWifi`, `timeZone`, `allowedClasses`, `orientation` |
 | Обновления | `systemUpdateType`, `systemUpdateFrom`, `systemUpdateTo`, `scheduleAppUpdate`, `appUpdateFrom`, `appUpdateTo`, `downloadUpdates`, `requestUpdates` |
-| Киоск | `kioskMode`, `mainApp`, `kioskHome`, `kioskRecents`, `kioskNotifications`, `kioskSystemInfo`, `kioskKeyguard`, `kioskLockButtons`, `kioskScreenOn`, `kioskExit`, `runDefaultLauncher`, `restrictions` |
+| Киоск | `kioskMode`, `mainApp`, `kioskHome`, `kioskRecents`, `kioskNotifications`, `kioskSystemInfo`, `kioskKeyguard`, `kioskLockButtons`, `kioskScreenOn`, `kioskExit`, `runDefaultLauncher`, `restrictions`, **`keyguardDisabledFeatures`** (V60) |
 | Действия/сброс | `factoryReset`, `reboot`, `lock`, `lockMessage`, `passwordReset` |
-| Прочее | `pushOptions`, `keepaliveTime`, `newServerUrl`, `custom1`–`custom3`, **`apnOverrideEnabled`**, **`blockUnlistedApps`**, **`maxLocationAccuracyM`**, **`locationIntervalSec`**, **`locationMinDistanceM`**, **`gpsOnly`**, **`locationFreezeWhenStill`**, **`locationStillnessSeconds`**, **`suplEnabled`**, **`suplHost`**, **`suplPort`**, **`allowedIccid`** |
+| Прочее | `pushOptions`, `keepaliveTime`, `newServerUrl`, `custom1`–`custom3`, **`apnOverrideEnabled`**, **`blockUnlistedApps`**, **`suspendHiddenApps`** (V59), **`maxLocationAccuracyM`**, **`locationIntervalSec`**, **`locationMinDistanceM`**, **`gpsOnly`**, **`locationFreezeWhenStill`**, **`locationStillnessSeconds`**, **`suplEnabled`**, **`suplHost`**, **`suplPort`**, **`allowedIccid`** |
 | Коллекции | `applications: List<Application>`, `applicationSettings: List<ApplicationSetting>`, `files: List<RemoteFile>`, `actions: List<Action>`, **`apnSettings: List<ApnSettings>`** |
 
 > **Мобильная сеть (APN, миграция V39).** `apnOverrideEnabled` включает применение точек
@@ -710,9 +710,11 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 `allowedClasses`, `orientation`, `kioskHome`, `kioskRecents`, `kioskNotifications`, `kioskSystemInfo`,
 `kioskKeyguard`, `kioskLockButtons`, `kioskScreenOn`, `restrictions`, `custom1`–`custom3`,
 `runDefaultLauncher`, `newServerUrl`, `lockSafeSettings`, `permissive`, `kioskExit`,
-`disableScreenshots`, `autostartForeground`, `showWifi`, `appName`, `vendor`, `useDefaultDesign`,
+`disableScreenshots`, `autostartForeground`, `showWifi`, `appName`, `vendor`, **`organizationName`** (V62),
+`useDefaultDesign`,
 `wifiSsid`, `wifiPassword`, `wifiSecurity`, `detailedInfoEnabled`, `detailedInfoIntervalMins`,
 `detailedInfoRetentionDays`, **`apnOverrideEnabled`**, **`blockUnlistedApps`**,
+**`suspendHiddenApps`** (V59,
 **`bluetoothAllowedDevices`** (V43: строки `<метка>|<MAC>`), **`bluetoothEnforceAllowlist`** (V43),
 **`adminTotpAllowed`** (V46).
 
@@ -783,6 +785,35 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 > блокируются; механизм **реактивный** (ОС не даёт «allowlist запуска» вне lock task). Контракт
 > аддитивный: поле DTO, `api-surface.txt` **не меняется** (форма маршрутов не затрагивается).
 
+> **Ограничения экрана блокировки (V60, миграция `V60__configuration_keyguard_features.sql`).**
+> Поле `keyguardDisabledFeatures` (nullable `VARCHAR(512)`, `NULL` — «не вмешиваться») — CSV имён
+> каталога `service/security/KeyguardFeatureCatalog`, которые клиент превращает в битовую маску
+> `DevicePolicyManager.setKeyguardDisabledFeatures`: `widgets_all` (1), `secure_camera` (2),
+> `secure_notifications` (4), `unredacted_notifications` (8), `trust_agents` (16), `fingerprint` (32),
+> `face` (128), `iris` (256), `biometrics` (416), `shortcuts_all` (512) — значения и уровни `minApi`
+> взяты из `javap -constants` по `android.jar` и `platforms/android-36/data/api-versions.xml`.
+> **Сознательно не входят:** `KEYGUARD_DISABLE_REMOTE_INPUT` (deprecated с API 33),
+> `KEYGUARD_DISABLE_FEATURES_ALL` (вайлдкард), `KEYGUARD_DISABLE_FEATURES_NONE` (это «снять всё» —
+> выражается пустым набором; политика **обратима**: пусто ⇒ маска `0`). Клиент применяет только
+> записи с `minApi ≤ API устройства` и **проверяет результат чтением**
+> (`getKeyguardDisabledFeatures`) → расхождение `WARN`; оговорка: сохранённая маска не гарантирует
+> исполнение вендором (One UI часть битов может не поддерживать) — итог проверяется на устройстве.
+> Контракт **аддитивный** (поле DTO), форма маршрутов не меняется, `api-surface.txt` без диффа.
+> Спецификация — `memory-bank/plan-keyguard-features.md`.
+
+> **Отключение (приостанов) скрытых приложений (V59, миграция `V59__configuration_suspend_hidden_apps.sql`).**
+> Флаг `suspendHiddenApps` (nullable `BOOLEAN`, `NULL`/`false` — «только скрывать») включает режим
+> «отключить по-настоящему»: приложения с отметкой «скрыть» (`Application.hidden`, V57) дополнительно
+> приостанавливаются на устройстве (`DevicePolicyManager.setPackagesSuspended`). Отличие от скрытия:
+> `setApplicationHidden` убирает иконку, но **не останавливает процессы** (bloatware продолжает работать
+> в фоне) — приостанов останавливает, при этом приложение **остаётся установленным**, данные сохраняются.
+> Набор — **ровно тот же**, что у скрытия (критичные пакеты не приостанавливаются: свой пакет, HOME,
+> клавиатура, SystemUI, GSF, «Настройки», установщик, permission controller); политика **обратима**
+> (снятие флага/отметки или удаление приложения из конфигурации снимает приостанов). Требуется Device Owner
+> и клиент с поддержкой флага (APK от 2026-12-20): на более старых сборках приложения будут **только скрыты**
+> (панель об этом предупреждает). Контракт **аддитивный**: одно поле DTO, `api-surface.txt` **не меняется**,
+> форма маршрутов не затрагивается. Спецификация — `memory-bank/plan-suspend-hidden-apps.md`.
+
 > **Настройка APN (V39, миграция `V39__configuration_apn_settings.sql`).** Список точек
 > доступа хранится в дочерней таблице `configuration_apns` и сохраняется **полной заменой**
 > (как `files`/`actions`); элементы валидируются Bean Validation (`@Valid` +
@@ -815,10 +846,21 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 >   значений к каноническому виду; **невалидный формат ключа отбрасывается** (`log.warn` без
 >   значения), а корректные значения вне каталога **сохраняются** (forward-compat для режима
 >   «Дополнительно» в панели). Пустой результат → `null`.
-> - **Каталог курирован под киоск/безопасность** (~27 значений; группы «Сеть», «Приложения»,
+> - **Каталог курирован под киоск/безопасность** (**49** значений; было 27 — расширено 2026-12-20;
+>   группы «Сеть», «Приложения»,
 >   «Учётные записи», «Устройство и сброс», «Приватность»). Панель
 >   (`components/configuration/RestrictionSelector.tsx`) собирает CSV из каталога; **источник
 >   истины — сервер** (клиентский список в `RestrictionSelector` зеркалит `RestrictionCatalog`).
+> - **Значения и уровни `minApi` берутся из первоисточников, а не «по памяти»** (обязательно при
+>   добавлении записи): строки — `javap -constants` по `android.jar` целевого API, уровни —
+>   `platforms/android-<N>/data/api-versions.xml` (атрибут `since` у поля `android/os/UserManager`).
+>   Так исправлены 13 неверных `minApi` (все были завышены) и закрыт дефект 2026-12-19 с тремя
+>   недействующими значениями; тест-страж — `RestrictionCatalogTest.levelsMatchPlatformMetadata`.
+> - **Каталог не содержит ключей, которые применяет клиент отдельными методами**
+>   (`no_config_brightness`, `no_config_screen_timeout`, `no_adjust_volume`): иначе `RestrictionPolicy`
+>   снимала бы ограничение, поставленное политикой яркости/тайм-аута/громкости, и наоборот —
+>   состояния «мигали» бы при каждой синхронизации. Инвариант — тест
+>   `keysOwnedByDedicatedClientMethodsAreExcluded`.
 > - **Все записи управляются напрямую чекбоксами (V42).** Признак «управляется отдельной
 >   настройкой» (`managedBySetting`) и бейдж в панели **удалены** вместе с дублирующей логикой:
 >   тумблер «Блокировка USB диска» (`usbStorage`) **разделён** на два ограничения —
@@ -843,6 +885,16 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 >   конфигураций с `usb_storage = TRUE` в `restrictions` дописаны `no_usb_file_transfer` и
 >   `no_physical_media` (идемпотентно). `no_safe_boot` **намеренно не проставляется** — по
 >   решению владельца по умолчанию выключено, включается администратором вручную.
+> - **Инвариант значений каталога (дефект 2026-12-19).** Значение обязано быть **точно** равно строке
+>   платформенной константы `UserManager.DISALLOW_*`: платформа проверяет ограничение по строке, и
+>   «похожее» имя **молча не действует** (панель показывает галочку, эффекта на устройстве нет).
+>   Три значения были ошибочны — `no_config_private_dns` → `disallow_config_private_dns` (API 29),
+>   `no_apps_control` → `no_control_apps` (API 21), `no_camera` → `disallow_camera_toggle` (API 30);
+>   исправлено, сохранённые данные приведены миграцией **`V58__fix_user_restriction_keys.sql`**
+>   (`configurations.restrictions` + `device_profile_settings.value`), а «легаси»-написания от старых
+>   панелей нормализуются (`RestrictionCatalog.LEGACY_ALIASES`). При добавлении нового ограничения —
+>   сверять множества значений с `javap -constants` по `android.jar` целевого API
+>   (разбор и доказательства — `memory-bank/plan-samsung-debloat.md` §10).
 
 **Ошибки валидации панели:** `MethodArgumentNotValidException` → `400` c телом
 `{"message":"<поле: сообщение; …>","status":"error"}` (обработчик `exception/GlobalExceptionHandler`),
@@ -1019,6 +1071,8 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | PUT | `/api/groups/{id}` | `GroupRequest` (реквизиты; **родителя не меняет**) | `GroupDTO` | **`hasRole('ADMIN')`** |
 | POST | `/api/groups/{id}/move` | `GroupMoveRequest` (`parentId`, `null` — в корень) | `GroupDTO` | **`hasRole('ADMIN')`** |
 | DELETE | `/api/groups/{id}` | — | `204` | **`hasRole('ADMIN')`** |
+| GET | `/api/groups/{id}/qr-payload` | query `configurationId` (**опц.**) | `QrPayloadDto` | `device:read` (**2026-12-20**): provisioning-QR развёртывания **для группы** — «чистое» устройство разворачивается сразу в узел. В `PROVISIONING_ADMIN_EXTRAS_BUNDLE` кладётся `kz.qurity.mdm.GROUP` (путь от корня) и, если конфигурация резолвится, `kz.qurity.mdm.CONFIG` (её имя); `kz.qurity.mdm.DEVICE_ID` **отсутствует** — код многоразовый (устройство сообщает свой номер, авто-создания нет). Приоритет конфигурации: явный `configurationId` → по умолчанию у узла → исторический дефолт; явно указанная несуществующая → `400`; нет APK DPC → `409`; группы нет → `404`. Сборка payload — общий `QrProvisioningService` (с device-QR). Панель использует **POST**-вариант; GET сохранён для совместимости (форма маршрута только **добавляется**) |
+| POST | `/api/groups/{id}/qr-payload` | `QrPayloadRequest` (`configurationId`, `downloadLocation`, `signatureChecksum`, `wifiSsid`, `wifiPassword`, `wifiSecurity`, `deviceIdUse`, `extraBundle`, **`apn`**, **`allowDataRoaming`** — все опц.) | `QrPayloadDto` (+ фактические `downloadLocation`, `signatureChecksum`, `wifiSsid`, `wifiSecurity`, `deviceIdUse`, `extraKeys`, `ignoredExtraKeys`, **`apnNames`, `apnSource`**, **`allowDataRoaming`**) | `device:read` (**2026-12-21/22**, «генератор QR-кода»): тот же payload с переопределениями. `downloadLocation` (URL APK, только `http(s)`) и `signatureChecksum` (base64url) перекрывают значения из каталога/настроек; **Wi-Fi** (`wifiSsid`/`wifiPassword`/`wifiSecurity`) перекрывает Wi-Fi конфигурации. **`deviceIdUse`** — чем устройство считает свой ID (`serial` по умолчанию, `imei`). **`apn`** — точка доступа для применения **при развёртывании, до первой синхронизации**: уходит в QR **зашифрованной** (`kz.qurity.mdm.APN`, AES-256-GCM, `enc:v1:<base64url>`, ключ из контурного секрета; без секрета — открытый JSON); приоритет: `apn` из запроса → APN конфигурации (**только при `apnOverrideEnabled=true`**); ключ зарезервирован; **пароль в ответе не возвращается**. **`allowDataRoaming`** → `kz.qurity.mdm.DATA_ROAMING` (`"true"`) — **обязателен для SIM, где данные доступны только в роуминге** (сервер MDM доступен лишь через APN, а конфигурация приедет только по связи); пусто → берётся флаг выбранной конфигурации. `wifiPassword`/`apn.password` — **учётные данные**: в логи и аудит не пишутся (§1.2 `04-security-mdm.md`). `extraBundle` — дополнительные записи (ключи генератора — `BASE_URL`/`SECONDARY_BASE_URL`/`SERVER_PROJECT`/`DEVICE_ID`/`DEVICE_ID_USE`/`APN`/`DATA_ROAMING`/`GROUP`/`CONFIG`/`mdmServerUrl` — игнорируются, возвращаются в `ignoredExtraKeys`). **Handover:** после первой синхронизации владельцем APN и `wifi` становится конфигурация (QR-запись, не описанная в конфигурации, снимается) — `memory-bank/plan-qr-apn.md`, `plan-data-roaming-apn-crypto.md`. `400` — невалидные поля/несуществующая конфигурация; `409` — APK не найден |
 | GET | `/api/groups/export` | — | `List<GroupRequest>` с `parentId`/`parentName` (attachment `groups.json`) | любой аутентифицированный |
 | POST | `/api/groups/import` | `List<GroupRequest>` | `Map<String,Integer>` (`imported`/`updated`/`skipped`/**`unresolved`**) | **`hasRole('ADMIN')`** |
 
@@ -2311,6 +2365,27 @@ MDM выключен, а политика «запрет приложений в
 на каждое устройство.
 
 ---
+
+### 4.15. Генератор QR-кода — подсчёт подписи APK (`QrController`, `/api/qr`), 2026-12-21
+
+| # | Метод | Путь | Запрос | Ответ | Доступ |
+|---|---|---|---|---|---|
+| QR1 | POST | `/api/qr/apk-signature` | `multipart/form-data`, поле `file` (APK / APKS / XAPK / APKM) | `ApkSignatureDto` (`signatureChecksum`, `packageName`, `appName`, `versionName`, `sizeBytes`, `bundle`) | `device:read` |
+
+- **Файл НЕ сохраняется** («предзагрузка для подсчёта»): сохраняется во временный файл, считается
+  подпись (переиспользованы `ApkSignatureService` / `ApkInspectionService`), временный файл удаляется.
+- Зачем: администратор заполняет поле `PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM` в генераторе
+  QR (страница «Генератор QR-кода»), не заводя APK в каталог «Приложения». В каталог APK попадает
+  отдельным действием — `POST /api/files/upload-apk-info`.
+- Недоверенный ввод: размер ограничен `qmdm.hmdm.provisioning.apk-checksum-max-bytes`
+  (по умолчанию **524288000** = 500 МиБ, совпадает с `spring.servlet.multipart.max-file-size`);
+  превышение → `413`, пустой файл → `400`, подпись не определена → `422`.
+- Секретов нет; в лог — только размер и признак контейнера (без имён/путей файлов).
+- **Пошаговая инструкция развёртывания** (мастер настройки Android, 6 тапов, Android 10 +
+  микропомощник Wi-Fi, APN/роуминг в QR, разбор типовых отказов) — **`docs/qr-provisioning-android10.md`**.
+
+---
+
 
 ## 6. Чек-лист при изменении API
 

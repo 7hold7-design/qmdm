@@ -204,6 +204,37 @@ public class Configuration {
 
     private String restrictions;
 
+    // Ограничения экрана блокировки (миграция V60): CSV имён каталога KeyguardFeatureCatalog
+    // (widgets_all, secure_camera, secure_notifications, ...). Уходит клиенту как есть —
+    // битовую маску считает клиент (util/KeyguardFeaturePolicy) по своему уровню API.
+    @Column(name = "keyguard_disabled_features", length = 512)
+    private String keyguardDisabledFeatures;
+
+    /**
+     * Передача данных в роуминге (миграция V61): клиент выставляет
+     * {@code Settings.Global.DATA_ROAMING} через Device Owner и читает значение обратно.
+     * {@code NULL}/{@code false} — не вмешиваться.
+     */
+    @Column(name = "allow_data_roaming")
+    private Boolean allowDataRoaming;
+
+    /**
+     * Гасить Wi-Fi, когда активны APN и роуминг (миграция V61). На устройство флаг не уходит:
+     * сервер выводит из него {@code ServerConfig.wifi = false} (см. {@code ServerConfigMapper}),
+     * чтобы переиспользовать существующий контур {@code config.wifi}.
+     */
+    @Column(name = "turn_off_wifi_with_apn")
+    private Boolean turnOffWifiWithApn;
+
+    /**
+     * Название организации (миграция V62). Уходит устройству в конфигурации (`/rest/**`) и
+     * применяется клиентом через {@code DevicePolicyManager.setOrganizationName} (Device Owner,
+     * API 24+): платформа выводит его на экране принадлежности устройства организации.
+     * {@code NULL}/пусто — не задавать (платформа показывает общую формулировку).
+     */
+    @Column(name = "organization_name", length = 255)
+    private String organizationName;
+
     // ================= Bluetooth allowlist (миграция V43) =================
     //
     // Подключение только к разрешённым Bluetooth-устройствам. Публичного per-device
@@ -250,6 +281,13 @@ public class Configuration {
      */
     @Column(name = "block_unlisted_apps")
     private Boolean blockUnlistedApps;
+
+    // Отключение скрытых приложений (миграция V59). Приложение остаётся скрытым
+    // (setApplicationHidden, V57) и дополнительно приостанавливается (setPackagesSuspended):
+    // фоновые процессы не работают. NULL/false — только скрывать.
+    @Column(name = "suspend_hidden_apps")
+    private Boolean suspendHiddenApps;
+
 
     /**
      * Разрешить второй фактор (TOTP) админ-доступа клиента (V46). Панель может только СНЯТЬ второй

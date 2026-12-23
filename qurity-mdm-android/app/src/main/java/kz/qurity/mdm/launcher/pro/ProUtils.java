@@ -64,6 +64,15 @@ public class ProUtils {
     private static final String PREF_KEY_APP_NAME = ".helpers.APP_NAME";
     private static final String PREF_KEY_VENDOR = ".helpers.VENDOR";
     private static final String PRO_PREFERENCES_ID = ".helpers.PRO";
+
+    /**
+     * Сколько подряд фиксов подряд отброшено фильтром точности (см. {@link #processLocation}).
+     * Нужен, чтобы сообщить о проблеме <b>один раз</b> на серию на уровне {@code WARN}, а не
+     * заливать журнал: сообщения уровня VERBOSE не проходят правило логирования (INFO), и раньше
+     * «геолокация молча не приходит» не было видно в панели вообще.
+     */
+    private static int accuracySkipStreak = 0;
+
     public static boolean isPro() {
         return true;
     }
@@ -514,9 +523,27 @@ public class ProUtils {
             Integer maxAccuracy = instance.getConfig().getMaxLocationAccuracyM();
             int maxAccuracyM = maxAccuracy == null ? 0 : maxAccuracy;
             if (location != null && !LocationAccuracyPolicy.isAcceptable(location.getAccuracy(), maxAccuracyM)) {
-                RemoteLogger.log(context, Const.LOG_VERBOSE,
-                        "Location skipped: accuracy " + location.getAccuracy() + " m > " + maxAccuracyM + " m");
+                // Первое отбрасывание в серии — WARN: иначе «геолокация молча не приходит» вообще
+                // не видно в панели (правило логирования лаунчера — INFO, а прежнее сообщение было
+                // VERBOSE). Последующие — VERBOSE, чтобы не заливать журнал.
+                if (accuracySkipStreak == 0) {
+                    RemoteLogger.log(context, Const.LOG_WARN,
+                            "Location fixes dropped: accuracy " + location.getAccuracy()
+                                    + " m > threshold " + maxAccuracyM + " m - no points are sent");
+                } else {
+                    RemoteLogger.log(context, Const.LOG_VERBOSE,
+                            "Location skipped: accuracy " + location.getAccuracy() + " m > " + maxAccuracyM + " m");
+                }
+                if (accuracySkipStreak < Integer.MAX_VALUE) {
+                    accuracySkipStreak++;
+                }
                 return;
+            }
+            if (accuracySkipStreak > 0) {
+                // Фиксы снова проходят фильтр — сообщаем один раз, чтобы серия была закрыта в логе.
+                RemoteLogger.log(context, Const.LOG_INFO,
+                        "Location fixes accepted again (accuracy within threshold " + maxAccuracyM + " m)");
+                accuracySkipStreak = 0;
             }
             int i = 0;
             try {

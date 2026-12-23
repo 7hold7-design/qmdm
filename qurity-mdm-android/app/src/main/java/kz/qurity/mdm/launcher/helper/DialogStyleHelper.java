@@ -19,27 +19,28 @@
 
 package kz.qurity.mdm.launcher.helper;
 
+import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
+import android.view.WindowManager;
 
 import kz.qurity.mdm.launcher.R;
 
 /**
  * Единый вид диалоговых окон клиента (plan-ui-revamp.md §17).
  *
- * <p><b>Брендовое оформление (2026-12-18).</b> Все диалоги клиента выглядят как окно
- * «Сообщение администратора»: тёмная панель {@code @drawable/bg_dialog} (поверхность
- * {@code @color/brand_surface} + рамка {@code @color/brand_dialog_stroke}), оранжевые
- * заголовки со щитом ({@code @style/DialogTitleText}) и оранжевые кнопки
- * ({@code @style/QmdmPrimaryButton}/{@code QmdmSecondaryButton}). Раньше цвет панели брался
- * из темы, и каждый диалог оформлялся по-своему.
+ * <p><b>Единый брендовый стиль диалогов (2026-12-18; тема-зависимый с 2026-12-19).</b> Все диалоги
+ * клиента — включая окно «Сообщение администратора» — оформляются одинаково: панель
+ * {@code @drawable/bg_dialog} (поверхность {@code @color/brand_surface}, граница
+ * {@code @color/mdm_border_subtle}), заголовки/кнопки — брендовые стили
+ * ({@code @style/DialogTitleText}, {@code @style/QmdmPrimaryButton}/{@code QmdmSecondaryButton}).
+ * Панель и текст СЛЕДУЮТ ТЕМЕ: светлая тема — светлая панель с тёмным текстом, тёмная — тёмная.
  *
  * <p><b>Почему нужна тема, а не только фон.</b> Фон окна задаётся на само окно, а цвета текста
- * внутри диалога берутся из темы ({@code ?android:textColorPrimary}). Панель теперь всегда
- * тёмная, поэтому в светлой теме текст по умолчанию оказался бы тёмным на тёмном фоне. Отсюда
- * {@link #createBranded(Context)}: диалог создаётся сразу с {@code R.style.QmdmBrandDialog},
- * который задаёт цвета текста/контролов и фон окна. AlertDialog — через перегрузку
- * {@code new AlertDialog.Builder(context, R.style.QmdmBrandDialog)}.
+ * внутри диалога берутся из темы ({@code ?android:textColorPrimary}). Поэтому диалог создаётся
+ * сразу с {@code R.style.QmdmBrandDialog} — {@link #createBranded(Context)}; AlertDialog — через
+ * перегрузку {@code new AlertDialog.Builder(context, R.style.QmdmBrandDialog)}. Если задать фон без
+ * темы, в светлой теме текст остался бы светлым на светлой панели (нечитаемо).
  *
  * <p>Геометрия не меняется: {@code bg_dialog} отдаёт те же внутренние поля
  * ({@code dialog_window_inset}), что и 9-patch темы (16 dp), поэтому положение содержимого
@@ -71,29 +72,42 @@ public final class DialogStyleHelper {
     }
 
     /**
-     * Создаёт диалог «Сообщение администратора» ({@code R.style.QmdmMessageDialog}): панель ВСЕГДА
-     * тёмная со светлым текстом — сообщение должно одинаково выделяться как уведомление в любой теме
-     * (единственное окно клиента, не следующее теме; решение владельца 2026-12-19).
-     */
-    public static Dialog createBrandedMessage(Context context) {
-        return new Dialog(context, R.style.QmdmMessageDialog);
-    }
-
-    /**
      * Ставит окну СТАНДАРТНЫЙ брендовый фон ({@code @drawable/bg_dialog}) — на случай диалога,
      * созданного без темы {@code QmdmBrandDialog}. Для диалогов из {@link #createBranded(Context)}
      * вызов избыточен (фон уже задан темой), но безвреден.
-     *
-     * <p><b>Не вызывать для окна «Сообщение администратора»</b> ({@link #createBrandedMessage(Context)}):
-     * у него свой постоянный фон {@code @drawable/bg_message_dialog}, а этот метод заменил бы его на
-     * тему-зависимый {@code bg_dialog} — в светлой теме сообщение становилось белым, и светлый текст
-     * на нём не читался (дефект найден прогоном на устройстве 2026-12-19).
      */
     public static void applyRoundedWindow(Dialog dialog) {
         if (dialog == null || dialog.getWindow() == null) {
             return;
         }
         dialog.getWindow().setBackgroundDrawableResource(R.drawable.bg_dialog);
+    }
+
+    /** Доля ширины экрана для окна диалога (85–90 %). */
+    private static final float DIALOG_WIDTH_FRACTION = 0.9f;
+
+    /** Потолок ширины окна диалога в dp (планшеты/крупные экраны). */
+    private static final int DIALOG_MAX_WIDTH_DP = 380;
+
+    /**
+     * Ограничивает ширину окна диалога долей ширины экрана с потолком {@link #DIALOG_MAX_WIDTH_DP} dp
+     * (обобщение подхода окна «Сообщение администратора»).
+     *
+     * <p><b>Вызывать ТОЛЬКО после {@code dialog.show()}.</b> {@code setContentView()}/
+     * {@code installDecor()} при показе перезаписывают атрибуты окна, поэтому ширина, назначенная
+     * до показа, теряется (проверено на RF8N90KMN9J: окно оставалось ≈210 dp, заголовок и текст
+     * переносились по 1–2 слова). Без явной ширины окно диалога на телефоне оказывается уже
+     * содержимого — длинный заголовок/подпись кнопки выходят за границы панели.
+     */
+    public static void applyDialogWidth(Activity activity, Dialog dialog) {
+        if (activity == null || dialog == null || dialog.getWindow() == null) {
+            return;
+        }
+        int screenWidth = activity.getResources().getDisplayMetrics().widthPixels;
+        float density = activity.getResources().getDisplayMetrics().density;
+        int maxPx = Math.round(DIALOG_MAX_WIDTH_DP * density);
+        int target = Math.min(Math.round(screenWidth * DIALOG_WIDTH_FRACTION), maxPx);
+        dialog.getWindow().setLayout(target, WindowManager.LayoutParams.WRAP_CONTENT);
     }
 }
 

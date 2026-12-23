@@ -10,6 +10,7 @@ import { onEnterSubmit } from '../utils/keyboard';
 import { toServerLocalIso } from '../utils/date';
 import { useModalDialog } from '../hooks/useModalDialog';
 import Collapsible from '../components/ui/Collapsible';
+import SearchSelect, { type SearchSelectOption } from '../components/ui/SearchSelect';
 
 const levelConfig: Record<number, { name: string; cls: string }> = {
   5: { name: 'VERBOSE', cls: 'bg-gray-100 text-gray-500 ring-gray-500/10' },
@@ -53,6 +54,18 @@ export default function DeviceLogs() {
   const purge = usePurgeDeviceLogs();
 
   
+  // Варианты выбора устройства: подпись содержит И имя, И ID. Нативный `<datalist>`
+  // (<input list>) фильтрует варианты по подстроке, поэтому поиск работает и по имени,
+  // и по номеру устройства (ID), а значение фильтра — точный `deviceId` (сервер сравнивает
+  // `deviceNumber` на равенство).
+  const deviceOptions = useMemo<SearchSelectOption[]>(() => [
+    { value: '', label: 'Все устройства' },
+    ...(devices ?? []).map((d) => ({
+      value: d.deviceId,
+      label: d.name && d.name !== d.deviceId ? `${d.name} (${d.deviceId})` : d.deviceId,
+    })),
+  ], [devices]);
+
   const [form, setForm] = useState<Form>(() => pickFromParams(searchParams));
   const [selectedLog, setSelectedLog] = useState<DeviceLogEntry | null>(null);
 
@@ -156,19 +169,17 @@ export default function DeviceLogs() {
       {/* Фильтры (сворачивается) */}
       <Collapsible title="Фильтры" icon={Filter} persistKey="device-logs-filters" className="mb-6" defaultOpen>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div>
-            <label className="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Устройство</label>
-            <select
-              value={form.deviceNumber}
-              onChange={(e) => setForm({ ...form, deviceNumber: e.target.value })}
-              className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5 bg-surface"
-            >
-              <option value="">Все устройства</option>
-              {devices?.map(d => (
-                <option key={d.id} value={d.deviceId}>{d.name || d.deviceId}</option>
-              ))}
-            </select>
-          </div>
+          <SearchSelect
+            id="device-logs-device"
+            label="Устройство"
+            value={form.deviceNumber}
+            options={deviceOptions}
+            emptyPlaceholder="Все устройства"
+            hint="Поиск по ID или имени"
+            onChange={(deviceId) => setForm({ ...form, deviceNumber: deviceId })}
+            labelClassName="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-1"
+            inputClassName="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5 bg-surface"
+          />
 
           <div>
   <label className="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">

@@ -423,6 +423,8 @@ export interface Configuration {
   id: string;
   name: string;
   description?: string;
+  /** Название организации (V62): Device Owner применяет через `setOrganizationName`. */
+  organizationName?: string;
   password?: string;
   lockStatusBar?: boolean;
   disableLocation?: boolean;
@@ -478,6 +480,8 @@ export interface Configuration {
    * Работает вне режима киоска; по умолчанию выключено.
    */
   blockUnlistedApps?: boolean;
+  /** Отключение скрытых приложений (V59): true — приложения с отметкой «скрыть» приостанавливаются. */
+  suspendHiddenApps?: boolean;
   // V46: панель может только СНЯТЬ второй фактор (TOTP) админ-доступа — включить его нельзя.
   adminTotpAllowed?: boolean;
   /**
@@ -501,8 +505,14 @@ export interface Configuration {
   wifiSsid?: string;
   wifiPassword?: string;
   wifiSecurity?: string;
+  /** Передача данных в роуминге (V61): применяется клиентом через Device Owner. */
+  allowDataRoaming?: boolean | null;
+  /** Гасить Wi-Fi, когда активны APN и роуминг (V61) — производное значение `wifi` считает сервер. */
+  turnOffWifiWithApn?: boolean | null;
   qrCodeKey?: string;
   restrictions?: string;
+  /** Ограничения экрана блокировки (V60): CSV имён каталога KeyguardFeatureCatalog. */
+  keyguardDisabledFeatures?: string;
   newServerUrl?: string;
   applications?: ConfigurationApplicationInfo[];
   applicationSettings?: ConfigurationApplicationSetting[];
@@ -958,6 +968,118 @@ export interface GroupMoveRequest {
   parentId: string | null;
 }
 
+/**
+ * Ответ генерации provisioning-QR для группы (`GET /api/groups/{id}/qr-payload`).
+ *
+ * Зеркало Java-DTO `com.qmdm.dto.QrPayloadDto` (поле-в-поле). Секретов нет:
+ * `payload` — provisioning-JSON с адресом сервера, путём группы и URL APK DPC.
+ */
+export interface GroupQrPayload {
+  /** JSON-строка provisioning-настроек (`android.app.extra.PROVISIONING_*`). */
+  payload: string;
+  /** Тип цели: `GROUP`. */
+  target: string;
+  groupId: string;
+  groupName: string;
+  /** Путь от корня через «/» — именно это значение уходит устройству. */
+  groupPath: string;
+  /** Конфигурация, которая будет назначена (если резолвится). */
+  configurationId?: string | null;
+  configurationName?: string | null;
+  serverUrl: string;
+  /** Фактический URL APK DPC, попавший в QR (download location). */
+  downloadLocation?: string | null;
+  /** Фактический signature checksum, попавший в QR (если определён). */
+  signatureChecksum?: string | null;
+  /** Wi-Fi SSID, попавший в QR (вручную или из конфигурации); `null` — Wi-Fi не задан. */
+  wifiSsid?: string | null;
+  /** Тип защиты Wi-Fi в QR: `WPA` / `WEP` / `EAP` / `NONE`. */
+  wifiSecurity?: string | null;
+  /**
+   * Как устройство выбирает свой ID в групповом QR (`serial`/`imei`); `null` — ID задан явно
+   * (QR конкретного устройства).
+   */
+  deviceIdUse?: string | null;
+  /** Ключи дополнительных записей, которые попали в `ADMIN_EXTRAS_BUNDLE`. */
+  extraKeys?: string[] | null;
+  /** Ключи, которые отброшены (зарезервированы генератором или превышают лимит). */
+  ignoredExtraKeys?: string[] | null;
+  /** Имена точек доступа (APN), попавших в QR (пароль не возвращается сервером). */
+  apnNames?: string[] | null;
+  /** Откуда взят APN: `MANUAL` | `CONFIG` | `NONE`. */
+  apnSource?: string | null;
+  /** Передано ли в QR разрешение данных в роуминге (при bootstrap до первой синхронизации). */
+  allowDataRoaming?: boolean | null;
+}
+
+/**
+ * APN, задаваемый в «генераторе QR-кода» вручную (уходит устройству в QR, `kz.qurity.mdm.APN`),
+ * чтобы мобильные данные поднялись до первой синхронизации.
+ */
+export interface GroupQrApn {
+  /** Имя точки доступа (обязательно). */
+  entryName: string;
+  /** Имя точки доступа у оператора (обязательно). */
+  apn: string;
+  user?: string | null;
+  /** Пароль — учётные данные: в ответе сервера не возвращается. */
+  password?: string | null;
+  mcc?: string | null;
+  mnc?: string | null;
+  /** 0 NONE, 1 PAP, 2 CHAP, 3 PAP_OR_CHAP. */
+  authType?: number | null;
+  /** Маска типов APN (1 = default). */
+  apnTypes?: number | null;
+  protocol?: number | null;
+  roamingProtocol?: number | null;
+}
+
+/**
+ * Параметры «генератора QR-кода» (`POST /api/groups/{id}/qr-payload`).
+ * Пустое значение = «как настроено» (APK/checksum из каталога и настроек сервера).
+ */
+export interface GroupQrRequest {
+  /** Конфигурация (id) — переопределение; пусто → узел по умолчанию. */
+  configurationId?: string | null;
+  /** URL APK DPC (download location); должен начинаться с http(s). */
+  downloadLocation?: string | null;
+  /** Signature checksum (base64url); пусто → из каталога/настроек. */
+  signatureChecksum?: string | null;
+  /** Wi-Fi SSID для развёртывания; пусто → Wi-Fi из выбранной конфигурации. */
+  wifiSsid?: string | null;
+  /** Пароль Wi-Fi (не передаётся при `wifiSecurity = 'NONE'`). */
+  wifiPassword?: string | null;
+  /** Тип защиты Wi-Fi: `WPA` (WPA/WPA2/WPA3-PSK), `WEP`, `EAP`, `NONE`. */
+  wifiSecurity?: string | null;
+  /**
+   * Чем устройство считает свой ID при развёртывании групповым QR: `serial` (по умолчанию) или
+   * `imei`. Без этого клиент спрашивает ID у человека (сборка `DEVICE_ID_CHOICE="user"`).
+   */
+  deviceIdUse?: string | null;
+  /** Дополнительные записи `PROVISIONING_ADMIN_EXTRAS_BUNDLE` (зарезервированные ключи игнорируются). */
+  extraBundle?: Record<string, string> | null;
+  /** APN для применения сразу при развёртывании; пусто → взять APN выбранной конфигурации. */
+  apn?: GroupQrApn | null;
+  /**
+   * Передать в QR разрешение данных в роуминге (`kz.qurity.mdm.DATA_ROAMING`): `true` — включить,
+   * `null`/пусто — взять из выбранной конфигурации. Нужно, когда APN оператора работает только в роуминге.
+   */
+  allowDataRoaming?: boolean | null;
+}
+
+/**
+ * Результат подсчёта signature checksum по загруженному APK
+ * (`POST /api/qr/apk-signature`). Файл не сохраняется — «предзагрузка для подсчёта».
+ */
+export interface ApkSignatureResult {
+  signatureChecksum: string;
+  packageName?: string | null;
+  appName?: string | null;
+  versionName?: string | null;
+  sizeBytes?: number | null;
+  bundle: boolean;
+}
+
 export interface DeviceRequest {
   deviceId?: string;
   name?: string;
@@ -965,6 +1087,10 @@ export interface DeviceRequest {
   manufacturer?: string;
   groupId?: string | null;
   configurationId?: string | null;
+  /** Человекочитаемое имя группы — сервер резолвит его в `groupId` (`__none__` снимает привязку). */
+  groupName?: string;
+  /** Человекочитаемое имя конфигурации — сервер резолвит его в `configurationId`. */
+  configurationName?: string;
   imei?: string;
   serial?: string;
   /** Соответствует DeviceRequest.phone (Java). */

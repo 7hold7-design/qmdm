@@ -23,18 +23,22 @@
      Требуется ввод подтверждающего слова — см. AdminActivity.factoryReset(). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:orientation="vertical"
-    android:layout_width="wrap_content"
-    android:layout_height="match_parent"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
     android:gravity="center"
     android:paddingTop="@dimen/activity_vertical_margin"
     android:paddingBottom="@dimen/activity_vertical_margin"
     android:paddingLeft="@dimen/activity_horizontal_margin"
     android:paddingRight="@dimen/activity_horizontal_margin">
 
+    <!-- Ширины — match_parent (а не фиксированные): заголовок и сообщение должны
+         переноситься внутри окна, а не выходить за панель. Ширину окна задаёт
+         DialogStyleHelper.applyDialogWidth(...) ПОСЛЕ show() (setContentView/installDecor
+         перезаписывают атрибуты окна). -->
     <TextView
         style="@style/DialogTitleText"
         android:id="@+id/confirmTitle"
-        android:layout_width="@dimen/dialog_enter_device_id_width"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_horizontal"
         android:textStyle="bold"
@@ -42,7 +46,7 @@
 
     <TextView
         android:id="@+id/confirmMessage"
-        android:layout_width="@dimen/dialog_enter_device_id_width"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/activity_vertical_margin"
         android:gravity="center_horizontal"
@@ -56,26 +60,33 @@
         android:layout_marginTop="@dimen/activity_vertical_margin"
         android:layout_marginBottom="@dimen/activity_vertical_margin"/>
 
+    <!-- Кнопки — равные доли ширины и ОДИНАКОВОЙ фиксированной высоты (56dp), текст по центру:
+         длинная подпись «Стереть устройство» переносится на 2 строки, но кнопки строго
+         выровнены и подпись видна целиком (autoSize её обрезал — не используем). -->
     <LinearLayout
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
 
         <Button
             android:id="@+id/confirmButton"
             style="@style/QmdmDangerButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginRight="@dimen/activity_vertical_margin"
+            android:layout_width="0dp"
+            android:layout_height="56dp"
+            android:layout_weight="1"
+            android:layout_marginEnd="@dimen/dialog_button_gap"
             android:enabled="false"
+            android:gravity="center"
             android:text="@string/factory_reset_confirm_button"/>
 
         <Button
             android:id="@+id/cancelButton"
             style="@style/QmdmSecondaryButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="0dp"
+            android:layout_height="56dp"
+            android:layout_weight="1"
+            android:gravity="center"
             android:text="@string/dialog_enter_password_cancel"/>
     </LinearLayout>
 

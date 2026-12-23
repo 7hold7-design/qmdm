@@ -28,6 +28,7 @@ import android.util.Log;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import kz.qurity.mdm.launcher.BuildConfig;
 import kz.qurity.mdm.launcher.Const;
+import kz.qurity.mdm.launcher.helper.ApnBootstrapManager;
 import kz.qurity.mdm.launcher.helper.CryptoHelper;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.DeviceCreateOptions;
@@ -75,6 +76,11 @@ public class GetServerConfigTask extends BackgroundRunner< Void, Integer, Intege
     protected Integer doInBackground( Void... voids ) {
         DeviceCreateOptions createOptions = null;
         if (settingsHelper.getConfig() == null) {
+            // APN из QR развёртывания применяем ДО первой синхронизации: на закрытой точке доступа
+            // мобильные данные — единственный путь до сервера, а конфигурация с APN приезжает
+            // только по связи (memory-bank/plan-qr-apn.md §1). После получения конфигурации
+            // владельцем записей становится она сама (ApnPolicyManager.apply).
+            ApnBootstrapManager.apply(context);
             // This is a first start, we need to set up additional options to create a device on demand
             createOptions = new DeviceCreateOptions();
             createOptions.setCustomer(settingsHelper.getCreateOptionCustomer());

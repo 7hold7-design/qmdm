@@ -131,9 +131,12 @@
   (URL, ID устройства, флаги конфигурации).
 - При логировании (включая `RemoteLogger` и `android.util.Log`) **никогда**
   не выводить секреты — даже частично, даже в debug-сборке.
-- **Существующий техдолг:** `REQUEST_SIGNATURE` и `LIBRARY_API_KEY` захардкожены в
-  `app/build.gradle`. Не тиражировать этот подход; при касании темы — предложить вынос
-  в защищённое хранилище и сообщить владельцу (см. `04-security-mdm.md`).
+- **Где значения сейчас (факт на 2026-12-23):** `REQUEST_SIGNATURE`/`LIBRARY_API_KEY` берутся из
+  `local.properties` (`QMDM_REQUEST_SIGNATURE`/`QMDM_LIBRARY_API_KEY`, файл в `.gitignore`) —
+  техдолг №1/№2 закрыт 2026-11-12. **Остаточный риск:** compile-time константа попадает в APK
+  (`buildConfigField`) и извлекается из него; Keystore к ней неприменим — закрывается серверной
+  проверкой владения устройством. Новые секреты в `buildConfigField` **не добавлять**; при
+  касании темы — предложить защищённое хранилище и сообщить владельцу (см. `04-security-mdm.md` §4.1).
 
 ---
 
@@ -853,6 +856,27 @@ Retrofit **2.9.0** этих правил ещё не содержит; они п
       (`ensureEnabled(context)`), а не развёртывание руками. Точки вызова:
       `MainActivity.startServices()`, `ServiceHelper.startServices()`,
       `ConfigUpdater.updateRemoteLogConfig()` (самовосстановление на каждой синхронизации).
+    - **Список разрешённых сторонних accessibility-сервисов — расширяется только «на себя»
+      (2026-12-23).** Перед включением клиент вызывает
+      `AccessibilityServiceHelper.ensurePermittedAccessibilityService(context)`
+      (`DevicePolicyManager.setPermittedAccessibilityServices`, Device Owner, API 21+): если
+      список ограничен, в него добавляется **наш пакет** и пакеты **уже включённых** сервисов
+      (последнее — требование платформы: иначе вызов вернёт `false` и ничего не применит).
+      Передавать `null` («разрешить все сторонние сервисы») **запрещено** — это сняло бы
+      защиту устройства, а не добавило нам право. Отдельного `uses-policy` в
+      `device_admin.xml` политика **не требует** (AOSP: `isDefaultDeviceOwner(caller) ||
+      isProfileOwner(caller)`). Зачем: при ограниченном списке сервис оказался бы «включён,
+      но не работает» — молча перестали бы работать снимок экрана (B3), удалённое управление
+      (G10) и контроль foreground-приложения (V40). Чистая часть (`permittedAllowlist`,
+      `isPackageToken`) покрыта JVM-тестами `AccessibilityServiceHelperTest`.
+    - **Выдать себе `WRITE_SECURE_SETTINGS` через Device Owner НЕВОЗМОЖНО — проверено по AOSP
+      (2026-12-23).** `setPermissionGrantState` принимает только **runtime**-разрешения
+      (`isRuntimePermission(permission)` = `protectionLevel == dangerous`; AOSP
+      `DevicePolicyManagerService`), для `WRITE_SECURE_SETTINGS`
+      (`signature|privileged|development`) платформа возвращает `false` и **ничего не делает** —
+      одинаково в `android-10.0.0_r1` и `android-14.0.0_r1`. Поэтому право выдаётся **только**
+      `adb shell pm grant …` (или system/privileged-приложением); «самовыдачу» в код не
+      добавлять. Разбор чужого рецепта — `temp/решение-адаптация.md`.
     - **Почему `SystemUtils.autoSetAccessibilityPermission` НЕ подходит** (и был
       исправлен): он писал в настройку **одну строку вместо списка**, то есть при
       включении сервиса aPuppet сносил все остальные — включая собственный сервис MDM,
@@ -1055,8 +1079,19 @@ Retrofit **2.9.0** этих правил ещё не содержит; они п
       иначе политика «залипла» бы на устройстве;
     - **отказ не выпускать наружу:** ключ может отсутствовать в allowlist на отдельной сборке →
       `SecurityException` ловится, пишется `WARN` в `RemoteLogger`, приложение не падает;
+    - **факт применения проверяется ЧТЕНИЕМ обратно (2026-12-20, §11.9)** — платформа умеет
+      «принять вызов и не записать значение»: пока у админа задан `setMaximumTimeToLock`
+      (поле `keyguardTimeoutSecs`), ветка `setGlobalSetting` в `DevicePolicyManagerService`
+      **молча возвращается** (исключения нет) и `STAY_ON_WHILE_PLUGGED_IN` не меняется — то есть
+      комбинация «Держать экран включённым» + «Тайм-аут блокировки» даёт **тихий отказ**.
+      Поэтому `Utils.setStayOnWhilePluggedIn` после записи читает
+      `Settings.Global.STAY_ON_WHILE_PLUGGED_IN` и `DevicePolicyManager.getMaximumTimeToLock(admin)`,
+      а решение принимает чистая `ScreenOnPolicy.evaluate(...)` (4 исхода:
+      `EFFECTIVE` / `SKIPPED_BY_LOCK_TIMEOUT` / `MISMATCH` / `UNKNOWN`): расхождение → `WARN`
+      `kioskScreenOn not applied: …`; **прочитать не удалось — это НЕ отказ** (иначе был бы ложный
+      сигнал на каждой синхронизации); уже достигнутое желаемое состояние `WARN` не даёт;
     - применение — в `Utils.applyEarlyNonInteractivePolicies` (неинтерактивная политика состояния, рядом
-      с `setScreenTimeoutPolicy`). Разбор — `memory-bank/plan-screen-on.md`.
+      с `setScreenTimeoutPolicy`). Разбор — `memory-bank/plan-screen-on.md`, §11.9 `plan-samsung-debloat.md`.
 
 27. **Split-пакеты приложений (APKS / XAPK / APKM) — «base + splits» в одной сессии установки.**
     Современные приложения распространяются не одиночным APK, а **ZIP-контейнером**: `base`-APK +
@@ -1270,11 +1305,14 @@ Retrofit **2.9.0** этих правил ещё не содержит; они п
       текст на тёмном фоне — «нечитаемые надписи»; теперь панель и текст согласованы по теме.
       Новый диалог создавать через `DialogStyleHelper.createBranded(context)` (или
       `AlertDialog.Builder(context, R.style.QmdmBrandDialog)`) — тогда цвета совпадут автоматически.
-    - **окно «Сообщение администратора» — ЕДИНСТВЕННОЕ, всегда тёмное** (`@drawable/bg_message_dialog`
-      + тема `@style/QmdmMessageDialog` + фиксированные `message_dialog_surface/title/text`): сообщение
-      должно выделяться как уведомление в любой теме. **Не вызывать для него
-      `DialogStyleHelper.applyRoundedWindow()`** — метод ставит тему-зависимый `bg_dialog` и делает
-      окно сообщения белым в светлой теме (дефект найден прогоном 2026-12-19).
+    - **окно «Сообщение администратора» использует ТОТ ЖЕ общий стиль, что и остальные диалоги**
+      (решение владельца 2026-12-19): панель и текст следуют теме
+      (`@style/QmdmBrandDialog` + `@drawable/bg_dialog`, `@color/brand_title`/`@color/brand_text`).
+      Прежнее исключение «единственное всегда тёмное окно» (`@style/QmdmMessageDialog` +
+      `@drawable/bg_message_dialog` + фиксированные `message_dialog_*`) **снято** — владелец просил
+      привести окно сообщения к общему стилю; эти ресурсы удалены, `DialogStyleHelper.createBrandedMessage`
+      убран. Диалог создаётся через `DialogStyleHelper.createBranded(context)`; `applyRoundedWindow()`
+      ему не нужен (фон уже в теме). Логотип-щит в шапке остаётся (см. следующий пункт).
     - **щит-логотип оставлен ровно в трёх местах** (владелец 2026-12-18): диалог «Сообщение
       администратора» (задаёт `android:drawableStart` сам, `ic_brand_shield_24dp`), шапка меню
       администратора (`app:logo`, `ic_brand_shield_48dp`) и экран обновления (`activity_main.xml`).
@@ -1300,6 +1338,199 @@ Retrofit **2.9.0** этих правил ещё не содержит; они п
       открытым текстом. В `temp/uidump.py` маскирование встроено (опасные `resource-id` + Base32/base64url
       **внутри** строки) — новые скрипты автоматизации обязаны делать так же.
 
+
+---
+
+35. **Отключение (приостанов) скрытых приложений — флаг конфигурации `suspendHiddenApps` (V59, 2026-12-20).**
+    Приложения с отметкой «скрыть» (`Application.hidden`, V57) дополнительно приостанавливаются
+    (`DevicePolicyManager.setPackagesSuspended`): остаются установленными (данные сохраняются), но не
+    запускаются и не работают в фоне. Обязательно к соблюдению:
+    - решение о наборе — только через **чистую** `util/AppSuspendPolicy` (JVM-тесты): при выключенном флаге
+      набор **пуст**, при включённом — **ровно** набор скрытия (`AppHidePolicy.desiredHidden`), поэтому
+      никогда-лист критичных пакетов (свой пакет, HOME, клавиатура, SystemUI, GSF, «Настройки», установщик,
+      permission controller) **переиспользуется**, а не дублируется (новый «свой» список разошёлся бы с ним);
+    - Android-часть — `helper/AppSuspendManager`; вызов **по одному пакету** в `try/catch`: сбой одного не
+      срывает обработку остальных (вызов с массивом падает целиком на одном недопустимом пакете);
+    - **не проверять установку через `getPackageInfo`** перед приостановом: скрытое приложение
+      (`setApplicationHidden`, V57) в этом API уже не видно, и проверка даёт ложное «not installed»
+      (дефект найден прогоном на `RF8N90KMN9J` 2026-12-20: `hidden=true`, `suspended=false`). Порядок
+      «скрыть → приостановить» сохранять; истину даёт ответ платформы + чтение `isPackageSuspended`;
+    - **факт применения проверяется чтением** `dpm.isPackageSuspended(...)`: платформа умеет «принять и не
+      применить» без исключения — расхождение пишется `WARN` (урок «молчаливого игнора», §10/§11.8);
+    - политика **обратима**: снятие флага/отметки или удаление приложения из конфигурации снимает приостанов;
+      учёт фактически приостановленных — в `SharedPreferences` (`mdm_app_suspend`, несекретно);
+    - точка применения — `ConfigUpdater.updatePolicies()` → `applyAppSuspendPolicy()` **сразу после** скрытия;
+      новых DTO нет (поле в существующем `json/ServerConfig`, keep-правило уже действует) — R8 правок не требует;
+    - проверка — прогон на `RF8N90KMN9J`: `dumpsys package <pkg>` → `suspended=true` **и** `hidden=true`;
+      приложение без отметки «скрыть» остаётся `suspended=false`; в логе **0** `WARN Package suspend not applied`;
+      откат (флаг `false` при сохранённых отметках) → `Application unsuspended`, `hidden=true`.
+    Спецификация и матрица трассируемости — `memory-bank/plan-suspend-hidden-apps.md`.
+    - **Измеренный эффект (2026-12-20, стенд `RF8N90KMN9J`, 63 пакета пресета, продуктовый путь):**
+      процессов из пресета **0** (было 10–12, RSS 0.9–1.2 ГБ), `dumpsys cpuinfo` **0 %** вместо 1.7 %,
+      `Used RAM` **−131 242 КБ (−128 МБ)**, `ZRAM` физически **−19 692 КБ**, `swap` **−58 368 КБ**,
+      упоминаний в `dumpsys alarm` 31 → 4; **0 WARN**, crash-буфер пуст, Device Owner сохранён.
+      Галочка «Скрыть» **сама приложение не останавливает** — останавливает именно этот флаг.
+      **Логи панели от де-блоата не уменьшаются** (журнал контура — только свои сообщения
+      `RemoteLogger`; чужие логи клиент не собирает) — уменьшается лишь `logcat` на устройстве.
+      По батарее измерен **механизм**, а не мощность (внешним прибором не меряли). Замер, артефакты
+      (`temp/debloat/`) и оговорки — `memory-bank/plan-samsung-debloat.md` §12.
+    - **Ограничение, найденное замером (§13 плана, 2026-12-20):** `setPackagesSuspended` **не убивает
+      уже запущенный** «загрузочный» процесс — `com.sec.android.sdhms` и `com.sec.android.diagmonagent`
+      остались с процессами (ELAPSED с момента загрузки) при `suspended=true`, тогда как остальные
+      пакеты набора остановлены. Для таких пакетов память освобождается не сразу (нужен ребут), и
+      «пакет приостановлен» ≠ «процесса нет»: факт проверять процессом, а не только флагом.
+    - **«Пакета нет на устройстве» — не сбой политики (дефект, найден прогоном 2026-12-23 на
+      `RF8NA0A7SPB`, Android 10).** Пресет де-блоата составляется на парк, поэтому в конфигурации
+      устройства оказываются пакеты, которых на конкретной модели/версии One UI нет (пример:
+      `com.samsung.android.cmfa.framework`). Существование и состояние проверяются **только через
+      платформу** (DO-API): `isPackageSuspended` для отсутствующего пакета бросает
+      `NameNotFoundException` (AOSP: «@throws NameNotFoundException if the package could not be
+      found»), факт скрытия подтверждает результат `setApplicationHidden` + чтение
+      `isApplicationHidden`. Прежний `getPackageInfo` давал ложное «not installed» и для
+      **установленных** пакетов, скрытых администратором (дефект 2026-12-20) — не использовать.
+      О пропущенных сообщает `helper/AppSkipReporter` **один раз на изменение** (`WARN`: пресет стоит
+      поправить, но увидеть это нужно один раз, а не на каждой синхронизации — раньше выходило
+      4 одинаковых `WARN` каждые 15 минут, и настоящие сбои в журнале терялись). Сводка
+      `App suspend policy: suspended=…, released=…[, skipped=N]` пишется **только при фактических
+      изменениях**.
+    - **Состояние читается ДО вызова и ПОСЛЕ него.** Только так различаются три разных случая:
+      «уже применено» (учёт потерян при переустановке — восстанавливаем учёт, лишнего вызова нет),
+      «платформа приняла и не применила» (`WARN`, R5) и «пакета нет» (пропуск). Обратимость
+      сохраняется: пакет, которого больше нет, **вычищается** из учёта приостанова — иначе запись
+      повторялась бы вечно (`AppHideManager` делает то же для скрытия).
+
+36. **Ограничения экрана блокировки — `keyguardDisabledFeatures` (V60, 2026-12-20).** Системный экран
+    блокировки (кнопка питания) не подчиняется киоску: камера, содержимое уведомлений, виджеты,
+    Smart Lock и биометрия выключаются `DevicePolicyManager.setKeyguardDisabledFeatures`. Обязательно:
+    - CSV имён каталога → маска — только через **чистую** `util/KeyguardFeaturePolicy` (JVM-тесты),
+      зеркало серверного `KeyguardFeatureCatalog` (имена совпадают слово в слово: расхождение = «панель
+      предложила, клиент не выключил»). Значения/уровни — из `javap -constants` + `api-versions.xml`;
+    - **фильтр по `Build.VERSION.SDK_INT`**: запись с `minApi > SDK_INT` платформе **не отправляется**
+      (иначе ложный `WARN` на каждой синхронизации — шум вместо сигнала); панель показывает «Android N+»;
+    - пустой набор ⇒ маска `0` (`KEYGUARD_DISABLE_FEATURES_NONE`) — политика **обратима**;
+    - применение — в `SecurityPolicyManager.applyAndReport` (единая точка G9), **идемпотентно** (при
+      совпадении маски вызова и записи в лог нет), затем **чтение обратно** `getKeyguardDisabledFeatures`;
+      расхождение → `WARN` (платформа умеет «принять и не сохранить»). Сохранённая маска доказывает
+      только факт политики, **не** её исполнение вендором — поэтому проверка делается на устройстве
+      (скриншот локскрина), а не по коду;
+    - **`device_admin.xml` обязан объявлять политику**: без `<disable-keyguard-features />` в
+      `<uses-policies>` платформа отказывает `setKeyguardDisabledFeatures` («Admin … did not specify
+      uses-policy for: disable-keyguard-features») — **дефект найден прогоном на `RF8N90KMN9J`
+      2026-12-20**. Общее правило: **новая Device Owner-политика требует соответствующего
+      `uses-policy` в `res/xml/device_admin.xml`** — проверять до прогона (сообщение платформы даёт
+      точное имя тега);
+    - **после первого APK с новой политикой требуется ОДНА перезагрузка устройства**: список
+      `uses-policy` кэшируется в записи активного админа, и без перечитки платформа продолжает
+      отказывать («did not specify uses-policy»), хотя синхронизация идёт. Публичного API обновления
+      этого кэша **нет**: `DevicePolicyManager.setActiveAdmin` в SDK отсутствует (`@hide`), а сам
+      вызов требует `MANAGE_DEVICE_ADMINS` (signature|privileged) — обычному приложению недоступен
+      (проверено по AOSP API 31 и прогоном: рефлексия падает, а **после ребута политика применяется**,
+      лог `Keyguard disabled features applied: …`). Поэтому «новая политика» = релиз APK + перезагрузка
+      (или пере-развёртывание) — включить это в план выкатки **до** обещания эффекта панели;
+    - deprecated-флаги не использовать: `KEYGUARD_DISABLE_REMOTE_INPUT` исключён из каталога (deprecated
+      с API 33); `*_FEATURES_ALL` — вайлдкард, в каталоге отсутствует;
+    - проверка — прогон на `RF8N90KMN9J`: `secure_camera,secure_notifications` ⇒ в
+      `dumpsys device_policy` маска `6`, иконки камеры на локскрине нет (скриншот до/после),
+      очистка набора ⇒ маска `0` и иконка возвращается. Спецификация — `memory-bank/plan-keyguard-features.md`.
+
+37. **Управление Wi-Fi — только `setWifiEnabled`, и только для Device Owner на Android 11+; на Android 10
+    платформа запрещает переключение радио (найдено прогоном 2026-12-22).** На `RF8NA0A7SPB`
+    (Samsung SM-A315F, **Android 10 / API 29**, Device Owner подтверждён: `dumpsys device_policy` →
+    `kz.qurity.mdm.launcher/AdminReceiver`) в системном логе — `I/WifiService: setWifiEnabled not allowed
+    for uid=…`, а вызов возвращает `false` и **ничего не делает**. Это правило платформы: для приложений
+    с `targetSdk ≥ 29` API «всегда падает и возвращает `false`», а исключения («Deprecation Exemptions:
+    DO, PO, system apps») есть только в **новых** версиях Android (javadoc `WifiManager#setWifiEnabled`).
+    Обязательно к соблюдению:
+    - **факт гашения проверять ЧТЕНИЕМ** (`isWifiEnabled` с ожиданием ~3 с): без проверки в лог уходит
+      **ложное** «Wi-Fi disabled» — именно оно маскировало дефект при первом разборе;
+    - **запасной путь для Android 10** — не «ещё одна попытка» выключить радио, а перевод устройства на
+      мобильный канал: Device Owner ставит `DevicePolicyManager.setGlobalSetting(admin,
+      Settings.Global.WIFI_DEVICE_OWNER_CONFIGS_LOCKDOWN, "1")` (без этого конфигурации Wi-Fi вправе
+      менять только система, и `disableNetwork` даёт молчаливый `false`) и отключает настроенные сети
+      (`WifiManager.disableNetwork`); проверено на устройстве: `disableNetwork(id)=true`,
+      `activeNet=cellular`;
+    - **резерв — только при включённых мобильных данных** (`Utils.isMobileDataEnabled`): иначе устройство
+      осталось бы без связи; уже отключённые сети пропускать (идемпотентность);
+    - **радио на Android 10 остаётся включённым** — ограничение платформы; оно обязано быть видно в логе
+      (`Wi-Fi radio not disabled (…), switching networks instead`), а не замалчиваться;
+    - **тот же резерв применяется и к `config.wifi`** (клиент, 2026-12-22): `StatusControlService`
+      вызывает общий `helper/WifiControlHelper` (`disableWifi`), поэтому на Android 10 конфигурация
+      тоже переводит устройство на мобильный канал гашением сетей (раньше путь `config.wifi` был
+      «наивным» — без проверки результата и без резерва, и дефект не был виден в серверных логах);
+    - **граница — ровно `targetSdk` (замерено 2026-12-22 на `RF8NA0A7SPB`, Android 10; тестовый APK без
+      Gradle, вне продукта):** при `targetSdk=28` вызов **принимается** (`accepted=true`, `wifi_on` → `0`),
+      при `targetSdk=30` — **отвергается** (`accepted=false`, Wi-Fi остаётся включённым). Device Owner для
+      legacy-пути не требуется — значит единственный способ гасить радио на Android 10 это `targetSdk ≤ 28`
+      (в основном приложении — **неприемлемо**: откат AppSec-харденинга ADR-009 и требования Google Play к
+      `targetSdk 36`; допустимо только отдельным микропомощником с signature-разрешением);
+    - **`UserManager.DISALLOW_CONFIG_WIFI` (`no_config_wifi`) — Wi-Fi НЕ выключает** (документация SDK:
+      «user is disallowed from changing Wi-Fi access points via Settings» — запрет менять точки доступа,
+      радио не трогает). На Android 13+ есть `DISALLOW_CHANGE_WIFI_STATE` (`no_change_wifi_state`:
+      «disallows … enabling/disabling Wi-Fi», только DO/PO, действует и на airplane mode) — это **замок**,
+      не гашение; наш DO при этом сохраняет право пользоваться `setWifiEnabled`. Оба значения уже есть в
+      каталоге панели (`RestrictionCatalog`);
+    - **`Settings.Global.WIFI_ON = "0"` радио НЕ гасит** (проверено: значение меняется, а
+      `dumpsys wifi` → «Wi-Fi is enabled») — этот путь не использовать;
+    - полное отключение радио на Android 10 возможно только приложением с `targetSdk ≤ 28` (отдельный
+      helper-APK) — микропомощник со `signature`-разрешением, вызываемый лаунчером; спецификация и
+      решение — `memory-bank/plan-wifi-off-helper-apk.md`, `memory-bank/adr-027-wifi-off-helper-apk.md`.
+      **Реализовано и проверено на `RF8NA0A7SPB` (2026-12-23).** Четыре правила, найденные прогоном
+      (действуют для **любого** межпроцессного контракта в клиенте):
+      1. **Разрешение должен объявить и вызывающий.** Уровня `signature` недостаточно: без
+         `<uses-permission …>` у себя платформа отвечает `Permission Denial` — совпавшая подпись не
+         спасает;
+      2. **Не стартовать чужой `Service` из фона.** Android 8+ запрещает это
+         (`Background start not allowed`), поэтому команда передаётся **явным `sendBroadcast`** приёмнику;
+         у помощника нет активностей → добавлять `FLAG_INCLUDE_STOPPED_PACKAGES`;
+      3. **В `extra` — только framework-типы и примитивы.** Свой класс (в том числе подкласс
+         framework-класса, как `ResultReceiver`) в чужом процессе не распакуется: после R8 получатель
+         знает класс под другим именем → `BadParcelableException` и падение помощника. Ответ либо убирать
+         (успех подтверждать **чтением** состояния), либо делать примитивным (обратный broadcast со `String`).
+      4. **Факт проверять чтением состояния и ждать асинхронный результат:** холодный старт помощника на
+         стенде занял ≈4,5 с — окно подтверждения ≥6 с, иначе в журнал уйдёт ложный `WARN` на работающем
+         устройстве.
+    Реализация резерва — общий `helper/WifiControlHelper` (`disableWifi` → резерв `disableWifiNetworks`),
+    вызывается из `helper/ApnBootstrapManager` (QR) **и** `service/StatusControlService` (`config.wifi`);
+    разбор и доказательства — `memory-bank/plan-qr-apn.md` §10.
+
+38. **«Ранние» неинтерактивные политики применяются в `ConfigUpdater.updatePolicies()`, а не только из UI.**
+    Тайм-аут экрана, «держать экран включённым», политика системных обновлений, Bluetooth,
+    яркость, часовой пояс, громкость, запрет скриншотов — это `Utils.applyEarlyNonInteractivePolicies`.
+    Фоновая синхронизация идёт с `uiNotifier=null` (`ConfigUpdater.forceConfigUpdate` из
+    `PushNotificationWorker`/`ServiceHelper`), поэтому `onConfigLoaded()` в `MainActivity` **не**
+    вызывается; применение политики только из UI означало бы «не применяется до открытия приложения»
+    (дефект 2026-12-22: передача данных в роуминге не включалась с конфигурации —
+    `ConfigUpdater.updatePolicies()` не вызывал `applyEarlyNonInteractivePolicies`). Новая политика,
+    влияющая на состояние устройства, обязана вызываться из `updatePolicies()`; UI-путь — дополнительный.
+    Факт применения, который платформа умеет «принять и не сохранить», проверять **чтением обратно**
+    и фиксировать в логе (`Utils.applyDataRoaming` → `data_roaming set to N`); запись пропускать, если
+    состояние уже нужное (иначе лог «шумит» на каждой синхронизации).
+    **Исключение — передача данных в роуминге (V61; дефект `RF8N90KMN9J`, 2026-12-23):** применяется
+    **только** из `ConfigUpdater.updatePolicies()` (там вызывается `Utils.applyDataRoaming`) и **НЕ**
+    вызывается из `Utils.applyEarlyNonInteractivePolicies`. Причина: последний дёргается и на событиях
+    жизненного цикла (`MainActivity.onConfigLoaded`/`applyEarlyPolicies`, `InitialSetupActivity`) — из
+    **кэшированной** конфигурации; в офлайне устаревший `allowDataRoaming=false` гасил роуминг —
+    единственный канал данных (SIM, где интернет доступен только в роуминге) — и устройство не могло
+    получить свежую конфигурацию («замкнутый круг»). Для новых «режущих связь» политик — тот же приём:
+    только из свежеполученной конфигурации, не из кэша на lifecycle-событиях.
+
+39. **`setOrganizationName` (V62): запись разрешена Device Owner, а **чтение** `getOrganizationName`
+    на Android 10 запрещено вне managed profile — «проверка фактом чтения» здесь не безусловна.**
+    Прогон на `RF8NA0A7SPB` (Android 10, DO): `getOrganizationName(admin)` бросает
+    `SecurityException: You can not get organization name outside a managed profile`, тогда как
+    `setOrganizationName` для DO проходит. Дефект 2026-12-23: код читал значение **до** записи
+    (для идемпотентности) и падал на чтении — имя не применялось. Обязательно к соблюдению:
+    - **чтение — best-effort**: отдельный `try/catch`; недоступность чтения — не отказ политики
+      (иначе запись не выполняется вовсе);
+    - запись `setOrganizationName(admin, value)` — когда значение отличается от известного; пусто ⇒
+      `null` (снять; политика обратима);
+    - при недоступном чтении идемпотентность — через **локальный несекретный** учёт применённого
+      значения (`SharedPreferences` `mdm_org_name`, ключ `applied`; пустая строка = «снято»);
+      проверка «принято и не сохранено» — там, где чтение доступно (API 30+);
+    - факт применения — в `RemoteLogger` **без значения** («set/cleared», §1.2 `04-security-mdm.md`);
+      `SecurityException` от записи ловить отдельно, сообщение платформы (без значения) — в `WARN`;
+    - проверка на устройстве: `dumpsys device_policy` → `organizationName=<имя>`.
+    Реализация — `Utils.applyOrganizationName`; разбор — `memory-bank/plan-organization-name.md` §11.
 
 ---
 

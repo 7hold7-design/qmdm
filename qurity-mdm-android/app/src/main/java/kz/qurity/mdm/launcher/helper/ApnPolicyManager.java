@@ -99,6 +99,48 @@ public final class ApnPolicyManager {
                 : Collections.<ApnSettings>emptyList(), enabled);
     }
 
+    /**
+     * Применяет APN, полученный в QR-коде развёртывания (bootstrap): вызывается <b>до</b> первой
+     * синхронизации конфигурации, чтобы на закрытой APN устройство подняло мобильные данные
+     * и вообще смогло дойти до сервера ({@code memory-bank/plan-qr-apn.md}).
+     *
+     * <p><b>Владелец записи.</b> QR-APN — временный: как только конфигурация получена,
+     * состояние держит {@link #apply(Context, ServerConfig)} (там reconcile снимает записи,
+     * которых нет в конфигурации). Поэтому вызывающий код обязан применять bootstrap только
+     * пока конфигурации ещё нет.
+     */
+    public static boolean applyBootstrap(Context context, List<ApnSettings> apns) {
+        if (context == null) {
+            return false;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return false; // override APN существует только с Android 9 (та же деградация, что в apply)
+        }
+        if (!Utils.isDeviceOwner(context)) {
+            RemoteLogger.log(context, Const.LOG_WARN, "APN (QR): override APN requires device owner, skipping");
+            return false;
+        }
+        if (apns == null || apns.isEmpty()) {
+            return false;
+        }
+        reconcile(context, apns, true);
+        // Читаем обратно: «вызов прошёл» ≠ «запись есть». Результат — условие для отключения Wi-Fi
+        // (гасить единственный канал связи, не подняв мобильный, нельзя).
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
+            ComponentName admin = LegacyUtils.getAdminComponentName(context);
+            if (dpm == null || admin == null) {
+                return false;
+            }
+            List<ApnSetting> applied = dpm.getOverrideApns(admin);
+            return applied != null && !applied.isEmpty();
+        } catch (Exception e) {
+            RemoteLogger.log(context, Const.LOG_WARN,
+                    "APN (QR): read back failed (" + e.getClass().getSimpleName() + ")");
+            return false;
+        }
+    }
+
     private static List<ApnSettings> desiredOrEmpty(List<ApnSettings> desired) {
         return desired == null ? Collections.<ApnSettings>emptyList() : desired;
     }

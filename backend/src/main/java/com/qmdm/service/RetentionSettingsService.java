@@ -208,6 +208,8 @@ public class RetentionSettingsService {
         details.put("remoteSessionDays", dto.getRemoteSessionDays());
         details.put("refreshTokenDays", dto.getRefreshTokenDays());
         details.put("appSettingsHistoryDays", dto.getAppSettingsHistoryDays());
+        details.put("commandDays", dto.getCommandDays());
+        details.put("messageDays", dto.getMessageDays());
         return details;
     }
 

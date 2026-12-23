@@ -3,11 +3,1112 @@
 > Живой документ. **Обновляется при каждой смене задачи.**
 > Отвечает на вопросы: что делаем прямо сейчас, какие решения приняты, что дальше.
 
+**Название организации выводится на экран блокировки — исправлено (2026-12-23).**
+
+Владелец: при вводе «Название организации» надпись на локскрине не менялась. `setOrganizationName` имя
+задаёт (видно в `dumpsys device_policy`), но текст экрана блокировки им не управляется. Добавлено:
+`Utils.setOwnerLockScreenInfo` + `applyOrganizationLockScreenInfo` — имя выводится на локскрин через
+`DevicePolicyManager.setDeviceOwnerLockScreenInfo` (вызов из `applyOrganizationName`); `MainActivity`
+делегирует туда же и не стирает имя при снятии MDM-блокировки, удалён дублирующий метод. Проверено на
+`RF8N90KMN9J`: на локскрине отображается «Qurity». Разбор — `memory-bank/plan-organization-name.md` §12.
+
+**Передача данных в роуминге не сбрасывается в офлайне — исправлено (2026-12-23).**
+
+`RF8N90KMN9J`: включённый роуминг гасился обратно. Корень: клиент применял `allowDataRoaming` из
+**кэша** на событиях жизненного цикла (не только после синхронизации), а устройство было **офлайн**
+(сеть недоступна) → устаревший `false` гасил роуминг и рвал единственный канал данных (SIM только с
+роумингом) → свежая конфигурация (сервер уже отдавал `allowDataRoaming=true`) не доезжала.
+
+- **Фикс (клиент, 2 файла):** `Utils.applyDataRoaming` вызывается **только** из
+  `ConfigUpdater.updatePolicies()` (после успешной синхронизации, свежий конфиг); убран из
+  `Utils.applyEarlyNonInteractivePolicies`. Правило `.clinerules/01-android-client.md` §38 обновлено.
+- **Проверено:** `data_roaming` держит `1` после событий приложения; поднялась сеть
+  (`Active default network: 122`) и прошла синхронизация (`Configuration updated`), 0 FATAL.
+- **APK** (5.26.0, 3 160 970 Б) — на `RF8N90KMN9J` и `RF8NA0A7SPB`.
+- **Панель:** `allow_data_roaming=true`, `restrictions` пусты — ограничений нет.
+
+**Единая версия продукта (SemVer) — внедрено, в исходниках (2026-12-23).**
+
+Версия продукта теперь задаётся **единственным источником истины** — `version.properties` в корне
+репозитория (`5.26.0`, MAJOR=5 — «поколение»). Причина и детали — `memory-bank/adr-028-product-versioning.md`.
+
+- **Android:** `app/build.gradle` и `wifi-off-helper/build.gradle` читают корневой файл; `versionName`
+  `5.25` → `5.26.0`, `versionCode` выводится из SemVer (`14250` → `5026000`).
+- **Backend:** `version` `1.0.0-SNAPSHOT` → `5.26.0` (виден в `/actuator/info`); для docker-сборки —
+  зеркало `backend/version.properties` (`COPY version.properties` в Dockerfile).
+- **Frontend:** `vite.config.ts` инжектит `__APP_VERSION__`; версия показана в боковой панели.
+- **Бамп** — `tools/bump-version.ps1` (корень + зеркала), **CHANGELOG** — `CHANGELOG.md`, **теги** — `vX.Y.Z`.
+- **Guard-тесты:** `BuildInfoContractTest`, `VersionSourceContractTest` (backend) — прошли.
+- Проверки: backend `test` (целевые) BUILD SUCCESSFUL; панель `typecheck:all`/`lint`/`build` = 0;
+  build-скрипты Android/backend разбираются (`gradlew help` = BUILD SUCCESSFUL).
+- **Выкачено на прод и установлено на устройство (2026-12-23):** backend+frontend пересобраны и
+  подняты (`up -d --no-deps`), backend `healthy` (all UP), панель `200` (`/api` → `401`, чанк с
+  `5.26.0` = локальной сборке); APK `5.26.0`/`5026000` — на `RF8N90KMN9J` (`adb install -r`, Device
+  Owner сохранён, `QMDM Launcher 5.26.0-master started`, 0 FATAL). Бэкап/теги:
+  `proddeploy_backup_ver526_20261223_211710`, `pre_ver526_20261223_211710`. Деплой изолированный
+  (копировались только файлы версионирования).
+
+**Название организации (`setOrganizationName`) в конфигурации — реализовано, выкачено и проверено (2026-12-23).**
+
+Владелец спрашивал, как менять текст «Это устройство принадлежит организации» (Samsung One UI,
+organization-owned). Текст рисует **платформа**; имя задаётся только DO-API
+`DevicePolicyManager.setOrganizationName(admin, name)`. Реализовано поле **«Название организации»**
+во вкладке «Общее» → карточка **«Профиль»** (Редактирование конфигурации).
+
+- Спецификация — `memory-bank/plan-organization-name.md` (режим В скилла `tech-spec-writer`).
+- **Backend:** миграция **V62** (`configurations.organization_name VARCHAR(255)`, nullable) + поля в
+  сущности/DTO (`ConfigurationRequest/Response`, `dto/hmdm/ServerConfig`) + санитизация
+  (`ConfigurationService.sanitizeOrganizationName`) + тест-страж `ConfigurationOrganizationNameSchemaTest`.
+  Мапперы MapStruct подхватили поле автоматически (`unmappedTargetPolicy = ERROR` подтвердил сборкой).
+- **Панель:** `Configuration.organizationName` + `InputField` в карточке «Профиль» (переиспользован
+  существующий доступный компонент — гайд `forms`); `typecheck:all`/`lint`/`build` = 0.
+- **Клиент:** `json/ServerConfig.organizationName` + `Utils.applyOrganizationName` (Device Owner,
+  идемпотентно, с чтением `getOrganizationName` обратно; пусто ⇒ `null` = снять; значение в лог
+  **не пишется**). Вызов — из `Utils.applyEarlyNonInteractivePolicies` (то есть из
+  `ConfigUpdater.updatePolicies()` — работает и при **фоновой** синхронизации).
+- **Проверки:** backend — `BUILD SUCCESSFUL` (весь набор тестов, 4m59s); клиент —
+  `compileMasterReleaseJavaWithJavac` + `testMasterReleaseUnitTest` + `lintMasterRelease` +
+  `assembleMasterRelease` = `BUILD SUCCESSFUL` (11m15s; APK `app-master-release.apk`, 3.16 МБ).
+  Ошибка компиляции клиента (`getOrganizationName` → `CharSequence`) найдена и исправлена.
+- **Выкатка на прод (`qmdm.qrity.kz`), STAMP `20261223-164248`:** backend+frontend; бэкапы
+  `~/orgname_be_backup_*` / `~/orgname_fe_backup_*`, safety-теги `pre_orgnamebe_*` / `pre_orgnamefe_*`.
+  Пост-проверки: `qmdm-backend Up (healthy)`, **Flyway применил V62**
+  (`Migrating … 62 - configuration organization name` + `now at version v62`), `qmdm-frontend Up`;
+  чанк панели `ConfigurationForm-81BWMFZz.js` **совпал с локальной сборкой** и содержит
+  `organizationName`; панель `200`, `/api/devices` `401` (и с сервера, и с локальной машины).
+- **Прогон на устройстве `RF8NA0A7SPB` (Android 10, Device Owner) — нашёл дефект, он исправлен:**
+  `organization name not applied (SecurityException: You can not get organization name outside a
+  managed profile)`. Причина: на Android 10 платформа **запрещает чтение** `getOrganizationName`
+  вне managed profile, а код читал значение **до** записи (для идемпотентности) и падал на чтении —
+  запись не выполнялась. Исправлено: чтение — best-effort (отдельный `try/catch`, не отказ политики),
+  запись `setOrganizationName` выполняется при отличии значения, идемпотентность при недоступном
+  чтении — локальным несекретным учётом (`SharedPreferences` `mdm_org_name`).
+  **Проверено:** `I QurityMDM: organization name set` (без `WARN`); `dumpsys device_policy` →
+  **`organizationName=Qurity`**; повторная синхронизация — без новых записей; 0 `FATAL`, Device Owner
+  сохранён. Разбор — `plan-organization-name.md` §11; правило — `.clinerules/01-android-client.md` §2.39.
+
+
+**Написана инструкция по развёртыванию Android-клиента по QR (Android 10) — `docs/qr-provisioning-android10.md` (2026-12-23).**
+
+- Документ описывает весь путь: каталог приложений и `signatureChecksum` → микропомощник `kz.qurity.mdm.wifioff`
+  (обязателен на Android 10) → конфигурация (Wi-Fi/APN, включая ловушку «правило APN перекрывает поле Wi-Fi») →
+  два способа генерации QR (адресный из карточки устройства и групповой «Генератор QR-кода») → подготовка
+  телефона → 6 тапов и цепочка мастера настройки → проверка результата (панель/adb/логи) → таблица ключей payload →
+  типовые отказы → безопасность QR → серверные параметры `qmdm.hmdm.provisioning.*` → чек-лист.
+- Факты сверены по коду: `QrProvisioningService` (payload), `DeviceQrController`/`GroupController` (маршруты),
+  `GroupQr.tsx`/`QrCodeModal.tsx` (панель), `MapperSupport.effectiveWifi` (правило Wi-Fi/APN), план микропомощника.
+- Ссылка добавлена в `.clinerules/03-api-contracts.md` §4.15 (рядом с подсчётом подписи APK).
+  Скилл `tech-spec-writer` не применялся: это эксплуатационная инструкция по существующему потоку, а не
+  спецификация новой фичи/контракта.
+
+
+**Wi-Fi-хелпер для Android 10 реализован и проверен на устройстве; фон страницы входа заменён и выкачен (2026-12-23).**
+
+### 1. Страница входа — новый фон (выкачено на прод)
+
+- Фон `temp/fon1_1.jpg` (1024×1024, 657 КБ) заменил прежний CC0-ассет. **Оптимизация:** JPEG q82
+  (метаданные сняты) → **113 КБ** + **WebP q82** (кодирование canvas в Chrome) → **60 КБ**; в CSS —
+  `image-set()` с **fallback `url(jpg)` первым** (гайд `deliver-optimized-decorative-images`: порядок
+  «от самого оптимизированного формата к менее», fallback обязателен).
+- Плёнка поверх фото переделана: затемняющий скрим `bg-black/20` + бренд-градиент `opacity-40`
+  (было `opacity-80` — фотография почти не читалась); текст остался выше (`z-10`), контраст не зависит от фото.
+- На мобильных (< 1024px) фон **не загружается** (медиазапрос + скрытая колонка) — проверено CDP.
+- Выкатка: safety-тег `qmdm-frontend:pre_loginbg_20261223-130355`, бэкап `loginbg_backup_*`; файл на проде
+  совпал с локальной сборкой (`index-D-iGdeBL.css`), панель `200`, `/api/devices` `401`.
+- **Проверка UI выполнена агентом через Chrome + CDP** (`temp/loginbedeploy/login_ui.mjs`): браузер выбрал
+  WebP и загрузил его (`probe … 1024x1024`), оверлеи совпали по вычисленным стилям, скриншоты
+  `temp/loginbedeploy/ui_login_desktop.png` / `ui_login_mobile.png`.
+- **Урок по выкатке:** повторный запуск `deploy.cmd`, пока жив **первый** процесс PowerShell, не стартует
+  (лог-файл занят) — убивать прежний процесс и писать в отдельный лог.
+
+### 2. Wi-Fi-хелпер (Android 10) — реализация по спецификации + прогон на устройстве
+
+Спецификация уже существовала (`plan-wifi-off-helper-apk.md`, ADR-027) — выполнена **реализация**.
+Прогон на `RF8NA0A7SPB` (Android 10, Device Owner) нашёл **три дефекта**, невидимых статикой
+(разбор и логи — §4.1 плана), все исправлены:
+
+1. лаунчер не **запрашивал** signature-разрешение помощника → `Permission Denial` (добавлен
+   `<uses-permission …WIFI_CONTROL/>` + проверка `checkSelfPermission` → состояние `no_permission`);
+2. Android 8+ **запрещает фоновый старт сервиса** → `Background start not allowed`; механизм заменён на
+   **BroadcastReceiver** + явный `sendBroadcast` (+ `FLAG_INCLUDE_STOPPED_PACKAGES`);
+3. свой (обфусцированный R8) `ResultReceiver` в чужом процессе → `BadParcelableException` и падение
+   помощника; ответ **убран** (успех определяется чтением `isWifiEnabled`), окно подтверждения расширено
+   до 6 с (broadcast асинхронен, холодный старт помощника ≈4,5 с), кэш «пригоден» сбрасывается при неудаче.
+
+**Итог прогона (доказательства):** `I/WifiService: setWifiEnabled package=kz.qurity.mdm.wifioff uid=10237
+enable=false` + `I/QmdmWifiOff: state=disable ok=true error=null apiLevel=29` +
+`IWCMonitor: WIFI OFF … PN = kz.qurity.mdm.wifioff` → `settings get global wifi_on` = **0**.
+F3 (чужой вызов) → `Error: Requires permission kz.qurity.mdm.permission.WIFI_CONTROL`;
+F4 (помощник удалён) → `WARN … falling back` + `switching networks instead` (резерв работает).
+Подписи обоих APK совпали: `fc1f082ea3ae24afff6f6516452ecb4cdf9369e1ea8e5c122272a235cdb749f0`.
+**Не прогонялось:** F2 (включение радио по `config.wifi=true`) — переключается администратором в панели.
+
+
+**Владелец подтвердил живой просмотр «Профиля и безопасности»; зафиксирована возможность агента
+самому проверять UI панели через Chrome + CDP (2026-12-23).**
+
+- **Задача «Профиль и безопасность» — ЗАКРЫТА:** владелец посмотрел страницу в браузере на проде и
+  подтвердил вид (единый стиль). Правки и выкатка (STAMP `20261223_113659`) — в блоке ниже.
+- **Новая возможность (решение владельца):** у агента есть сессия панели в `temp/`, поэтому проверку
+  UI он делает **сам** — Chrome + **DevTools Protocol**. Протокол вынесен отдельно:
+  `memory-bank/panel-ui-verification.md` (компоненты, два пути получения сессии, порядок прогона,
+  шаблон проверки, безопасность, траблшутинг); правило безопасности обновлено —
+  `.clinerules/04-security-mdm.md` §7.5; указатель — `techContext.md` §3.1c.
+- **Доказательство работоспособности контура (прогон 2026-12-23):** headless Chrome 159 + CDP —
+  запуск, подключение по WebSocket, `Page.navigate`, `Runtime.evaluate`, `Page.captureScreenshot`
+  работают; шаблон `temp/panelcheck/profile_ui.mjs`, скриншоты `temp/panelcheck/ui_profile.png`,
+  `ui_dialog.png`.
+- **Блокер сейчас — сессия.** Все сохранённые профили (`chrome-cdp`, `panelcheck/ui-profile`,
+  `debloat/ui-profile`, `ux-verify/edge-profile`) уводят на `/login`; `temp/refresh.txt` **просрочен**
+  (`POST /api/auth/refresh` → **401**; повторять **нельзя** — это `AUTH_TOKEN_REUSE` и отзыв цепочки).
+  **Нужен один вход владельца:** `chrome.exe --remote-debugging-port=9222
+  --user-data-dir=C:\qmdm\temp\chrome-cdp https://qmdm.qrity.kz/` (окно не закрывать) — после этого
+  агент проверяет UI сам; **либо** свежая пара токенов в `temp/token.txt` / `temp/refresh.txt`.
+
+
+**Документальный техдолг приведён к факту (2026-12-23).** Аудит техдолга выявил записи, описывавшие состояние
+**до** закрытия дефектов (читаются в начале каждой задачи → вводят в заблуждение). Сверено с кодом и исправлено
+**11 записей** в 6 документах: `04-security-mdm.md` §4.1 (секреты — «В коде» → `local.properties`/env + честный
+остаток «APK-константа»), §3b (обфускация и секреты), §5.3 (SHA-1 → только `HmacSHA256`);
+`01-android-client.md` §1.3 (место секретов); `02-server-backend.md` §4.2 (**«следующий свободный номер миграции —
+V31» → V62** + обязательная фактическая проверка номера: миграций уже 61, ошибка сломала бы Flyway);
+`techContext.md` §5.1 (MD5 → SHA-256) и §5.2 (5 «открытых рисков» закрыты с датами + остаток по APK-константе);
+`stateful-api-audit.md` §4.1 (`autoSetAccessibilityPermission` объединяет список — замечание закрыто);
+`progress.md` (дубликат таблицы №39, остаток №47 — baseline регенерирован 2026-12-16, формулировка №35 —
+`ACTION_SET_TEXT` **остаётся** непроверенным в бою, «G9 — осталось» и «[ ] логирование dev» — выполнено).
+Код, миграции и конфиги не менялись — прогон на устройстве не требовался. Детали — `progress.md`
+(запись «Документальный техдолг…», 2026-12-23).
+
+**Клиент: де-блоат — «пакета нет на устройстве» больше не даёт WARN-шум (V59/V57, 2026-12-23) — ВЫКАЧЕНО
+(APK установлен на Android 10).** Только клиент; backend/панель не затрагивались.
+
+- **Повод:** на `RF8NA0A7SPB` (SM-A315F, Android 10, Device Owner) журнал устройства на каждой
+  синхронизации получал 4 одинаковые `WARN`: `App hide skipped (not installed)` ×2 и
+  `Failed to suspend application <pkg>: <pkg>` ×2 — для `com.samsung.android.cmfa.framework` и
+  `com.samsung.cmfa.AuthTouch`.
+- **Причина (проверено на устройстве и по AOSP):** пакетов на устройстве **нет вообще**
+  (`pm list packages` / `-u` пусты, `pm path` пуст) — пресет де-блоата составлен на парк, а не на модель
+  (`plan-samsung-debloat.md` §17). Второй `WARN` — необработанное `NameNotFoundException` из
+  `dpm.isPackageSuspended(...)`: у этого исключения `getMessage()` равен имени пакета, а AOSP
+  документирует «@throws NameNotFoundException if the package could not be found». Оба сообщения
+  повторялись каждую синхронизацию (состояние выдавалось за событие).
+- **Что сделано:** новый `helper/AppSkipReporter` — о пропущенных сообщается **один раз на изменение**
+  (уровень `WARN` сохранён осознанно: пресет стоит поправить, но увидеть это нужно один раз), сравнение —
+  чистая `AppHidePolicy.newlyReported` (+3 теста). `AppSuspendManager`: состояние читается **до** и
+  **после** вызова — «пакета нет» → пропуск, «уже приостановлен» → восстановление учёта без лишнего
+  вызова, «приняла и не применила» → `WARN` (R5); пакет, которого больше нет, **вычищается** из учёта
+  приостанова. `AppHideManager`: факт скрытия подтверждает платформа (`setApplicationHidden` +
+  `isApplicationHidden`) вместо `getPackageInfo` (то самое ложное «not installed» из дефекта 2026-12-20);
+  «уже скрыт» приводит учёт в соответствие. Сводка `App suspend policy: suspended=…, released=…[, skipped=N]`
+  пишется **только при фактических изменениях**.
+- **Проверки:** `:app:testMasterReleaseUnitTest` — **388/0/0** (`AppHidePolicyTest` 12, `AppSuspendPolicyTest` 8);
+  `:app:lintMasterRelease` — **0 ошибок**; R8-сборка ✅; APK `app-master-release.apk`,
+  MD5 `65666d05a3d65ae7153c71b1a36341af`, 3 159 813 байт.
+- **Прогон на `RF8NA0A7SPB`:** после установки — по одному `WARN … skipped (not installed)` на пакет
+  (при этом строк `Failed to suspend application` **нет**); на **следующей** синхронизации — **ноль**
+  сообщений, хотя `Configuration updated`/`updateRemoteLogConfig(): result=0` выполнились (дедупликация
+  работает), Device Owner сохранён, FATAL нет.
+- **Оговорка (честно):** ветка `AppHideManager` в этот прогон не выполнялась — пакеты уже в его учёте с
+  прежней сборки (`toHide` пуст). Она закрыта юнит-тестами и общим `AppSkipReporter`, проверенным на
+  устройстве suspend-веткой.
+- **Документы:** правила `01-android-client.md` §2.35 (два новых пункта); `plan-suspend-hidden-apps.md`
+  §7 (шаги 6–9), §8 (критерий 9), **§12** (дефект целиком); `plan-app-hidden.md` §4/§6/§8;
+  `plan-samsung-debloat.md` §17 (пресет vs модель, рекомендация панели).
+
+
+
+**Панель: страница «Профиль и безопасность» приведена к единому стилю страниц — выкачено (2026-12-23).**
+`frontend/src/pages/Profile.tsx`; изменено **только оформление**, логика и контракт API не затронуты.
+
+- **Что было «по-своему»** (отличия от `.clinerules/06` §6c): контейнер `max-w-4xl` вместо `max-w-6xl`;
+  обёртка заголовка `<header>` вместо `<div className="mb-8">`; заголовки карточек `text-gray-800`
+  (в проекте канон — `text-gray-900`: 30 вхождений против 8); кнопки без `font-medium`, без
+  `bg-surface`/`border-border-strong` и без `py-2.5`; поля диалога вне токенов §6c
+  (`border-border`, `bg-gray-50/50`, `px-3 py-2`) и **без `<label>`** (только `placeholder`).
+- **Сделано по §6c (эталоны `pages/Reports.tsx`, `pages/DeviceLogs.tsx`):** `max-w-6xl mx-auto px-4
+  sm:px-6 lg:px-8 py-8` + `<div className="mb-8">`; заголовки карточек — `text-base font-semibold
+  text-gray-900`, диалога — `text-lg font-semibold text-gray-900`; кнопки: основная
+  `bg-indigo-600 … text-sm font-medium`, второстепенная `bg-surface border border-border-strong
+  text-gray-700 font-medium`, опасная («Отключить 2FA») — danger-контур, «Скрыть» — ghost; поля
+  диалога — единый токен ввода §6c + видимые `<label for>`; коды восстановления — `grid-cols-1
+  sm:grid-cols-2`. `dark:*-gray-*` в файле — **0** (проверено grep-ом, §4.3 правила 06).
+- **По гайду `sms-otp-form` (Modern Web Guidance):** поле кода — `type="text"` + `inputmode="numeric"`
+  + `autocomplete="one-time-code"` (не `type="number"`), подсказка о формате — **НАД** полем и связана
+  через `aria-describedby`; ввод не разбит на несколько полей. Пароль — `autocomplete="current-password"`.
+- **Проверки:** `npm run typecheck:all` = 0, `npm run lint` = 0, `npm run build` = 0. Выкатка:
+  `qmdm@10.79.1.182:/home/qmdm/QMDM`, STAMP `20261223_113659`, файловый бэкап
+  `/home/qmdm/profiledeploy_backup_20261223_113659`, откат — `docker tag
+  qmdm-frontend:pre_profile_20261223_113659 qmdm-frontend:latest` + `docker compose up -d --no-deps frontend`.
+  Пост-проверка: панель **200**, `/api/devices` → **401**; задеплоенные чанки совпали с локальной
+  сборкой — `Profile-DHrpQ7ZP.js` `438e4a4a287f68989f51de4e1375c4d9`, entry `index-X_Av3uCs.js`
+  `c8ecd3c674859d57c4434a9a2182efaf`. Живая проверка в браузере — за владельцем (нужна сессия панели).
+- **Уведомление о завершении в Telegram (по просьбе владельца):** добавлен `tools/telegram-notify.ps1`
+  (Bot API `sendMessage`; токен и получатель берутся из env или `~/.cline/telegram.env`, значения
+  **не печатаются**; polling не выполняется — коннектор ADR-017 не получает `409 Conflict`).
+  Уведомление по этой задаче **отправлено** (`telegram: sent`).
+
+
+**Клиент: accessibility-сервис сам снимает запрет из списка разрешённых + закрыт «рецепт» самовыдачи
+`WRITE_SECURE_SETTINGS` (2026-12-23) — ВЫКАЧЕНО (APK установлен на тестовое устройство).** Только клиент
+(`qurity-mdm-android`); backend/панель не затрагивались (docker-выкатка не требуется).
+
+- **Повод:** предложенный извне рецепт (`temp/решение.txt`, Kotlin) — «выдать себе
+  `WRITE_SECURE_SETTINGS` через Device Owner и включить accessibility-сервис записью в
+  `Settings.Secure`». Проверен **по исходникам AOSP** и отклонён: `setPermissionGrantState`
+  принимает **только runtime**-разрешения (`isRuntimePermission(permission)` =
+  `protectionLevel == dangerous`), для `WRITE_SECURE_SETTINGS` (`signature|privileged|development`)
+  платформа возвращает `false` и **ничего не делает** — одинаково в `android-10.0.0_r1` (гард в
+  `setPermissionGrantState`, стр. 11764) и `android-14.0.0_r1` (`canGrantPermission`, стр. 17099).
+  То есть на Android 10+ рецепт не работает вообще (у нас так и было: право выдаётся один раз
+  `adb shell pm grant`, §2.13 `01-android-client.md`). Разбор — **`temp/решение-адаптация.md`**.
+- **Что внедрено (единственная валидная часть рецепта):** `util/AccessibilityServiceHelper`
+  получил `ensurePermittedAccessibilityService(context)`; вызов добавлен в `ensureEnabled()`
+  **до** включения сервиса. Если список разрешённых отверстий ограничен, в него добавляется
+  **наш пакет** + пакеты уже включённых сервисов (последнее — требование платформы: иначе
+  `setPermittedAccessibilityServices` вернёт `false` и политика молча не применится).
+  **`null` («разрешить все») не передаётся никогда** — это сняло бы защиту устройства.
+  Смысл: при ограниченном списке сервис был бы «включён, но не работает» — молча умерли бы
+  снимок экрана (B3), удалённое управление (G10) и контроль foreground-приложения (V40).
+  Отдельного `uses-policy` в `device_admin.xml` политика **не требует** (AOSP:
+  `isDefaultDeviceOwner(caller) || isProfileOwner(caller)`) — проверено, файл не менялся.
+- **Чистая логика вынесена и покрыта тестами:** `permittedAllowlist(...)` (порядок сохраняется,
+  дубликаты/флаги/компоненты/мусор отбрасываются) и `isPackageToken(...)` — **6 новых тестов**
+  (`AccessibilityServiceHelperTest` 13 → **19**).
+- **Проверки (все выполнены):** `:app:testMasterReleaseUnitTest` — **385 тестов / 0 падений / 0 ошибок**;
+  `:app:lintMasterRelease` — **0 ошибок** (`lint-results-masterRelease.xml`: 0 `<issue>`);
+  `:app:assembleMasterRelease` — BUILD SUCCESSFUL (R8, minify+optimize, один dex);
+  APK `app/build/outputs/apk/master/release/app-master-release.apk`, **3 159 726 байт**, MD5
+  `e6eeb5856896079b691357936c8cff96`, versionName `5.25`.
+- **Прогон на `RF8N90KMN9J`** (SM-A315F, Android 12, Device Owner): APK установлен (`adb install -r`,
+  Success), затем **проверка самовосстановления нового кода** — сервис выключен вручную
+  (`settings delete secure enabled_accessibility_services` + `accessibility_enabled 0`), после
+  перезапуска лаунчера лог клиента:
+  `QurityMDM: Accessibility service enabled programmatically (screenshot support)` (10:44:44.863) —
+  то есть путь `ensureEnabled → ensurePermittedAccessibilityService → enable` отработал;
+  `enabled_accessibility_services` восстановлен, `dumpsys accessibility` → **capabilities=161**
+  (128 снимок + 32 жесты + 1 окна), `dpm list-owners` → `DeviceOwner, Affiliated` сохранён,
+  **0** WARN/ERROR/FATAL клиента, MQTT/логи/локации/`SendDeviceInfo HTTP 200` работают.
+- **Ветка setter'а проверена СКВОЗНЫМ прогоном на Android 10 (`RF8NA0A7SPB`, API 29) — `dpm` не нужен.**
+  `adb shell dpm` / `cmd accessibility` списком не управляют ни на Android 12, ни на 10 (проверено),
+  а снять ограничение обратно можно лишь вызовом с `null`, который в рабочем коде сознательно
+  запрещён. Поэтому проверка выполнена **временным «зондом»** — тем же приложением-Device Owner'ом
+  (`util/AccessibilityProbe`, запуск по extra `--ez qmdm_probe_accessibility true`; зонд создаёт
+  предусловие, проверяет метод и **в `finally` возвращает состояние**). Лог прогона:
+  `PROBE 1: permitted_before=null` → `PROBE 3.1: own_disabled=<сервис ещё включён>, restricted_set=false`
+  (платформа отказала: `E DevicePolicyManager: Cannot set permitted accessibility services, because it
+  contains already enabled accesibility services` — **правило подтверждено эмпирически**) →
+  `PROBE 3.2: own_disabled=<пусто>, restricted_set=true` (`permitted_now=[]`) →
+  **`PROBE 4: ensure_permitted=true, permitted_after=[kz.qurity.mdm.launcher]`** (наш пакет добавлен —
+  это и есть проверяемая ветка) → `PROBE 5: ensure_enabled=true, enabled_now=…|flag=1` (сервис
+  включён при ограниченном списке) → `PROBE 6/6b/7: restore_permitted=true (before=null)`,
+  `final permitted=null` (состояние возвращено).
+- **Зонд удалён, выкачен чистый APK:** `MainActivity` и `util/AccessibilityProbe.java` вернуты,
+  `git diff` по `MainActivity` — только +19 строк чужой правки; пересобранный APK **байт-в-байт
+  совпал** с выкаченным (MD5 `e6eeb5856896079b691357936c8cff96`, 3 159 726 байт).
+- **Прогон на `RF8NA0A7SPB` (Android 10, конец прогона):** сервис включён (`…CheckForeground…`, `flag=1`),
+  `dumpsys accessibility` → `capabilities=33` (1 окно + 32 жесты; **128 (снимок) отсутствует** —
+  флаг появился только в API 30, поэтому B3 «снимок экрана» на Android 10 недоступен по платформе),
+  Device Owner сохранён, строк `PROBE` в логе нет (чистый билд), FATAL нет. Наблюдение (не мой участок):
+  в логе два `WARN Failed to suspend application com.samsung.android.cmfa.*` — это `suspendHiddenApps`
+  (V59, Samsung Knox-пакеты) — передать владельцу/агенту той задачи.
+- **Побочно найдено и исправлено (артефакт правки, 2026-12-23):** в конце `MainActivity.java` лежал
+  **дублирующийся обрывок** метода `createFileFromTemplate` (в HEAD его нет) — сборка падала
+  (`error: class, interface, or enum expected`, 4 ошибки). Обрывок удалён; итог сверен (`git diff`),
+  APK совпал байт-в-байт с рабочим. Если правка файла была не моя — стоит проверить свою сессию.
+- **Правило обновлено:** `.clinerules/01-android-client.md` §2.13 — два новых пункта (расширение
+  списка «только на себя» + запрет «самовыдачи» `WRITE_SECURE_SETTINGS`, со ссылками на AOSP).
+
+
+
+**Панель: «Журнал устройств» → «Фильтры» → «Устройство» — выбор устройства с поиском по ID и имени
+(сделано, ВЫКАЧЕНО и подтверждено владельцем 2026-12-23) — ЗАКРЫТО.** Только frontend; контракт API не менялся (использован существующий
+`GET /api/devices?search=`), backend не пересобирался.
+
+- **Что было:** обычный `<select>` со всем списком устройств, подпись — только имя; по ID выбрать
+  нельзя, при длинном списке поиска нет.
+- **Что сделано:** поле переведено на **существующий** `components/ui/SearchSelect`
+  (нативный `<input list>` + `<datalist>`; гайд `forms`: «**10+ / Dynamic** | Single (Exclusive) |
+  `<input list="id">` (`<datalist>`) | **Fuzzy Search**…»). Подпись варианта — `Имя (ID)`, поэтому
+  браузерный фильтр работает и по имени, и по ID; **значение фильтра — точный `deviceId`**
+  (сервер сравнивает `deviceNumber` на равенство — `DeviceLogService.buildSpec`). Устройств без имени
+  или с `name == deviceId` подпись — сам ID. В `SearchSelect` добавлены необязательные
+  `labelClassName`/`inputClassName` (по умолчанию — прежние классы, чужие вызовы не затронуты),
+  чтобы поле совпало со стилем фильтров (`text-xs uppercase`).
+- **Проверки:** `npm run typecheck:all` = 0, `npm run lint` = 0, `npm run build` = 0.
+  Выкатка: `qmdm@10.79.1.182:/home/qmdm/QMDM`, STAMP `20261223_095650`, файловый бэкап
+  `/home/qmdm/devlogs_backup_20261223_095650`, откат — `docker tag qmdm-frontend:pre_devlogs_20261223_095650
+  qmdm-frontend:latest` + `docker compose up -d --no-deps frontend`. Пост-проверка: панель **200**,
+  `GET /api/devices` → **401**, backend `UP`; задеплоенные чанки **совпали с локальной сборкой
+  байт-в-байт** — `index-B9fSUu4X.js` `15d1b071eac3448c44c0b322a69026f2`,
+  `DeviceLogs-BEK4pVZY.js` `9087b2e6879d2ce3493a9f378781b844` (в нём есть новый id `device-logs-device`).
+  **Интерактивная проверка в браузере панели выполнена владельцем — работает** (поиск по ID и по имени,
+  выбор устройства из подсказок, применение фильтра). Задача закрыта; отдельных итераций не требуется.
+
+
+**Клиент: в диалоге «Сброс до заводских настроек» текст выходил за окно (исправлено 2026-12-22,
+проверка на устройстве — за владельцем).** Только клиент (`qurity-mdm-android`); backend/панель не затрагивались.
+
+- **Причина:** разметка `res/layout/dialog_confirm_reset.xml` — корень `wrap_content`, заголовок и сообщение
+  с ФИКСИРОВАННОЙ шириной `@dimen/dialog_enter_device_id_width` (280dp), ряд кнопок `wrap_content` с длинной
+  подписью «Стереть устройство»; **ширина окна диалога нигде не задавалась** (в отличие от окна «Сообщение
+  администратора», где она ставится после `show()`), поэтому содержимое оказывалось шире панели.
+- **Исправление:** разметка сделана адаптивной — корень/заголовок/сообщение `match_parent`; ряд кнопок
+  `match_parent`, кнопки — равные доли (`0dp` + `layout_weight=1`) с зазором `@dimen/dialog_button_gap`;
+  добавлен общий `helper/DialogStyleHelper.applyDialogWidth(activity, dialog)` (90 % ширины экрана, потолок
+  380 dp) и вызван в `ui/AdminActivity.factoryReset()` **после** `dialog.show()` (иначе `setContentView`/
+  `installDecor` перезаписывают атрибуты окна — правило `01-android-client.md` §2 п.34).
+- **Проверки:** `:app:testMasterReleaseUnitTest` + `:app:lintMasterRelease` + `:app:assembleMasterRelease`
+  — **BUILD SUCCESSFUL**; APK (MD5 `9754792b5e13ad636a21cc7ff4689c22`) установлен на **`RF8N90KMN9J`**
+  (SM-A315F, Android 12, Device Owner). Диалог открыт через `su -c am start …/.ui.AdminActivity` →
+  «ОПАСНЫЕ ДЕЙСТВИЯ» → «Сброс до заводских»; **скриншот подтвердил**: заголовок, сообщение и кнопки
+  («Стереть устройство» / «Отмена») целиком внутри панели, за окно ничего не выходит.
+- **Кнопки выровнены (2026-12-22):** обе — равные доли ширины и **ОДИНАКОВАЯ фиксированная высота
+  `56dp`** + `android:gravity="center"`; подпись «Стереть устройство» переносится на 2 строки и видна
+  целиком. Попытка `autoSize`+`maxLines=1` **обрезала** текст («Стереть») — отвергнута. Проверено
+  на `RF8N90KMN9J`: `confirmButton[138,1357][529,1504]` и `cancelButton[550,1357][942,1504]` —
+  верх/низ совпадают (выровнены).
+
+
+**Прод-обслуживание (2026-12-22): Docker-чистка + разбор «логи идут VERBOSE при INFO».**
+
+- **Docker на проде (`qmdm@10.79.1.182`, ключ `C:\qmdm\.ssh\id_ed25519`):** диск был **96 % (909 М** свободно).
+  Убраны build-cache (−1.76 ГБ), старые safety-теги `qmdm-*:pre_*` (кроме 2 свежих на репозиторий) и старые
+  safety-образы-репозитории `pre_*-backend/frontend:latest` (кроме 2 свежих на вид). Итог: **96 % → 71 %
+  (6.1 ГБ свободно)**, все контейнеры `Up/healthy`, контур не пострадал. Тома и `docker system prune -a`
+  **не трогались**. Скрипты (dry-run по умолчанию, LF): `temp/prune_prod_docker.sh`, `temp/prune_pre_repos.sh`.
+- **Логи VERBOSE при «INFO в конфигурации» — причина в данных, а не в коде.** В БД два правила логирования
+  для `kz.qurity.mdm.launcher`: config `test` → «Qmdm» = **INFO(3)**; config `test_geozone` → «All APP» =
+  **VERBOSE(5)**. Клиент фильтрует как `rule.level >= item.level` (`LogConfigTable.match`), поэтому правило 5
+  пропускает всё (в т.ч. `LocationService` пишет `GPS location update` на `LOG_VERBOSE`). Подключённый телефон
+  `RF8NA0A7SPB` — на `test_geozone` → шлёт VERBOSE. **Фикс — уровнем правила в панели, не код.**
+  Аномалия для проверки: `test3` (config `test`, INFO) тоже шлёт VERBOSE/DEBUG — у клиента, похоже, устарел
+  кэш правил (обновление идёт при успешной синхронизации: `ConfigUpdater.onPostExecute` → `updateRemoteLogConfig`).
+
+
+**Передача данных в роуминге не включалась с конфигурации — исправлено (2026-12-22).** Только клиент
+(`qurity-mdm-android`); backend, панель и контракт `/rest/**` не затрагивались.
+
+- **Факты с устройства `RF8NA0A7SPB` (SM-A315F, Android 10, Device Owner):** флаг конфигурации
+  `allowDataRoaming` доходит до устройства и клиент его **применяет** — `Settings.Global.data_roaming`
+  = `1`, Samsung-тумблер «Data roaming» показывает `checked = true`. Запись через
+  `DevicePolicyManager.setGlobalSetting` (`data_roaming` — в DO-allowlist) на этом устройстве
+  **влияет** на реальный тумблер (проверено: `settings put global data_roaming 1` →
+  `DataRoamingPreference: checked = true`).
+- **Причина дефекта:** «ранние» неинтерактивные политики (роуминг, тайм-аут экрана, «держать экран
+  включённым», политика системных обновлений, Bluetooth, яркость, часовой пояс) применялись **только
+  из UI** (`MainActivity.onConfigLoaded`). Фоновая синхронизация идёт с `uiNotifier=null`
+  (`ConfigUpdater.forceConfigUpdate` из `PushNotificationWorker`/`ServiceHelper`), поэтому
+  `onConfigLoaded()` не вызывался — и роуминг **не включался** до открытия приложения / смены сети.
+- **Исправление:** `Utils.applyEarlyNonInteractivePolicies(context, config)` вызывается теперь и из
+  `ConfigUpdater.updatePolicies()` (UI-независимо, на каждой синхронизации) — как и прочие политики.
+  В `Utils.applyDataRoaming` добавлен **лог-факт** (`data_roaming set to N`) и пропуск записи, если
+  состояние уже нужное (без «спама»); «тихий отказ» больше не невидим.
+- **Проверки:** `:app:testMasterReleaseUnitTest` + `:app:lintMasterRelease` + `:app:assembleMasterRelease`
+  — BUILD SUCCESSFUL; APK **3.09 MB** (MD5 `cff9ad4052f9b1eab53e68449a8b6add`) установлен на
+  `RF8NA0A7SPB`; прогон: `data_roaming 0 → 1`, в логе `QurityMDM: data_roaming set to 1`, 0 FATAL.
+- **Оговорка (сеть):** на момент проверки устройство не резолвило хост сервера
+  (`Unable to resolve host`), т.е. плановая синхронизация конфигурации на текущей сети может не
+  проходить; при возобновлении связи политика применится на очередной синхронизации.
+- **Правило:** `.clinerules/01-android-client.md` §2 п.38.
+
+
+**Wi-Fi по конфигурации (`test_geozone`): «не отключает и не запрещает» — диагностика и исправление
+(2026-12-22).** Прогон на подключённом `RF8NA0A7SPB` (SM-A315F, **Android 10**, Device Owner
+`kz.qurity.mdm.launcher/AdminReceiver`, клиент v5.25/`targetSdk 36`):
+
+- **Факт:** `config.wifi=false` не гасил Wi-Fi — в системном логе `WifiService: setWifiEnabled not
+  allowed for uid=10235` **каждые 10 с** (uid лаунчера), `wifi_on` оставался `1` (принудительно
+  включили → через 18 с всё ещё `1`); Wi-Fi-ограничения на устройстве **не применены** (в
+  `dumpsys device_policy` только `no_config_brightness`, `no_add_managed_profile`).
+- **Причина (доказана):** платформенный запрет — на Android 10 приложение с `targetSdk ≥ 29`
+  (в т.ч. Device Owner) не переключает радио. «Запретить» тумблер тоже нельзя: `no_change_wifi_state`
+  — API 33 (на 10 отсутствует), `no_config_wifi` радио не трогает.
+- **Исправление (вариант 1, принят владельцем):** резерв «гасить сети → мобильный канал» вынесен в
+  общий `helper/WifiControlHelper` и применён **и** к `config.wifi` (`service/StatusControlService`),
+  а не только к QR (`helper/ApnBootstrapManager`). Новые: `util/WifiShutdownPolicy` (+ JVM-тесты),
+  `helper/WifiControlHelper` (проверка чтением, обратимость сетей, лог только при смене состояния —
+  без «спама» из 10-секундного сервиса).
+- **Вариант 2 (спецификация, ждёт реализации):** полное выключение радио на Android 10 возможно только
+  APK с `targetSdk ≤ 28` — микропомощник со `signature`-разрешением, вызываемый лаунчером:
+  `memory-bank/plan-wifi-off-helper-apk.md`, `memory-bank/adr-027-wifi-off-helper-apk.md`.
+- **Правило обновлено:** `.clinerules/01-android-client.md` §2 п.37.
+
+
+**QR-развёртывание: Wi-Fi не выключался (причина — platform-запрет на Android 10; исправлено
+2026-12-22).** Только клиент (`qurity-mdm-android`); backend и панель не затрагивались.
+
+- **Симптом (владелец):** «при развёртывании по QR не отключается Wi-Fi, нужно вручную отключать,
+  чтобы перейти на APN»; тестовый телефон подключён к adb — **Samsung SM-A315F, `RF8NA0A7SPB`, Android 10**.
+- **Первый вывод (был неполным):** `ApnBootstrapManager.apply()` гасил Wi-Fi только при
+  `roamingRequested && apnApplied`, т.е. **требовал флаг роуминга в QR** — условие приведено к
+  спецификации (`apnApplied`).
+- **Настоящая причина (найдена прогоном на устройстве):** платформа **запрещает** приложению
+  переключать Wi-Fi — `I/WifiService: setWifiEnabled not allowed for uid=…`, `setWifiEnabled` →
+  `false` и ничего не делает при `targetSdk ≥ 29`; исключение для Device Owner есть только в новых
+  версиях Android. APN при этом применялся (`APN applied: … total=1`), а «Wi-Fi disabled» писалось
+  **ложно** (результат вызова не проверялся) — именно это маскировало дефект.
+- **Исправление:** 1) условие гашения = `apnApplied`; 2) факт гашения **проверяется чтением**
+  (`isWifiEnabled`, ожидание до 3 с); 3) **резерв для Android 10** — DO-«lockdown» Wi-Fi-конфигураций
+  (`DevicePolicyManager.setGlobalSetting(admin, Settings.Global.WIFI_DEVICE_OWNER_CONFIGS_LOCKDOWN, "1")`)
+  + `WifiManager.disableNetwork` по настроенным сетям: устройство уходит на **мобильный канал**
+  (проверено: `disableNetwork(0)=true`, `activeNet=cellular`); радио остаётся включённым — ограничение
+  платформы, оно видно в логе; 4) места вызова bootstrap из §3.2 — `AdminReceiver.onProfileProvisioningComplete`
+  и `MainActivity.startServices` (через `BackgroundRunner`).
+- **Проверки:** `:app:compileMasterReleaseJavaWithJavac` ✅, `:app:testMasterReleaseUnitTest` ✅,
+  `:app:lintMasterRelease` ✅, `:app:assembleMasterRelease` ✅ — BUILD SUCCESSFUL (5m 28s); APK **3.01 MB**,
+  MD5 `C73397CB09F43AED64CF64927C9A4B0E`, **установлен** на `RF8NA0A7SPB` (`adb install -r`, Device Owner
+  сохранён, клиент работает, 0 FATAL).
+- **Ограничение (для парка):** на Android 10 полное выключение радио приложением невозможно; на
+  Android 11+ `setWifiEnabled` для Device Owner разрешён. То же ограничение действует для `config.wifi`.
+- **Попутно (обязательный lint-гейт):** `Utils.applyEarlyNonInteractivePolicies` получил
+  `@SuppressLint("MissingPermission")` (Bluetooth-вызовы, правило `01-android-client.md` §1.7 п.23).
+- **Осталось:** end-to-end прогон **самого провижининга** (factory reset + QR) — только по отдельному
+  подтверждению владельца. Разбор и доказательства — `plan-qr-apn.md` §10; правило —
+  `.clinerules/01-android-client.md` §2 п.37.
+
+**Страница входа панели — редизайн (2026-12-21).** Правлен **только** `frontend/src/pages/Login.tsx`
+(переписан целиком; общие файлы — `App.tsx`/`index.css`/`package.json` — в момент работы шли параллельно
+в другой задаче и **не трогались**).
+
+- **Дизайн:** split-screen — слева брендовая колонка на `gradient-primary` (фоновая сетка, мягкое свечение,
+  щит-логотип `ShieldCheck`, 3 карточки преимуществ, статус-строка с пульсом), справа — карточка на **токенах**
+  темы (`bg-surface` / `border-border` / `text-fg*`), поэтому читается и в светлой, и в тёмной теме
+  (в отличие от исходного ТЗ с жёстко зашитым тёмным `#0B111E`). Надпись «Тестовый доступ: test» удалена.
+- **Функционал сохранён полностью:** поток `password → totp`; ветка `TOTP_SETUP_REQUIRED → navigate('/totp-setup')`;
+  на сервер уходит то же **одно** поле `code` (`POST /api/auth/login/totp`).
+- **2FA:** 6 ячеек OTP (авто-переход вперёд, Backspace назад по пустой ячейке, стрелки ←/→, вставка из буфера)
+  + переключатель на резервный код. **Исправлена ошибка исходного ТЗ:** резервный код — **только цифры,
+  8 знаков** (маска `XXXX-XXXX`), а не буквенно-цифровая строка (так требует сервер: `docs/panel-access-recovery.md`,
+  `TotpPolicy`).
+- **Анимации — нативные, без сторонних библиотек:** появление блока 2FA — CSS `@keyframes`, «тряска» формы
+  при отказе — Web Animations API (`cardRef.animate`); обе уважают `prefers-reduced-motion`. **Framer Motion
+  не добавляли** (предложение вынесено владельцу — см. `progress.md`).
+- **Проверки:** `typecheck` ✅, `lint` ✅, `build` ✅ (`✓ built in 36.90s`); утилиты из токенов
+  (`text-fg*`, `border-border-strong`, `bg-surface`, `gradient-primary`) присутствуют в собранном CSS;
+  класс `qlogin-slide-in` — в чанке входа. Растровый логотип больше не используется ⇒ осиротевший CSS-класс
+  `.login-logo` удалён из `index.css`.
+- **Выкатка на прод (2026-12-22, 06:17):** frontend пересобран на контуре, safety-тег
+  `qmdm-frontend:pre_login_20261222-061710`, бэкап `/home/qmdm/login_ui_backup_20261222-061710/frontend/src`;
+  пост-проверки — `running`/`healthy`, `panel=200`, чанк `Login-BLanqN1E.js` = локальной сборке (md5 `8bf635c6…`).
+  Скрипт выкатки — `temp/deploy_login_ui.ps1`.
+- **Итерация 2 (2026-12-21, ВЫКАЧЕНО 2026-12-22 09:06):** в шапку входа возвращён логотип
+  (`assets/Qurity_without_fon.svg`) — класс `.login-logo-mark` перекрашивает чёрный SVG в брендовый
+  оранжевый; заголовок «Qurity Mobile Device Management» выведен **в одну строку**; safety-тег
+  `qmdm-frontend:pre_login_20261222-090600`, чанк `Login-D7nzHZFI.js` = локальной сборке (md5 `152628157fea8ad451204c9d09aa5f3b`).
+- **Итерация 3 (2026-12-21, ВЫКАЧЕНО 2026-12-22 09:23):** левая колонка входа **возвращена дословно
+  к исходному виду** (из `git HEAD`) — крупный логотип + «MDM» (`text-[128px]`) + пульсирующие «пятна»;
+  класс `.login-logo` восстановлен в `index.css`. Правая колонка без изменений. Safety-тег
+  `qmdm-frontend:pre_login_20261222-092308`, чанк `Login-BdRKldwq.js` = локальной сборке (md5 `20a75fd2b2926cb8e99b788d9e7f3302`).
+  Открытый вопрос владельцу — фон левой колонки (градиент vs тематическая картинка), см. обсуждение.
+- **Итерация 4 (2026-12-21, ВЫКАЧЕНО 2026-12-22 09:39):** поверх брендового градиента добавлен тонкий
+  «технический» паттерн (сетка 40 px) — **CSS-градиентами** (без картинок/SVG), слой `aria-hidden` +
+  `opacity-[0.07]`. По правилу `06` сверено со скиллом Chrome (`visual-effects`). Safety-тег
+  `qmdm-frontend:pre_login_20261222-093850`, чанк `Login-kFu4c13K.js` = локальной сборке (md5 `beffe2d07b2831c171ae4e25c4cbbb30`).
+- **Итерация 5 (2026-12-21/22, ВЫКАЧЕНО 2026-12-22 10:22) — вариант C:** фон левой колонки — CC0-фото
+  «Abstract Particles» (StockSnap/Vidsplay), пережато 328 КБ → **41 КБ**, поверх — бренд-плёнка
+  `gradient-primary/80`; класс `.login-brand-bg`, на мобильных файл не грузится (media-запрос + `hidden`).
+  Происхождение — `frontend/src/assets/login/CREDITS.md`. CC0-**вектор** недостижим (Openverse без SVG,
+  Commons = CC BY-SA) — вывод зафиксирован в `progress.md`. Safety-тег `pre_login_20261222-102204`;
+  md5 чанка `Login-Cfhr7eCH.js` и ассета `login-bg-D2zbAGay.jpg` совпадают с локальной сборкой.
+- **Итерация 6 (2026-12-21/22, ВЫКАЧЕНО 2026-12-22 10:32):** «MDM» на входе — вместо пары
+  `text-red-600 dark:text-red-300` (в тёмной теме розовый, в светлой ≈1.4:1 на синей панели)
+  введён **бренд-токен** `--color-brand: #ffa040` в `@theme` → класс `text-brand`; колонка темой
+  не управляется, поэтому `dark:`-вариант там больше не используется. Safety-тег
+  `pre_login_20261222-103244`, чанк `Login-BmabHcPw.js` = локальной сборке.
+- **Итерация 7 (2026-12-22, ВЫКАЧЕНО 10:39):** в `@media (forced-colors: active)` добавлено
+  `.login-brand-bg { background-image: none }` — в режиме высокой контрастности фото снимается,
+  панель входа отдаётся системе (`Canvas`/`CanvasText`), контраст гарантирован платформой
+  (гайд `color`, раздел Forced Colors Mode). CSS-only: сверялся `index-D8ut8Ayz.css` (md5 `e25ddb6a…`),
+  тег `pre_login_20261222-103955`.
+- **Итерация 8 (2026-12-22, ВЫКАЧЕНО 11:36):** «MDM» — градиентный текст
+  (`bg-gradient-to-b from-white via-blue-100 to-blue-200` + `bg-clip-text text-transparent`),
+  оранжевый отклонён владельцем ⇒ токен `--color-brand` удалён (мёртвым не оставляем).
+  Попутно закрыт латентный дефект: `bg-clip-text` + `text-transparent` **исчезает** в
+  `forced-colors` — добавлено правило `.bg-clip-text{background-image:none;color:CanvasText}`
+  (касается 3 мест: вход, шапка, дашборд). Тег `pre_login_20261222-113547`;
+  CSS `index-BxxEKCyI.css` и чанк `Login-BIAqr3jh.js` = локальной сборке.
+
+
+**Разбор: `test3` «перестал слать геолокацию» — какие настройки влияют (2026-12-21, диагностика на контуре).**
+
+- **Задача владельца:** «проверь: устройство перестало слать геолокацию, какие настройки влияют». Проверялось **чтением**
+  (SSH к `qmdm@10.79.1.182` + `adb` к `RF8N90KMN9J`); в код и настройки правок **не вносилось**.
+- **Факты (проверено):** `device_locations` по `test3` — **0 строк** за всё время; устройство онлайн
+  (`last_seen` 15:20), логи/детальная информация/удалённые сессии идут, MQTT жив; `device_detailed_info` пишется.
+- **Настройки контура «Настройки → Геолокация и трек»** (`app_settings`, сохранены админом **21.12 15:09**):
+  `max.accuracy.m=50`, `interval.sec=60`, `min.distance.m=25`, `gps.only=false`, `freeze.when.still=false`,
+  `stillness=600`, `supl.enabled=true` (`10.79.6.195:7275`), `track.max.accuracy.m=0`.
+  Конфигурация `test`: `request_updates=GPS`; настройка приложения `kz.qurity.mdm.launcher/location_update_time=60`
+  (`readOnly=true`) — **есть** (проверено и в БД, и в DE-префах устройства), т.е. «гейт сбора» не сработал.
+- **Причина (доказана измерениями устройства, `dumpsys location`):** слушатели приложения зарегистрированы на
+  GPS **и** сеть с параметрами **`@30s, minUpdateDistance=50.0`** (старые, ещё не переприменённые), при этом
+  статистика провайдеров: **network — 0 доставленных фиксов**, **gps — 13**; платформенный сетевой фикс имеет
+  `hAcc=100.0`. То есть сетевые фиксы (а) не доставляются из-за `minUpdateDistance` (провайдер отдаёт ту же точку),
+  (б) даже при доставке **отбрасываются клиентом** порогом `maxAccuracyM=50` (`LocationAccuracyPolicy`), а GPS
+  в помещении фиксов не даёт (последний GPS-фикс — ~29 ч назад, `hAcc=2.7`). Итог: очередь пуста → отправлять нечего.
+- **Почему «тишина» в панели:** сообщения фильтров (`Location skipped`, `Location frozen/jump held`) пишутся на уровне
+  **VERBOSE**, а правило логирования `kz.qurity.mdm.launcher` (`Qmdm`) — **level 3 (INFO)** ⇒ на сервер они не попадают.
+  В логе устройства за 19–20.12 видно `Request location updates … gps=false` (запрашивалась только сеть), `gps=true`
+  — лишь 21.12 10:38. Дважды `LocationSender: failed to send 1 items, will retry` (10:15/10:17).
+- **Не причина:** SUPL-релей (`qmdm-supl-relay`) **работает** — `status=200`, апстрим `142.251.127.192:7275`;
+  ошибки `[2a00:1450:…]: Network unreachable` в логе — шум первой попытки (IPv6), nginx успешно повторяет по IPv4.
+  Разрешения (`FINE/COARSE/BACKGROUND`) и `appops` — `allow`, сервис `LocationService` жив (foreground, id 112).
+- **Найдено 2 дефекта клиента (техдолг №52, №53 — см. `progress.md` §4):** (1) `locationIntervalSec`/`locationMinDistanceM`
+  **не переприменяются** при изменении в панели, пока не сменится действие/флаг (подписка осталась 30 с/50 м против 60/25
+  в панели); (2) после перезапуска процесса «залипший» sticky-сервис поднимается с **null**-интентом ⇒ `updateViaGps=false`
+  (GPS не запрашивается), последний интент в `dumpsys` — `act=DONOTTRACK`.
+- **Поправка по эффективным настройкам (важно).** Расхождение «в панели 60 с/25 м, а подписка 30 с/50 м» объясняется
+  не дефектом, а **профилем устройства**: на `test3` назначен профиль **«Транспорт: частые фиксы»** с
+  `locationIntervalSec=30`, `locationMinDistanceM=50`, `locationFreezeWhenStill=false`, `locationStillnessSeconds=600`,
+  `gpsOnly=false` (профиль имеет приоритет над конфигурацией и глобальными настройками). То есть клиент применял
+  именно эффективные значения — ошибки «не применилось» здесь не было; дефект №52 подтверждён кодом и тестами
+  (смена параметров не запускала переподписку), а не этим наблюдением.
+- **Рекомендация владельцу (значения, не применялись):** чтобы точки снова пошли, нужны ДВА действия:
+  (1) в профиле `Транспорт: частые фиксы` → «Минимальное смещение» **50 → 0** (при 50 м провайдер вообще не отдаёт
+  фиксы нашему слушателю: замер — `network: locations = 0`); (2) в «Настройки → Геолокация и трек» →
+  «Точность фикса не грубее» **50 → 0** (или ≥150: сетевые фиксы идут с `hAcc=100`). Тогда сетевые фиксы начнут
+  доходить и уходить на сервер. После правок переприменение подписки теперь происходит само (сравнение параметров).
+
+**Исправление дефектов №52/№53 + выкатка на тестовое устройство (2026-12-21).**
+
+- **Что изменено (клиент, 4 файла):**
+  (1) `util/LocationSamplingPolicy` — новый чистый тип `Subscription` + `desired(...)`/`same(...)` (сравнение
+  интервала, мин. смещения и набора провайдеров) и `ACTION_GPS`/`gpsMode(configured, intentAction)`;
+  (2) `service/LocationService` — подписка применяется при изменении ЛЮБОГО параметра (`appliedSubscription`),
+  повторная синхронизация без изменений ничего не «дёргает» (лог `Location subscription unchanged`, VERBOSE);
+  режим GPS берётся **из конфигурации**, а не из интента (переотданный платформой интент больше не «протухает»),
+  «стоп» уважается только при выключенном отслеживании; при отсутствии разрешения — `WARN` вместо молчания;
+  (3) `pro/ProUtils` — первое отбрасывание по точности пишется `WARN` (`Location fixes dropped: accuracy … m >
+  threshold … m - no points are sent`), возврат к норме — `INFO` (раньше всё было VERBOSE и не проходило правило
+  логирования INFO — «геолокация молча не приходила»);
+  (4) `ui/MainActivity` — сбой запуска сервиса (запрет запуска из фона на Android 12+) пишется `WARN`.
+- **Проверки:** `compileMasterReleaseJavaWithJavac` ✅, `testMasterReleaseUnitTest` — **362/362** (в
+  `LocationSamplingPolicyTest` **18**, +12 новых), `lintMasterRelease` ✅ (0 ошибок), `assembleMasterRelease` ✅
+  (R8), APK **3 151 561 Б**, `mapping.txt` сохранён.
+- **Прогон на `RF8N90KMN9J` (2026-12-21, `adb install -r`):** Device Owner сохранён (`DeviceOwner, Affiliated`);
+  `Request location updates. network=true, gps=true, passive=true, interval=30s, minDistance=50.0m` — режим из
+  конфигурации (`requestUpdates=GPS`), параметры = эффективным (профиль); повторный старт → `Location subscription
+  unchanged…` (без переподписки); после `kill -9` сервис поднялся заново с `gps=true`; в панели появились новые
+  диагностические записи (`Location fixes dropped: accuracy 100.0 m > threshold 50 m - no points are sent`).
+- **Оговорка (честно):** ветку «протухший интент» на устройстве воспроизвести нельзя (сервис не экспортирован,
+  `am start-foreground-service` → `Requires permission not exported`) — она покрыта unit-тестами `gpsMode*`.
+  Точки на сервер пока **не идут** — по причинам настроек (см. рекомендацию выше), а не по коду.
+
+**Конструктор QR-кода для групп устройств в разделе «Администрирование» (2026-12-20).**
+
+- **Задача владельца:** «реализовать конструктор генерации QR-кода для групп устройств, поместить в
+  "Администрирование"». Спецификация (скилл `tech-spec-writer`, режим В) — `memory-bank/plan-group-qr.md`.
+- **Что сделано (backend):** новый маршрут `GET /api/groups/{id}/qr-payload` (`@PreAuthorize("hasAuthority('device:read')")`,
+  опц. `?configurationId=`), DTO `dto/QrPayloadDto`. Логика сборки payload вынесена из `DeviceQrController`
+  в общий `service/provisioning/QrProvisioningService` (DRY); `DeviceQrController` стал тонким — его ответ
+  (`{payload, deviceId, serverUrl}`) **не менялся**. Групповой QR кладёт в `PROVISIONING_ADMIN_EXTRAS_BUNDLE`
+  `kz.qurity.mdm.GROUP` (путь от корня) и, если конфигурация резолвится, `kz.qurity.mdm.CONFIG` (имя), но
+  **не** кладёт `kz.qurity.mdm.DEVICE_ID` — код многоразовый (авто-создания устройства при enrollment нет;
+  устройство импортируется заранее). Приоритет конфигурации: явный `configurationId` → по умолчанию у узла →
+  исторический дефолт. Ошибки: `404` нет узла, `409` нет APK DPC, `400` несуществующая `configurationId`.
+  Android-клиент **не менялся** — используется уже поддержанный им контракт `Const.QR_*_ATTR`.
+- **Что сделано (панель):** страница-конструктор `pages/admin/GroupQr.tsx` (`/admin/qr`), хук
+  `useGroupQrPayload`, TS-тип `GroupQrPayload`, пункт «QR-коды групп» в подменю «Администрирование»
+  (`MainLayout`), кнопка узла «QR-код развёртывания» в дереве (`Groups.tsx` → `/admin/qr?groupId=…`).
+  Выбор группы/конфигурации хранится в URL (ссылка shareable). QR рендерится `QRCodeSVG`, есть печать и
+  скачивание SVG.
+- **Проверки:** backend `compileJava`/`compileTestJava` ✅, `test` (QR: `QrProvisioningServiceTest` +
+  `DeviceQrControllerTest` + `ApiSurfaceSnapshotTest`) ✅; снимок API — дифф **только добавление** (+1 строка:
+  `GET /api/groups/{id}/qr-payload [path:id,query:configurationId] -> QrPayloadDto [hasAuthority('device:read')]`);
+  панель `typecheck:all`/`lint`/`build` — 0 ошибок, чанк `GroupQr-*.js` в сборке. Миграций БД нет.
+- **Выкатка на прод (2026-12-21, ВЫПОЛНЕНА):** safety-теги `pre_groupqr_20261221-000154-{backend,frontend}`,
+  бэкап `/home/qmdm/groupqr_backup_20261221-000154/`; пост-проверки `backend=healthy`, `frontend=running`,
+  `panel=200`, `api_anon=401`, `qr_anon=401`; `QrPayloadDto.class` в jar образа; чанк `GroupQr-kLRsT3F4.js`
+  побайтово = локальной сборке. Устройство не затрагивалось (APK не менялся).
+
+**Итерация 2 — «Генератор QR-кода» (2026-12-21): переименование + поля.**
+- **Запрос владельца:** «QR-код для группы» → «Генератор QR-кода»; поля `download location`,
+  `admin signature checksum`, подсчёт checksum APK (предзагрузка для подсчёта), `extra bundle`.
+- **Backend:** `POST /api/groups/{id}/qr-payload` (тело `QrPayloadRequest`: `configurationId`,
+  `downloadLocation` (http(s)), `signatureChecksum` (base64url), `extraBundle` (≤50 записей, ключ ≤128,
+  значение ≤1024; зарезервированные ключи генератора игнорируются с WARN)); GET сохранён.
+  `QrProvisioningService`: `buildGroupQr(...)` + `BuiltPayload` (фактические download location/checksum
+  возвращаются в DTO). Новый `QrController` (`/api/qr`) — `POST /api/qr/apk-signature` (multipart,
+  подсчёт подписи через `ApkInspectionService`/`ApkSignatureService`, **файл не сохраняется**,
+  размер ≤500 МиБ, `413`/`400`/`422`). DTO: `QrPayloadRequest`, `ApkSignatureDto`; `QrPayloadDto` +2 поля.
+- **Панель:** `pages/admin/GroupQr.tsx` — заголовок «Генератор QR-кода», поля download location /
+  checksum (+ кнопка «Посчитать из APK»), extra bundle (строки ключ/значение), кнопка «Сформировать»;
+  результат показывает фактические download location/checksum. Хуки: `useBuildGroupQr` (POST-мутация),
+  `api/qr.ts` → `useComputeApkSignature` (multipart, `Content-Type: multipart/form-data` — как в `api/files.ts`).
+  Пункт меню переименован в «Генератор QR-кода».
+- **Проверки:** backend `compileJava`/`test` — **BUILD SUCCESSFUL** (`QrProvisioningServiceTest` +5);
+  снимок API — дифф **только добавление** (`POST /api/groups/{id}/qr-payload`, `POST /api/qr/apk-signature`);
+  панель `typecheck:all`/`lint`/`build` — 0.
+- **Выкатка на прод (2026-12-21, ВЫПОЛНЕНА):** backend — `pre_qrgen_20261221-111707-backend` (общая) и
+  `pre_qrgenbe_20261221-112259-backend` (лимиты extraBundle); frontend — `pre_qrgen_20261221-111707-frontend`
+  и `pre_qrgenfe_20261221-112057-frontend`; бэкапы `~/qrgen_backup_20261221-111707`,
+  `~/qrgen_fe_backup_20261221-112057`, `~/qrgen_be_backup_20261221-112259`. Пост-проверки: `backend=healthy`, `frontend=running`, `panel=200`,
+  `api_anon=401`, `qrpost_anon=401`, `apksig_anon=401`; в jar — `QrController`/`QrPayloadRequest`/
+  `ApkSignatureDto`/`QrProvisioningService`; чанк `GroupQr-GavKLU9x.js` (md5 `f330f1ff…`) **побайтово
+  совпал** с локальной сборкой; md5 серверных исходников совпали с локальными. Устройство не затрагивалось.
+
+**Итерация 7 — «сервер только через APN»: роуминг в QR, Wi-Fi гасится при bootstrap (2026-12-22, ВЫКАЧЕНО).**
+- **Сценарий владельца:** APK лежит в интернете, устройство скачивает его по QR; сервер `qmdm.qrity.kz`
+  доступен **только через APN** ⇒ APN **и роуминг** обязаны применяться **до первой синхронизации**
+  (иначе круг: конфигурация с этими флагами приедет только по связи).
+- **Сделано:** ключ **`kz.qurity.mdm.DATA_ROAMING`** в QR (+ `QrPayloadRequest.allowDataRoaming`, фолбэк
+  на флаг конфигурации) и **шифрование APN** в QR (`ApnQrCipher`, AES-256-GCM, `enc:v1:`, ключ из
+  контурного секрета; без секрета — открытый JSON). Клиент: `QrApnCrypto` (расшифровка),
+  `ApnPolicyManager.applyBootstrap` → `boolean` по **чтению обратно**, `ApnBootstrapManager` —
+  порядок **роуминг → APN → выключение Wi-Fi** (Wi-Fi гасится **только если APN реально записан**;
+  иначе `Wi-Fi left on: APN was not applied, keeping the only available link`), `Utils.applyDataRoaming`
+  (DO + чтение обратно + обратимость) на двух путях. Миграция **V61** (`allow_data_roaming`,
+  `turn_off_wifi_with_apn`) + производный `wifi` (`MapperSupport.effectiveWifi`) при APN+роуминге;
+  панель: тумблеры в конфигурации + галка «Разрешить данные в роуминге при развёртывании» в генераторе
+  и строки сводки «APN»/«Роуминг».
+- **Находка:** `data_roaming` — в DO-allowlist; **`wifi_on` — в DEPRECATED** (тихий no-op) ⇒ Wi-Fi гасим
+  штатным `WifiManager` (существующий контур `config.wifi`).
+- **Проверки:** backend `QrProvisioningServiceTest` **22/22** ✅; Android `test`+`assembleMasterRelease`
+  (APK 3 155 610 Б) — **BUILD SUCCESSFUL** ✅; панель `typecheck:all`/`lint`/`build` — **0** ✅.
+- **Выкатка (ВЫПОЛНЕНА, stamp `20261222-120159`):** `pre_qrapn_20261222-120159-{backend,frontend}`;
+  `backend=running` (миграция V61 применена — иначе `validate` не дал бы старт), `panel=200`,
+  `api_anon=401`, `qrpost_anon=401`; прод-чанк `GroupQr-BUIQZXud.js` **md5 `6c8b6f6c…` = локальной сборке**;
+  APK собран и устанавливается на `RF8N90KMN9J` (`temp/install_apk.ps1`).
+- **Осталось (владелец):** сквозной прогон bootstrap на «чистом» устройстве по новому QR
+  (ожидаемые строки лога перечислены в `plan-data-roaming-apn-crypto.md` §5).
+
+**«APN в QR» — РЕАЛИЗОВАНО, ВЫКАЧЕНО, APK УСТАНОВЛЕН (2026-12-21).**
+Решение владельца: **делать** — APN должен прописываться и активироваться при развёртывании, **до**
+первой синхронизации (закрытая APN: иначе конфигурация не может приехать, и APN замкнут сам на себя).
+Спецификация — **`memory-bank/plan-qr-apn.md`** (скилл `tech-spec-writer`, режим В).
+- **Что сделано:** backend (`dto/QrApnRequest`, `QrPayloadRequest.apn` с `@Valid`, ключ
+  **`kz.qurity.mdm.APN`** в `QrProvisioningService` — JSON без null-полей, ключ **зарезервирован**,
+  `BuiltPayload.apnNames/apnSource`, пароль наружу не отдаётся; `QrPayloadDto` + `apnNames/apnSource`;
+  `GroupController` — ручной APN → **APN конфигурации только при `apnOverrideEnabled=true`**);
+  панель (блок «APN для развёртывания»: чекбокс «взять из конфигурации» + Имя точки/APN/тип
+  авторизации/пользователь/пароль/MCC/MNC, защита от полупустого APN, строка сводки «APN: …»);
+  клиент (`Const.QR_APN_ATTR`, чистая `util/QrApnPolicy` + `QrApnPolicyTest` (**6**), `SettingsHelper`
+  (`QR_APN`), `ApnPolicyManager.applyBootstrap` (переиспользован reconcile, guard'ы API 28+/Device Owner),
+  `helper/ApnBootstrapManager`, сохранение из `AdminReceiver.updateSettings`, применение в
+  `GetServerConfigTask` **до** первой синхронизации — владельцем после sync становится конфигурация).
+- **Проверки:** backend `QrProvisioningServiceTest` **22/22** (в т.ч. ключ в QR, отсутствие ключа без
+  APN + `apnSource=NONE`, зарезервированный ключ); Android `testMasterReleaseUnitTest` +
+  `assembleMasterRelease` — **BUILD SUCCESSFUL (7m32s)**; панель `typecheck:all`/`lint`/`build` — **0**.
+- **Выкатка (ВЫПОЛНЕНА):** теги `pre_qrapn_20261221-222653-{backend,frontend}`, бэкап
+  `~/qrapn_backup_20261221-222653`; пост-проверки `backend=healthy`, `frontend=running`, `panel=200`,
+  `api_anon=401`, `qrpost_anon=401`; чанк `GroupQr-BOVxl26G.js` **md5 `9571ba81…` = локальному**;
+  в jar — `QrApnRequest`/`QrPayloadRequest`/`QrPayloadDto`; md5 трёх серверных исходников совпали.
+- **APK на `RF8N90KMN9J`:** `adb install -r` → `lastUpdateTime=2026-12-21 22:30:11`, Device Owner
+  сохранён, **crash-буфер пуст (0 FATAL)**, md5 APK **на устройстве = локальному** (`46eccad9…`).
+- **Осталось (владелец):** сквозной прогон bootstrap-APN — путь включается только пока конфигурации
+  нет, поэтому нужен протонный прогон на «чистом» устройстве по новому QR (`RF8NA0A7SPB`): ожидается
+  `APN: present in QR` → `APN (QR): applied 1 entries (…)` **до** `Configuration updated`.
+
+**APN в QR — спецификация готова, реализация следующая (2026-12-21).**
+Решение владельца: **делать** — APN должен прописываться и активироваться при развёртывании, **до**
+первой синхронизации (закрытая APN: иначе конфигурация не может приехать, и APN замкнут сам на себя).
+- Документ: **`memory-bank/plan-qr-apn.md`** (скилл `tech-spec-writer`, режим В): контракт ключа
+  `kz.qurity.mdm.APN` (JSON-массив APN в `PROVISIONING_ADMIN_EXTRAS_BUNDLE`), решения — где применять
+  (`AdminReceiver.onProfileProvisioningComplete` + повтор на старте через `BackgroundRunner`),
+  **handover** (QR — bootstrap, после первого sync владелец — конфигурация; при
+  `apnOverrideEnabled=false` bootstrap снимается), формат, guard'ы (API 28+, Device Owner),
+  маскировка учётных данных (пароль APN в QR, но не в DTO/логах), состав работ по 3 слоям,
+  проверки и матрица трассируемости.
+- Ключевое требование к UI: администратор предупреждается, что APN из QR нужно **продублировать в
+  конфигурации группы** — иначе после первой синхронизации он будет снят как «не описанный в конфигурации».
+- Ждёт реализации: backend (`QrPayloadRequest.apn` + ключ в `QrProvisioningService`, `QrPayloadDto`),
+  клиент (`Const.QR_APN_ATTR`, чистая `util/QrApnPolicy` + `helper/ApnBootstrapManager`, общий билдер
+  `ApnSetting`), панель (блок APN в генераторе + сводка) и обязательный прогон на `RF8N90KMN9J`.
+
+**Итерация 5 — 400 на enrollment: `groups` массивом (2026-12-21, боевой контур, ИСПРАВЛЕНО И ПРОВЕРЕНО).**
+- **Симптом владельца:** после фикса ID устройство всё равно не разворачивается; при настройке APN сервер
+  отвечает `http status 400` для `RF8NA0A7SPB` (группа «My Company»).
+- **Диагноз по логам контура (не догадка):** `docker logs qmdm-backend` → `HttpMessageNotReadableException:
+  Cannot deserialize value of type java.lang.String from Array value … through reference chain:
+  com.qmdm.dto.hmdm.DeviceEnrollOptions["groups"]`. Это **enrollment**
+  (`POST /rest/public/sync/configuration/{number}`), а не панель: клиент шлёт `groups` **массивом**
+  (`json/DeviceCreateOptions.groups` — `List`, заполняется Set на первом старте), а серверный DTO имел
+  три сеттера (`String[]`/`Set`/`String`) и Jackson выбирал строковый → 400. Конфигурация не приезжала,
+  поэтому **APN тоже не применялся** (клиент применяет APN только после успешной синхронизации).
+- **Фикс (серверный, APK не нужен):** явный десериализатор `DeviceEnrollOptions.GroupPathListDeserializer`
+  принимает **обе** формы (массив + CSV, элемент массива тоже CSV), пустые элементы отбрасываются.
+- **Проверки:** новый `DeviceEnrollOptionsJsonTest` (**8**), `QrProvisioningServiceTest` (**19**) —
+  BUILD SUCCESSFUL. **Боевая проверка после выкатки:**
+  `POST /rest/public/sync/configuration/TEST-NOT-REGISTERED` с телом `{"groups":["My Company"]}` →
+  **`403`** `{"status":"ERROR","message":"Устройство с IMEI TEST-NOT-REGISTERED не найдено в базе…"}`
+  (JSON разобран!) вместо прежнего `400`; `Cannot deserialize value of type` в логах — **0**;
+  `backend=healthy`, `panel=200`.
+- **Выкатка:** тег `pre_enroll_20261221-173413-backend`, бэкап `~/enroll_be_backup_20261221-173413`;
+  md5 `DeviceEnrollOptions.java` на сервере совпал с локальным. Устройство/APK не менялись.
+- **Про APN (ответ):** механизм V39 уже есть — APN из **конфигурации** применяется как override APN
+  (`addOverrideApn` + `setOverrideApnsEnabled`, нужен Device Owner и Android 9+), вызов — в
+  `ConfigUpdater.updatePolicies()` **после синхронизации**; в логе устройства `APN applied: added=N…`,
+  `APN: override APNs enabled`. Требуется: включённый тумблер «Применять APN из этой конфигурации» +
+  заполненная точка (имя и APN обязательны) и хоть какая-то связь для первой синхронизации (Wi-Fi в QR).
+  Ограничение и вариант «APN в QR» — `plan-group-qr.md` §11.5 (решение владельца).
+
+**Итерация 4 — дефекты боевого контура «спрашивает id» и «extra bundle не в QR» (2026-12-21).**
+- **«Спрашивает id».** Причина — **клиентская**: сборка идёт с `DEVICE_ID_CHOICE="user"`, и
+  `ui/MdmChoiceSetupActivity` берёт ID из provisioning-интента **только** если QR несёт
+  `kz.qurity.mdm.DEVICE_ID_USE` (`serial`/`imei`); иначе показывает диалог «введите id». Групповой
+  QR этого ключа не клал (а `kz.qurity.mdm.DEVICE_ID` в extra bundle **зарезервирован** → молча
+  отбрасывался). **Фикс:** групповой QR **всегда** несёт `kz.qurity.mdm.DEVICE_ID_USE`
+  (`serial` по умолчанию, `imei` — выбор в панели, поле «ID устройства при развёртывании»);
+  ключ добавлен в зарезервированные; QR устройства ключ не несёт (ID задан явно).
+  **APK обновлять не требуется** — правка на сервере (содержимое QR).
+- **«Extra bundle не в QR».** Механика merge была исправна (покрыта тестом), но отброс
+  **зарезервированного** ключа был невидим (только WARN в логах backend), а extra bundle
+  **не отображался** в сводке результата. **Фикс:** сервер возвращает `extraKeys` (что попало) и
+  `ignoredExtraKeys` (что отброшено), панель показывает обе строки + предупреждение с перечислением
+  отброшенных ключей; пояснение про зарезервированные ключи видно постоянно, а не только при пустом
+  списке. Правило: «молча отброшенное» значение обязано возвращаться в ответе и показываться в UI.
+- **Проверки:** backend `test` — **BUILD SUCCESSFUL** (`QrProvisioningServiceTest` **19**, +5);
+  снимок API **без диффа**; панель `typecheck:all`/`lint`/`build` — **0**.
+- **Выкатка (2026-12-21, ВЫПОЛНЕНА, stamp `20261221-170159`):** `pre_qrwifi_20261221-170159-{backend,frontend}`;
+  `backend=healthy`, `frontend=running`, `panel=200`, `qrpost_anon=401`; чанк `GroupQr-Bm42jc7u.js` —
+  **md5 по HTTP `a0bfa47e…` = локальному**; md5 пяти серверных исходников совпали с локальными;
+  в jar — обновлённые `QrPayloadDto`/`QrPayloadRequest` + `GroupController`.
+
+**Итерация 3 — Wi-Fi и поиск в списках (2026-12-21).**
+- **Запрос владельца:** добавить «WiFi SSID», «WiFi пароль», «Тип защиты WiFi»; в полях «Группа» и
+  «Конфигурация» — поиск при вводе.
+- **Wi-Fi.** `QrPayloadRequest` + `wifiSsid` (≤64) / `wifiPassword` (≤256) / `wifiSecurity`
+  (`@Pattern` `WPA|WPA2|WPA3|SAE|WEP|EAP|NONE`); приоритет — **ручной Wi-Fi генератора → Wi-Fi
+  конфигурации** (`QrProvisioningService.putWifi`). При `NONE` (открытая сеть) пароль **не передаётся**,
+  в UI поле пароля **блокируется** с пояснением. `wifiPassword` — **учётные данные**: не логируется,
+  в аудит не пишется; в сводке результата показываются только SSID и тип защиты. `BuiltPayload`/`QrPayloadDto`
+  отдают фактические `wifiSsid`/`wifiSecurity`.
+- **Поиск.** Новый компонент `components/ui/SearchSelect.tsx` — **нативный `<input list>` + `<datalist>`**
+  (гайд `forms`, матрица: «10+ / динамических» одиночных списков → `<input list>`, fuzzy search).
+  Правила: значение = id, подписи уникальны (у конфигураций могут повторяться → `disambiguate()`
+  добавляет короткий id), на `blur` — возврат к прежнему выбору, очистка = «не выбрано»,
+  `autoComplete/autoCorrect/autoCapitalize/spellCheck` отключены (гайд `forms` §3).
+  Стиль защиты Wi-Fi оставлен нативным `<select>` (4 варианта, место в сетке ограничено).
+- **Проверки:** backend `test` — **BUILD SUCCESSFUL** (`QrProvisioningServiceTest` **14**, +4 Wi-Fi);
+  снимок API **без диффа** (форма маршрутов не менялась); панель `typecheck:all`/`lint`/`build` — **0**.
+- **Выкатка (2026-12-21, ВЫПОЛНЕНА):** `pre_qrwifi_20261221-120153-{backend,frontend}` +
+  `pre_qrgenfe_20261221-120453-frontend` (синхронизация исходника страницы). Пост-проверки:
+  `backend=healthy`, `frontend=running`, `panel=200`, `api/qrpost/apksig = 401`; в jar —
+  `QrProvisioningService$Overrides`, обновлённые `QrPayloadDto`/`QrPayloadRequest`, `QrController`;
+  чанк `GroupQr-C_oNJ9V2.js` — **md5 по HTTP `e3b380ed…` = локальному**; md5 серверных исходников
+  `QrProvisioningService.java`/`QrPayloadRequest.java`/`SearchSelect.tsx` совпали с локальными.
+  Устройство не затрагивалось.
+
+
+
+- **Что было:** `kioskScreenOn` молча не действовал, если задан `keyguardTimeoutSecs`: AOSP
+  `DevicePolicyManagerService.setGlobalSetting(STAY_ON_WHILE_PLUGGED_IN)` возвращается **без записи**, пока
+  активен `setMaximumTimeToLock` (`0 < t < Long.MAX_VALUE`); исключения нет — панель и лог молчали.
+- **Что сделано (только клиент, 3 файла; сервер/панель/миграции не затрагивались):**
+  чистая `util/ScreenOnPolicy` (`ApplyOutcome` EFFECTIVE/SKIPPED_BY_LOCK_TIMEOUT/MISMATCH/UNKNOWN,
+  `evaluate`, `lockTimeoutBlocksStayOn`; **11** JVM-тестов) + `Utils.setStayOnWhilePluggedIn` читает настройку
+  обратно и `getMaximumTimeToLock(admin)` → `WARN` с причиной; «прочитать не удалось» — **не** отказ.
+- **Проверено:** тесты **350/350**, lint 0, R8-релиз APK 3.0 MB (v2+v3) на `RF8N90KMN9J` (DO сохранён);
+  прогон A/B/откат: `stay_on=7` без WARN → `stay_on=0` + WARN → откат `lockMs=0`, WARN **0** (ложных нет).
+- **Бэклог §11 `plan-samsung-debloat.md` закрыт полностью (9/9).** Дальше — по запросу владельца.
+**Де-блоат Samsung: измеренный эффект «скрыть + приостановить» на стенде (2026-12-20).**
+
+- Владелец спросил: работает ли это без root на DO, останавливает ли галочка «Скрыть» системное
+  приложение, станет ли меньше логов, батареи, «быстрее ли телефон». Ответ получен **замером**, не оценкой.
+- **Как:** в конфигурацию стенда (`test3` = `RF8N90KMN9J`, SM-A315F/Android 12) применён ровно панельный
+  пресет — 63 привязки `hidden=true` (Тир 1 + Тир 2; 47 пакетов достроены в каталоге как системные, как это
+  делает панель) + флаг `suspend_hidden_apps=true`; синхронизация — `adb install -r`; перед изменением
+  backup-таблицы в БД, после замера — откат из них (**стенд возвращён к baseline, проверено по БД и устройству**).
+- **Результат:** `App suspend policy: suspended=63, released=0`, **0 WARN**; процессов из пресета **0**
+  (до: 10–12, RSS 0.9–1.2 ГБ), `Used RAM` **−131 242 КБ (−128 МБ)**, ZRAM физически **−19 692 КБ (−19 МБ)**,
+  swap в использовании **−58 368 КБ**, `dumpsys cpuinfo` — **0 %** вместо 1.7 %, упоминаний в
+  `dumpsys alarm` 31 → 4; критичные (SystemUI, GSF, HOME One UI, клавиатура, Chrome, наш лаунчер и
+  `Шумомер`) не тронуты, crash-буфер пуст, Device Owner сохранён; откат → `released=63`,
+  `hidden=false suspended=false`.
+- **Главное для ответа владельцу:** галочка «Скрыть» **сама по себе не останавливает** приложение
+  (нужен флаг «Отключать скрытые приложения»); **логи панели не уменьшатся** (журнал контура — только свои
+  сообщения клиента, чужие логи не собираются); по батарее измерен **механизм** (нет резидентных процессов,
+  их job-ы не могут быть запущены, меньше алармов), а не мощность внешним прибором.
+- Замер, артефакты и оговорки — `memory-bank/plan-samsung-debloat.md` §12; запись — `progress.md`.
+- **Тир 3 дополнен в пресет и выкачен (2026-12-20):** в диалоге «Де-блоат Samsung» появились группы
+  «Тир 3 — системные сервисы Samsung», «Тир 3 — пользовательские приложения Samsung» и
+  «Телеметрия и диагностика» (25 пакетов) — **не предвыбраны**, каждая строка с оговоркой;
+  `visionintelligence` перенесён из «Bixby / AI» в Тир 3 (по каталогу он влияет на камеру).
+  Прогон на стенде (§13): `suspended=25, released=0`, 0 WARN, остановлены 4 из 6 работавших
+  процессов набора (561 → 151 МБ), наш a11y-сервис сохранил `capabilities=161` (снимки экрана и
+  жесты целы даже после скрытия `com.samsung.accessibility` и TalkBack), crash 0, DO сохранён;
+  откат чистый (БД `links=4 hidden=0 catalog=28`, устройство `hidden=false suspended=false`).
+- **Две находки прогона:** (1) `sdhms`/`diagmonagent` приостановка **не убивает** — их процессы
+  живут с момента загрузки (память по ним освободится только после ребута, а «поднимутся ли они
+  после ребута» ещё не проверялось); (2) агрегаты `Used/Free RAM` на стенде **шумят ±100 МБ**
+  (ядерный кэш) — доказательство эффекта строится на процессах и их RSS, а не на агрегатах.
+- **Подсказки в пресете + шапка таблицы (2026-12-20):** у каждого из 87 пакетов появилось поле
+  `purpose` и кнопка «i» (toggletip: нативный `popover="hint"`, `role="tooltip"`,
+  `aria-expanded` из события `toggle`); в таблице приложений «Порядок» больше не вылезает
+  (`break-words` + ширины `Порядок`/`Код кнопки` 6 → 8 %). Локально: typecheck/lint — 0, build ок.
+  **Выкачено на прод 17:11** (бэкап `ui_tips_backup_20261220-171139`, тег `pre_uitips_20261220-171139`):
+  прод-чанк `ConfigurationForm-CkbQ7kbb.js` md5 `cad46a37f9e4371fe0833111698b5919` = локальной сборке,
+  панель `200`, `/api/**` `401`, backend `healthy`. Механика проверена в локальном Chrome 159
+  (open/Esc/`aria-expanded`/`flip-block`, перенос `overflowX=0`). **Остаток:** визуальный прогон на
+  проде через CDP не завершён (нужна живая сессия панели) — скрипт `temp/debloat/verify_ui.mjs` готов,
+  запускается по слову владельца. Разбор — `plan-samsung-debloat.md` §14.
+- **Урок автоматизации:** подстановка сохранённых JWT-файлов дала 3 события `AUTH_TOKEN_REUSE`
+  (штатная защита; массового отзыва не было — только штатные ротации). Для UI-проверок нужна
+  живая сессия, а скрипты обязаны ждать готовности страницы, а не фиксированную паузу.
+- **Разбор флага развёртывания `leave_all_system_apps_enable:false` (вопрос владельца):**
+  он не «отключает», а **удаляет** предустановленные приложения **с иконкой** лаунчера, которых нет
+  в вендорских `required`-списках, и только на этапе развёртывания (возврат — заводским сбросом).
+  Списки сняты с тестового устройства: из нашего пресета выживают 10 позиций, а Play Store, One UI Home,
+  камера, телефон, сообщения, файлы остаются; служебные приложения без иконки (телеметрия Samsung)
+  остаются → наш приостанов (V59) этим **не** заменяется. Рекомендация — держать `true`.
+  Разбор с цитатами AOSP и полными списками — `plan-samsung-debloat.md` §15.
+- **Пилот `agent-device` (Callstack) — пройден, в проект НЕ добавляем:** установлен локально в
+  `temp/agent-device/` (версия зафиксирована `0.22.7`, без CI и без зависимостей продукта).
+  Сработало: снимки с ref'ами (`identifier`/`rect`/флаг `password`), **мульти-тап одной командой**
+  (`press @ref --count 5` — секретный жест на локскрине с первого раза), ввод пароля через
+  `fill --text-stdin` (в диффе `[REDACTED]`), скролл до нижних пунктов, запись прогона в `.ad`-скрипт,
+  скриншот-доказательство. Прогон: LockActivity → 5 тапов по логотипу → диалог пароля → вход →
+  админ-панель → «Двухфакторная защита (TOTP)» → диалог enroll → «Отмена» (состояние 2FA не менялось).
+  Ограничения: транзиентный сбой `screenshot` («invalid PNG header»), `close` не работает для
+  приложения-HOME (claim снимается остановкой демона), `replay` требует плагина `@agent-device/replay`,
+  снимок содержит только видимые узлы, **секрет TOTP инструмент не редактирует** — маскируем сами.
+  Протокол, команды и уборка — `temp/agent-device/README.md`; запись — `progress.md` (2026-12-20).
+- **Прогон де-блоата «все 87 пунктов» (2026-12-20) — выполнен:** по каждому пункту отдельно (раньше читалась
+  выборка из батчей §12/§13). Все 87 пунктов есть на устройстве и применены (`hidden=true suspended=true`),
+  **85/87 без процессов** (2 против 9 в базе; ΣRSS 864.7 → 157.7 МБ); не остановились `sdhms`/`diagmonagent`
+  («загрузочные», ETIME 17:28:34). Впервые проверено, что приостанов **блокирует запуск** (`resolve-activity`
+  → `No activity found`, `monkey` → «No activities found to run»); критичное (SystemUI/GSF/HOME/клавиатура/наш
+  лаунчер/a11y `capabilities=161`) не тронуто; `enabled`-состояния пакетов не изменились. Стенд возвращён к базе
+  (`hidden/suspended = 0/87`), но **после возврата процессов больше базового** (20 против 9, через 2,5 мин) —
+  приложения просыпаются; записано как практический вывод («включил и оставил»). Отчёт — `plan-samsung-debloat.md`
+  §16, инструмент — `temp/debloat/verify_items.ps1`.
+
+
+
+
+
+**Каталог де-блоата Samsung (One UI) — документ (2026-12-19); продукт НЕ менялся.**
+
+- Запрос владельца: (а) какие системные элементы Samsung можно отключить без краха One UI;
+  (б) какие One UI-настройки вообще управляемы через Device Owner. Результат —
+  **`memory-bank/plan-samsung-debloat.md`** (тиры 0–3, роли пакетов, процедура проверки батчами,
+  справка по DO-возможностям).
+- Факты — с живого **`SM-A315F` / Android 12 (API 31)**: 373 системных пакета, 112 приложений с иконкой;
+  **15 пакетов уже отключены** и One UI/киоск работают (`pm list packages -d`; `-u` == обычный список ⇒
+  де-блоат сделан **отключением**, не удалением). Точные списки платформы — из `android.jar` через
+  `javap -constants` (55 `UserManager.DISALLOW_*`, биты `KEYGUARD_DISABLE_*`, `LOCK_TASK_FEATURE_*`).
+- **Дефект ключей ограничений: НАЙДЕН → ПОДТВЕРЖДЁН → ИСПРАВЛЕН → ВЫКАЧЕН → ПРОВЕРЕН (2026-12-19).**
+  Три значения каталога «Ограничения устройства (Android)» (`RestrictionCatalog` + зеркало панели)
+  не совпадали ни с одной строкой платформы `UserManager.DISALLOW_*` и на устройстве **не действовали**:
+  `no_config_private_dns` → `disallow_config_private_dns` (API 29),
+  `no_apps_control` → `no_control_apps` (API 21), `no_camera` → `disallow_camera_toggle` (API 30).
+  Доказательства: сверка множеств `javap` по `android.jar` (API 28/29/31/33/36) + поиск строк в
+  `services.jar`/`framework.jar`, снятых с `RF8N90KMN9J` (API 31) + `dumpsys user` (дефект был
+  **латентным**). Невидимость усиливалась **пустым `catch`** в `Utils.lockUserRestrictions`.
+  Исправлено: backend-каталог + панель + нормализация «легаси»-написаний (`LEGACY_ALIASES`,
+  `legacyValues`) + **Flyway V58** (данные: `configurations.restrictions`,
+  `device_profile_settings.value`); тесты `RestrictionCatalogTest` (+3) и новый
+  `RestrictionKeysFixMigrationTest` (2) — BUILD SUCCESSFUL; панель `typecheck:all`/`lint`/`build` — 0.
+- **Выкачено** на `qmdm.qrity.kz` (бэкап `restrictfix_backup_20261219-143352`, safety-теги
+  `pre_restrictfix_20261219-143352`): backend healthy, Flyway **V58 applied**, панель `200`,
+  `/api/devices` → `401`, прод-чанк `ConfigurationForm-D7Ao4LWK.js` = локальной сборке.
+- **Проверено на `RF8N90KMN9J`** (в контуре — `test3`), A/B по Private DNS: без ограничения
+  `settings put global private_dns_mode` проходит; с каноническими ключами все три применяются
+  (`dumpsys user`) и запись Private DNS **блокируется**. Конфигурация устройства и системная
+  настройка возвращены в исходное состояние (`restrictions = NULL`, `private_dns_mode = null`).
+  Крашей нашего пакета нет (в crash-буфере — платформенные: system_server/GMS/audio HAL; ребута не было).
+- **Клиент (бэклог §11.6) — сделано в тот же день.** Пустой `catch` убран в
+  `Utils.lockUserRestrictions` / `releaseUserRestrictions` / `unlockUserRestrictions`: отказ платформы
+  логируется `WARN` через `RemoteLogger`. Клиент собран (тесты **322/322**, R8-релиз, lint — 0),
+  APK **v2+v3** установлен на `RF8N90KMN9J`, Device Owner сохранён; регресс-прогон: канонические
+  ключи применяются, предупреждений нет.
+- **§11.8 — сделано (тем же вечером).** Клиент сверяет **фактический** набор ограничений
+  (`dpm.getUserRestrictions(admin)`) с запрошенным: чистая `RestrictionPolicy.mismatched(...)`
+  (+5 JVM-тестов, `RestrictionPolicyTest` **13**) и `Utils.logIneffectiveRestrictions(...)` — после
+  `add`/`clear` расхождение пишется `WARN`. Клиент собран (тесты **322/322**, R8, lint — 0), APK
+  установлен на `RF8N90KMN9J`. Прогон: «легаси»-ключ → `WARN … not applied (addUserRestriction):
+  no_config_private_dns` (**дефект §10 перестал быть невидимым**), канонические ключи → применены и
+  тишина, снятие → тишина; состояние возвращено (`restrictions = NULL`, prefs пусты,
+  `private_dns_mode = null`).
+
+- **§11.1 — пресет «де-блоат Samsung»: выкачен и проверен на устройстве.** Кнопка в разделе
+  «Приложения и файлы» + диалог `SamsungDebloatDialog` (Тир 1 отмечен по умолчанию, Тир 2 — по выбору;
+  **63** пакета), пакеты без каталога создаются системными и добавляются сразу скрытыми.
+  `typecheck:all`/`lint`/`build` — 0 ошибок; выкатка `qmdm-frontend` (тег `pre_preset_20261219-223040`)
+  — прод-чанк `ConfigurationForm-BJ6wDLKY.js` = локальной сборке (md5 совпал). Прогон на `RF8N90KMN9J`:
+  `Application hidden: <pkg>` ×3 → `dumpsys package … hidden=true` → откат → `Application unhidden` ×3,
+  `hidden=false`, прод-данные восстановлены. **UI проверен в Chrome через CDP (read-only, 21/21 PASS**,
+  ни одной записи в `/api/configurations`): диалог, 9 групп, Тир 1 10/10, Тир 2 0/6, счётчик 10 из 63,
+  `indeterminate` при частичном выборе, Esc закрывает / клик по фону — нет; скриншот —
+  `temp/restrictfix/preset_dialog.png`; копия профиля Chrome удалена после прогона).
+
+- **§11.3 закрыт: ограничения экрана блокировки выкачены и проверены (2026-12-20).** Миграция **V60**
+  (`configurations.keyguard_disabled_features`, nullable `VARCHAR(512)`), серверный каталог
+  `KeyguardFeatureCatalog` (10 записей; маски/уровни из `javap -constants` + `api-versions.xml`;
+  исключены deprecated `REMOTE_INPUT`, вайлдкард `FEATURES_ALL`, `FEATURES_NONE`), поле во всех слоях
+  (JPA/DTO/hmdm/TS + `KeyguardFeatureSelector` в «Режиме киоска» + опасное поле в реестре профилей),
+  клиент: чистая `KeyguardFeaturePolicy` (**7** тестов) + применение в
+  `SecurityPolicyManager.applyAndReport` с чтением-проверкой. Тесты: backend **810**, клиент **342**,
+  lint 0. Выкатка `pre_keyguard_20261220-025446` (V60 `success`, прод-чанк md5 = локальному).
+  **Прогон дал ДВА дефекта, оба исправлены:** (1) в `device_admin.xml` не была объявлена политика
+  `disable-keyguard-features` (платформа отказывала); (2) список `uses-policy` **кэшируется** в записи
+  админа ⇒ после APK с новой политикой нужна **одна перезагрузка** (публичного API нет: `setActiveAdmin`
+  требует `MANAGE_DEVICE_ADMINS`; рефлексия проверена и не работает). После ребута:
+  `disabledKeyguardFeatures=6` + `Keyguard disabled features applied: secure_camera,secure_notifications`;
+  очистка ⇒ `0` + `applied: none` (обратимость ✓). **Не проверено:** поведение на локскрине — **на
+  стенде нет экранного замка**; нужен аппарат с PIN/ключом либо проверка владельцем.
+  **Остаток бэклога §11: только №9** (проверка факта применения `kioskScreenOn` при заданном
+  `keyguardTimeoutSecs` — политика молча пропускается платформой).
+
+- **§11.2 закрыт: флаг «отключить, а не только скрыть» выкачен и проверен (2026-12-20).** Миграция
+  **V59** (`configurations.suspend_hidden_apps`), поле `suspendHiddenApps` во всех слоях (JPA/DTO/mapper/
+  `ServerConfig`/TS/форма конфигурации, `Toggle` в «Приложения и файлы» с оговоркой о версии клиента).
+  Клиент: чистая `AppSuspendPolicy` (**8** тестов; набор = набор скрытия, критичные пакеты исключены) +
+  `AppSuspendManager` (по пакету, чтение-проверка `isPackageSuspended` → `WARN`). Тесты: backend **801**,
+  клиент **335**, lint 0. Выкатка `pre_suspend_20261220-021202` (V59 применена, `Started QmdmApplication`,
+  прод-чанк md5 = локальному). Прогон `RF8N90KMN9J` — 3 фазы: **A** `spage`/`bixby` `hidden=true
+  suspended=true` (0 WARN, контроль и критичные не тронуты), **B** снятие флага → `unsuspended`,
+  `hidden=true`, **C** полный откат → `hidden=false suspended=false`, учёт пуст.
+  **Дефект, найденный прогоном:** пред-проверка установки через `getPackageInfo` давала ложное
+  «not installed» для скрытых пакетов — убрана (истину даёт ответ платформы + `isPackageSuspended`).
+  Остались по §11: **№3** (`setKeyguardDisabledFeatures`) и **№9** (проверка факта применения
+  `kioskScreenOn` при заданном `keyguardTimeoutSecs`).
+
+- **§11.5 закрыт: DO-allowlist сверена, найден новый дефект (2026-12-20).** Источник истины —
+  исходник AOSP `android-12.0.0_r1` (`setGlobalSetting` L12049–12071, `setSystemSetting` L12083,
+  `setSecureSetting` L12251) + read-only проверка `services/classes.dex` устройства (все имена
+  полей и строки `Settings.*` на месте). Вывод: **все DO-вызовы клиента внутри allowlist**
+  (`STAY_ON_WHILE_PLUGGED_IN`, `AUTO_TIME_ZONE`, `SCREEN_BRIGHTNESS(_MODE)`, `SCREEN_OFF_TIMEOUT`),
+  `supl_*`/`*_accessibility_*` — вне него и пишутся через `WRITE_SECURE_SETTINGS` (штатный путь).
+  Уточнения: `GLOBAL_SETTINGS_DEVICEOWNER_ALLOWLIST` **не существует**; Global-набор полнее
+  (+`adb_enabled`, `adb_wifi_enabled`, `private_dns_mode`, `private_dns_specifier`);
+  `GLOBAL_SETTINGS_DEPRECATED` даёт **тихий `return`**. **Новый дефект:** `kioskScreenOn` молча
+  не работает при заданном `keyguardTimeoutSecs` (AOSP: `setGlobalSetting(STAY_ON…)` пропускается,
+  если `0 < setMaximumTimeToLock < Long.MAX_VALUE`) — бэклог **§11.9**.
+
+- **Каталог ограничений: 27 → 49, выкачен и проверен (2026-12-20).** Бэклог §11.4/§11.7: +22
+  ограничения, значения сверены `javap -constants`, уровни — `api-versions.xml` (попутно исправлены
+  **13** завышенных `minApi`); три ключа яркости/тайм-аута/громкости намеренно не в каталоге
+  (конфликт с отдельными методами) — зафиксировано тестами (`RestrictionCatalogTest` **18/18**).
+  Выкатка backend+frontend (`pre_catalog_20261220-000738`), чанк прод-панели совпал с локальной
+  сборкой (md5); UI-проверка в Chrome — **12/12 PASS** (49 чекбоксов, уровни в UI); прогон на
+  `RF8N90KMN9J`: новые ключи применились, WARN клиента о неэффективных ключах — **0**, откат чистый.
+
+- **Механизм «молчаливого игнора» подтверждён экспериментом (2026-12-19).** Конфигурация = `no_config_private_dns`
+  → клиент **вызвал** `dpm.addUserRestriction`
+  (собственный учёт клиента `mdm_restrictions.xml` = `no_config_private_dns`), но исключения не было
+  и ключ не сохранился ⇒ **платформа молча игнорирует неизвестный ключ**. Значит, ловит это только
+  серверная канонизация (сделана), а не клиентский `catch`; усиление — бэклог **§11.8** (сверка с
+  `dpm.getUserRestrictions()` после применения).
+
+
+**Пункт «Профиль и безопасность» перенесён в раздел «Администрирование» (панель, 2026-12-19).**
+
+- **Задача владельца:** «"Профиль и безопасность" перенести в администрирование».
+- **Что было:** в сайдбаре `layouts/MainLayout.tsx` пункт стоял **самостоятельно** (между основным
+  списком и группой «Администрирование») — ссылка `/profile` с иконкой `UserCog` и размером основного
+  пункта (`px-4 py-3`, иконка `w-5 h-5`).
+- **Что стало:** пункт перенесён **внутрь подменю «Администрирование»** (после «Пользователи»,
+  перед «Сертификаты»), оформлен как остальные подпункты (`px-3 py-2`, `text-sm`, иконка `w-4 h-4`);
+  иконка — **`KeyRound`** (не дублирует `UserCog` у «Пользователей»; смысл — пароль/второй фактор).
+  Введён `adminSectionActive = path.startsWith('/admin') || path === '/profile'` и применён к
+  подсветке родительской группы и к авто-раскрытию подменю (иначе при открытой `/profile` группа
+  оставалась бы без подсветки/свёрнутой и активный пункт был бы не виден).
+- **Права не менялись:** страница `/profile` доступна любому аутентифицированному пользователю, а
+  подменю «Администрирование» ролями не гейтится целиком (гейтятся лишь Аудит/Пользователи/Сообщения/
+  Сертификаты) — поэтому пункт виден всем ролям, как и раньше.
+- **API/маршрут не менялись** (`/profile` как был). Правки — только панель.
+- **Проверки и выкатка (2026-12-19):** `typecheck:all`/`lint`/`build` = 0; выкатка **frontend** на прод —
+  safety-тег `qmdm-frontend:pre_navfix_20261219-123601`, бэкап `/home/qmdm/navfix_backup/frontend_src_20261219-123601.tgz`
+  (md5 `MainLayout.tsx` совпал: `a8a7377a068abbe2617e48acc3110282`), `docker compose build frontend` +
+  `up -d --no-deps frontend` → `qmdm-frontend Up`; пост-проверки **panel=200**, **api_anon=401**, entry-чанк
+  `assets/index-Ba1KIgJ6.js` **побайтово совпал** с локальной сборкой (md5 `06530A27E334D97C77C9DC921F971232`,
+  46 974 Б), в бандле есть «Профиль и безопасность» и «Администрирование». Backend/устройство не затрагивались.
+
+**«История команд» (панель) больше не «прилипает» к краю; ретеншен команд подтверждён; окно сообщения клиента — общий стиль (2026-12-19).**
+
+- **Дефект владельца (панель, карточка устройства):** «"История команд" карточки прилипают к окну».
+  **Причина измерена** (headless-Chrome, локальная сборка CSS + реальная разметка карточки, 1440 и 390 px,
+  `temp/dd_cardmode.html`): обёртка списка несла `-mx-6` (приём «full-bleed таблицы внутри карточки»),
+  поэтому строки-«карточки» адаптивной таблицы выходили за паддинг панели — их границы совпадали с краем
+  карточки, а содержимое обрезалось справа (обрез/гориз. скролл). **Ключевое обстоятельство:** правая
+  колонка карточки (2/3 от `max-w-6xl` ≈ 760 px) **всегда** уже 768 px, поэтому этот список **всегда**
+  рендерится в карточном режиме (`@container rt-table`), а не таблицей — «таблица» с залипающей шапкой здесь
+  не появляется вовсе, и full-bleed давал только слипание с краями.
+  **Фикс (только панель):** убраны отрицательные боковые отступы у обёрток списка — `-mx-6` в «Истории команд»
+  и `-mx-2` в «Истории точек» (`frontend/src/pages/DeviceDetail.tsx`); строки-карточки выровнены по паддингу
+  панели, обрез справа исчез. Доказательство — снимки до/после: `temp/dd_card_1440.png` (до),
+  `temp/dd_nb_1440.png` (после). API не менялся.
+- **Ретеншен истории команд — реализован РАНЕЕ (подтверждено, логика не менялась).**
+  `job/MessageRetentionJob.purgeCommands` (ежедневно 06:10) удаляет **терминальные** команды старше
+  `retention.command.days` (дефолт 30; `0` — не удалять) через `CommandRepository.deleteTerminalOlderThan`;
+  `PENDING` не удаляется никогда; аудит `DELETE`/`COMMAND` (`scope=retention`). Просроченные `PENDING` →
+  `EXPIRED` закрывает `job/CommandExpiryJob`. Срок настраивается в панели («Хранение данных» → «Команды
+  устройств», `commandDays` в `RetentionSettingsForm`/`RetentionSettings`). **Единственная правка:**
+  `RetentionSettingsService.describe()` дополнен `commandDays`/`messageDays` — аудит `UPDATE`/`SETTING`
+  теперь фиксирует и эти сроки.
+- **Клиент: окно «Сообщение администратора» → ОБЩИЙ брендовый стиль (решение владельца 2026-12-19).**
+  Снято прежнее исключение «единственное всегда тёмное окно». `MessageDialogHelper` создаёт диалог через
+  `DialogStyleHelper.createBranded` (тема-зависимая панель `@drawable/bg_dialog`); заголовок/тело —
+  `@color/brand_title`/`@color/brand_text` (`dialog_admin_message.xml`); щит в шапке сохранён (одно из трёх
+  мест). Удалены неиспользуемые `@style/QmdmMessageDialog`, `@drawable/bg_message_dialog`, токены
+  `message_dialog_*` и метод `createBrandedMessage`. **Почему это не повтор прежнего дефекта:** теперь из темы
+  берутся И панель, И текст (в светлой теме — светлая панель с тёмным текстом), поэтому «светлое на светлом»
+  невозможно. Правило `.clinerules/01-android-client.md` §2.34 обновлено.
+- **Проверки:** панель — `typecheck:all`/`lint`/`build`; backend — `compileJava`+`test`; клиент —
+  `assembleMasterRelease`+`testMasterReleaseUnitTest`+`lintMasterRelease`; прогон на `RF8N90KMN9J`.
+- **Выкатка на прод (2026-12-19, ВЫПОЛНЕНА):** safety-тег `pre_his6fix_20261219-120918` (frontend+backend),
+  бэкап `/home/qmdm/his6fix_backup/*_20261219-120918.tgz`, `docker compose build frontend backend` +
+  `up -d --no-deps`; пост-проверки `panel=200`, `api_anon=401`, чанки совпали с локальной сборкой
+  (`index-hqlUkNDA.js`, `DeviceDetail-BKwCaEzL.js`), в отданном чанке нет `-mx-6`/`-mx-2`.
+  APK установлен на `RF8N90KMN9J` (`adb install -r` → Success), окно сообщения проверено в тёмной
+  (`#131C2E`) и светлой (`#FFFFFF`, читаемый тёмный текст, `temp/msg_light3.png`) темах.
+
 **ПРАВИЛО ВЛАДЕЛЬЦА (зафиксировано 2026-12-10): любое изменение — сразу выкатывать на прод.**
 Задача **не считается выполненной**, пока изменение не выкачено на боевой контур (`qmdm.qrity.kz`);
 «изменение только в исходниках» задачу **не закрывает**. Порядок выкатки, бэкап/теги `pre_*`, пост-проверка
 и оговорка «нет доступа к контуру → выдать точные команды и **явно отметить, что выкатка НЕ выполнена**» —
 `.clinerules/00-project-rules.md` §3, п. 8.
+**Палитра Qurity MDM по ТЗ `temp/theme.txt` — адаптирована под проект и ВЫКАЧЕНА НА УСТРОЙСТВО (2026-12-19).**
+- Введён слой семантических токенов `mdm_*` (значения ТЗ дословно) в `values/colors.xml` (светлая) и
+  `values-night/colors.xml` (тёмная); компонентные токены (`admin_*`, `brand_*`, `colorAccent`, `danger_text`)
+  переведены на ссылки `@color/mdm_*` — клиент следует палитре **без правок разметок** (ID сохранены).
+- Адаптации под проект: вместо `attrs.xml`/`?attr/` из ТЗ — штатное `values`/`values-night` (то же разделение
+  Light/Dark); токены `mdm_bg_elevated`/`mdm_info_*` **не добавлены** — соответствующего UI нет, «мёртвый»
+  ресурс = lint `UnusedResources` (добавятся вместе со своим UI). ЛОГОТИП/щит — `@color/brand_orange` **#FF4500**
+  в обеих темах (решение владельца), на акцент НЕ переведён.
+- Акцент — `mdm_accent_primary` (#D95300 / #E85D04): основная кнопка (+ белый текст), заголовок диалога, tint
+  нативных контролов. Кнопки/поля — 10dp, карточки/диалоги — 16dp; границы — тонкие `mdm_border_subtle`;
+  danger — мягкий тон `mdm_danger_bg/border/text`; вторая кнопка — `mdm_btn_secondary_*`. Обводка окна диалога
+  сменилась с оранжевой 1.5dp на нейтральную 1dp; «Сообщение администратора» — обводка `mdm_accent_primary`.
+- Файлы: `values/colors.xml`, `values-night/colors.xml`, `values/styles.xml`, `drawable/bg_admin_button(.danger)`,
+  `bg_brand_button(.secondary/.danger)`, `bg_dialog`, `bg_message_dialog`, `bg_button_primary`.
+- Проверки: `assembleMasterRelease`+`testMasterReleaseUnitTest`+`lintMasterRelease` — **BUILD SUCCESSFUL (3m33s)**,
+  unit — все suites 0 failures, новых lint-предупреждений по `mdm_*` нет; APK 3 149 769 Б; `adb install -r` на
+  `RF8N90KMN9J` → Success; прогон: меню админа в тёмной и светлой темах, диалог «ID устройства» — палитра
+  применилась, **логотип оранжевый**, 0 FATAL. Тема возвращена в исходное состояние, `screen_off_timeout` = 30000.
+  Выкатка backend/панели не требуется (правки только клиента).
+
+
+**Импорт устройств в панели: CSV (`,`/`;`), XLSX и шаблон (2026-12-19) — реализовано, выкатка на прод — frontend.**
+
+- **Требование:** разделитель CSV определяется **по строке заголовка** (подходят и `,`, и `;`), первая строка —
+  всегда заголовок, в XLSX читается **первый лист**; шаблон отдаётся с `;` (так его правильно открывает русский Excel).
+- **Было:** `ImportDevicesModal` читал файл как текст и делил по запятой без кавычек/экранирования; `.xlsx`
+  не принимался. API `POST /api/devices/import` (§D12) принимает готовый JSON — **форма маршрутов не менялась**.
+- **Сделано (только панель):** новые чистые утилиты `utils/importTable.ts` (определение разделителя по заголовку
+  вне кавычек, RFC-4180 разбор, whitelist полей, пустые ячейки не перезаписывают), `utils/xlsxRows.ts`
+  (ленивый `import()` парсера, первый лист), `utils/deviceImportTemplate.ts` (шаблон `;` + BOM, как `exportCsv`);
+  модалка переписана на них: `accept` с `.xlsx`, кнопка «Скачать шаблон», «распознано строк», лимит 5000 строк,
+  список проигнорированных колонок. В TS-тип `DeviceRequest` добавлены `groupName`/`configurationName`
+  (они есть в Java-DTO, но отсутствовали в TS).
+- **Зависимость:** `read-excel-file@9.3.29` (MIT), вход `universal-single-thread` (fflate+saxen, без Node-модулей
+  и без Web Worker); подключение **ленивое** → отдельный чанк (проверено: парсер только в `index-CmFfoP3c.js`,
+  на который `Devices-*.js` ссылается динамически; entry-чанк его не содержит). SheetJS с npm отклонён
+  (0.18.5 пятилетней давности с уязвимостями; свежие версии — только на `cdn.sheetjs.com`).
+- **Проверки:** `temp/import_check.ts` — **31/31 ok** (оба разделителя, кавычки/`""`, CRLF, BOM, кириллица,
+  пустые строки, неизвестные колонки, чтение вручную собранного `.xlsx` — первый лист, число→строка);
+  `npm run typecheck:all` = 0, `npm run lint` = 0, `npm run build` = 0 (логи `logs/v2_*.log`).
+- **Выкатка на прод (frontend, 2026-12-19, ВЫПОЛНЕНА):** исходники `frontend/` синхронизированы на
+  `qmdm@10.79.1.182:/home/qmdm/QMDM` (md5 всех шести изменённых файлов совпали с локальными); safety-тег образа
+  **`qmdm-frontend:pre_feimport_20261219-104508`**, бэкап `/home/qmdm/feimport_backup/frontend_<stamp>.tgz`;
+  `docker compose build frontend` + `up -d --no-deps frontend` → `qmdm-frontend Up`; пост-проверки:
+  **panel=200**, **api_anon=401**; имена чанков совпали с локальной сборкой (`Devices-CF9K2F1V.js`,
+  ленивый парсер `index-CmFfoP3c.js`, entry `index-Dw-JSiOl.js`) — сборка детерминирована.
+  Повторный цикл после a11y-правки (`aria-describedby` + `role="alert"` из гайда `forms`); тег отката тот же.
+- Разбор — `memory-bank/plan-device-import-file.md`.
+
+
 **Окна клиента следуют теме; «Сообщения» — всегда тёмное (2026-12-19, ночь) — ВЫКАЧЕНО НА УСТРОЙСТВО.**
 
 - **Дефект (владелец):** «при светлой теме остаются тёмные окна с оранжевыми цветами и нечитаемыми

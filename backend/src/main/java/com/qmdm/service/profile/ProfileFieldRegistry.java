@@ -3,6 +3,7 @@ package com.qmdm.service.profile;
 import com.qmdm.dto.hmdm.ServerConfig;
 import com.qmdm.service.restriction.BluetoothAllowlist;
 import com.qmdm.service.restriction.RestrictionCatalog;
+import com.qmdm.service.security.KeyguardFeatureCatalog;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -272,6 +273,10 @@ public final class ProfileFieldRegistry {
         f.add(bool("blockUnlistedApps", "Запрещать приложения вне списка", SECTION_KIOSK,
                 "Устройство возвращает пользователя на лаунчер при запуске постороннего приложения",
                 ServerConfig::getBlockUnlistedApps, ServerConfig::setBlockUnlistedApps));
+        f.add(bool("suspendHiddenApps", "Отключать скрытые приложения", SECTION_KIOSK,
+                "Приложения с отметкой «скрыть» дополнительно приостанавливаются (setPackagesSuspended) —"
+                        + " фоновые процессы не работают; данные приложения сохраняются",
+                ServerConfig::getSuspendHiddenApps, ServerConfig::setSuspendHiddenApps));
         return f;
     }
 
@@ -407,6 +412,13 @@ public final class ProfileFieldRegistry {
                 1000, "CSV имён ограничений, например no_config_wifi,no_install_apps",
                 ProfileFieldRegistry::validateRestrictions, RestrictionCatalog::normalize,
                 ServerConfig::getRestrictions, ServerConfig::setRestrictions));
+        f.add(dangerousTextChecked("keyguardDisabledFeatures", "Ограничения экрана блокировки",
+                512, "CSV имён, например secure_camera,secure_notifications "
+                        + "(каталог: widgets_all, secure_camera, secure_notifications, "
+                        + "unredacted_notifications, trust_agents, fingerprint, face, iris, "
+                        + "biometrics, shortcuts_all)",
+                KeyguardFeatureCatalog::validate, KeyguardFeatureCatalog::canonicalize,
+                ServerConfig::getKeyguardDisabledFeatures, ServerConfig::setKeyguardDisabledFeatures));
         f.add(dangerousBool("apnOverrideEnabled", "Применять точки доступа (APN) из конфигурации",
                 "Неверная точка доступа может оборвать мобильную связь (Device Owner, Android 9+)",
                 ServerConfig::getApnOverrideEnabled, ServerConfig::setApnOverrideEnabled));

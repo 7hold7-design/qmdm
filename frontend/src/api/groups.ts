@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from './client';
-import type { Group, GroupRequest } from '../types';
+import type { Group, GroupQrPayload, GroupQrRequest, GroupRequest } from '../types';
 
 export const useGroups = (search?: string) => {
   return useQuery({
@@ -123,6 +123,24 @@ export const useExportGroups = () =>
   useMutation({
     mutationFn: async () => {
       const { data } = await apiClient.get<GroupRequest[]>('/api/groups/export');
+      return data;
+    },
+  });
+
+/**
+ * Сборка QR-кода для группы (`POST /api/groups/{id}/qr-payload`) — «генератор QR-кода».
+ *
+ * POST (а не GET) потому, что в теле приходят переопределения: URL APK (download location),
+ * signature checksum и дополнительные записи bundle. Запрос идёт **по кнопке** (мутация), а не
+ * на каждый ввод — иначе каждый символ в поле порождал бы отдельный вызов.
+ */
+export const useBuildGroupQr = () =>
+  useMutation({
+    mutationFn: async ({ groupId, request }: { groupId: string; request: GroupQrRequest }) => {
+      const { data } = await apiClient.post<GroupQrPayload>(
+        `/api/groups/${encodeURIComponent(groupId)}/qr-payload`,
+        request,
+      );
       return data;
     },
   });

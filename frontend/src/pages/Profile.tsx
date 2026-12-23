@@ -41,13 +41,13 @@ function RecoveryCodesBlock({ codes, onClose }: { codes: string[]; onClose: () =
 
   return (
     <div className="bg-surface rounded-xl shadow-sm border border-border p-6">
-      <p className="font-medium text-gray-800 mb-2">Новые коды восстановления (показываются один раз)</p>
-      <div className="font-mono text-sm bg-gray-50 border border-border rounded-lg p-4 grid grid-cols-2 gap-2 mb-3">
+      <p className="text-base font-semibold text-gray-900 mb-2">Новые коды восстановления (показываются один раз)</p>
+      <div className="font-mono text-sm bg-gray-50 border border-border rounded-lg p-4 grid grid-cols-1 sm:grid-cols-2 gap-2 mb-4">
         {codes.map((c) => (
           <span key={c}>{c}</span>
         ))}
       </div>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button
           type="button"
           onClick={() => {
@@ -56,14 +56,22 @@ function RecoveryCodesBlock({ codes, onClose }: { codes: string[]; onClose: () =
               () => toast.error('Не удалось скопировать — скачайте файл'),
             );
           }}
-          className="px-3 py-2 text-sm rounded-lg border border-border hover:bg-gray-50"
+          className="inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg bg-surface border border-border-strong text-gray-700 hover:bg-gray-50"
         >
           Скопировать все
         </button>
-        <button type="button" onClick={download} className="px-3 py-2 text-sm rounded-lg border border-border hover:bg-gray-50">
+        <button
+          type="button"
+          onClick={download}
+          className="inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg bg-surface border border-border-strong text-gray-700 hover:bg-gray-50"
+        >
           Скачать .txt
         </button>
-        <button type="button" onClick={onClose} className="px-3 py-2 text-sm rounded-lg text-gray-600 hover:bg-gray-50">
+        <button
+          type="button"
+          onClick={onClose}
+          className="inline-flex items-center px-3 py-2 text-sm font-medium rounded-lg text-gray-700 hover:bg-gray-50"
+        >
           Скрыть
         </button>
       </div>
@@ -91,6 +99,9 @@ export default function Profile() {
   };
   const dialogRef = useModalDialog<HTMLDialogElement>(closeDialog, mode !== null);
   const confirmTitleId = useId();
+  const passwordId = useId();
+  const codeId = useId();
+  const codeHintId = useId();
 
   const submit = async () => {
     if (!mode || !password || !code) {
@@ -120,13 +131,13 @@ export default function Profile() {
   const isAdmin = user?.roles?.includes('ROLE_ADMIN') ?? false;
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <header className="mb-8">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900">Профиль и безопасность</h1>
         <p className="mt-2 text-sm text-gray-600">
           Безопасность учётной записи{user?.username ? `: ${user.username}` : ''}
         </p>
-      </header>
+      </div>
 
       <div className="space-y-6">
       <div className="bg-surface rounded-xl shadow-sm border border-border p-6 space-y-4">
@@ -137,7 +148,7 @@ export default function Profile() {
             <ShieldOff className="w-6 h-6 text-amber-600" />
           )}
           <div>
-            <h2 className="text-base font-semibold text-gray-800">
+            <h2 className="text-base font-semibold text-gray-900">
               Второй фактор (TOTP): {isLoading ? '…' : status?.enabled ? 'включён' : 'не включён'}
             </h2>
             <p className="text-sm text-gray-500">
@@ -164,7 +175,7 @@ export default function Profile() {
               onClick={() =>
                 toast('Включение выполняется при входе: панель откроет экран настройки 2FA', { icon: '🔐' })
               }
-              className="px-4 py-2 text-sm rounded-lg bg-indigo-600 text-white hover:bg-indigo-700"
+              className="inline-flex items-center justify-center px-4 py-2.5 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm font-medium"
             >
               Как включить второй фактор
             </button>
@@ -174,14 +185,14 @@ export default function Profile() {
               <button
                 type="button"
                 onClick={() => setMode('rebind')}
-                className="px-4 py-2 text-sm rounded-lg border border-border hover:bg-gray-50 inline-flex items-center gap-2"
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg bg-surface border border-border-strong text-gray-700 hover:bg-gray-50"
               >
                 <RefreshCw className="w-4 h-4" /> Перепривязать (сменить секрет)
               </button>
               <button
                 type="button"
                 onClick={() => setMode('reissue')}
-                className="px-4 py-2 text-sm rounded-lg border border-border hover:bg-gray-50 inline-flex items-center gap-2"
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg bg-surface border border-border-strong text-gray-700 hover:bg-gray-50"
               >
                 <KeyRound className="w-4 h-4" /> Перевыпустить коды восстановления
               </button>
@@ -189,7 +200,7 @@ export default function Profile() {
                 <button
                   type="button"
                   onClick={() => setMode('disable')}
-                  className="px-4 py-2 text-sm rounded-lg border border-red-300 text-red-700 hover:bg-red-50 dark:border-red-500/40 dark:text-red-300 dark:hover:bg-red-500/10"
+                  className="inline-flex items-center justify-center px-4 py-2.5 text-sm font-medium rounded-lg bg-surface border border-red-300 text-red-700 hover:bg-red-50 dark:border-red-500/40 dark:text-red-300 dark:hover:bg-red-500/10"
                 >
                   Отключить 2FA
                 </button>
@@ -203,8 +214,8 @@ export default function Profile() {
 
       {rebindView && (
         <div className="bg-surface rounded-xl shadow-sm border border-border p-6">
-          <p className="font-medium text-gray-800 mb-2">Новый секрет создан</p>
-          <p className="text-sm text-gray-600 mb-2">
+          <p className="text-base font-semibold text-gray-900 mb-2">Новый секрет создан</p>
+          <p className="text-sm text-gray-600 mb-3">
             Продолжите привязку: отсканируйте QR на экране настройки и подтвердите кодом.
           </p>
           <p className="font-mono text-xs break-all bg-gray-50 border border-border rounded-lg p-2">
@@ -213,7 +224,7 @@ export default function Profile() {
           <Link
             to="/totp-setup"
             state={{ setupToken: rebindView.setupToken, expiresAt: rebindView.expiresAt }}
-            className="inline-block mt-3 px-4 py-2 text-sm rounded-lg bg-indigo-600 text-white hover:bg-indigo-700"
+            className="inline-flex items-center px-4 py-2.5 mt-3 text-sm font-medium rounded-lg bg-indigo-600 text-white hover:bg-indigo-700"
           >
             Продолжить привязку
           </Link>
@@ -224,7 +235,7 @@ export default function Profile() {
       {mode !== null && (
         <dialog ref={dialogRef} className="modal-dialog is-card max-w-md w-full" aria-labelledby={confirmTitleId}>
           <div className="p-6 space-y-4">
-            <h2 id={confirmTitleId} className="text-lg font-semibold text-gray-800">
+            <h2 id={confirmTitleId} className="text-lg font-semibold text-gray-900">
               {mode === 'disable' && 'Отключение второго фактора'}
               {mode === 'reissue' && 'Перевыпуск кодов восстановления'}
               {mode === 'rebind' && 'Перепривязка второго фактора'}
@@ -234,31 +245,54 @@ export default function Profile() {
               {mode === 'reissue' && 'Старые коды станут недействительными, новые покажутся один раз.'}
               {mode === 'rebind' && 'Текущий секрет будет заменён новым — подтвердите паролем и кодом.'}
             </p>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Пароль"
-              className="w-full px-3 py-2 border border-border rounded-lg bg-gray-50/50"
-              autoFocus
-            />
-            <input
-              type="text"
-              inputMode="numeric"
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/[^0-9- ]/g, ''))}
-              placeholder="Код из приложения или код восстановления"
-              className="w-full px-3 py-2 border border-border rounded-lg bg-gray-50/50 tracking-widest"
-            />
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={closeDialog} className="px-4 py-2 text-sm rounded-lg border border-border hover:bg-gray-50">
+            <div>
+              <label htmlFor={passwordId} className="block text-sm font-medium text-gray-700 mb-1">
+                Пароль
+              </label>
+              <input
+                id={passwordId}
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="current-password"
+                className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5"
+                autoFocus
+              />
+            </div>
+            <div>
+              <label htmlFor={codeId} className="block text-sm font-medium text-gray-700 mb-1">
+                Код из приложения или код восстановления
+              </label>
+              {/* Подсказка — НАД полем (гайд `sms-otp-form`): так autofill-поповер и мобильная
+                  клавиатура её не перекрывают. Поле — `type="text"` + `inputmode="numeric"`
+                  (не `type="number"`: коды могут начинаться с нуля). */}
+              <p id={codeHintId} className="text-xs text-gray-500 mb-1">
+                Шесть цифр из приложения-аутентификатора либо 10 цифр кода восстановления.
+              </p>
+              <input
+                id={codeId}
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                aria-describedby={codeHintId}
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/[^0-9- ]/g, ''))}
+                className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2.5 tracking-widest"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={closeDialog}
+                className="inline-flex items-center justify-center px-4 py-2.5 text-sm font-medium rounded-lg bg-surface border border-border-strong text-gray-700 hover:bg-gray-50"
+              >
                 Отмена
               </button>
               <button
                 type="button"
                 onClick={submit}
                 disabled={!password || !code}
-                className="px-4 py-2 text-sm rounded-lg bg-indigo-600 text-white disabled:opacity-50 hover:bg-indigo-700"
+                className="inline-flex items-center justify-center px-4 py-2.5 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50 text-sm font-medium"
               >
                 Подтвердить
               </button>

@@ -14,6 +14,7 @@ import com.qmdm.mapper.ConfigurationMapper;
 import com.qmdm.mapper.LoggingRuleMapper;
 import com.qmdm.service.restriction.BluetoothAllowlist;
 import com.qmdm.service.restriction.RestrictionCatalog;
+import com.qmdm.service.security.KeyguardFeatureCatalog;
 import com.qmdm.util.AppIconPolicy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -64,6 +65,12 @@ public class ConfigurationService {
 
     /** Максимальная длина mainApp (совпадает с ограничением колонки configurations.main_app). */
     private static final int MAX_MAIN_APP_LENGTH = 255;
+
+    /**
+     * Максимальная длина названия организации (совпадает с {@code configurations.organization_name}).
+     * V62: применяется клиентом через {@code DevicePolicyManager.setOrganizationName}.
+     */
+    private static final int MAX_ORGANIZATION_NAME_LENGTH = 255;
 
     /** Максимальное число точек доступа (APN) в конфигурации — защита от «залива» БД. */
     private static final int MAX_APN_ENTRIES = 20;
@@ -237,6 +244,10 @@ public class ConfigurationService {
         config.setKioskLockButtons(request.getKioskLockButtons());
         config.setKioskScreenOn(request.getKioskScreenOn());
         String normalizedRestrictions = sanitizeRestrictions(request.getRestrictions());
+        // V60: ограничения экрана блокировки — канонизация по каталогу (имя → маска на клиенте;
+        // неизвестные имена отбрасываются, иначе панель показывала бы галочку без эффекта).
+        config.setKeyguardDisabledFeatures(
+                KeyguardFeatureCatalog.canonicalize(request.getKeyguardDisabledFeatures()));
         config.setRestrictions(normalizedRestrictions);
         // «Блокировка USB диска» больше не отдельный тумблер панели (V42): она равна наличию
         // любого из двух USB-ограничений каталога (no_usb_file_transfer / no_physical_media).
@@ -256,6 +267,9 @@ public class ConfigurationService {
         // Запрет запуска приложений вне списка (V40). null трактуем как false (без изменения
         // поведения): блокировка включается только явным выбором администратора.
         config.setBlockUnlistedApps(Boolean.TRUE.equals(request.getBlockUnlistedApps()));
+        // V59: приостанов скрытых приложений (setPackagesSuspended) — флаг конфигурации.
+        // NULL трактуется как «выключено» (поведение прежних конфигураций не меняется).
+        config.setSuspendHiddenApps(Boolean.TRUE.equals(request.getSuspendHiddenApps()));
         // Второй фактор (TOTP) админ-доступа клиента (V46). null трактуем как TRUE («не мешать»):
         // панель может только СНЯТЬ второй фактор (утеря телефона администратора), включить его
         // из панели нельзя — секрет создаётся только на устройстве.
@@ -266,12 +280,18 @@ public class ConfigurationService {
         config.setAutostartForeground(request.getAutostartForeground());
         config.setAppName(request.getAppName());
         config.setVendor(request.getVendor());
+        // V62: название организации (Device Owner) — платформа выводит его на экране
+        // принадлежности устройства организации; пусто трактуется как «не задавать» (null).
+        config.setOrganizationName(sanitizeOrganizationName(request.getOrganizationName()));
         config.setWifiSsid(request.getWifiSsid());
         config.setWifiPassword(request.getWifiPassword());
         config.setWifiSecurity(request.getWifiSecurity());
         // Настройка APN (V39): тумблер по умолчанию выключен — неверная точка доступа
         // может оборвать мобильную связь (аналог VPN-lockdown, 04-security-mdm.md §3).
         config.setApnOverrideEnabled(Boolean.TRUE.equals(request.getApnOverrideEnabled()));
+        // Роуминг и правило «гасить Wi-Fi при APN+роуминге» (V61): оба — явные решения администратора.
+        config.setAllowDataRoaming(Boolean.TRUE.equals(request.getAllowDataRoaming()));
+        config.setTurnOffWifiWithApn(Boolean.TRUE.equals(request.getTurnOffWifiWithApn()));
         config.setUpdatedAt(LocalDateTime.now());
         config.setShowWifi(request.getShowWifi());
         config.setDetailedInfoEnabled(request.getDetailedInfoEnabled() != null
@@ -363,6 +383,25 @@ public class ConfigurationService {
     }
 
     /**
+     * Нормализует название организации ({@code organizationName}, V62).
+     *
+     * <p>Недоверенный ввод ({@code 04-security-mdm.md} §2): строка уходит на устройство и
+     * выводится платформой на экране принадлежности ({@code setOrganizationName}). Удаляем
+     * управляющие символы (переводы строк, разметка), схлопываем пробелы, обрезаем длину;
+     * пусто — {@code null} («не задавать» — платформа покажет общую формулировку). Значение
+     * не логируется (только факт применения на клиенте).
+     */
+    private String sanitizeOrganizationName(String raw) {
+        if (raw == null) return null;
+        String cleaned = raw.replaceAll("\\p{Cntrl}", " ").replaceAll("\\s{2,}", " ").trim();
+        if (cleaned.isEmpty()) return null;
+        if (cleaned.length() > MAX_ORGANIZATION_NAME_LENGTH) {
+            cleaned = cleaned.substring(0, MAX_ORGANIZATION_NAME_LENGTH).trim();
+        }
+        return cleaned.isEmpty() ? null : cleaned;
+    }
+
+    /**
      * Нормализует список ограничений устройства ({@code restrictions}).
      *
      * <p>Недоверенный ввод ({@code 04-security-mdm.md} §2): строка уходит на устройство и
@@ -381,6 +420,12 @@ public class ConfigurationService {
         }
         if (unknown > 0) {
             log.info("Accepted {} well-formed device restriction(s) outside the catalog", unknown);
+        }
+        int legacy = RestrictionCatalog.legacyValues(raw).size();
+        if (legacy > 0) {
+            // «Легаси»-написания (дефект 2026-12-19) приводятся к каноническим значениям каталога.
+            // В лог — только количество (сами значения не логируются, как и выше).
+            log.info("Canonicalized {} legacy device restriction key(s)", legacy);
         }
         return RestrictionCatalog.normalize(raw);
     }

@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useQueries } from '@tanstack/react-query';
 import { useConfiguration, useCreateConfiguration, useUpdateConfiguration } from '../api/configurations';
-import { useApplications } from '../api/applications';
+import { useApplications, useCreateApplication } from '../api/applications';
 import { useCertificates } from '../api/certificates';
 import type { Application } from '../api/applications';
 import { uploadFile } from '../api/files';
@@ -18,10 +18,16 @@ import type {
 } from '../types';
 import { KNOWN_APP_SETTINGS } from '../types';
 import { RestrictionSelector } from '../components/configuration/RestrictionSelector';
+import { KeyguardFeatureSelector } from '../components/configuration/KeyguardFeatureSelector';
 import { BluetoothAllowlistEditor } from '../components/configuration/BluetoothAllowlistEditor';
 import { CertificateSelector } from '../components/configuration/CertificateSelector';
 import AppIconDialog from '../components/configuration/AppIconDialog';
 import ApplicationPickerModal from '../components/configuration/ApplicationPickerModal';
+import SamsungDebloatDialog from '../components/configuration/SamsungDebloatDialog';
+import {
+  SAMSUNG_PRESET_APPS,
+  type SamsungPresetApp,
+} from '../components/configuration/samsungBloatwarePreset';
 import {
   FormCard,
   Toggle,
@@ -285,6 +291,11 @@ function ConfigurationFormInner({ id }: { id?: string }) {
   const [appFilter, setAppFilter] = useState('');
   // Диалог выбора приложений из каталога сервера («загруженные» приложения).
   const [appPickerOpen, setAppPickerOpen] = useState(false);
+  // Пресет «де-блоат Samsung» (One UI): скрытие системных приложений (V57, §11.1 плана).
+  const [samsungPresetOpen, setSamsungPresetOpen] = useState(false);
+  // Идёт создание приложений пресета в каталоге — применение заблокировано.
+  const [presetBusy, setPresetBusy] = useState(false);
+  const createApplication = useCreateApplication();
   const { data: certificates } = useCertificates();
 
   // id для `<h1>` (форма ссылается на него через `aria-labelledby`) и для
@@ -308,6 +319,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
   const [formData, setFormData] = useState({
     name: '',
     description: '',
+    organizationName: '',
     password: '',
     lockStatusBar: false,
     requestUpdates: 'DONOTTRACK',
@@ -337,6 +349,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
     runDefaultLauncher: false,
     disableScreenshots: false,
     blockUnlistedApps: false,
+    suspendHiddenApps: false,
     // V46: разрешение второго фактора (TOTP) админ-доступа; панель может только снять его.
     adminTotpAllowed: true,
     autostartForeground: false,
@@ -366,6 +379,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
     wifiSecurity: 'NONE',
     qrCodeKey: '',
     restrictions: '',
+    keyguardDisabledFeatures: '' as string,
     bluetoothAllowedDevices: '',
     bluetoothEnforceAllowlist: false,
     newServerUrl: '',
@@ -396,6 +410,8 @@ function ConfigurationFormInner({ id }: { id?: string }) {
     // Настройка APN (V39): тумблер выключен по умолчанию — неверный APN
     // может оборвать мобильную связь с устройством.
     apnOverrideEnabled: false,
+    allowDataRoaming: false,
+    turnOffWifiWithApn: false,
     apnSettings: [] as ConfigurationApn[],
     loggingRules: [] as LoggingRule[],
   });
@@ -462,9 +478,12 @@ function ConfigurationFormInner({ id }: { id?: string }) {
       vpnLockdown: existingConfig.vpnLockdown ?? false,
       certificateIds: (existingConfig.certificates ?? []).map(c => c.id),
       apnOverrideEnabled: existingConfig.apnOverrideEnabled ?? false,
+      allowDataRoaming: existingConfig.allowDataRoaming ?? false,
+      turnOffWifiWithApn: existingConfig.turnOffWifiWithApn ?? false,
       apnSettings: (existingConfig.apnSettings ?? []).map((apn) => ({ ...apn })),
       name: existingConfig.name || '',
       description: existingConfig.description || '',
+      organizationName: existingConfig.organizationName || '',
       password: '',
       lockStatusBar: existingConfig.lockStatusBar ?? false,
       requestUpdates: existingConfig.requestUpdates || 'DONOTTRACK',
@@ -495,6 +514,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
       runDefaultLauncher: existingConfig.runDefaultLauncher ?? false,
       disableScreenshots: existingConfig.disableScreenshots ?? false,
       blockUnlistedApps: existingConfig.blockUnlistedApps ?? false,
+      suspendHiddenApps: existingConfig.suspendHiddenApps ?? false,
       adminTotpAllowed: existingConfig.adminTotpAllowed ?? true,
       autostartForeground: existingConfig.autostartForeground ?? false,
       useDefaultDesign: existingConfig.useDefaultDesign ?? true,
@@ -541,6 +561,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
       wifiSecurity: existingConfig.wifiSecurity || 'NONE',
       qrCodeKey: existingConfig.qrCodeKey || '',
       restrictions: existingConfig.restrictions || '',
+      keyguardDisabledFeatures: existingConfig.keyguardDisabledFeatures || '',
       bluetoothAllowedDevices: existingConfig.bluetoothAllowedDevices || '',
       bluetoothEnforceAllowlist: existingConfig.bluetoothEnforceAllowlist ?? false,
       newServerUrl: existingConfig.newServerUrl || '',
@@ -600,8 +621,14 @@ function ConfigurationFormInner({ id }: { id?: string }) {
    * Привязка не отправляется сразу: `applications` — полная замена списка при сохранении
    * конфигурации, поэтому запись в состояние формы и есть «добавление». Дубликаты
    * отсекаются (модалка уже исключает уже добавленные, но проверка защищает от гонки).
+   *
+   * @param options.hidden добавить сразу со отметкой «Скрыть» (пресет «де-блоат Samsung»);
+   * @param options.silent не показывать тост «Добавлено приложений» — вызывающий отчитывается сам.
    */
-  const addApplicationsFromCatalog = (apps: Application[]) => {
+  const addApplicationsFromCatalog = (
+    apps: Application[],
+    options: { hidden?: boolean; silent?: boolean } = {},
+  ) => {
     if (apps.length === 0) return;
     const taken = new Set(formData.applications.map(a => String(a.id)));
     let order = formData.applications.reduce((max, a) => Math.max(max, a.sortOrder ?? 0), 0);
@@ -617,7 +644,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
           keycode: 0,
           bottom: false,
           longtap: false,
-          hidden: false,
+          hidden: options.hidden ?? false,
           // Новое приложение в конфигурации: запуск/ярлык не задан (пользователь настроит сам).
           runAfterInstall: false,
           runAtBoot: false,
@@ -629,7 +656,9 @@ function ConfigurationFormInner({ id }: { id?: string }) {
     if (added.length === 0) return;
     setFormData(prev => ({ ...prev, applications: [...prev.applications, ...added] }));
     setAppFilter('');
-    toast.success(`Добавлено приложений: ${added.length}. Не забудьте сохранить конфигурацию.`);
+    if (!options.silent) {
+      toast.success(`Добавлено приложений: ${added.length}. Не забудьте сохранить конфигурацию.`);
+    }
   };
 
   const updateApplication = (appId: string, field: keyof FormApplication, value: FormApplication[keyof FormApplication]) =>
@@ -658,6 +687,83 @@ function ConfigurationFormInner({ id }: { id?: string }) {
         return name.includes(appFilterNorm) || pkg.includes(appFilterNorm);
       })
     : formData.applications;
+
+  /** Пакеты, уже добавленные в конфигурацию (пресет не создаёт по ним дублей). */
+  const attachedPkgs = new Set(
+    formData.applications.map((app) => pkgById.get(String(app.id)) ?? '').filter(Boolean),
+  );
+
+  /** Пакеты каталога — по ним пресет понимает, что нужно создать. */
+  const catalogPkgs = new Set(allApplications.map((a) => pkgOf(a)));
+
+  /** Пакеты пресета, которых нет в каталоге: при применении панель создаст их как системные. */
+  const presetMissingPkgs = new Set(
+    SAMSUNG_PRESET_APPS.filter((app) => !catalogPkgs.has(app.pkg)).map((app) => app.pkg),
+  );
+
+  /**
+   * Применяет пресет «де-блоат Samsung» (бэклог §11.1 `plan-samsung-debloat.md`).
+   *
+   * <p>Каталог — источник `applicationId`: если пакета в каталоге нет, он создаётся как
+   * системный (`systemApp: true`, без файла APK) — тот же смысл, что у импорта приложений
+   * с устройства (`POST /api/devices/{deviceId}/apps/import`): приложение уже установлено
+   * производителем, ставить нечего. Отдельного серверного маршрута пресет не требует:
+   * `applications` конфигурации — полная замена, поэтому запись в состояние формы и есть
+   * «добавление», а на сервер всё уходит обычным «Сохранить изменения».
+   *
+   * <p>Пресет только **скрывает**: приложение, уже стоящее в конфигурации, получает отметку
+   * «Скрыть», ничего не снимается (возврат — снятием галочки в таблице).
+   */
+  const applySamsungPreset = async (selected: SamsungPresetApp[]) => {
+    if (selected.length === 0) return;
+    setPresetBusy(true);
+    try {
+      const byPkg = new Map<string, Application>(allApplications.map((a) => [pkgOf(a), a]));
+      const toCreate = selected.filter((item) => !byPkg.has(item.pkg));
+      for (const item of toCreate) {
+        const created = await createApplication.mutateAsync({
+          packageName: item.pkg,
+          name: item.name,
+          systemApp: true,
+          showIcon: true,
+          runAfterInstall: false,
+          runAtBoot: false,
+        });
+        byPkg.set(item.pkg, created);
+      }
+      const apps = selected
+        .map((item) => byPkg.get(item.pkg))
+        .filter((a): a is Application => Boolean(a));
+
+      // Уже в конфигурации — только отметка «Скрыть»; остальные добавляем сразу скрытыми.
+      const toMark = new Set(
+        apps.filter((a) => attachedPkgs.has(pkgOf(a))).map((a) => String(a.id)),
+      );
+      if (toMark.size > 0) {
+        setFormData((prev) => ({
+          ...prev,
+          applications: prev.applications.map((app) =>
+            toMark.has(String(app.id)) ? { ...app, hidden: true } : app,
+          ),
+        }));
+      }
+      addApplicationsFromCatalog(
+        apps.filter((a) => !attachedPkgs.has(pkgOf(a))),
+        { hidden: true, silent: true },
+      );
+
+      toast.success(
+        `Пресет Samsung: скрыто приложений ${apps.length}` +
+          (toCreate.length > 0 ? `, создано в каталоге: ${toCreate.length}` : '') +
+          '. Не забудьте сохранить конфигурацию.',
+      );
+      setSamsungPresetOpen(false);
+    } catch {
+      toast.error('Не удалось применить пресет Samsung');
+    } finally {
+      setPresetBusy(false);
+    }
+  };
 
   const handleFileUpload = async (file: File, index?: number) => {
     try {
@@ -991,6 +1097,14 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5"
                 />
               </div>
+              <InputField
+                label="Название организации"
+                value={formData.organizationName}
+                onChange={(v: string) => handleChange('organizationName', v)}
+                placeholder="Например, Qurity MDM"
+                maxLength={255}
+                hint="Платформа показывает его на устройстве вместо общей формулировки («Это устройство принадлежит …»). Применяется под Device Owner; пусто — не задавать."
+              />
               <div>
                 <div className="flex items-center justify-between">
                   <label htmlFor="config-password" className="block text-sm font-medium text-gray-700">
@@ -1622,6 +1736,21 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   hint="Действует только на устройствах с правами Device Owner (Android 9 / API 28+). Пароль APN передаётся по защищённому каналу и не попадает в журналы."
                 />
 
+                {/* V61: роуминг (нужен для SIM, где данные доступны только в роуминге) и правило
+                    «гасить Wi-Fi» — чтобы трафик шёл через мобильную сеть, а не через Wi-Fi. */}
+                <Toggle
+                  checked={formData.allowDataRoaming}
+                  onChange={(v: boolean) => handleChange('allowDataRoaming', v)}
+                  label="Передача данных в роуминге"
+                  hint="Device Owner выставляет системную настройку «передача данных в роуминге» и читает её обратно. Нужно, когда мобильные данные оператора доступны только в роуминге. При выключении настройка явно снимается."
+                />
+                <Toggle
+                  checked={formData.turnOffWifiWithApn}
+                  onChange={(v: boolean) => handleChange('turnOffWifiWithApn', v)}
+                  label="Отключать Wi-Fi при активном APN и роуминге"
+                  hint="Действует, только когда включены оба пункта выше: сервер отдаёт устройству команду выключить Wi-Fi (Wi-Fi не должен «перехватывать» трафик). Выключите флаг — Wi-Fi снова будет по настройке «Wi-Fi» из конфигурации."
+                />
+
                 {formData.apnSettings.map((apn, index) => (
                   <fieldset key={index} className="rounded-lg border border-border bg-gray-50 p-4">
                     <legend className="px-2 text-sm font-semibold text-gray-800">
@@ -1915,6 +2044,15 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   label="Держать экран включённым"
                   hint="Пока устройство подключено к питанию (сеть/USB/беспроводная зарядка), экран не гаснет. Применяется клиентом под Device Owner."
                 />
+                {/* Ограничения системного экрана блокировки (V60,
+                    `setKeyguardDisabledFeatures`). Показываем всегда (как kioskScreenOn и
+                    runDefaultLauncher): политика нужна и вне режима киоска. */}
+                <div className="mt-4">
+                  <KeyguardFeatureSelector
+                    value={formData.keyguardDisabledFeatures}
+                    onChange={(v: string) => handleChange('keyguardDisabledFeatures', v)}
+                  />
+                </div>
                 {/* «Запускать с другим лаунчером» (`runDefaultLauncher`): устройство оставляет
                     свой системный лаунчер вместо лаунчера MDM. По просьбе владельца перенесено
                     из карточки «Обновления и время» в «Режим киоска» (2026-12-09). Настройка
@@ -2302,7 +2440,26 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   <PackagePlus className="h-4 w-4" />
                   Добавить из каталога
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setSamsungPresetOpen(true)}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-border-strong bg-surface px-4 py-2.5 font-medium text-gray-700 transition-colors hover:bg-gray-50 sm:w-auto"
+                  title="Скрыть системные приложения Samsung (One UI) одним списком — каталог де-блоата из плана"
+                >
+                  <Smartphone className="h-4 w-4" />
+                  Де-блоат Samsung
+                </button>
               </div>
+
+              {/* Отключение скрытых приложений (`suspendHiddenApps`, V59): флаг действует вместе
+                  с отметками «Скрыть» в таблице ниже — приложение убирается с экрана И
+                  приостанавливается (setPackagesSuspended), то есть не работает в фоне. */}
+              <Toggle
+                checked={formData.suspendHiddenApps}
+                onChange={(v: boolean) => handleChange('suspendHiddenApps', v)}
+                label="Отключать скрытые приложения"
+                hint="Приложения с отметкой «Скрыть» будут дополнительно приостановлены: их фоновые процессы остановятся (меньше расход батареи и трафика). Данные приложения сохраняются, установка не снимается; снятие флага возвращает приложения в прежнее состояние. Требуется клиент сборки от 2026-12-20 и новее — на более старых APK приложения будут только скрыты."
+              />
 
               {formData.applications.length === 0 ? (
                 <div className="px-6 py-10 text-center text-gray-500 border rounded-lg border-border">
@@ -2339,19 +2496,19 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                         <caption className="sr-only">Приложения в конфигурации</caption>
                         <thead className="bg-gray-50">
                           <tr>
-                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle w-[17%]">Приложение</th>
-                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle w-[5%]" title="Показывать ярлык приложения на главном экране">Ярлык</th>
-                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle w-[12%]">Название ярлыка</th>
-                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle w-[6%]">Иконка</th>
-                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle w-[10%]">Версия</th>
-                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle w-[8%]" title="Запускать приложение сразу после установки">Запуск после устан.</th>
-                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle w-[8%]" title="Запускать приложение после загрузки устройства">Запуск при загрузке</th>
-                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle w-[6%]">Порядок</th>
-                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle w-[6%]">Код кнопки</th>
-                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle w-[5%]" title="Поместить ярлык в нижний ряд">Низ</th>
-                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle w-[5%]" title="Запускать по долгому нажатию">Долгое</th>
-                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle w-[6%]" title="Скрыть приложение на устройстве (Device Owner). Для системных приложений — единственный способ убрать из киоска">Скрыть</th>
-                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle w-[6%]"><span className="sr-only">Действия</span></th>
+                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle break-words w-[17%]">Приложение</th>
+                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle break-words w-[4%]" title="Показывать ярлык приложения на главном экране">Ярлык</th>
+                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle break-words w-[12%]">Название ярлыка</th>
+                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle break-words w-[5%]">Иконка</th>
+                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle break-words w-[10%]">Версия</th>
+                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle break-words w-[8%]" title="Запускать приложение сразу после установки">Запуск после устан.</th>
+                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle break-words w-[8%]" title="Запускать приложение после загрузки устройства">Запуск при загрузке</th>
+                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle break-words w-[8%]" title="Порядок вывода ярлыка среди остальных">Порядок</th>
+                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle break-words w-[8%]">Код кнопки</th>
+                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle break-words w-[4%]" title="Поместить ярлык в нижний ряд">Низ</th>
+                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle break-words w-[4%]" title="Запускать по долгому нажатию">Долгое</th>
+                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle break-words w-[6%]" title="Скрыть приложение на устройстве (Device Owner). Для системных приложений — единственный способ убрать из киоска">Скрыть</th>
+                            <th scope="col" className="px-2 py-2 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider leading-tight align-middle break-words w-[6%]"><span className="sr-only">Действия</span></th>
                           </tr>
                         </thead>
                       <tbody className="bg-surface divide-y divide-border">
@@ -2800,6 +2957,20 @@ function ConfigurationFormInner({ id }: { id?: string }) {
           attachedIds={new Set(formData.applications.map((app) => String(app.id)))}
           onAdd={addApplicationsFromCatalog}
           onClose={() => setAppPickerOpen(false)}
+        />
+      )}
+
+      {/* Пресет «де-блоат Samsung» (One UI): скрытие системных приложений (`hidden`, V57).
+          Пакеты без записи в каталоге панель создаст как системные — см. `applySamsungPreset`. */}
+      {samsungPresetOpen && (
+        <SamsungDebloatDialog
+          attachedPkgs={attachedPkgs}
+          missingPkgs={presetMissingPkgs}
+          busy={presetBusy}
+          onApply={(selected) => {
+            void applySamsungPreset(selected);
+          }}
+          onClose={() => setSamsungPresetOpen(false)}
         />
       )}
 

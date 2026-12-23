@@ -23,13 +23,56 @@
     <color name="colorPrimary">#607D8B</color>
     <color name="colorPrimaryDark">#000000</color>
     <!--
-      Бренд-акцент (тема-aware). В СВЕТЛОЙ теме — насыщенный тёмный cyan: он используется как
-      textColor (dialog_enter_device_id, dialog_network_error) и как tint нативных контролов
-      (Switch/checkbox/радио/курсор) через colorAccent. До правки здесь стоял светлый #87D3E1 в
-      обеих темах → в светлой теме акцентный текст и контролы были практически невидимы (1.69:1).
-      Значение для ТЁМНОЙ темы — в values-night/colors.xml.
+      ===========================================================================
+      ПАЛИТРА Qurity MDM — адаптация внешнего ТЗ (temp/theme.txt) под наш проект.
+      ===========================================================================
+      АДАПТАЦИЯ (что изменено относительно ТЗ и почему):
+        • ТЗ предлагало `res/values/attrs.xml` и ссылки `?attr/mdm*`. В проекте этот
+          механизм НЕ используется: тема строится штатным способом — `values/`
+          (светлая) + `values-night/` (тёмная), а в layout/style/drawable ссылки идут
+          на `@color/...`. Это ровно то же разделение Light/Dark через ресурсы,
+          которое требует ТЗ (п.1), поэтому вводится слой семантических токенов
+          `mdm_*`, а не второй параллельный механизм атрибутов.
+        • Значения цветов — дословно из ТЗ. Производные токены (границы и текст
+          второстепенных / danger / info-элементов) добавлены из подсказок ТЗ в
+          скобках (например «рамка #36486B, текст #CBD5E1»).
+        • ЛОГОТИП/щит бренда — ИСКЛЮЧЕНИЕ (решение владельца): остаётся
+          @color/brand_orange (#FF4500) в обеих темах и на mdm_accent_primary НЕ
+          переводится.
+      ===========================================================================
+      Компонентные токены ниже (`admin_*`, `brand_*`, `danger_text`) переведены на
+      ссылки `@color/mdm_*`, поэтому клиент следует палитре без правок разметок
+      (ID элементов сохранены). Ночные значения — values-night/colors.xml.
+      ===========================================================================
+      Светлая тема (значения ТЗ «Палитра Light Theme»):
     -->
-    <color name="colorAccent">#0E7490</color>
+    <color name="mdm_bg_primary">#F4F6F9</color>
+    <color name="mdm_bg_surface">#FFFFFF</color>
+    <color name="mdm_border_subtle">#E2E8F0</color>
+    <color name="mdm_text_primary">#0F172A</color>
+    <color name="mdm_text_secondary">#64748B</color>
+    <color name="mdm_accent_primary">#D95300</color>
+    <color name="mdm_accent_on">#FFFFFF</color>
+    <color name="mdm_accent_ripple">#33FFFFFF</color>
+    <color name="mdm_btn_secondary_bg">#FFFFFF</color>
+    <color name="mdm_btn_secondary_border">#CBD5E1</color>
+    <color name="mdm_btn_secondary_text">#334155</color>
+    <color name="mdm_danger_bg">#FEF2F2</color>
+    <color name="mdm_danger_border">#FECACA</color>
+    <color name="mdm_danger_text">#DC2626</color>
+    <color name="mdm_ripple">#14000000</color>
+    <color name="mdm_control_highlight">#1F000000</color>
+    <!--
+      Токены ТЗ `mdm_bg_elevated` и `mdm_info_bg`/`mdm_info_text` НАМЕРЕННО не добавлены:
+      соответствующих элементов (полей ввода на приподнятой плашке и инфо-бейджей) в разметках
+      сейчас нет, а «мёртвый» ресурс — дефект (lint UnusedResources). Добавляются вместе со своим UI.
+    -->
+
+    <!--
+      Акцент темы (tint нативных контролов: Switch/чекбокс/курсор) — из палитры.
+      Значение для тёмной темы даёт values-night через @color/mdm_accent_primary.
+    -->
+    <color name="colorAccent">@color/mdm_accent_primary</color>
     <color name="white">#ffffff</color>
     <color name="red">#EA1E31</color>
     <color name="defaultBackground">#000000</color>
@@ -54,15 +97,16 @@
     <color name="brand_orange">#FF4500</color>
     <color name="brand_wordmark_on_light">#1F2937</color>
 
-    <!-- UI-ревамп: меню администратора (plan-ui-revamp.md §6). -->
-    <color name="admin_window_bg">#F4F6F8</color>
-    <color name="admin_button_bg">#FFFFFF</color>
-    <color name="admin_button_danger_bg">#FDECEC</color>
-    <!-- #5B6472: 5.52:1 на admin_window_bg (#F4F6F8). Прежний #6B7280 давал 4.46:1 — чуть ниже
-         порога 4.5:1 для текста 12sp ALL CAPS. -->
-    <color name="admin_section_text">#5B6472</color>
-    <color name="admin_text">#1F2937</color>
-    <color name="admin_ripple">#1F87D3E1</color>
+    <!-- UI-ревамп: меню администратора (plan-ui-revamp.md §6). С 2026-12-19 значения
+         переведены на палитру (temp/theme.txt): фон экрана — mdm_bg_primary, карточки —
+         mdm_bg_surface, текст — mdm_text_primary, подписи секций — mdm_text_secondary.
+         Ночные значения даёт values-night автоматически (ссылки на mdm_*). -->
+    <color name="admin_window_bg">@color/mdm_bg_primary</color>
+    <color name="admin_button_bg">@color/mdm_bg_surface</color>
+    <color name="admin_button_danger_bg">@color/mdm_danger_bg</color>
+    <color name="admin_section_text">@color/mdm_text_secondary</color>
+    <color name="admin_text">@color/mdm_text_primary</color>
+    <color name="admin_ripple">@color/mdm_ripple</color>
 
     <!--
       Акцент: текст/иконка НА акцентной кнопке. В светлой теме акцент тёмный → контраст белый
@@ -103,8 +147,9 @@
     <color name="admin_icon_violet">#6D28D9</color>
     <color name="admin_icon_amber">#B45309</color>
 
-    <!-- Текст опасного действия (AdminButton.Danger): 5.02:1 на admin_button_danger_bg (#FDECEC). -->
-    <color name="danger_text">#C81E1E</color>
+    <!-- Текст опасного действия (AdminButton.Danger): из палитры (mdm_danger_text / border —
+         @color/mdm_danger_border в @drawable/bg_admin_button_danger). -->
+    <color name="danger_text">@color/mdm_danger_text</color>
 
     <!--
       Текст ошибки в диалогах (только `dialog_enter_totp`, `dialog_totp_enroll`). Цвет ТЕМА-ЗАВИСИМЫЙ
@@ -120,41 +165,33 @@
 
     <!--
       ЕДИНЫЙ БРЕНДОВЫЙ СТИЛЬ ДИАЛОГОВ клиента (2026-12-18; тема-зависимый с 2026-12-19).
-      Поверхность и цвет текста ЗАВИСЯТ ОТ ТЕМЫ (значения для тёмной темы — в values-night/colors.xml):
-      в светлой теме окно светлое с тёмным текстом, в тёмной — тёмное со светлым. Брендовые акценты
-      (обводка и кнопки) одинаковы в обеих темах. Причина: разметки диалогов раздуваются контекстом
-      активности, поэтому фиксированно тёмная панель в светлой теме давала тёмный текст на тёмном
-      фоне — «нечитаемые надписи» (наблюдение владельца 2026-12-19).
+      С 2026-12-19 значения переведены на палитру (temp/theme.txt) — компонентные токены
+      ниже лишь ССЫЛАЮТСЯ на mdm_*, поэтому панель и текст по-прежнему следуют теме:
+      светлая — светлая панель с тёмным текстом, тёмная — тёмная панель со светлым.
       Применяется в одном месте — @see kz.qurity.mdm.launcher.helper.DialogStyleHelper.
 
-      ОКНО «СООБЩЕНИЕ АДМИНИСТРАТОРА» — исключение: ВСЕГДА тёмное (токены message_dialog_* и
-      отдельная тема QmdmMessageDialog), чтобы одинаково выделяться как уведомление в любой теме.
+      Окно «Сообщение администратора» использует те же токены и тему, что и остальные диалоги
+      (решение владельца 2026-12-19: прежнее исключение «окно всегда тёмное» снято — сообщение
+      следует теме, чтобы не выбиваться из общего стиля; отдельная тема/токены удалены).
     -->
-    <!-- Поверхность панели диалога: светлая тема — белая, как карточка меню. -->
-    <color name="brand_surface">#FFFFFF</color>
-    <!-- Обводка панели = обводка контурной кнопки; бренд-оранжевый в обеих темах. -->
-    <color name="brand_dialog_stroke">#33FF4500</color>
-    <!-- Заголовок диалога: #C2410C на белой панели (5.2:1); в тёмной теме — #FFA040. -->
-    <color name="brand_title">#C2410C</color>
-    <!-- Основной текст: #1F2937 на белой панели (14.5:1). -->
-    <color name="brand_text">#1F2937</color>
-    <!-- Подсказка/второстепенный текст: #5B6472 на белой панели (5.5:1). -->
-    <color name="brand_text_muted">#5B6472</color>
-    <!-- Текст НА акцентной (оранжевой) кнопке: тёмный #0C1424 даёт 5.35:1, белый — только 3.44:1.
-         Одинаков в обеих темах: фон кнопки — бренд-оранжевый. -->
-    <color name="brand_accent_contrast">#0C1424</color>
-    <!-- Опасное действие в диалоге (необратимая операция): #D92D20 с белым текстом (4.6:1). -->
-    <color name="brand_danger">#D92D20</color>
-    <color name="brand_danger_text">#FFFFFF</color>
-
+    <!-- Поверхность панели диалога — из палитры (карточка, 16dp, граница mdm_border_subtle). -->
+    <color name="brand_surface">@color/mdm_bg_surface</color>
+    <!-- Ripple/подсветка внутри диалога (colorControlHighlight) — нейтральный тон палитры. -->
+    <color name="brand_dialog_stroke">@color/mdm_control_highlight</color>
+    <!-- Заголовок диалога и текст контурной кнопки — акцент палитры. -->
+    <color name="brand_title">@color/mdm_accent_primary</color>
+    <!-- Основной текст диалога — основной текст палитры. -->
+    <color name="brand_text">@color/mdm_text_primary</color>
+    <!-- Подсказка/второстепенный текст диалога — вторичный текст палитры. -->
+    <color name="brand_text_muted">@color/mdm_text_secondary</color>
+    <!-- Текст НА акцентной кнопке — белый (значение ТЗ «текст поверх: #FFFFFF»). -->
+    <color name="brand_accent_contrast">@color/mdm_accent_on</color>
     <!--
-      Окно «Сообщение администратора»: ФИКСИРОВАННО тёмное в обеих темах (в values-night не
-      переопределяется) — сообщение должно выглядеть одинаково и заметно выделяться.
-      Контрасты на #0C1424: заголовок #FFA040 — 9.1:1, текст #E6EAF0 — 13.4:1.
+      Токены `brand_danger`/`brand_danger_text` (сплошной #D92D20) удалены (2026-12-19):
+      ТЗ задаёт опасные действия мягким тоном mdm_danger_bg/border/text, и
+      @drawable/bg_brand_button_danger теперь рисуется из mdm_danger_*.
     -->
-    <color name="message_dialog_surface">#0C1424</color>
-    <color name="message_dialog_title">#FFA040</color>
-    <color name="message_dialog_text">#E6EAF0</color>
+
 
     <!--
       Экран обновления/загрузки клиента (plan-ui-revamp.md §19, 2026-12-18). Оформление фиксированное

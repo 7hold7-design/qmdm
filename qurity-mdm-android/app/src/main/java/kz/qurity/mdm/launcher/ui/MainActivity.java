@@ -96,6 +96,7 @@ import kz.qurity.mdm.launcher.databinding.DialogPermissionsBinding;
 import kz.qurity.mdm.launcher.databinding.DialogSystemSettingsBinding;
 import kz.qurity.mdm.launcher.databinding.DialogUnknownSourcesBinding;
 import kz.qurity.mdm.launcher.helper.AdminPasswordManager;
+import kz.qurity.mdm.launcher.helper.ApnBootstrapManager;
 import kz.qurity.mdm.launcher.helper.CertInstaller;
 import kz.qurity.mdm.launcher.helper.ConfigUpdater;
 import kz.qurity.mdm.launcher.helper.CryptoHelper;
@@ -124,7 +125,6 @@ import kz.qurity.mdm.launcher.util.CrashLoopProtection;
 import kz.qurity.mdm.launcher.util.DeviceInfoProvider;
 import kz.qurity.mdm.launcher.util.ImageLoader;
 import kz.qurity.mdm.launcher.util.InstallUtils;
-import kz.qurity.mdm.launcher.util.LegacyUtils;
 import kz.qurity.mdm.launcher.util.PreferenceLogger;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
 import kz.qurity.mdm.launcher.util.SystemUtils;
@@ -1049,6 +1049,20 @@ public class MainActivity
 
         // Send pending logs to server
         RemoteLogger.sendLogsToServer(MainActivity.this);
+
+        // APN из QR развёртывания: повтор, пока конфигурация не получена. Страховка от «телефония
+        // ещё не готова» на первой синхронизации и от перезагрузки до неё (memory-bank/plan-qr-apn.md
+        // §3.2). В фоне: применение APN резолвит прокси (сетевой вызов); вызов идемпотентен.
+        if (settingsHelper.getConfig() == null) {
+            final Context appContext = getApplicationContext();
+            BackgroundRunner.run(new Runnable() {
+                @Override
+                public void run() {
+                    ApnBootstrapManager.apply(appContext);
+                }
+            });
+        }
+
     }
 
     @Override
@@ -1728,6 +1742,10 @@ public class MainActivity
                     } catch (Exception e) {
                         // Still failed, now give up!
                         e.printStackTrace();
+                        // Причина должна быть видна в панели: с Android 12 запуск сервиса из фона
+                        // запрещён, и раньше сбой выглядел как «геолокация молча перестала».
+                        RemoteLogger.log(MainActivity.this, Const.LOG_WARN,
+                                "Location service start failed: " + e.getMessage());
                     }
                 }
             }, 1000);
@@ -2828,7 +2846,11 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
 
     private void hideLockScreen(Context context) {
         lockScreenShown = false;
-        clearDeviceOwnerLockScreenInfo();
+        // Возвращаем «информацию владельца» локскрина к имени организации (а не к null):
+        // иначе снятие MDM-блокировки стирало бы имя организации с экрана блокировки (V62).
+        String orgName = settingsHelper != null && settingsHelper.getConfig() != null
+                ? settingsHelper.getConfig().getOrganizationName() : null;
+        Utils.setOwnerLockScreenInfo(context, orgName);
         // Явный сигнал надёжнее finishActivity(): LockActivity запускается с
         // FLAG_ACTIVITY_NEW_TASK и lockTaskMode="always".
         LocalBroadcastManager.getInstance(context)
@@ -2856,38 +2878,13 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
     /**
      * Устанавливает системный текст экрана блокировки через Device Owner API (Android 8.0+).
      * Позволяет менять причину блокировки без пересоздания окна лаунчера.
+     *
+     * <p>Реализация вынесена в {@link Utils#setOwnerLockScreenInfo(Context, String)} — там guard
+     * {@code isDeviceOwner}, {@code try/catch} и локальный учёт применённого значения, чтобы имя
+     * организации (V62) и причина блокировки не затирали друг друга.
      */
     private void syncDeviceOwnerLockScreenInfo(String message) {
-        if (!Utils.isDeviceOwner(this)) {
-            return;
-        }
-        try {
-            DevicePolicyManager dpm =
-                    (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
-            if (dpm == null) {
-                return;
-            }
-            dpm.setDeviceOwnerLockScreenInfo(LegacyUtils.getAdminComponentName(this), message);
-        } catch (Exception e) {
-            Log.w(Const.LOG_TAG, "Failed to set device owner lock screen info", e);
-        }
-    }
-
-    /** Очищает системный текст экрана блокировки, установленный {@link #syncDeviceOwnerLockScreenInfo}. */
-    private void clearDeviceOwnerLockScreenInfo() {
-        if (!Utils.isDeviceOwner(this)) {
-            return;
-        }
-        try {
-            DevicePolicyManager dpm =
-                    (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
-            if (dpm == null) {
-                return;
-            }
-            dpm.setDeviceOwnerLockScreenInfo(LegacyUtils.getAdminComponentName(this), null);
-        } catch (Exception e) {
-            Log.w(Const.LOG_TAG, "Failed to clear device owner lock screen info", e);
-        }
+        Utils.setOwnerLockScreenInfo(this, message);
     }
 
     private void notifyPolicyViolation(int cause) {

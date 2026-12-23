@@ -53,12 +53,24 @@ public class LocationService extends Service {
     private static final int NOTIFICATION_ID = 112;
     public static String CHANNEL_ID = LocationService.class.getName();
 
-    public static final String ACTION_UPDATE_GPS = "gps";
+    /**
+     * Действие «запрашивать GPS». Каноническое значение живёт в чистом правиле
+     * ({@link LocationSamplingPolicy#ACTION_GPS}) — сравнение режима покрыто JVM-тестом.
+     */
+    public static final String ACTION_UPDATE_GPS = LocationSamplingPolicy.ACTION_GPS;
     public static final String ACTION_UPDATE_NETWORK = "network";
     public static final String ACTION_STOP = "stop";
 
     boolean updateViaGps = false;
     boolean started = false;
+
+    /**
+     * Фактически применённая подписка (интервал / мин. смещение / провайдеры) — база сравнения.
+     * Благодаря ей изменение настроек в панели действительно применяется (дефект №52), а «пустые»
+     * синхронизации конфигурации больше не «дёргают» провайдеры. Сбрасывается при остановке
+     * сервиса и при сбое подписки (тогда следующая попытка переподпишется).
+     */
+    private LocationSamplingPolicy.Subscription appliedSubscription;
 
     // Use different location listeners for GPS and Network
     // Not sure what happens if we share the same listener for both providers
@@ -148,51 +160,65 @@ public class LocationService extends Service {
         }
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) !=
                 PackageManager.PERMISSION_GRANTED) {
-            // No permission, so give up!
+            // Раньше здесь не было ни одной записи в лог: сервис молча останавливался, и в панели
+            // это выглядело как «геолокация перестала приходить» без причины.
+            RemoteLogger.log(this, Const.LOG_WARN,
+                    "Location service stopped: no ACCESS_COARSE_LOCATION permission");
+            appliedSubscription = null;
             return false;
         }
 
         // Настройки сэмплинга из панели («Настройки → Геолокация и трек»). Конфиг может быть ещё
         // не загружен (Direct Boot / до синхронизации) — тогда безопасные значения по умолчанию
         // (60 с, без мин. смещения, сетевой + GPS), совпадающие с прежним поведением.
-        ServerConfig config = null;
-        try {
-            config = SettingsHelper.getInstance(this).getConfig();
-        } catch (Exception ignored) {
-            // ignore: работаем по значениям по умолчанию
-        }
+        ServerConfig config = getConfigOrNull();
         Integer cfgInterval = config != null ? config.getLocationIntervalSec() : null;
         Integer cfgMinDistance = config != null ? config.getLocationMinDistanceM() : null;
         Boolean cfgGpsOnly = config != null ? config.getGpsOnly() : null;
 
         boolean networkEnabled = locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
         boolean passiveEnabled = locationManager.isProviderEnabled(LocationManager.PASSIVE_PROVIDER);
-        long intervalMs = LocationSamplingPolicy.intervalSeconds(cfgInterval) * 1000L;
-        float minDistance = LocationSamplingPolicy.minDistanceMeters(cfgMinDistance);
-        boolean useNetwork = LocationSamplingPolicy.useNetworkProvider(cfgGpsOnly) && networkEnabled;
-        boolean useGps = LocationSamplingPolicy.useGpsProvider(updateViaGps, cfgGpsOnly) && fineGranted && gpsEnabled;
+
+        // Желаемая подписка: интервал, мин. смещение и провайдеры. Сравниваем её с фактически
+        // применённой — поэтому изменение настроек в панели применяется на ближайшей
+        // синхронизации (дефект №52), а синхронизация без изменений ничего не переподписывает.
+        LocationSamplingPolicy.Subscription desired = LocationSamplingPolicy.desired(
+                cfgInterval, cfgMinDistance, cfgGpsOnly, updateViaGps,
+                networkEnabled, gpsEnabled, fineGranted);
+        if (LocationSamplingPolicy.same(appliedSubscription, desired)) {
+            RemoteLogger.log(this, Const.LOG_VERBOSE,
+                    "Location subscription unchanged: network=" + desired.isNetwork()
+                            + ", gps=" + desired.isGps() + ", interval=" + desired.getIntervalSec()
+                            + "s, minDistance=" + desired.getMinDistanceM() + "m");
+            return true;
+        }
+
+        long intervalMs = desired.getIntervalSec() * 1000L;
+        float minDistance = desired.getMinDistanceM();
 
         RemoteLogger.log(this, Const.LOG_INFO,
-                "Request location updates. network=" + useNetwork + ", gps=" + useGps
-                        + ", passive=" + passiveEnabled + ", interval=" + (intervalMs / 1000L)
+                "Request location updates. network=" + desired.isNetwork() + ", gps=" + desired.isGps()
+                        + ", passive=" + passiveEnabled + ", interval=" + desired.getIntervalSec()
                         + "s, minDistance=" + minDistance + "m");
 
         locationManager.removeUpdates(networkLocationListener);
         locationManager.removeUpdates(gpsLocationListener);
         try {
-            if (useNetwork) {
+            if (desired.isNetwork()) {
                 locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, intervalMs, minDistance, networkLocationListener);
             }
-            if (useGps) {
+            if (desired.isGps()) {
                 locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, intervalMs, minDistance, gpsLocationListener);
             }
         } catch (Exception e) {
             // Provider may not exist, so process it friendly
             e.printStackTrace();
+            appliedSubscription = null;
             return false;
         }
+        appliedSubscription = desired;
 
-        if (!useNetwork && !useGps) {
+        if (!desired.isNetwork() && !desired.isGps()) {
             RemoteLogger.log(this, Const.LOG_WARN, "No location provider requested (gpsOnly/disabled)");
         }
         return true;
@@ -206,8 +232,20 @@ public class LocationService extends Service {
         // Датчик движения нужен только пока работает сервис геолокации (экономия батареи).
         MotionStateProvider.getInstance(this).stop();
         started = false;
+        // При следующем старте подписка будет восстановлена и сравнена заново.
+        appliedSubscription = null;
 
         super.onDestroy();
+    }
+
+    /** Конфигурация устройства либо {@code null}, если она ещё не загружена (Direct Boot / старт). */
+    private ServerConfig getConfigOrNull() {
+        try {
+            return SettingsHelper.getInstance(this).getConfig();
+        } catch (Exception ignored) {
+            // ignore: работаем по значениям по умолчанию
+            return null;
+        }
     }
 
 
@@ -218,35 +256,43 @@ public class LocationService extends Service {
 
     @Override
     public int onStartCommand(Intent inputIntent, int flags, int startId) {
-        boolean legacyGpsFlag = updateViaGps;
-        if (inputIntent != null && inputIntent.getAction() != null) {
-            // Действие приходит из конфигурации (ServerConfig.requestUpdates) и может быть в любом
-            // регистре: панель шлёт «GPS», а константа — «gps». Сравниваем БЕЗ учёта регистра —
-            // иначе GPS-провайдер не запрашивался вовсе (только сетевой), и позиции были грубыми,
-            // с «улетающими» фиксами и пропусками (найдено на RF8N90KMN9J, 2026-12-07).
-            String action = inputIntent.getAction();
-            if (ACTION_STOP.equalsIgnoreCase(action)) {
-                // Stop service
-                started = false;
-                stopForeground(true);
-                stopSelf();
-                return Service.START_NOT_STICKY;
-            } else if (ACTION_UPDATE_GPS.equalsIgnoreCase(action)) {
-                updateViaGps = true;
-            } else {
-                updateViaGps = false;
-            }
-        } else {
-            updateViaGps = false;
+        // Действие приходит из конфигурации (ServerConfig.requestUpdates) и может быть в любом
+        // регистре: панель шлёт «GPS», а константа — «gps». Сравниваем БЕЗ учёта регистра —
+        // иначе GPS-провайдер не запрашивался вовсе (только сетевой), и позиции были грубыми,
+        // с «улетающими» фиксами и пропусками (найдено на RF8N90KMN9J, 2026-12-07).
+        String action = inputIntent != null ? inputIntent.getAction() : null;
+        ServerConfig cfg = getConfigOrNull();
+        String configured = cfg != null ? cfg.getRequestUpdates() : null;
+
+        // «Стоп» уважаем, когда отслеживание выключено (конфигурация не загружена — как раньше:
+        // MainActivity в этом случае присылает ACTION_STOP). Если же конфигурация требует
+        // отслеживания, переотданный платформой ACTION_STOP не должен гасить рабочий сервис.
+        if (configured == null && ACTION_STOP.equalsIgnoreCase(action)) {
+            // Stop service
+            started = false;
+            appliedSubscription = null;
+            stopForeground(true);
+            stopSelf();
+            return Service.START_NOT_STICKY;
         }
-        if (!started || legacyGpsFlag != updateViaGps) {
-            if (!requestLocationUpdates()) {
-                // No permissions!
-                started = false;
-                stopForeground(true);
-                stopSelf();
-                return Service.START_NOT_STICKY;
-            }
+        // Режим (GPS/сеть) берём ИЗ КОНФИГУРАЦИИ, а не из интента: интент не свежий — платформа
+        // переотдаёт последний при перезапуске «залипшего» сервиса (START_STICKY), из-за чего
+        // прежнее значение «протухало» и GPS не запрашивался (дефект №53: в dumpsys последний
+        // интент act=DONOTTRACK, в логе днями «Request location updates … gps=false» при
+        // requestUpdates=GPS). Интент остаётся подсказкой, когда конфигурация ещё не загружена
+        // (Direct Boot). Регистр не важен: панель шлёт «GPS», константа — «gps» (дефект 2026-12-07).
+        updateViaGps = LocationSamplingPolicy.gpsMode(configured, action);
+
+        // Переподписка решается внутри requestLocationUpdates(): сравниваются желаемые параметры
+        // (интервал, мин. смещение, провайдеры) с фактически применёнными (дефект №52). Раньше
+        // сравнение шло только по режиму GPS, поэтому смена interval/minDistance в панели не
+        // применялась до изменения действия.
+        if (!requestLocationUpdates()) {
+            // No permissions!
+            started = false;
+            stopForeground(true);
+            stopSelf();
+            return Service.START_NOT_STICKY;
         }
         if (!started) {
             startAsForeground();

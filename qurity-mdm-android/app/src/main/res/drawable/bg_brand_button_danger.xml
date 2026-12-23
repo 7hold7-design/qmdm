@@ -19,17 +19,20 @@
   -->
 
 <!--
-  Кнопка ОПАСНОГО действия в диалоге (2026-12-18): сплошная @color/brand_danger (#D92D20) с
-  белым текстом (@color/brand_danger_text, 4.6:1). Прежний светлый «danger»-вид меню админа
-  (@style/AdminButton.Danger) на тёмной панели диалога выглядел чужеродно.
-  Стиль — @style/QmdmDangerButton (например, подтверждение заводского сброса).
+  Кнопка ОПАСНОГО действия в диалоге (палитра temp/theme.txt, 2026-12-19): мягкий danger-тон —
+  фон @color/mdm_danger_bg + рамка 1dp @color/mdm_danger_border, текст @color/mdm_danger_text
+  (@color/brand_accent_contrast уже не используется: сплошной #D92D20 заменён палитрой ТЗ),
+  скругление 10dp. Стиль — @style/QmdmDangerButton (например, подтверждение заводского сброса).
 -->
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
-    android:color="#33FFFFFF">
+    android:color="@color/mdm_ripple">
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="@color/brand_danger" />
-            <corners android:radius="12dp" />
+            <solid android:color="@color/mdm_danger_bg" />
+            <stroke
+                android:width="1dp"
+                android:color="@color/mdm_danger_border" />
+            <corners android:radius="10dp" />
         </shape>
     </item>
 </ripple>

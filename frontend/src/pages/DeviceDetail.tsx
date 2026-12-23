@@ -738,7 +738,7 @@ export default function DeviceDetail() {
                     className="mt-2"
                     summary={`${locations.length}`}
                   >
-                  <div className="max-h-48 overflow-auto -mx-2 rt-host">
+                  <div className="max-h-48 overflow-auto rt-host">
                     <table className="rt min-w-full text-xs">
                       <caption className="sr-only">История точек</caption>
                       <thead className="text-gray-400">
@@ -778,7 +778,15 @@ export default function DeviceDetail() {
 
         {/* Правая колонка: История команд. Список заполняет всю высоту карточки
             (карточка растянута по высоте ряда: `lg:absolute lg:inset-0`) и прокручивается
-            внутри неё; шапка таблицы «залипает» при прокрутке (гайд `responsive-table`). */}
+            внутри неё.
+
+            Отрицательный боковой отступ (`-mx-6`) здесь СОЗНАТЕЛЬНО НЕ используется. При
+            «full-bleed» обёртка выходила за паддинг карточки, и в карточном режиме адаптивной
+            таблицы строки-«карточки» упирались в края панели и обрезались справа — дефект
+            «История команд: карточки прилипают к окну» (поймано прогоном на 1440 и 390 px).
+            Важное обстоятельство: правая колонка (2/3 от `max-w-6xl` ≈ 760 px) ВСЕГДА уже 768 px,
+            поэтому этот список всегда рендерится в карточном режиме (`@container rt-table`), а не
+            таблицей, — «full-bleed» для залипающей шапки здесь всё равно не давал эффекта. */}
         <div className="lg:col-span-2 lg:relative">
           <div className="bg-surface p-6 rounded-xl shadow-sm border border-border
                           flex flex-col overflow-hidden
@@ -795,7 +803,7 @@ export default function DeviceDetail() {
               tabIndex={0}
               role="region"
               aria-labelledby={historyTitleId}
-              className="flex-1 min-h-0 overflow-auto -mx-6 rt-host"
+              className="flex-1 min-h-0 overflow-auto rt-host"
             >
               <table className="rt min-w-full">
                 <caption className="sr-only">История событий</caption>

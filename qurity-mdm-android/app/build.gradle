@@ -61,6 +61,25 @@ repositories {
     mavenCentral()
 }
 
+// Единая версия продукта (SemVer) — единственный источник истины:
+// version.properties в КОРНЕ репозитория (см. memory-bank/adr-028-product-versioning.md).
+// Бампается через tools/bump-version.ps1. versionCode выводится из SemVer
+// (MAJOR*1_000_000 + MINOR*1_000 + PATCH): панель и автообновление клиента опираются
+// на versionName (InstallUtils.areVersionsEqual), а код версии остаётся строго монотонным.
+def productVersionFile = rootProject.file('../version.properties')
+if (!productVersionFile.exists()) {
+    throw new GradleException("version.properties не найден: ${productVersionFile}. " +
+            "Версия продукта должна задаваться в корне репозитория (см. tools/bump-version.ps1).")
+}
+def productVersionProps = new Properties()
+productVersionFile.withInputStream { productVersionProps.load(it) }
+def productVersion = productVersionProps.getProperty('version')?.trim()
+if (productVersion == null || !(productVersion ==~ /\d+\.\d+\.\d+/)) {
+    throw new GradleException("Некорректная version в ${productVersionFile}: '${productVersion}' (ожидается MAJOR.MINOR.PATCH)")
+}
+def (vMajor, vMinor, vPatch) = productVersion.tokenize('.').collect { it.toInteger() }
+def productVersionCode = vMajor * 1_000_000 + vMinor * 1_000 + vPatch
+
 android {
     compileSdkVersion 36
     defaultConfig {
@@ -76,8 +95,10 @@ android {
         // foregroundServiceType + типизированные FGS-разрешения (Android 14+),
         // POST_NOTIFICATIONS. Разбор — memory-bank/adr-009-appsec-hardening.md §6.
         targetSdkVersion 36
-        versionCode 14250
-        versionName "5.25"
+        // Единая версия продукта из корневого version.properties (SemVer).
+        // Для 5.26.0 versionCode = 5*1_000_000 + 26*1_000 + 0 = 5026000.
+        versionCode productVersionCode
+        versionName productVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         dataBinding {
             enabled = true

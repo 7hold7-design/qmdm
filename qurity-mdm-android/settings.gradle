@@ -17,4 +17,4 @@
  * limitations under the License.
  */
 
-include ':app', ':lib'
+include ':app', ':lib', ':wifi-off-helper'

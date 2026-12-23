@@ -28,5 +28,9 @@
         <expire-password />
         <encrypted-storage />
         <disable-camera />
+        <!-- Ограничения экрана блокировки (V60): без этой политики платформа отказывает
+             setKeyguardDisabledFeatures («did not specify uses-policy for:
+             disable-keyguard-features»). Дефект найден прогоном на RF8N90KMN9J 2026-12-20. -->
+        <disable-keyguard-features />
     </uses-policies>
 </device-admin>

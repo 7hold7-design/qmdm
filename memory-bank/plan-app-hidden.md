@@ -43,7 +43,12 @@ per-config настроек приложений (V51, ADR-020). Пресет «
   Право в панели — `device:write`, как у остальных per-config настроек приложения.
 - **Never-hide** (клиент, `util/AppHidePolicy`): свой пакет, текущий HOME/лаунчер, текущая клавиатура,
   SystemUI, GSF, `packageinstaller`, `permissioncontroller`, `com.android.settings`, `android`.
-- **Fail-safe:** нет Device Owner / нет данных / пакет отсутствует → **не скрывать** (WARN, без падения).
+- **Fail-safe:** нет Device Owner / нет данных / пакет отсутствует → **не скрывать** (без падения).
+  Состояние читается через Device Owner API (`isApplicationHidden`) — он, в отличие от `getPackageInfo`,
+  видит и пакеты, скрытые администратором; факт скрытия подтверждает результат `setApplicationHidden`.
+  О пакетах, которых нет на устройстве (пресет де-блоата другой модели), сообщает
+  `helper/AppSkipReporter` **один раз на изменение** — раньше это был `WARN` на каждой синхронизации
+  (дефект 2026-12-23, `plan-suspend-hidden-apps.md` §12).
 - В удалённый лог — только факт (`hidden`/`unhidden`), без лишних данных (`04-security-mdm.md` §1.2).
 
 ## 5. Обратимость
@@ -56,8 +61,17 @@ per-config настроек приложений (V51, ADR-020). Пресет «
 ## 6. Тесты
 
 - Backend: `ConfigurationApplicationHiddenSchemaTest` (миграция + `@Column`), `ApiSurfaceSnapshotTest` (без диффа).
-- Android: `AppHidePolicyTest` (9 кейсов), общий `:app:testMasterReleaseUnitTest`.
+- Android: `AppHidePolicyTest` (12 кейсов: never-hide/обратимость + дедупликация сообщений
+  `newlyReported`), общий `:app:testMasterReleaseUnitTest`.
 - Панель: `typecheck:all` / `lint` / `build`.
+
+## 8. Дополнение (2026-12-23): подтверждение платформой и отсутствующие пакеты
+
+`AppHideManager` больше не проверяет установку через `PackageManager` (ложное «not installed» для
+скрытых пакетов — дефект 2026-12-20) и не пишет `WARN` на каждой синхронизации о пакетах, которых нет
+на устройстве: состояние читается `isApplicationHidden` (DO-API), «уже скрыт» приводит учёт в
+соответствие, а пропуски сообщаются один раз на изменение (`AppSkipReporter`, уровень `WARN`).
+Разбор и прогон на Android 10 — `plan-suspend-hidden-apps.md` §12.
 
 ## 7. Прогон на устройстве (обязателен)
 

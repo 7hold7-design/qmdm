@@ -17,6 +17,22 @@ public final class MapperSupport {
         // утилитный класс
     }
 
+    /**
+     * Wi-Fi для устройства с учётом правила «гасить Wi-Fi при активном APN и роуминге» (V61).
+     *
+     * <p>Флаг {@code turnOffWifiWithApn} на устройство не передаётся: решение принимает сервер,
+     * а гасит Wi-Fi существующий контур {@code config.wifi} (клиент: {@code StatusControlService}).
+     * {@code null} у флагов означает «выключено» — поведение уже развёрнутых конфигураций не меняется.
+     * Если правило не сработало, возвращается значение как задано (в т.ч. {@code null} = «не управлять»).
+     */
+    public static Boolean effectiveWifi(Boolean configuredWifi, Boolean apnOverrideEnabled,
+                                        Boolean allowDataRoaming, Boolean turnOffWifiWithApn) {
+        boolean turnOff = Boolean.TRUE.equals(turnOffWifiWithApn)
+                && Boolean.TRUE.equals(apnOverrideEnabled)
+                && Boolean.TRUE.equals(allowDataRoaming);
+        return turnOff ? Boolean.FALSE : configuredWifi;
+    }
+
     /** {@code Boolean} → {@code boolean}: {@code null} трактуется как {@code false}. */
     public static boolean boolOrFalse(Boolean value) {
         return value != null && value;

@@ -28,6 +28,7 @@ const DeviceLogs = lazy(() => import('./pages/DeviceLogs'));
 const PushMessages = lazy(() => import('./pages/PushMessages'));
 const Messages = lazy(() => import('./pages/Messages'));
 const Groups = lazy(() => import('./pages/admin/Groups'));
+const GroupQr = lazy(() => import('./pages/admin/GroupQr'));
 const UsersPage = lazy(() => import('./pages/admin/Users'));
 const CertificatesPage = lazy(() => import('./pages/admin/Certificates'));
 const Audit = lazy(() => import('./pages/Audit'));
@@ -170,6 +171,13 @@ function AppRoutes() {
 <Route path="/admin/groups" element={
   <ProtectedRoute>
     <MainLayout><Groups /></MainLayout>
+  </ProtectedRoute>
+} />
+{/* Конструктор QR-кода развёртывания для группы: «чистое» устройство разворачивается
+    сразу в выбранный узел дерева. В разделе «Администрирование». */}
+<Route path="/admin/qr" element={
+  <ProtectedRoute>
+    <MainLayout><GroupQr /></MainLayout>
   </ProtectedRoute>
 } />
 <Route path="/analytics" element={

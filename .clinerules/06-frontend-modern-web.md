@@ -542,6 +542,7 @@ Found 2 modernization opportunities across 2 guides
 | Карточка | `bg-surface rounded-xl shadow-sm border border-border` (не `rounded-2xl`) |
 | Поля ввода | `block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5` (+ `bg-surface` у `select`) |
 | Основная кнопка | `bg-indigo-600 … hover:bg-indigo-700 text-white rounded-lg … font-medium` (не `gradient-primary`) |
+| Фильтр с длинным списком (устройства / группы / конфигурации) | `components/ui/SearchSelect` — нативный `<input list>` + `<datalist>`, подпись опции «Имя (ID)» (поиск идёт и по имени, и по ID). Свой `combobox`/`role="listbox"` не писать (гайд `forms`: для «10+ / Dynamic» — именно `<input list>`); стиль фильтров передаётся через необязательные `labelClassName`/`inputClassName` |
 | Таблицы | механизм `rt-*` + `<caption class="sr-only">` + `data-label` (§6b) |
 
 Правило §4.3 остаётся в силе: серые токены уже инвертируются темой — `dark:*-gray-*` **не** добавлять.

@@ -76,6 +76,8 @@ public class ConfigurationRequest {
     private Boolean kioskLockButtons;
     private Boolean kioskScreenOn;
     private String restrictions;
+    /** Ограничения экрана блокировки (V60): CSV имён каталога KeyguardFeatureCatalog. */
+    private String keyguardDisabledFeatures;
 
     // ================= Bluetooth allowlist (миграция V43) =================
     /**
@@ -97,6 +99,8 @@ public class ConfigurationRequest {
     private Boolean permissive;
     /** Запрет запуска приложений вне списка конфигурации (V40); по умолчанию выключено. */
     private Boolean blockUnlistedApps;
+    /** Отключение скрытых приложений (V59): true — приостанавливать приложения с отметкой «скрыть». */
+    private Boolean suspendHiddenApps;
     /** Разрешить второй фактор (TOTP) админ-доступа клиента (V46); по умолчанию разрешено. */
     private Boolean adminTotpAllowed;
     private Boolean kioskExit;
@@ -105,6 +109,9 @@ public class ConfigurationRequest {
     private Boolean showWifi;
     private String appName;
     private String vendor;
+    /** Название организации (Device Owner, setOrganizationName; V62). Пусто — не задавать. */
+    @Size(max = 255, message = "organizationName: не более 255 символов")
+    private String organizationName;
     private Boolean useDefaultDesign;
     // Wi-Fi для QR-кода развертывания
     private String wifiSsid;
@@ -116,6 +123,15 @@ public class ConfigurationRequest {
 
     /** Применять APN как override APN на устройстве (Device Owner, API 28+). */
     private Boolean apnOverrideEnabled;
+
+    /** Передача данных в роуминге (V61): применяется клиентом через Device Owner. */
+    private Boolean allowDataRoaming;
+
+    /**
+     * Гасить Wi-Fi, когда активны APN и роуминг (V61). Производное решение принимает сервер:
+     * {@code ServerConfig.wifi = false}, если флаг включён и включены APN и роуминг.
+     */
+    private Boolean turnOffWifiWithApn;
 
     /** Точки доступа конфигурации (полная замена при сохранении). */
     @Valid

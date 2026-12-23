@@ -27,6 +27,7 @@ import org.junit.Test;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 
 import kz.qurity.mdm.launcher.util.AccessibilityServiceHelper;
 
@@ -155,5 +156,74 @@ public class AccessibilityServiceHelperTest {
         // означала бы «функция выключена» и включение никогда бы не подтвердилось.
         assertEquals(1, Const.ACCESSIBILITY_FLAG_ENABLED);
         assertEquals(0, Const.ACCESSIBILITY_FLAG_DISABLED);
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Список разрешённых сторонних сервисов (setPermittedAccessibilityServices)
+    // ---------------------------------------------------------------------------------------
+
+    private static final String OWN_PACKAGE = "kz.qurity.mdm.launcher";
+    private static final String TALKBACK_PACKAGE = "com.google.android.marvin.talkback";
+    private static final String CONTROL_PACKAGE = "kz.qurity.mdm.control";
+
+    @Test
+    public void permittedAllowlistAddsOwnPackageAndKeepsCurrentOnes() {
+        // Список существующих разрешений не переписывается: снятие чужого разрешения
+        // «заодно» отключило бы уже работающий у клиента сервис.
+        List<String> result = AccessibilityServiceHelper.permittedAllowlist(
+                Collections.singletonList(TALKBACK_PACKAGE),
+                Collections.<String>emptyList(), OWN_PACKAGE);
+        assertEquals(Arrays.asList(TALKBACK_PACKAGE, OWN_PACKAGE), result);
+    }
+
+    @Test
+    public void permittedAllowlistKeepsAlreadyEnabledServices() {
+        // Требование платформы: в списке обязаны быть ВСЕ уже включённые сторонние сервисы,
+        // иначе setPermittedAccessibilityServices вернёт false и ничего не применит.
+        List<String> result = AccessibilityServiceHelper.permittedAllowlist(
+                Collections.<String>emptyList(),
+                Arrays.asList(TALKBACK, WINDOW_FLAG, APUPPET),
+                OWN_PACKAGE);
+        assertEquals(Arrays.asList(OWN_PACKAGE, TALKBACK_PACKAGE, CONTROL_PACKAGE), result);
+    }
+
+    @Test
+    public void permittedAllowlistIsIdempotent() {
+        // Повторный вызов (каждая синхронизация конфигурации) не должен менять список:
+        // иначе настройку политики правило бы «на каждой синхронизации».
+        List<String> result = AccessibilityServiceHelper.permittedAllowlist(
+                Arrays.asList(OWN_PACKAGE, CONTROL_PACKAGE),
+                Collections.singletonList(APUPPET), OWN_PACKAGE);
+        assertEquals(Arrays.asList(OWN_PACKAGE, CONTROL_PACKAGE), result);
+    }
+
+    @Test
+    public void permittedAllowlistHandlesNullInputs() {
+        // null-список означает «не ограничен» (вызывающий в этом случае платформу не трогает);
+        // функция всё равно не должна падать.
+        assertEquals(Collections.singletonList(OWN_PACKAGE),
+                AccessibilityServiceHelper.permittedAllowlist(null, null, OWN_PACKAGE));
+    }
+
+    @Test
+    public void permittedAllowlistIgnoresGarbageTokens() {
+        // «Мусорные» токены приходят из живых значений настроек; невалидное имя в списке
+        // разрешённых бессмысленно, а «пустое имя» вообще опасно (платформа получила бы хлам).
+        List<String> result = AccessibilityServiceHelper.permittedAllowlist(
+                Arrays.asList("", "   ", WINDOW_FLAG, "pkg/", "no-dot", ":bad"),
+                Arrays.asList(WINDOW_FLAG, null, "broken/class"),
+                OWN_PACKAGE);
+        assertEquals(Collections.singletonList(OWN_PACKAGE), result);
+    }
+
+    @Test
+    public void isPackageTokenRejectsFlagsAndComponents() {
+        assertTrue(AccessibilityServiceHelper.isPackageToken(OWN_PACKAGE));
+        assertTrue(AccessibilityServiceHelper.isPackageToken(CONTROL_PACKAGE));
+        assertFalse(AccessibilityServiceHelper.isPackageToken(WINDOW_FLAG));
+        assertFalse(AccessibilityServiceHelper.isPackageToken(OURS));
+        assertFalse(AccessibilityServiceHelper.isPackageToken("no-dot"));
+        assertFalse(AccessibilityServiceHelper.isPackageToken(""));
+        assertFalse(AccessibilityServiceHelper.isPackageToken(null));
     }
 }

@@ -1,0 +1,104 @@
+/*
+ * Qurity MDM: Open Source Android MDM Software
+ * https://qurity.kz
+ *
+ * Copyright (C) 2026 Qurity MDM
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// Микропомощник «Wi-Fi off»: отдельный APK с targetSdk 28 — единственный способ выключить
+// РАДИО Wi-Fi на Android 10 (платформа отвергает setWifiEnabled для targetSdk >= 29 даже
+// Device Owner). Спецификация — memory-bank/plan-wifi-off-helper-apk.md, решение — adr-027.
+// Основной клиент (kz.qurity.mdm.launcher, targetSdk 36) остаётся без изменений по targetSdk.
+apply plugin: 'com.android.application'
+
+// Подпись — ТЕМ ЖЕ release-keystore, что у основного приложения: иначе permission в helperservice не сработает.
+// Пароли — только из local.properties (файл в .gitignore); фейковых дефолтов нет
+// (.clinerules/04-security-mdm.md §4).
+def localProps = new Properties()
+def localPropsFile = rootProject.file('local.properties')
+if (localPropsFile.exists()) {
+    localPropsFile.withInputStream { localProps.load(it) }
+}
+
+// Единая версия продукта из корневого version.properties (SemVer) — см. adr-028.
+// helper идёт тем же номером, что и основной клиент (единый учёт версии продукта).
+def productVersionFile = rootProject.file('../version.properties')
+if (!productVersionFile.exists()) {
+    throw new GradleException("version.properties не найден: ${productVersionFile}")
+}
+def productVersionProps = new Properties()
+productVersionFile.withInputStream { productVersionProps.load(it) }
+def productVersion = productVersionProps.getProperty('version')?.trim()
+if (productVersion == null || !(productVersion ==~ /\d+\.\d+\.\d+/)) {
+    throw new GradleException("Некорректная version в ${productVersionFile}: '${productVersion}'")
+}
+def (vMajor, vMinor, vPatch) = productVersion.tokenize('.').collect { it.toInteger() }
+def productVersionCode = vMajor * 1_000_000 + vMinor * 1_000 + vPatch
+
+android {
+    compileSdkVersion 36
+
+    defaultConfig {
+        applicationId "kz.qurity.mdm.wifioff"
+        minSdkVersion 24
+        // КЛЮЧЕВОЕ ЗНАЧЕНИЕ: именно targetSdk <= 28 заставляет платформу принять
+        // WifiManager.setWifiEnabled (замер на RF8NA0A7SPB: 28 → wifi_on=0, 30 → отказ).
+        // Понижать targetSdk всего продукта нельзя (ADR-009) — поэтому отдельный APK.
+        targetSdkVersion 28
+        versionCode productVersionCode
+        versionName productVersion
+    }
+
+    signingConfigs {
+        release {
+            def keystorePath = localProps.getProperty('QMDM_KEYSTORE_PATH') ?: 'C:\\keystore\\qmdm-release.jks'
+            storeFile file(keystorePath)
+            storePassword localProps.getProperty('QMDM_KEYSTORE_PASSWORD') ?: ''
+            keyAlias localProps.getProperty('QMDM_KEY_ALIAS') ?: 'qmdm-release'
+            keyPassword localProps.getProperty('QMDM_KEY_PASSWORD') ?: ''
+            enableV2Signing true
+            enableV3Signing true
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            debuggable false
+            // Как в app: без доступного keystore (CI) — собираем неподписанный APK,
+            // чтобы проверялась компиляция, а не падала сборка из-за отсутствия ключа.
+            signingConfig file(localProps.getProperty('QMDM_KEYSTORE_PATH') ?: 'C:\\keystore\\qmdm-release.jks').exists()
+                    ? signingConfigs.release : null
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError true
+        checkReleaseBuilds true
+    }
+
+    namespace 'kz.qurity.mdm.wifioff'
+}
+
+dependencies {
+    // Зависимостей НЕТ осознанно: помощник обязан оставаться минимальным по поверхности
+    // (без сети, без библиотек, без секретов) — см. plan-wifi-off-helper-apk.md §6.
+}

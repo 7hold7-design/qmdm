@@ -98,7 +98,19 @@ public class ServerConfig {
      * ({@code Settings.Global.STAY_ON_WHILE_PLUGGED_IN}). Применяется только под Device Owner.
      */
     private Boolean kioskScreenOn;
+    /**
+     * Отключать (приостанавливать) скрытые приложения (V59): приложения с отметкой «скрыть»
+     * дополнительно приостанавливаются через {@code DevicePolicyManager.setPackagesSuspended},
+     * то есть не работают в фоне. Только Device Owner, API 24+; по умолчанию {@code false}.
+     */
+    private Boolean suspendHiddenApps;
     private String restrictions;
+    /**
+     * Ограничения экрана блокировки (V60): CSV имён каталога KeyguardFeatureCatalog
+     * ({@code secure_camera}, {@code secure_notifications}, …). Маску считает клиент
+     * ({@code util/KeyguardFeaturePolicy}) по своему уровню API; пусто/{@code null} — не вмешиваться.
+     */
+    private String keyguardDisabledFeatures;
     /** Bluetooth allowlist (V43): строки "<метка>|<MAC>" (одна на строку). */
     private String bluetoothAllowedDevices;
     /** Bluetooth allowlist (V43): TRUE — сопряжение только с разрешёнными устройствами. */
@@ -135,6 +147,13 @@ public class ServerConfig {
     private String appName;
     private String vendor;
 
+    /**
+     * Название организации (V62): клиент применяет через {@code DevicePolicyManager
+     * .setOrganizationName} под Device Owner. {@code null}/пусто — не задавать (платформа
+     * показывает общую формулировку «Это устройство принадлежит организации»).
+     */
+    private String organizationName;
+
     // ================= Политики безопасности (G9) =================
     // Устройство получает требования; статус их выполнения отправляется отчётом
     // (DeviceSecurityReport). Секретов здесь нет.
@@ -150,6 +169,12 @@ public class ServerConfig {
 
     /** Включён ли override APN этой конфигурации (Device Owner, API 28+). */
     private Boolean apnOverrideEnabled;
+
+    /**
+     * Передача данных в роуминге (V61): Device Owner выставляет {@code Settings.Global.DATA_ROAMING}
+     * и читает значение обратно. {@code null}/{@code false} — не вмешиваться.
+     */
+    private Boolean allowDataRoaming;
 
     /**
      * Порог точности фикса геолокации, метры (0 — не фильтровать). Клиент не ставит в очередь
@@ -357,6 +382,14 @@ public class ServerConfig {
 
     public void setApnOverrideEnabled(Boolean apnOverrideEnabled) {
         this.apnOverrideEnabled = apnOverrideEnabled;
+    }
+
+    public Boolean getAllowDataRoaming() {
+        return allowDataRoaming;
+    }
+
+    public void setAllowDataRoaming(Boolean allowDataRoaming) {
+        this.allowDataRoaming = allowDataRoaming;
     }
 
     public Integer getMaxLocationAccuracyM() {
@@ -838,6 +871,23 @@ public class ServerConfig {
         this.kioskScreenOn = kioskScreenOn;
     }
 
+    public Boolean getSuspendHiddenApps() {
+        return suspendHiddenApps;
+    }
+
+    /**
+     * Отключать скрытые приложения (V59): {@code true} — приложения с отметкой «скрыть»
+     * дополнительно приостанавливаются ({@code setPackagesSuspended}). По умолчанию {@code false}
+     * (поведение прежних конфигураций и старых APK не меняется).
+     */
+    public boolean isSuspendHiddenApps() {
+        return suspendHiddenApps != null && suspendHiddenApps;
+    }
+
+    public void setSuspendHiddenApps(Boolean suspendHiddenApps) {
+        this.suspendHiddenApps = suspendHiddenApps;
+    }
+
     public Boolean getRunDefaultLauncher() {
         return runDefaultLauncher;
     }
@@ -941,12 +991,28 @@ public class ServerConfig {
         this.vendor = vendor;
     }
 
+    public String getOrganizationName() {
+        return organizationName;
+    }
+
+    public void setOrganizationName(String organizationName) {
+        this.organizationName = organizationName;
+    }
+
     public String getRestrictions() {
         return restrictions;
     }
 
     public void setRestrictions(String restrictions) {
         this.restrictions = restrictions;
+    }
+
+    public String getKeyguardDisabledFeatures() {
+        return keyguardDisabledFeatures;
+    }
+
+    public void setKeyguardDisabledFeatures(String keyguardDisabledFeatures) {
+        this.keyguardDisabledFeatures = keyguardDisabledFeatures;
     }
 
     public String getBluetoothAllowedDevices() {

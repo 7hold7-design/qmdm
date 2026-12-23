@@ -489,11 +489,49 @@
     background: var(--scrollbar-thumb-hover);
   }
 }
-/* Кастомный LOGO */
+/* Кастомный LOGO (левая колонка входа): перекраска .svg в брендовый оранжевый. */
 .login-logo {
   width: 100%;
-height: 100%;
-filter: invert(27%) sepia(51%) saturate(2878%) hue-rotate(346deg) brightness(104%) contrast(97%) blur(0px) drop-shadow(2px 2px 2px #000000);
+  height: 100%;
+  filter: invert(27%) sepia(51%) saturate(2878%) hue-rotate(346deg) brightness(104%) contrast(97%) blur(0px) drop-shadow(2px 2px 2px #000000);
+}
+/* Логотип Qurity в шапке входа: SVG рендерится ЧЁРНЫМ (fill=currentColor внутри <img>
+   не наследует цвет страницы), фильтр перекрашивает его в брендовый оранжевый и
+   добавляет мягкую тень. */
+.login-logo-mark {
+  filter: invert(27%) sepia(51%) saturate(2878%) hue-rotate(346deg) brightness(104%) contrast(97%)
+    drop-shadow(0 2px 3px rgb(0 0 0 / 0.35));
+}
+/*
+ * Фон левой колонки входа — тематическое фото (CC0; происхождение — assets/login/CREDITS.md).
+ * Производительность: колонка скрыта ниже `lg`, а фон задан media-запросом, поэтому на мобильных
+ * браузер вообще не запрашивает файл (плюс `display:none` у `hidden` — загрузка фона не идёт).
+ * Контраст текста обеспечивает не фото, а бренд-плёнка поверх него (см. Login.tsx).
+ */
+.login-brand-bg {
+  /*
+   * Fallback ПЕРВЫМ (гайд `deliver-optimized-decorative-images` — обязательное правило):
+   * браузеры без `image-set()`/WebP получают обычный JPEG.
+   */
+  background-image: url('./assets/login/login-bg.jpg');
+  /*
+   * Современные браузеры: WebP (60 КБ) вместо JPEG (113 КБ). Порядок — от самого
+   * оптимизированного формата к менее (MANDATORY в гайде): браузер останавливается
+   * на первом поддерживаемом.
+   */
+  background-image: image-set(
+    url('./assets/login/login-bg.webp') type('image/webp') 1x,
+    url('./assets/login/login-bg.jpg') type('image/jpeg') 1x
+  );
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+@media (max-width: 1023px) {
+  .login-brand-bg {
+    background-image: none;
+  }
 }
 /* for browser*/
 @layer utilities {
@@ -719,6 +757,28 @@ filter: invert(27%) sepia(51%) saturate(2878%) hue-rotate(346deg) brightness(104
   .card,
   dialog.modal-dialog.is-card {
     border: 1px solid CanvasText;
+  }
+
+  /*
+   * Фото-фон панели входа: в режиме высокой контрастности платформа снимает бренд-градиент,
+   * а `url()`-картинка может сохраниться со «своими» цветами — и системный текст (CanvasText)
+   * окажется на ней нечитаемым. Убираем декор: остаётся Canvas + CanvasText, где контраст
+   * гарантирован платформой (гайд `color` → раздел Forced Colors Mode).
+   */
+  .login-brand-bg {
+    background-image: none;
+  }
+
+  /*
+   * Градиентный текст (`bg-clip-text` + `text-transparent`) в режиме высокой контрастности
+   * ИСЧЕЗАЕТ: платформа снимает фон-градиент, а цвет текста остаётся прозрачным. Отдаём такие
+   * надписи системе (`CanvasText`) — правило вне `@layer`, поэтому перекрывает утилиты без
+   * `!important`. Покрывает не только экран входа (шапка, дашборд используют тот же приём).
+   */
+  .bg-clip-text {
+    background-image: none;
+    color: CanvasText;
+    -webkit-text-fill-color: CanvasText;
   }
 
   input:focus,
@@ -1075,6 +1135,33 @@ filter: invert(27%) sepia(51%) saturate(2878%) hue-rotate(346deg) brightness(104
     }
   }
 }
+
+/*
+ * Тогглтип диалога «Де-блоат Samsung» (гайд `tooltip`): нативный `popover="hint"`.
+ *
+ * `hint` (а не `auto`) — подсказка не закрывает открытые меню и сама закрывается при
+ * клике вне/Esc (`light dismiss`), а в top-layer её рисует браузер: `z-index` не нужен.
+ * Позиционирование — CSS Anchor Positioning от кнопки-триггера (она становится «неявным
+ * якорем» поповера). В браузере без якорного позиционирования подсказка покажется
+ * штатно (по центру экрана) — содержимое остаётся читаемым и закрывается тем же Esc.
+ */
+.hint-popover {
+  /* Перекрываем UA-центрирование поповера и ставим подсказку рядом с триггером. */
+  inset: auto;
+  margin: 0 0 0.25rem;
+  position-area: block-start span-inline-end;
+  position-try-fallbacks: flip-block, flip-inline;
+  max-width: 22rem;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  background-color: var(--color-surface);
+  color: var(--color-gray-800);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.15);
+}
+
 
 
 

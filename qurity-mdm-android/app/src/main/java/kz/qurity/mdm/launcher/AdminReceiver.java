@@ -35,8 +35,10 @@ import android.os.Bundle;
 import android.os.PersistableBundle;
 
 
+import kz.qurity.mdm.launcher.helper.ApnBootstrapManager;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.DeviceCreateOptions;
+import kz.qurity.mdm.launcher.util.BackgroundRunner;
 import kz.qurity.mdm.launcher.util.PreferenceLogger;
 import kz.qurity.mdm.launcher.util.StorageHelper;
 import kz.qurity.mdm.launcher.util.Utils;
@@ -73,6 +75,18 @@ public class AdminReceiver extends DeviceAdminReceiver {
                     ? intent.getParcelableExtra(EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE)
                     : null;
             updateSettings(context, bundle);
+
+            // APN из QR применяем СРАЗУ после сохранения extras: на закрытой точке доступа мобильные
+            // данные — единственный путь до сервера, а конфигурация с APN приедет лишь по связи
+            // (memory-bank/plan-qr-apn.md §3.2). В фоне: телефония может быть ещё не готова —
+            // повтор выполнят первый шаг синхронизации и старт лаунчера (вызов идемпотентен).
+            final Context appContext = context.getApplicationContext();
+            BackgroundRunner.run(new Runnable() {
+                @Override
+                public void run() {
+                    ApnBootstrapManager.apply(appContext);
+                }
+            });
         } catch (Throwable e) {
             android.util.Log.w(Const.LOG_TAG, "AdminReceiver.onProfileProvisioningComplete failed", e);
         }
@@ -144,6 +158,20 @@ public class AdminReceiver extends DeviceAdminReceiver {
                 if (createOptions.getGroups() != null) {
                     PreferenceLogger.log(preferences, "Groups: " + bundle.getString(Const.QR_GROUP_ATTR));
                     settingsHelper.setCreateOptionGroup(createOptions.getGroupSet());
+                }
+                // APN из QR: сохраняем и применим до первой синхронизации (значение содержит пароль —
+                // в лог пишем только факт наличия, не содержимое).
+                String apnJson = bundle.getString(Const.QR_APN_ATTR, null);
+                if (apnJson != null) {
+                    PreferenceLogger.log(preferences, "APN: present in QR");
+                    settingsHelper.setQrApnJson(apnJson);
+                }
+                // Роуминг для bootstrap: нужен, когда APN оператора работает только в роуминге —
+                // применяется до первой синхронизации (значение не секрет, логируем сам факт).
+                String roaming = bundle.getString(Const.QR_DATA_ROAMING_ATTR, null);
+                if (roaming != null) {
+                    PreferenceLogger.log(preferences, "Data roaming allowed: " + roaming);
+                    settingsHelper.setQrDataRoaming(roaming);
                 }
                 settingsHelper.setQrProvisioning(true);
             }

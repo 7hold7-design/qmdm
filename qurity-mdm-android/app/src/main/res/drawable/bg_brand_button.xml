@@ -19,17 +19,18 @@
   -->
 
 <!--
-  Основная кнопка диалога (2026-12-18): брендовый оранжевый @color/brand_orange со скруглением,
-  текст — @color/brand_accent_contrast (тёмный #0C1424): на #FF4500 он даёт 5.35:1, а белый —
-  только 3.44:1 (ниже нормы для 14sp). Стиль — @style/QmdmPrimaryButton.
-  Ripple тёмный 20 %, чтобы волна была заметна именно на оранжевом.
+  Основная кнопка диалога (палитра temp/theme.txt, 2026-12-19): сплошная @color/mdm_accent_primary
+  (#D95300 светлая / #E85D04 тёмная) со скруглением 10dp (ТЗ: кнопки — 10dp). Текст —
+  @color/brand_accent_contrast (@color/mdm_accent_on, белый — как требует ТЗ «текст поверх: #FFFFFF»).
+  Ripple — белый 20 % (@color/mdm_accent_ripple), заметный на насыщенном оранжевом.
+  Стиль — @style/QmdmPrimaryButton.
 -->
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
-    android:color="#330C1424">
+    android:color="@color/mdm_accent_ripple">
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="@color/brand_orange" />
-            <corners android:radius="12dp" />
+            <solid android:color="@color/mdm_accent_primary" />
+            <corners android:radius="10dp" />
         </shape>
     </item>
 </ripple>

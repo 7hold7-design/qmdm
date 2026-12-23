@@ -19,20 +19,20 @@
   -->
 
 <!--
-  Вторая кнопка диалога (2026-12-18): контурная — прозрачный фон + рамка в брендовом оранжевом
-  и оранжевый текст @color/brand_title (9.1:1 на панели @color/brand_surface). Так «Отмена» /
-  «Пропустить» отличима от основной кнопки, но не спорит с ней.
-  Ripple — брендовый оранжевый @20 % (@color/brand_dialog_stroke).
+  Вторая кнопка диалога (палитра temp/theme.txt, 2026-12-19): контурная — фон @color/mdm_btn_secondary_bg,
+  рамка 1dp @color/mdm_btn_secondary_border, текст @color/mdm_btn_secondary_text, скругление 10dp.
+  Так «Отмена»/«Пропустить» отличима от основной кнопки, но не спорит с ней (и остаётся читаемой
+  в обеих темах). Ripple — @color/mdm_ripple. Стиль — @style/QmdmSecondaryButton.
 -->
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
-    android:color="@color/brand_dialog_stroke">
+    android:color="@color/mdm_ripple">
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="@android:color/transparent" />
+            <solid android:color="@color/mdm_btn_secondary_bg" />
             <stroke
-                android:width="1.5dp"
-                android:color="@color/brand_orange" />
-            <corners android:radius="12dp" />
+                android:width="1dp"
+                android:color="@color/mdm_btn_secondary_border" />
+            <corners android:radius="10dp" />
         </shape>
     </item>
 </ripple>

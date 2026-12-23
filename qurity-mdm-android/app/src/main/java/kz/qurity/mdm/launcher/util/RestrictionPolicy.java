@@ -128,4 +128,39 @@ public final class RestrictionPolicy {
         }
         return new Plan(toAdd, toRemove);
     }
+
+    /**
+     * Ключи из запрошенного набора, фактическое состояние которых на устройстве не совпало
+     * с ожидаемым.
+     *
+     * <p><b>Зачем.</b> Платформа <b>молча игнорирует</b> неизвестный ключ:
+     * {@code addUserRestriction("no_config_private_dns")} не бросает исключение и ничего не
+     * сохраняет (доказано на стенде 2026-12-19, {@code memory-bank/plan-samsung-debloat.md} §10).
+     * Поэтому «запрос ушёл без ошибки» ещё не значит «ограничение действует»: сверяем с фактическим
+     * набором ({@code DevicePolicyManager.getUserRestrictions(admin)}), и расхождение попадает
+     * в лог устройства — панельная галочка перестаёт быть «обещанием».
+     *
+     * @param requested ключи, к которым применялась операция
+     * @param mustBeSet {@code true} — ожидаем, что ключ установлен (добавление);
+     *                  {@code false} — что снят (снятие)
+     * @param actual    фактический набор установленных ограничений; {@code null} — прочитать
+     *                  не удалось («не смог прочитать» ≠ «не применилось», ничего не сообщаем)
+     * @return ключи, состояние которых не совпало (в порядке запроса, без дублей и пустых)
+     */
+    public static List<String> mismatched(List<String> requested, boolean mustBeSet, Set<String> actual) {
+        List<String> result = new ArrayList<>();
+        if (requested == null || actual == null) {
+            return result;
+        }
+        Set<String> seen = new LinkedHashSet<>();
+        for (String r : requested) {
+            if (r == null || r.trim().isEmpty() || !seen.add(r)) {
+                continue;
+            }
+            if (actual.contains(r) != mustBeSet) {
+                result.add(r);
+            }
+        }
+        return result;
+    }
 }

@@ -53,6 +53,10 @@ public class SettingsHelper {
     private static final String PREF_KEY_CONFIG_NAME = ".helpers.CONFIG_NAME";
     private static final String PREF_KEY_GROUP = ".helpers.GROUP";
     private static final String PREF_KEY_DEVICE_ID_USE = ".helpers.DEVICE_ID_USE";
+    /** APN из QR-кода развёртывания (JSON). Значение содержит пароль — в лог не пишется. */
+    private static final String PREF_KEY_QR_APN = ".helpers.QR_APN";
+    /** Разрешение роуминга из QR ({"true"}): нужно для APN, работающего только в роуминге. */
+    private static final String PREF_KEY_QR_DATA_ROAMING = ".helpers.QR_DATA_ROAMING";
     private static final String PREF_KEY_CONFIG = ".helpers.CONFIG";
     private static final String PREF_KEY_IP_ADDRESS = ".helpers.IP_ADDRESS";
     private static final String PREF_QR_PROVISIONING = ".helpers.QR_PROVISIONING";
@@ -270,6 +274,37 @@ public class SettingsHelper {
 
     public String getDeviceIdUse() {
         return sharedPreferences.getString(PACKAGE_NAME + PREF_KEY_DEVICE_ID_USE, null);
+    }
+
+    /**
+     * APN из QR-кода развёртывания (JSON, как пришёл в extras). Хранится <b>до</b> первой
+     * синхронизации: применяется {@code ApnBootstrapManager} как override APN, чтобы устройство
+     * подняло мобильные данные и дошло до сервера. Пароль внутри — поэтому значение
+     * <b>никогда</b> не логируется ({@code 04-security-mdm.md} §1.2).
+     */
+    public boolean setQrApnJson(String json) {
+        if (json == null) {
+            return sharedPreferences.edit().remove(PACKAGE_NAME + PREF_KEY_QR_APN).commit();
+        }
+        return sharedPreferences.edit().putString(PACKAGE_NAME + PREF_KEY_QR_APN, json).commit();
+    }
+
+    /** APN из QR (см. {@link #setQrApnJson}); {@code null} — в QR его не передавали. */
+    public String getQrApnJson() {
+        return sharedPreferences.getString(PACKAGE_NAME + PREF_KEY_QR_APN, null);
+    }
+
+    /** Значение флага роуминга из QR ({@code "true"}) — применяется до первой синхронизации. */
+    public boolean setQrDataRoaming(String value) {
+        if (value == null) {
+            return sharedPreferences.edit().remove(PACKAGE_NAME + PREF_KEY_QR_DATA_ROAMING).commit();
+        }
+        return sharedPreferences.edit().putString(PACKAGE_NAME + PREF_KEY_QR_DATA_ROAMING, value).commit();
+    }
+
+    /** Флаг роуминга из QR; {@code null} — не передавали. */
+    public String getQrDataRoaming() {
+        return sharedPreferences.getString(PACKAGE_NAME + PREF_KEY_QR_DATA_ROAMING, null);
     }
 
     public boolean setLastAppUpdateState(boolean lastAppUpdateState) {

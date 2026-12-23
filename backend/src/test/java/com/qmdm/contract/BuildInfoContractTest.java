@@ -82,14 +82,37 @@ class BuildInfoContractTest {
     }
 
     @Test
-    @DisplayName("Версия сборки — из build.gradle (1.0.0-SNAPSHOT), не хардкод в properties")
+    @DisplayName("Версия сборки — из version.properties (единый источник), не хардкод в properties")
     void buildVersionMatchesProjectVersion() throws Exception {
         Properties props = loadBuildInfo();
 
-        // Версия — единственный источник истины build.gradle (version = '1.0.0-SNAPSHOT').
-        // Тест фиксирует эту связь: смена версии проекта обязана отразиться в /actuator/info.
-        assertEquals("1.0.0-SNAPSHOT", props.getProperty("build.version"),
-                "Версия в build-info.properties разошлась с version из build.gradle");
+        // Версия — единый источник истины: version.properties в корне репозитория
+        // (для docker-сборки — зеркало backend/version.properties). См. adr-028.
+        // Тест фиксирует связь: смена версии продукта обязана отразиться в /actuator/info.
+        String expected = expectedProductVersion();
+        assertEquals(expected, props.getProperty("build.version"),
+                "Версия в build-info.properties разошлась с version.properties");
+    }
+
+    /**
+     * Ожидаемая версия продукта: системное свойство {@code qmdm.product.version}
+     * (пробрасывается Gradle-задачей test из build.gradle) либо, при запуске вне Gradle
+     * (IDE), — чтение корневого {@code ../version.properties} относительно рабочего каталога.
+     */
+    private String expectedProductVersion() throws Exception {
+        String fromProp = System.getProperty("qmdm.product.version");
+        if (fromProp != null && !fromProp.isBlank()) {
+            return fromProp.trim();
+        }
+        java.nio.file.Path root = java.nio.file.Path.of(System.getProperty("user.dir"), "..", "version.properties")
+                .normalize();
+        assertTrue(java.nio.file.Files.exists(root),
+                "Не найдено ни системное свойство qmdm.product.version, ни " + root);
+        Properties p = new Properties();
+        try (java.io.InputStream in = java.nio.file.Files.newInputStream(root)) {
+            p.load(new java.io.InputStreamReader(in, StandardCharsets.UTF_8));
+        }
+        return p.getProperty("version").trim();
     }
 
     @Test

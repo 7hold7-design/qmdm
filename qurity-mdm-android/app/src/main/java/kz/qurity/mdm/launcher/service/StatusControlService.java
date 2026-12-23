@@ -28,7 +28,6 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.location.LocationManager;
 import android.net.ConnectivityManager;
-import android.net.wifi.WifiManager;
 import android.os.IBinder;
 import android.util.Log;
 
@@ -36,6 +35,7 @@ import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 
 import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
+import kz.qurity.mdm.launcher.helper.WifiControlHelper;
 import kz.qurity.mdm.launcher.json.ServerConfig;
 import kz.qurity.mdm.launcher.util.Utils;
 
@@ -168,23 +168,18 @@ public class StatusControlService extends Service {
             }
         }
 
-        // Note: SecurityException here on Mediatek
-        // Looks like com.mediatek.permission.CTA_ENABLE_WIFI needs to be explicitly granted
-        // or even available to system apps only
-        // By now, let's just ignore this issue
         if (config.getWifi() != null) {
+            // Wi-Fi: штатный setWifiEnabled, а если платформа его отвергает (на Android 10
+            // переключение радио запрещено приложению даже Device Owner) — резерв на мобильный
+            // канал (гашение настроенных сетей). Логика общая с QR-bootstrap — WifiControlHelper.
             try {
-                WifiManager wifiManager = (WifiManager) this.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-                if (wifiManager != null) {
-                    boolean enabled = wifiManager.isWifiEnabled();
-                    if (config.getWifi() && !enabled) {
-                        wifiManager.setWifiEnabled(true);
-                    } else if (!config.getWifi() && enabled) {
-                        wifiManager.setWifiEnabled(false);
-                    }
+                if (config.getWifi()) {
+                    WifiControlHelper.enableWifi(this);
+                } else {
+                    WifiControlHelper.disableWifi(this);
                 }
             } catch (Exception e) {
-                e.printStackTrace();
+                Log.w(Const.LOG_TAG, "StatusControl wifi error: " + e.getMessage());
             }
         }
 
