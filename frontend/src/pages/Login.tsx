@@ -411,22 +411,6 @@ export default function Login() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between">
-                <label className="text-fg-muted flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    className="border-border-strong h-4 w-4 rounded text-indigo-600 focus:ring-indigo-500"
-                  />
-                  Запомнить меня
-                </label>
-                <a
-                  href="#"
-                  className="text-sm text-indigo-600 hover:underline dark:text-indigo-300"
-                >
-                  Забыли пароль?
-                </a>
-              </div>
-
               <button
                 type="submit"
                 disabled={isLoading}

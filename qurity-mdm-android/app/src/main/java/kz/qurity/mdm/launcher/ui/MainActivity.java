@@ -125,6 +125,7 @@ import kz.qurity.mdm.launcher.util.BackgroundRunner;
 import kz.qurity.mdm.launcher.util.CrashLoopProtection;
 import kz.qurity.mdm.launcher.util.DeviceInfoProvider;
 import kz.qurity.mdm.launcher.util.ImageLoader;
+import kz.qurity.mdm.launcher.util.BlockedAppToast;
 import kz.qurity.mdm.launcher.util.InstallUtils;
 import kz.qurity.mdm.launcher.util.PreferenceLogger;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
@@ -208,6 +209,18 @@ public class MainActivity
      * и не меняет режим лаунчера — иначе сообщение исчезло бы, не успев появиться.
      */
     private String pendingBlockedPackage;
+
+    /**
+     * Показ тоста «Доступ запрещён» завершён: активити можно уводить на рабочий стол
+     * ({@link #hideApplicationNotAllowed()}).
+     *
+     * <p>Зачем флаг. Активити поднимается ради того, чтобы тост показался (Android 11+ блокирует
+     * кастомные тосты от пакета не в foreground), и <b>уходит на рабочий стол сразу после показа</b>.
+     * Возврат ждёт этот флаг, а не «нет блокировки»: пользователь должен вернуться ровно один раз,
+     * а повторный приход блокировки (например, возврат HOME на «не получилось вернуться») не должен
+     * приводить к новому «залпу» тоста.
+     */
+    private boolean blockToastHandled;
 
     /**
      * Сколько держать «Доступ запрещён» перед возвратом на штатный лаунчер (режим
@@ -382,8 +395,11 @@ public class MainActivity
                     updateConfig(false);
                     break;
                 case Const.ACTION_HIDE_SCREEN:
-                    // Решение «куда вернуть» и показ сообщения — в handleBlockedApp()
+                    // Решение «куда вернуть» и показ сообщения — в showBlockedApp()/handleBlockedApp()
                     // (при runDefaultLauncher возврат идёт на штатный лаунчер, а не в Qurity MDM).
+                    // Возврат на рабочий стол выполняется отдельно (hideBlockedAppToast) — только
+                    // когда показ состоялся: по выходу из диалога пароля администратора возврата быть
+                    // не должно (иначе меню закрывалось бы сразу после открытия).
                     handleBlockedApp(intent.getStringExtra(Const.PACKAGE_NAME));
                     break;
 
@@ -886,6 +902,12 @@ public class MainActivity
         // On some Android firmwares, onResume is called before onCreate, so the fields are not initialized
         // Here we initialize all required fields to avoid crash at startup
         reinitApp();
+        // Блокировка «приложение вне списка»: активити поднята, чтобы показать брендовый тост
+        // (Android 11+ блокирует кастомные тосты от пакета не в foreground). Тост показан —
+        // сразу возвращаем пользователя на рабочий стол, тост остаётся видимым (дефект 2026-12-24).
+        if (blockToastHandled) {
+            hideBlockedAppToast();
+        }
         startServicesWithRetry();
         // ★ НОВОЕ: Обновляем системные обои при возврате в лаунчер
         refreshWallpaperIfNeeded();
@@ -1339,6 +1361,17 @@ public class MainActivity
                 ? getIntent().getStringExtra(Const.EXTRA_BLOCKED_PACKAGE) : null;
         if (blockedPackage != null) {
             handleBlockedApp(blockedPackage);
+            // GetIntent() возвращает один и тот же интент при каждом пересоздании активити, поэтому
+            // extra нужно снять — иначе при развороте экрана/перезапуске лаунчера showBlockedApp()
+            // вызвался бы повторно и вернул пользователя с нужного экрана раньше времени.
+            // Снимаем только этап «первого показа»: при runDefaultLauncher onResume успевает зачесть
+            // флаг раньше, чем сюда доходит поток (дефект «тост не виден», 2026-12-24).
+            if (!blockToastHandled) {
+                Intent intent = getIntent();
+                if (intent != null) {
+                    intent.removeExtra(Const.EXTRA_BLOCKED_PACKAGE);
+                }
+            }
         }
         startLauncher();
     }
@@ -1445,6 +1478,11 @@ public class MainActivity
                         if (kioskUnlockCounter >= Const.KIOSK_UNLOCK_CLICK_COUNT) {
                             // We are in the main app: let's open launcher activity
                             interruptResumeFlow = true;
+                            // Админский вход: возврат на рабочий стол после тоста отменяем —
+                            // иначе диалог пароля закроется сразу после открытия.
+                            blockToastHandled = false;
+                            pendingBlockedPackage = null;
+                            handler.removeCallbacks( hideBlockOverlayRunnable );
                             Intent restoreLauncherIntent = new Intent(MainActivity.this, MainActivity.class);
                             restoreLauncherIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
                             startActivity(restoreLauncherIntent);
@@ -1640,6 +1678,7 @@ public class MainActivity
                 // Автоматический возврат на лаунчер отменяем, иначе диалог пароля будет закрыт.
                 handler.removeCallbacks( hideBlockOverlayRunnable );
                 pendingBlockedPackage = null;
+                blockToastHandled = false;
                 applicationNotAllowed.setVisibility( View.GONE );
                 createAndShowEnterPasswordDialog();
             }
@@ -1661,16 +1700,15 @@ public class MainActivity
     }
 
     /**
-     * Сообщение «Доступ запрещён» (оверлей) для пакета {@code pkg} — и запоминание того, что
-     * лаунчер поднят ради этого сообщения.
+     * Сообщение «Доступ запрещён» для пакета {@code pkg} (запрос владельца, 2026-12-24):
+     * показываем не полноэкранное окно, а короткий <b>тост</b> и возвращаем пользователя на
+     * лаунчер по умолчанию.
      *
-     * <p><b>Куда вернуть пользователя</b> решает {@link AppLaunchPolicy#shouldReturnToDefaultLauncher}:
-     * при включённом «Запускать с другим лаунчером» ({@code runDefaultLauncher}) устройство работает
-     * со штатным лаунчером (One UI и т.п.), и возврат обязан идти туда — иначе пользователь
-     * оставался в Qurity MDM (дефект 2026-12-24: {@code singleInstance}-задача лаунчера просто
-     * поднималась на передний план и оставалась там).
+     * <p>Единое поведение с accessibility-сервисом ({@code CheckForegroundAppAccessibilityService}):
+     * тост-уведомление не подменяет рабочий стол, а возврат выполняет {@link #openDefaultLauncher()}
+     * (системный интент {@code ACTION_MAIN}/{@code CATEGORY_HOME}).
      */
-    private void handleBlockedApp(String pkg) {
+    private void showBlockedApp(String pkg) {
         if (pkg == null) {
             return;
         }
@@ -1678,25 +1716,54 @@ public class MainActivity
                 ? SettingsHelper.getInstance(this).getConfig() : null;
         if (serverConfig != null && serverConfig.getLock() != null && serverConfig.getLock()) {
             // Устройство заблокировано администратором — показываем экран блокировки.
+            // Возврат на рабочий стол (ниже) здесь НЕ выполняется: решает экран блокировки.
+            // Экран может поднять сам лаунчер (не заблокированные приложения), поэтому одну
+            // попытку показа засчитываем — повторного «залпа» не будет.
+            blockToastHandled = true;
             showLockScreen();
             return;
         }
-        if (applicationNotAllowed == null
-                || (ProUtils.kioskModeRequired(this) && ProUtils.isKioskAppInstalled(this))) {
-            // В киоске сообщение показывает само киоск-приложение — оверлей лаунчера не нужен.
+        if (ProUtils.kioskModeRequired(this) && ProUtils.isKioskAppInstalled(this)) {
+            // В киоске сообщение показывает само киоск-приложение — тост лаунчера не нужен.
+            blockToastHandled = true;
             return;
         }
+        // Флаг удерживает возврат на рабочий стол: если попытка не удалась (нет разрешений,
+        // пустой device ID, экран загрузки пакетов), блокировка повторится при возврате HOME —
+        // иначе пользователь остался бы на рабочем столе Qurity MDM с непонятным тостом.
+        blockToastHandled = true;
         pendingBlockedPackage = pkg;
-        TextView textView = ( TextView ) applicationNotAllowed.findViewById( R.id.message );
-        textView.setText( String.format( getString( R.string.access_to_app_denied ), pkg ) );
-        applicationNotAllowed.setVisibility( View.VISIBLE );
-        handler.removeCallbacks( hideBlockOverlayRunnable );
-        handler.postDelayed( hideBlockOverlayRunnable, BLOCK_OVERLAY_VISIBLE_MS );
+        // Короткий стандартный тост «Доступ к применению запрещён» (без имени пакета).
+        BlockedAppToast.show(this);
+        RemoteLogger.log(this, Const.LOG_INFO, "Blocked package: shown toast, returning to default launcher: " + pkg);
+        // Возврат на штатный рабочий стол (лаунчер по умолчанию): активити поднимается, чтобы
+        // окно, поверх которого показывается тост, стало foreground (иначе Android 11+ блокирует
+        // кастомный тост — дефект 2026-12-24). Возврат не immediate: он ждёт флага blockToastHandled.
+        handler.post( hideBlockOverlayRunnable );
     }
 
     /**
-     * Спрятать «Доступ запрещён» и, если устройство работает со штатным лаунчером, вернуть на него
-     * пользователя (иначе он остался бы в Qurity MDM — дефект 2026-12-24).
+     * Попытка показа тоста «Доступ запрещён» (однократно на приход блокировки): владелец открыл
+     * чужое приложение, accessibility-сервис прислал интент — пользователя нужно уведомить и вернуть
+     * на рабочий стол. Повторный вызов в рамках одной блокировки игнорируется: тост накладывался бы
+     * сам на себя, а меню администратора (по тапу тоста) закрывалось бы.
+     */
+    private void handleBlockedApp(String pkg) {
+        if (pkg == null) {
+            return;
+        }
+        if (blockToastHandled) {
+            return;
+        }
+        showBlockedApp(pkg);
+    }
+
+    /**
+     * Завершить показ блокировки и вернуть пользователя на лаунчер по умолчанию.
+     *
+     * <p>Окно «Доступ запрещён» больше не используется (запрос владельца, 2026-12-24) — метод
+     * оставлен как единая точка возврата: убирает (если создан) устаревший оверлей и выполняет
+     * системный возврат {@link #openDefaultLauncher()}.
      */
     private void hideApplicationNotAllowed() {
         handler.removeCallbacks( hideBlockOverlayRunnable );
@@ -1704,26 +1771,22 @@ public class MainActivity
             applicationNotAllowed.setVisibility( View.GONE );
         }
         pendingBlockedPackage = null;
-        if ( runsWithAnotherLauncher() ) {
-            openDefaultLauncher();
-        }
+        // Возврат на лаунчер по умолчанию — независимо от режима (окно убрано).
+        openDefaultLauncher();
     }
 
     /**
-     * Устройство работает со штатным лаунчером, а не с Qurity MDM в роли HOME.
-     *
-     * <p>Приоритет — значение конфигурации {@code runDefaultLauncher}; если поля нет (старая
-     * конфигурация или она ещё не загружена), решение принимается по факту: не является ли
-     * Qurity MDM текущим HOME. Неизвестный HOME трактуем как «Qurity MDM является HOME» —
-     * лишний уход с экрана хуже, чем отсутствие возврата.
+     * Возврат на рабочий стол после тоста «Доступ запрещён» — <b>только когда показ состоялся</b>
+     * ({@link #blockToastHandled}). Пока флаг не выставлен, активити не уходит на рабочий стол:
+     * она поднята ради того, чтобы тост не заблокировала система (Android 11+ показывает кастомные
+     * тосты только от пакета в foreground). Диалог пароля администратора сбрасывает флаг — тап по
+     * тосту не должен закрывать меню.
      */
-    private boolean runsWithAnotherLauncher() {
-        SettingsHelper helper = SettingsHelper.getInstance(this);
-        ServerConfig config = helper != null ? helper.getConfig() : null;
-        String home = Utils.getDefaultLauncher(this);
-        boolean qmdmIsHome = home == null || getPackageName().equals(home);
-        return AppLaunchPolicy.shouldReturnToDefaultLauncher(
-                config != null ? config.getRunDefaultLauncher() : null, qmdmIsHome);
+    private void hideBlockedAppToast() {
+        if (!blockToastHandled) {
+            return;
+        }
+        hideApplicationNotAllowed();
     }
 
     private void createLockScreen() {
@@ -2597,9 +2660,11 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
 
         // Лаунчер поднят для показа «Доступ запрещён»: не уходим на штатный рабочий стол и
         // не меняем режим лаунчера — сообщение уже показано, а возврат выполнит
-        // hideApplicationNotAllowed() (см. handleBlockedApp). Иначе сообщение исчезло бы,
-        // не успев появиться (дефект 2026-12-24).
-        if (pendingBlockedPackage != null) {
+        // hideBlockedAppToast() → hideApplicationNotAllowed() (см. showBlockedApp).
+        // Если попытка показа не удалась (нет разрешений, пустой device ID, экран загрузки),
+        // блокировка повторится при возврате HOME — иначе пользователь остался бы на рабочем
+        // столе Qurity MDM с непонятным тостом (дефект 2026-12-24).
+        if (pendingBlockedPackage != null && !blockToastHandled) {
             return;
         }
 

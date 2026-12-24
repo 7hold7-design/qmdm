@@ -28,6 +28,7 @@ import android.content.IntentFilter;
 import android.content.pm.PackageInstaller;
 import android.net.Uri;
 import android.os.Environment;
+import android.provider.Settings;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.UserManager;
@@ -562,6 +563,15 @@ public class ConfigUpdater {
         boolean block = config.isBlockUnlistedApps();
         if (block) {
             AccessibilityServiceHelper.ensureEnabled(context);
+            // Запрос владельца 2026-12-24: обеспечить БРЕНДОВЫЙ (кастомный) тост блокировки и на
+            // Android 11+. Система блокирует кастомные тосты (Toast.setView) от пакета не в
+            // foreground (NotificationService: «Blocking custom toast»), НО разрешает их, если у
+            // приложения выдано право наложения (SYSTEM_ALERT_WINDOW). Выдаём его себе под Device Owner
+            // (рефлексия AppOpsManager.setMode — тот же путь, что для aPuppet). Если не удалось —
+            // BlockedAppToast деградирует к системному текстовому тосту (сообщение всё равно видно).
+            if (Utils.isDeviceOwner(context) && !Settings.canDrawOverlays(context)) {
+                SystemUtils.autoSetOverlayPermission(context, context.getPackageName());
+            }
         }
         CheckForegroundAppAccessibilityService service = CheckForegroundAppAccessibilityService.getInstance();
         if (service != null) {

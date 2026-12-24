@@ -38,10 +38,13 @@ import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.ServerConfig;
 import kz.qurity.mdm.launcher.ui.MainActivity;
 import kz.qurity.mdm.launcher.util.AppLaunchPolicy;
+import kz.qurity.mdm.launcher.util.BlockedAppToast;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
-import kz.qurity.mdm.launcher.util.Utils;
 
 import java.lang.ref.WeakReference;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -61,6 +64,8 @@ public class CheckForegroundAppAccessibilityService extends AccessibilityService
     private String ownPackage;
     private String homePackage;
     private String imePackage;
+    /** Пакеты всех HOME-приложений устройства (любой лаунчер — исключение, не блокируется). */
+    private Set<String> launcherPackages = new HashSet<>();
     private static WeakReference<CheckForegroundAppAccessibilityService> sInstance =
             new WeakReference<>(null);
 
@@ -143,53 +148,59 @@ public class CheckForegroundAppAccessibilityService extends AccessibilityService
     }
     private void restoreLauncher(String str) {
         Log.i(Const.LOG_TAG, "CheckForegroundAppAccessibilityService: package " + str + " blocked");
-        // При «Запускать с другим лаунчером» (runDefaultLauncher) устройство работает со штатным
-        // лаунчером (One UI и т.п.) — тогда пользователя просто возвращаем на рабочий стол системным
-        // действием HOME, БЕЗ окна «Доступ запрещён» QMDM и без поднятия MainActivity. Иначе система
-        // сама сворачивает приложение и пользователь остаётся там, где был (запрос владельца,
-        // 2026-12-24). «Куда возвращать» решает та же чистая политика, что и в MainActivity, —
-        // AppLaunchPolicy.shouldReturnToDefaultLauncher.
-        if (runsWithAnotherLauncher()) {
-            boolean minimized = pressHome();
-            RemoteLogger.log(this, Const.LOG_INFO,
-                    "Blocked package minimized to the stock launcher (no dialog): " + str
-                            + ", home=" + minimized);
-            return;
+        // Запрос владельца 2026-12-24: блокировка приложения завершается КОРОТКИМ ТОСТОМ (вместо
+        // полноэкранного окна «Доступ запрещён») и возвратом на лаунчер по умолчанию.
+        //
+        // ВАЖНО: кастомный тост (со щитом) Android 11+ показывает только пакету В FOREGROUND, а в
+        // момент блокировки чужого приложения наш пакет не foreground (в логе — «Blocking custom
+        // toast … due to package not in the foreground», тост не появлялся вовсе). Поэтому вместо
+        // показа «из сервиса» поднимаем активити лаунчера с маркером пакета: сама активити
+        // показывает тост (уже будучи foreground) и сразу возвращает пользователя на рабочий стол
+        // (MainActivity.showBlockedApp → onResume → hideBlockedAppToast). Закрытие чужого приложения
+        // выполняет система по HOME.
+        if (!foregroundLauncherForBlockedApp(str)) {
+            // Не удалось поднять активити — последний рубеж: хотя бы стандартный тост.
+            showBlockedToast();
         }
-        Intent intent = new Intent(Const.ACTION_HIDE_SCREEN);
-        intent.putExtra(Const.PACKAGE_NAME, str);
-        // Пакет нужен MainActivity и для того, чтобы решить, куда вернуть пользователя
-        // (штатный лаунчер при runDefaultLauncher — см. handleBlockedApp).
-        intent.putExtra(Const.EXTRA_BLOCKED_PACKAGE, str);
-        LocalBroadcastManager.getInstance(this).sendBroadcast(intent);
-        Intent intent2 = new Intent(this, MainActivity.class);
-        // Запуск Activity из Service без UI-контекста требует FLAG_ACTIVITY_NEW_TASK.
-        // Ранее здесь ошибочно передавался ClientDefaults.MAX_MSG_SIZE (размер сообщения Paho),
-        // что делало флаги невалидными (lint WrongConstant).
-        intent2.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        // Дублируем пакет в интенте: у singleInstance-активности broadcast может не дойти
-        // (если процесс ещё не создан), а сообщение показать нужно.
-        intent2.putExtra(Const.EXTRA_BLOCKED_PACKAGE, str);
-        startActivity(intent2);
+        boolean minimized = pressHome();
+        RemoteLogger.log(this, Const.LOG_INFO,
+                "Blocked package minimized, returned to default launcher: " + str
+                        + ", home=" + minimized);
     }
 
     /**
-     * Устройство работает со штатным лаунчером, а не с Qurity MDM в роли HOME: при таком режиме
-     * блокировка приложения — тихое сворачивание на рабочий стол, без окна QMDM.
+     * Поднять активити лаунчера, чтобы показать тост «Доступ запрещён» и вернуть пользователя на
+     * рабочий стол (иначе кастомный тост заблокирует система на Android 11+ — см. {@link #restoreLauncher}).
      *
-     * <p>Приоритет — значение конфигурации {@code runDefaultLauncher}; если поля нет (старая
-     * конфигурация или она ещё не загружена), решение берётся по факту: не является ли Qurity MDM
-     * текущим HOME. Тот же расчёт делает {@code MainActivity.runsWithAnotherLauncher()} — единое
-     * решение {@link AppLaunchPolicy#shouldReturnToDefaultLauncher} не даёт расхождений.
+     * @return {@code true} — интент отправлен; {@code false} — не удалось (нужен резервный путь)
      */
-    private boolean runsWithAnotherLauncher() {
-        SettingsHelper helper = SettingsHelper.getInstance(this);
-        ServerConfig config = helper != null ? helper.getConfig() : null;
-        String home = Utils.getDefaultLauncher(this);
-        boolean qmdmIsHome = home == null || getPackageName().equals(home);
-        return AppLaunchPolicy.shouldReturnToDefaultLauncher(
-                config != null ? config.getRunDefaultLauncher() : null, qmdmIsHome);
+    private boolean foregroundLauncherForBlockedApp(String pkg) {
+        try {
+            Intent intent = new Intent(this, MainActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            intent.putExtra(Const.EXTRA_BLOCKED_PACKAGE, pkg);
+            startActivity(intent);
+            return true;
+        } catch (Exception e) {
+            Log.w(Const.LOG_TAG, "Failed to foreground launcher for blocked app: " + e.getMessage());
+            return false;
+        }
     }
+
+    /**
+     * Показать стандартный тост «доступ к приложению запрещён» (запрос владельца, 2026-12-24). Android
+     * требует показывать тост из main-thread, поэтому делегируем показ через {@code Handler}.
+     */
+    private void showBlockedToast() {
+        final Context appContext = getApplicationContext();
+        new android.os.Handler(getMainLooper()).post(new Runnable() {
+            @Override
+            public void run() {
+                BlockedAppToast.show(appContext);
+            }
+        });
+    }
+
     /**
      * Запрещён ли запуск приложения (политика {@code blockUnlistedApps} / блокировка админом).
      *
@@ -217,7 +228,7 @@ public class CheckForegroundAppAccessibilityService extends AccessibilityService
                 ownPackage != null ? ownPackage : getPackageName(),
                 homePackage,
                 imePackage,
-                settingsEnabled);
+                launcherPackages);
     }
     @Override
     public void onInterrupt() {
@@ -230,6 +241,7 @@ public class CheckForegroundAppAccessibilityService extends AccessibilityService
         ownPackage = getPackageName();
         homePackage = resolveHomePackage();
         imePackage = resolveImePackage();
+        launcherPackages = resolveLauncherPackages();
         LocalBroadcastManager.getInstance(this).registerReceiver(
                 permissiveReceiver, new IntentFilter(Const.ACTION_PERMISSIVE_MODE));
         RemoteLogger.log(this, Const.LOG_INFO,
@@ -257,6 +269,31 @@ public class CheckForegroundAppAccessibilityService extends AccessibilityService
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /**
+     * Пакеты ВСЕХ приложений с категорией HOME (любой лаунчер устройства, не только текущий) —
+     * исключения из блокировки. Подмена лаунчера делает устройство неуправляемым, поэтому
+     * ни один лаунчер блокировать нельзя (правило проекта, 2026-12-24).
+     */
+    private Set<String> resolveLauncherPackages() {
+        Set<String> result = new HashSet<>();
+        try {
+            Intent home = new Intent(Intent.ACTION_MAIN);
+            home.addCategory(Intent.CATEGORY_HOME);
+            List<ResolveInfo> infos = getPackageManager()
+                    .queryIntentActivities(home, android.content.pm.PackageManager.MATCH_ALL);
+            if (infos != null) {
+                for (ResolveInfo info : infos) {
+                    if (info != null && info.activityInfo != null && info.activityInfo.packageName != null) {
+                        result.add(info.activityInfo.packageName);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Log.w(Const.LOG_TAG, "Failed to resolve launcher packages: " + e.getMessage());
+        }
+        return result;
     }
 
     /** Пакет текущей клавиатуры — блокировка сломала бы ввод текста. */

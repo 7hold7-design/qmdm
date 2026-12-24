@@ -329,113 +329,104 @@ export default function DeviceDetail() {
         </div>
       </div>
 
-      {/* Информационные карточки */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-        <div className="bg-surface p-5 rounded-xl shadow-sm border border-border">
-          <div className="flex items-center space-x-3">
-            <div className="p-2.5 bg-indigo-50 dark:bg-indigo-500/10 rounded-lg">
-              <Smartphone className="h-5 w-5 text-indigo-600 dark:text-indigo-300" />
-            </div>
-            <div className="truncate">
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Модель</p>
-              <p className="text-sm font-semibold text-gray-900 truncate">{device.model}</p>
-              <p className="text-xs text-gray-500 truncate">{device.manufacturer}</p>
-            </div>
+      {/* Информационные карточки — КОМПАКТНО в одну строку (запрос владельца): раньше это была
+          сетка «1→2→4» с крупными карточками (`p-5`, иконка в плашке `p-2.5`), из-за которой
+          «Модель», «Система» и остальные растягивались на несколько рядов. Теперь — одна строка
+          из компактных плиток (`flex-wrap`: на узком экране переносятся, на широком — в линию). */}
+      <div className="mb-8 flex flex-wrap gap-3">
+        <div className="flex min-w-[11rem] flex-1 items-center gap-2.5 rounded-lg border border-border bg-surface px-3 py-2.5 shadow-sm">
+          <div className="flex-shrink-0 rounded-md bg-indigo-50 p-2 dark:bg-indigo-500/10">
+            <Smartphone className="h-4 w-4 text-indigo-600 dark:text-indigo-300" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">Модель</p>
+            <p className="truncate text-sm font-semibold text-gray-900" title={device.model}>{device.model}</p>
+            <p className="truncate text-xs text-gray-500">{device.manufacturer}</p>
           </div>
         </div>
 
-        <div className="bg-surface p-5 rounded-xl shadow-sm border border-border">
-          <div className="flex items-center space-x-3">
-            <div className="p-2.5 bg-green-50 dark:bg-green-500/10 rounded-lg">
-              <Cpu className="h-5 w-5 text-green-600 dark:text-green-300" />
-            </div>
-            <div>
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Система</p>
-              <p className="text-sm font-semibold text-gray-900">Android {device.androidVersion}</p>
-              <p className="text-xs text-gray-500">API {device.apiLevel}</p>
-            </div>
+        <div className="flex min-w-[9rem] flex-1 items-center gap-2.5 rounded-lg border border-border bg-surface px-3 py-2.5 shadow-sm">
+          <div className="flex-shrink-0 rounded-md bg-green-50 p-2 dark:bg-green-500/10">
+            <Cpu className="h-4 w-4 text-green-600 dark:text-green-300" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">Система</p>
+            <p className="truncate text-sm font-semibold text-gray-900">Android {device.androidVersion}</p>
+            <p className="truncate text-xs text-gray-500">API {device.apiLevel}</p>
           </div>
         </div>
 
-        <div className="bg-surface p-5 rounded-xl shadow-sm border border-border">
-          <div className="flex items-center space-x-3">
-            <div className="p-2.5 bg-purple-50 dark:bg-purple-500/10 rounded-lg">
-              <Clock className="h-5 w-5 text-purple-600 dark:text-purple-300" />
-            </div>
-            <div>
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Активность</p>
-              <p className="text-sm font-semibold text-gray-900">
-                {lastSeenDate ? formatDistanceToNow(lastSeenDate, { addSuffix: true, locale: ru }) : '—'}
-              </p>
-            </div>
+        <div className="flex min-w-[10rem] flex-1 items-center gap-2.5 rounded-lg border border-border bg-surface px-3 py-2.5 shadow-sm">
+          <div className="flex-shrink-0 rounded-md bg-purple-50 p-2 dark:bg-purple-500/10">
+            <Clock className="h-4 w-4 text-purple-600 dark:text-purple-300" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">Активность</p>
+            <p className="truncate text-sm font-semibold text-gray-900">
+              {lastSeenDate ? formatDistanceToNow(lastSeenDate, { addSuffix: true, locale: ru }) : '—'}
+            </p>
           </div>
         </div>
 
-        <div className="bg-surface p-5 rounded-xl shadow-sm border border-border">
-          <div className="flex items-center space-x-3">
-            <div className="p-2.5 bg-gray-50 rounded-lg">
-              <div className={`h-3 w-3 rounded-full ${
-                effectiveStatus?.key === 'ONLINE'  ? 'bg-green-500 shadow-sm shadow-green-300' :
-                effectiveStatus?.key === 'OFFLINE' ? 'bg-gray-400' :
-                effectiveStatus?.key === 'PENDING' ? 'bg-yellow-500 shadow-sm shadow-yellow-300' :
-                'bg-gray-400'
-              }`} />
-            </div>
-            <div>
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Статус</p>
-              <p className="text-sm font-semibold text-gray-900">{effectiveStatus?.label || '—'}</p>
-            </div>
+        <div className="flex min-w-[8rem] flex-1 items-center gap-2.5 rounded-lg border border-border bg-surface px-3 py-2.5 shadow-sm">
+          <div className="flex-shrink-0 rounded-md bg-gray-50 p-2">
+            <div className={`h-3 w-3 rounded-full ${
+              effectiveStatus?.key === 'ONLINE'  ? 'bg-green-500 shadow-sm shadow-green-300' :
+              effectiveStatus?.key === 'OFFLINE' ? 'bg-gray-400' :
+              effectiveStatus?.key === 'PENDING' ? 'bg-yellow-500 shadow-sm shadow-yellow-300' :
+              'bg-gray-400'
+            }`} />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">Статус</p>
+            <p className="truncate text-sm font-semibold text-gray-900">{effectiveStatus?.label || '—'}</p>
           </div>
         </div>
 
         {/* Второй фактор (TOTP) НА УСТРОЙСТВЕ — информационный статус (V49, §7.3 клиента).
             «Нет данных» ≠ «выключено»: старые APK это поле не сообщают. Секреты не передаются;
             это состояние устройства, а не настройка конфигурации (kill-switch — `adminTotpAllowed`). */}
-        <div className="bg-surface p-5 rounded-xl shadow-sm border border-border">
-          <div className="flex items-center space-x-3">
-            <div className="p-2.5 bg-gray-50 rounded-lg">
-              <div className={`h-3 w-3 rounded-full ${
-                device.securityTotpEnabled === true ? 'bg-emerald-500 shadow-sm shadow-emerald-300' :
-                device.securityTotpEnabled === false ? 'bg-amber-500' :
-                'bg-gray-400'
-              }`} />
-            </div>
-            <div>
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">2FA на устройстве</p>
-              <p className="text-sm font-semibold text-gray-900">
-                {device.securityTotpEnabled === true ? 'включён'
-                  : device.securityTotpEnabled === false ? 'не включён'
-                  : 'нет данных'}
-              </p>
-            </div>
+        <div className="flex min-w-[9rem] flex-1 items-center gap-2.5 rounded-lg border border-border bg-surface px-3 py-2.5 shadow-sm">
+          <div className="flex-shrink-0 rounded-md bg-gray-50 p-2">
+            <div className={`h-3 w-3 rounded-full ${
+              device.securityTotpEnabled === true ? 'bg-emerald-500 shadow-sm shadow-emerald-300' :
+              device.securityTotpEnabled === false ? 'bg-amber-500' :
+              'bg-gray-400'
+            }`} />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">2FA на устройстве</p>
+            <p className="truncate text-sm font-semibold text-gray-900">
+              {device.securityTotpEnabled === true ? 'включён'
+                : device.securityTotpEnabled === false ? 'не включён'
+                : 'нет данных'}
+            </p>
           </div>
         </div>
         {/* Мониторинг (accessibility-сервис) — состояние с устройства (P3, V50).
             От него зависят «запрет приложений вне списка» и «снимок экрана»: сервис выключен —
             политика есть, а контроля нет. «Нет данных» ≠ «выключено» (старые APK).
             При `canEnable === false` клиент не может включить сервис сам — нужен доступ к устройству. */}
-        <div className="bg-surface p-5 rounded-xl shadow-sm border border-border">
-          <div className="flex items-center space-x-3">
-            <div className="p-2.5 bg-gray-50 rounded-lg">
-              <div className={`h-3 w-3 rounded-full ${
-                device.securityAccessibilityEnabled === true ? 'bg-emerald-500 shadow-sm shadow-emerald-300' :
-                device.securityAccessibilityEnabled === false ? 'bg-amber-500' :
-                'bg-gray-400'
-              }`} />
-            </div>
-            <div>
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Мониторинг (accessibility)</p>
-              <p className="text-sm font-semibold text-gray-900">
-                {device.securityAccessibilityEnabled === true ? 'включён'
-                  : device.securityAccessibilityEnabled === false ? 'выключен'
-                  : 'нет данных'}
+        <div className="flex min-w-[11rem] flex-1 items-center gap-2.5 rounded-lg border border-border bg-surface px-3 py-2.5 shadow-sm">
+          <div className="flex-shrink-0 rounded-md bg-gray-50 p-2">
+            <div className={`h-3 w-3 rounded-full ${
+              device.securityAccessibilityEnabled === true ? 'bg-emerald-500 shadow-sm shadow-emerald-300' :
+              device.securityAccessibilityEnabled === false ? 'bg-amber-500' :
+              'bg-gray-400'
+            }`} />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">Мониторинг (accessibility)</p>
+            <p className="truncate text-sm font-semibold text-gray-900">
+              {device.securityAccessibilityEnabled === true ? 'включён'
+                : device.securityAccessibilityEnabled === false ? 'выключен'
+                : 'нет данных'}
+            </p>
+            {device.securityAccessibilityEnabled === false && device.securityAccessibilityCanEnable === false && (
+              <p className="mt-0.5 text-xs text-amber-700 dark:text-amber-300">
+                устройство не может включить сервис само: право WRITE_SECURE_SETTINGS не выдано
               </p>
-              {device.securityAccessibilityEnabled === false && device.securityAccessibilityCanEnable === false && (
-                <p className="text-xs text-amber-700 dark:text-amber-300 mt-0.5">
-                  устройство не может включить сервис само: право WRITE_SECURE_SETTINGS не выдано
-                </p>
-              )}
-            </div>
+            )}
           </div>
         </div>
       </div>

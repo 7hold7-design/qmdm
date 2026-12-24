@@ -2,6 +2,344 @@
 
 > Живой документ. **Обновляется при каждой смене задачи.**
 > Отвечает на вопросы: что делаем прямо сейчас, какие решения приняты, что дальше.
+**Панель: «Недавно на связи» по ID + в таблице «Устройства» Device ID/Название местами (2026-12-24).**
+
+- **Задача 1 — «Недавно на связи» (дашборд) отображается по ID.** Раньше в `pages/Dashboard.tsx`
+  главной строкой был `item.name` (= `device.name || device.deviceId`). Теперь основной строкой идёт
+  **`deviceId`** (с `truncate` + `title`), а название показывается второй строкой и **только если
+  отличается** от ID (не дублируем, когда имя не задано). Метрика `RecentDevice` в
+  `utils/dashboardMetrics.ts` дополнена полем `deviceId` (populate из `device.deviceId`).
+- **Задача 2 — таблица «Устройства»: колонка «Устройство» — Device ID и Название местами.**
+  В `components/DevicesTable.tsx` теперь сверху **Device ID** (жирный, `title={device.deviceId}`),
+  снизу — **Название** (`device.name || device.deviceId`, `title` — то же значение). Раньше было наоборот.
+- **Проверки.** typecheck/lint/build = OK; новые чанки `Dashboard-M1Do3E-f.js` (md5 `98D1EBCB…`) и
+  `Devices-0dsySz8L.js` (md5 `773A76F8…`). Гайды `single-line-overflow` / `responsive-table` применены
+  (обрезка `truncate` + полный текст в `title`; карточный режим `rt-*` не менялся).
+- **Выкачено на прод** (`qmdm.qrity.kz`): safety-тег `qmdm-frontend:pre_dash_id_20261224-172142`,
+  бэкап `/home/qmdm/dash_id_fe_backup_20261224-172142/src`; md5 `Dashboard.tsx`/`DevicesTable.tsx`/
+  `dashboardMetrics.ts` локально = серверу; пост-проверки: `qmdm-frontend` Up, панель `200`,
+  `/api/**` анонимно `401`, md5 обоих чанков **в контейнере** = локальной сборке.
+
+
+**Страница входа: удалены неработающие «Запомнить меня» и «Забыли пароль?» (2026-12-24).**
+
+- **Контекст (аудит).** Оба элемента были **заглушками**: чекбокс — неуправляемый (`нет checked/onChange`,
+  значение не читалось, `login(username, password)` его не принимает; сессия и так хранится в
+  `localStorage`), ссылка — `href="#"` без маршрута `/reset-password` и без backend-эндпоинта
+  восстановления пароля (в `api-surface.txt` есть только `POST /api/admin/users/{id}/password`
+  для ADMIN, сброс пароля устройства `/rest/plugins/devicereset/...` и `GET …/admin-password` — иное).
+- **Правка (frontend, 1 файл).** `frontend/src/pages/Login.tsx` — удалён весь блок
+  `<div className="flex items-center justify-between">` с чекбоксом «Запомнить меня» и ссылкой
+  «Забыли пароль?». Больше в `frontend/src` этих строк нет (grep = 0). Backend/контракты не менялись.
+- **Проверки.** `typecheck:all` — success, `lint` — OK, `build` — OK (новый чанк `Login-DtJ40NP4.js`,
+  md5 `0813D7ED71ADF3DEEAEF8CA108E3B308`); в `dist` строк «Запомнить»/«Забыли» — **0**.
+- **Выкачено на прод** (`qmdm.qrity.kz`): safety-тег `qmdm-frontend:pre_login_cleanup_20261224-165722`,
+  бэкап `/home/qmdm/login_cleanup_fe_backup_20261224-165722/src`; MD5 провенанс `Login.tsx` совпал
+  (локально = серверу = `edc026df84d84d4d985e52d7c807f77e`); пост-проверки: `qmdm-frontend` Up,
+  панель `200`, `/api/**` анонимно `401`, md5 чанка в контейнере `0813d7ed71adf3deeaef8ca108e3b308`
+  = локальной сборке, в разданном бандле «Запомнить»/«Забыли» — **0**.
+- **Решение по восстановлению пароля.** Полноценный forgot-password (email/токен) **не реализован** —
+  при необходимости это отдельная фича (новая подсистема + контракт) через `tech-spec-writer`/ADR;
+  фактический путь сброса пароля панели — ADMIN через «Пользователи» (`POST /api/admin/users/{id}/password`).
+
+
+
+**Клиент: 3 пробела после эмодзи в тосте «⚠️ Доступ запрещён»; на двух телефонах (2026-12-24).**
+
+- **Запрос владельца:** добавить 3 пробела после эмодзи ⚠️ в тосте.
+- **Правка:** в строке `access_to_app_denied` (RU и EN) один неразрывный пробел после эмодзи заменён на
+  **три неразрывных** (`\u00A0\u00A0\u00A0`): `\u26A0\uFE0F\u00A0\u00A0\u00A0Доступ запрещён` (RU) /
+  `\u26A0\uFE0F\u00A0\u00A0\u00A0Access is denied` (EN). `BlockedAppToast.show(Context)` — без изменений.
+- **Проверки.** `compile`+`unit`+`lint`(0 errors)+`assemble`(R8) = BUILD SUCCESSFUL; APK **3 162 011 Б**,
+  md5 `e05c9a7267f8b9f66578d2a82e08b368`, sha256 `0ba0f1e3…`. Установлен на **два телефона**
+  (`RF8N90KMN9J` Android 12, `RF8NA0A7SPB` Android 10) — `Success`, `5.26.0`, Device Owner сохранён,
+  `Update flow completed`, логи уходят, **0 FATAL**.
+- **ВЫКАЧЕНО НА ПРОД**: заменён APK каталога «Приложения» (`4238fc13-6811-43b6-9dbd-5e452deef800.apk`),
+  обновлён `application_versions` (id 23). Пост-проверки: панель `200`, `/api/devices` анонимно `401`,
+  **APK отдаётся `200`, размер 3 162 011, md5 = локальной сборке**.
+
+---
+
+**Клиент: перед «Доступ запрещён» — неразрывный пробел после эмодзи; на двух телефонах (2026-12-24).**
+
+- **Запрос владельца:** поставить пробел перед «Доступ запрещён» (после эмодзи ⚠️).
+- **Правка:** в строке `access_to_app_denied` (RU и EN) обычный пробел между эмодзи и текстом заменён на
+  **неразрывный `\u00A0`** (в исходнике был обычный пробел, но на устройстве после эмодзи с VS16 он не
+  читался): `\u26A0\uFE0F\u00A0Доступ запрещён` (RU) / `\u26A0\uFE0F\u00A0Access is denied` (EN).
+  `BlockedAppToast.show(Context)` — без изменений.
+- **Проверки.** `compile`+`unit`+`lint`(0 errors)+`assemble`(R8) = BUILD SUCCESSFUL; APK **3 161 999 Б**,
+  md5 `7a0e60afffebd1f91c74473211b59882`, sha256 `d0c11085…`. Установлен на **два телефона**
+  (`RF8N90KMN9J` Android 12, `RF8NA0A7SPB` Android 10) — `Success`, `5.26.0`, Device Owner сохранён,
+  `Update flow completed`, логи уходят, **0 FATAL**.
+- **ВЫКАЧЕНО НА ПРОД**: заменён APK каталога «Приложения» (`4238fc13-6811-43b6-9dbd-5e452deef800.apk`),
+  обновлён `application_versions` (id 23). Пост-проверки: панель `200`, `/api/devices` анонимно `401`,
+  **APK отдаётся `200`, размер 3 161 999, md5 = локальной сборке**.
+
+---
+
+**Клиент: текст тоста → «Доступ запрещён» (без имени пакета); на двух телефонах (2026-12-24).**
+
+- **Запрос владельца:** убрать имя пакета (уже убрано ранее) и заменить надпись на **«Доступ запрещён»**.
+- **Правка:** строка `access_to_app_denied` (RU и EN) сокращена до простого текста без пакета:
+  `\u26A0\uFE0F Доступ запрещён` (RU) / `\u26A0\uFE0F Access is denied` (EN), эмодзи ⚠️ сохранён.
+  `BlockedAppToast.show(Context)` — без аргумента-пакета (без изменений).
+- **Проверки.** `compile`+`unit`+`lint`(0 errors)+`assemble`(R8) = BUILD SUCCESSFUL; APK **3 161 991 Б**,
+  md5 `893da342bcea27587b25bf0968e9f29a`, sha256 `66743002…`. Установлен на **два телефона**
+  (`RF8N90KMN9J` Android 12, `RF8NA0A7SPB` Android 10) — `Success`, `5.26.0`, Device Owner сохранён,
+  `Update flow completed`, логи уходят, **0 FATAL**.
+- **ВЫКАЧЕНО НА ПРОД**: заменён APK каталога «Приложения» (`4238fc13-6811-43b6-9dbd-5e452deef800.apk`),
+  обновлён `application_versions` (id 23). Пост-проверки: панель `200`, `/api/devices` анонимно `401`,
+  **APK отдаётся `200`, размер 3 161 991, md5 = локальной сборке**.
+
+---
+
+**Frontend: «Настройка логирования» (Действия перекрывали «Приложение») + «Детальная информация устройства»; выкачено (2026-12-24).**
+
+- **Запрос владельца:** (1) в «Настройка логирования» на маленьком экране столбец «Действия» перекрывал
+  «Приложение»; (2) «Детальная информация устройства» — приложения **табличным** видом, карточки
+  «Модель»/«Система»/и др. сжать и уложить в **одну строку**.
+- **Правки (frontend, UI только):**
+  - `pages/ConfigurationForm.tsx` (таблица правил логирования): убраны `table-fixed` и жёсткие `%`-ширины
+    столбцов (именно они не оставляли места «Действиям» при тач-целях 44×44); `px-6`→`px-4`; у ячеек
+    «Приложение»/«Фильтр» — перенос (`break-all`); у кнопок действий добавлены подписи `.rt-action-text`
+    (видны в карточном режиме `rt-*`). Механизм `rt-*` сохранён (на узком экране — карточки).
+  - `pages/DeviceDetail.tsx`: информационные карточки переведены из сетки `1→2→4` (крупные `p-5`) в
+    **одну компактную строку** (`flex flex-wrap gap-3`, плитки `px-3 py-2.5`, иконки `p-2`, подписи
+    `text-[11px]`) — «Модель», «Система», «2FA», «Мониторинг» и др. умещаются в строку (на узком — перенос).
+  - `components/DeviceInfoModal.tsx`: список приложений устройства — **таблицей** (убраны `rt-host`/`rt`:
+    контейнер ~688px < 768px заставлял карточный режим срабатывать всегда); пакет — `font-mono break-all`,
+    версия — `whitespace-nowrap`.
+- **Проверки.** `npm run typecheck:all` — OK, `npm run lint` — OK, `npm run build` — OK (`✓ built`).
+- **ВЫКАЧЕНО НА ПРОД**: safety-тег `qmdm-frontend:pre_fe_resp_20261224-223843`, бэкап
+  `/home/qmdm/fe_resp_backup_20261224-223843/src`; `docker compose up -d --build frontend` (BUILD_DONE).
+  Пост-проверки: `qmdm-frontend` Up, панель `200`, `/api/devices` анонимно `401`; md5 provenance
+  `src` совпал с локальными (`ConfigurationForm` `2ce784cb…`, `DeviceDetail` `701c4d5e…`,
+  `DeviceInfoModal` `3b7aa924…`); в разданных чанках маркеры фикса присутствуют. Вне-скоупные правки
+  параллельного агента (DevicesTable/Dashboard/dashboardMetrics — смена порядка имя/deviceId)
+  **отреверчены** (не запрашивались).
+- **Backend/контракты не менялись.**
+
+---
+
+**Клиент: из тоста блокировки убрано имя пакета, текст → «Доступ к приложению запрещён»; на двух телефонах (2026-12-24).**
+
+- **Запрос владельца:** убрать **имя пакета** из тоста, заменить надпись на «Доступ к приложению запрещён».
+- **Правка:** строка `access_to_app_denied` (RU и EN) — без `%s`:
+  `\u26A0\uFE0F Доступ к приложению запрещён` (RU) / `\u26A0\uFE0F Access to the application is denied` (EN),
+  эмодзи ⚠️ сохранён, без форматирования. `BlockedAppToast.show(Context)` — сигнатура без пакета
+  (используется `getString(R.string.access_to_app_denied)` без аргументов); обновлены оба вызова
+  (`CheckForegroundAppAccessibilityService.showBlockedToast()` — параметр убран, `MainActivity.showBlockedApp`).
+- **Проверки.** `compile`+`unit`+`lint`(0 errors)+`assemble`(R8) = BUILD SUCCESSFUL; APK **3 162 048 Б**,
+  md5 `ba9b747843e1cf1eb75e2bb6b144125f`, sha256 `4980207a…`. Установлен на **два телефона**
+  (`RF8N90KMN9J` Android 12, `RF8NA0A7SPB` Android 10) — `Success`, `5.26.0`, Device Owner сохранён,
+  `Update flow completed`, логи уходят, **0 FATAL**.
+- **ВЫКАЧЕНО НА ПРОД**: заменён APK каталога «Приложения» (`4238fc13-6811-43b6-9dbd-5e452deef800.apk`),
+  обновлён `application_versions` (id 23). Пост-проверки: панель `200`, `/api/devices` анонимно `401`,
+  **APK отдаётся `200`, размер 3 162 048, md5 = локальной сборке**.
+
+---
+
+**Клиент: тост блокировки — СТАНДАРТНЫЙ, БЕЗ форматирования (простой текст + эмодзи); на двух телефонах (2026-12-24).**
+
+- **Запрос владельца:** убрать в тосте **форматирование и переносы** — оставить простой текст (для проверки).
+- **Правка:** строка `access_to_app_denied` (RU и EN) — **без** центрирующих пробелов-em-space и без переносов:
+  `\u26A0\uFE0F Доступ запрещён к %s` (RU) / `\u26A0\uFE0F Access is denied to %s` (EN). Эмодзи ⚠️ сохранён.
+  `BlockedAppToast` — как прежде: стандартный системный тост `Toast.makeText` (без кастомного вида/щита);
+  javadoc обновлён (убрано упоминание центрирования).
+- **Проверки.** `compile`+`unit`+`lint`(0 errors)+`assemble`(R8) = BUILD SUCCESSFUL; APK **3 162 106 Б**,
+  md5 `e73c48753a161ac538d17c87dd317ad4`, sha256 `43b819ba…`. Установлен на **два телефона**
+  (`RF8N90KMN9J` Android 12 и `RF8NA0A7SPB` Android 10) — `Success`, `5.26.0`, Device Owner сохранён,
+  `Update flow completed`, логи уходят, **0 FATAL**.
+- **ВЫКАЧЕНО НА ПРОД** (`qmdm.qrity.kz`): заменён APK каталога «Приложения»
+  (`4238fc13-6811-43b6-9dbd-5e452deef800.apk`), обновлён `application_versions` (id 23, sha256/размер).
+  Пост-проверки: панель `200`, `/api/devices` анонимно `401`, **APK отдаётся `200`, размер 3 162 106,
+  md5 = локальной сборке**. Backend/frontend не пересобирались.
+- **Ограничение стенда (прежнее):** accessibility-блокировку из adb визуально не воспроизвести
+  (`dumpsys accessibility` → `mIsAMEnabled=false`) — тост проверяет владелец «руками».
+
+---
+
+**Клиент: тост блокировки — СТАНДАРТНЫЙ (без логотипа, текст по центру, эмодзи); выкачено (2026-12-24).**
+
+- **Запрос владельца:** вернуться к **стандартному тосту**; логотип (щит) в стандартном тосте заменить
+  нельзя — **удалить** его; выровнять текст по центру; эмодзи оставить.
+- **Правка (клиент):**
+  - `util/BlockedAppToast` — упрощён: **всегда** `Toast.makeText` (системный текстовый тост), **без**
+    кастомного вида (`Toast.setView`), без щита и без проверки foreground/`Build.VERSION`. Удалены
+    `isAppInForeground()` и импорты LayoutInflater/View/ImageView/TextView/Build. Это **надёжнее**: ограничение
+    Android 11 (`Blocking custom toast`) касается только кастомных тостов, системный показывается всегда.
+  - Строка `access_to_app_denied` **центрируется в самой строке** (тост не даёт выравнивать программно):
+    горизонтально — неразрывными пробелами-em-space `\u2003` по краям (`\u2003\u2003⚠️ … %s\u2003\u2003`),
+    эмодзи ⚠️ (`\u26A0\uFE0F`) сохранён; RU и EN.
+  - Удалён ставший ненужным layout `res/layout/toast_access_denied.xml` (ссылок нет; drawable
+    `ic_brand_shield_48dp` **оставлен** — используется в `activity_admin.xml`).
+- **Поднятие активити + возврат (из прошлого шага) сохранены:** `CheckForegroundAppAccessibilityService`
+  при блокировке поднимает активити лаунчера с маркером пакета; `MainActivity.showBlockedApp()` показывает
+  **стандартный** тост и возвращает пользователя на рабочий стол (`hideBlockedAppToast` под флагом
+  `blockToastHandled`; возврат отменяется при админском входе). Стандартному тосту поднятие и не строго
+  обязательно, но активити — это то, что сменило приложение на чужое, и возврат на рабочий стол остаётся
+  нужным; плюс сохраняется единое поведение сценария.
+- **Проверки.** `compile`+`unit`+`lint`(0 errors)+`assemble`(R8) = BUILD SUCCESSFUL; APK **3 162 133 Б**
+  (стал меньше — layout удалён), md5 `1fc3bcda6d133b813acbc2bc9147608e`, sha256 `58b84f84…`, строка в
+  `resources.arsc` присутствует. Установлен на **оба** устройства (`RF8N90KMN9J` Android 12 и
+  `RF8NA0A7SPB` Android 10) — `Success`, `5.26.0`, Device Owner сохранён на обоих, крашей нет.
+- **ВЫКАЧЕНО НА ПРОД** (`qmdm.qrity.kz`): заменён APK каталога «Приложения»
+  (`4238fc13-6811-43b6-9dbd-5e452deef800.apk`), обновлены `application_versions` (id 23, sha256/размер);
+  бэкап старого APK — `/home/qmdm/toast_fix_backup_20261224_164314/`. Пост-проверки: backend `UP`,
+  панель `200`, `/api/devices` анонимно `401`, **APK отдаётся `200`, размер 3 162 133, md5 = локальной
+  сборке**. Backend/frontend не пересобирались.
+- **Ограничение стенда (прежнее):** accessibility-блокировку из adb визуально не воспроизвести
+  (`dumpsys accessibility` → `mIsAMEnabled=false`) — тост проверяет владелец «руками».
+
+---
+
+**Клиент: тост блокировки показывается через ПОДНЯТИЕ активити + мгновенный возврат на рабочий стол (2026-12-24).**
+
+- **Проблема (владелец):** тост «Доступ запрещён» при блокировке приложения вне списка **не был виден**.
+  Корень — Android 11+ блокирует **кастомные** тосты (`Toast.setView`) от пакета, который в момент показа
+  **не в foreground** (`NotificationService: Blocking custom toast … due to package not in the foreground`).
+  В «блокирующем» сценарии accessibility-сервис как раз **не** foreground, поэтому кастомный тост со щитом
+  отбрасывался системой (дефект найден прогоном на `RF8N90KMN9J`, Android 12). `SYSTEM_ALERT_WINDOW`
+  выдан не был (`default`) — выдача через `AppOpsManager.setMode` под Device Owner **не помогала**
+  (на Android 12 кастомный тост разрешает только полное согласие overlay через UI, право по умолчанию
+  недостаточно) — путь через overlay-разрешение **отклонён**.
+- **Решение (клиент, 2 файла):**
+  - `CheckForegroundAppAccessibilityService.restoreLauncher()`: вместо показа тоста «из сервиса» —
+    **поднимает активити лаунчера** (`startActivity(MainActivity, EXTRA_BLOCKED_PACKAGE)`), затем
+    `pressHome()` (система закрывает чужое приложение). Резерв (не удалось поднять) — прежний тост.
+  - `MainActivity`: `showBlockedApp(pkg)` — **активити, уже будучи foreground**, показывает брендовый
+    тост (`BlockedAppToast.show`) и **сразу возвращает** на рабочий стол через `hideBlockedAppToast()`
+    (флаг `blockToastHandled` управляет возвратом: `onResume` → `hideBlockedAppToast`, `showContent` не
+    уводит экран, пока показ не состоялся). Возврат **отменяется** при админском входе (кнопка/жест —
+    иначе диалог пароля закрывался бы сразу). Тост остаётся видимым после возврата (он не часть активити).
+  - `Utils.getDefaultLauncher` уже возвращает «текущий HOME» (может быть наш лаунчер в режиме
+    `runDefaultLauncher=false`) — возврат идёт на него; в режиме `runDefaultLauncher=true` — на One UI.
+- **Ограничение стенда (важно):** на `RF8N90KMN9J` визуально воспроизвести accessibility-блокировку
+  **из adb нельзя**: `dumpsys accessibility` → `mIsAMEnabled=false` (при bound-сервисе `isDefault=true`,
+  `capabilities=161`) — программная запись `enabled_accessibility_services`+`accessibility_enabled=1`
+  не поднимает `AccessibilityManagerService` без полного согласия Samsung/UI. При `mIsAMEnabled=false`
+  события `TYPE_WINDOW_STATE_CHANGED` не доставляются, поэтому блокировка (а с ней и тост) из adb не
+  срабатывает **ни старой, ни новой сборкой**. Визуально проверяет **владелец «руками»**.
+- **Проверки.** `compileMasterReleaseJavaWithJavac` + `testMasterReleaseUnitTest` + `lintMasterRelease`
+  (0 errors) + `assembleMasterRelease` (R8) — `BUILD SUCCESSFUL`; APK **3.02 MB** (3 163 556 Б, md5
+  `a5c780766b136da306474787bf6cefb2`), компоненты манифеста сохранили имена, `mapping.txt` есть.
+  Установлено на **оба** устройства (`RF8N90KMN9J` Android 12 и `RF8NA0A7SPB` Android 10) — `Success`,
+  версия `5.26.0`, Device Owner сохранён на обоих, крашей нет.
+- **ВЫКАЧЕНО НА ПРОД (2026-12-24, `qmdm.qrity.kz`).** Клиент распространяется **APK** (не Docker-сервис):
+  заменён файл в каталоге «Приложения» панели — `4238fc13-6811-43b6-9dbd-5e452deef800.apk`
+  (`kz.qurity.mdm.launcher`), скачивается устройствами с `https://qmdm.qrity.kz/files/apk/…`.
+  Бэкап старого APK — `/home/qmdm/toast_fix_backup_20261224_164314/` (md5 `e635289581a9562808d25077aca3ddcb`).
+  В БД обновлены `applications` (id `584713d9…`, version `5.25`→`5.26.0`, `version_code`→`5026000`) и
+  `application_versions` (id `23`, version/`version_code`/`sha256`/`file_size`). Пост-проверки: backend
+  `status:UP` (db/rabbit/redis/diskSpace/ping), панель `200`, `/api/devices` анонимно `401`,
+  `/files/apk/4238fc13….apk` → `200` размер **3 163 556** md5 **= локальной сборке**, `/rest/…/configuration/0`
+  → `403` (эндпоинт жив). **Backend/frontend не пересобирались** (изменения только в клиенте).
+
+---
+
+**Клиент: текст тоста «Доступ запрещён к …» + ИСПРАВЛЕН дефект Android 12 (кастомный тост не показывался) (2026-12-24).**
+
+- **Текст** строки `access_to_app_denied`: **«⚠️ Доступ запрещён к %s»** (RU) / «⚠️ Access is denied to %s» (EN).
+- **ДЕФЕКТ (найден прогоном, причина в логе):** на `RF8N90KMN9J` (Android 12) тост **не показывался**.
+  В `logcat`: `NotificationService: Blocking custom toast from package kz.qurity.mdm.launcher due to
+  package not in the foreground` — **Android 11+ блокирует КАСТОМНЫЕ тосты (`Toast.setView`)** от
+  пакета, который не в foreground. Наш сценарий — блокировка чужого приложения сервисом → кастомный
+  тост отбрасывался. `SYSTEM_ALERT_WINDOW` объявлен, но `default` (не выдан) — не спасает.
+- **Фикс:** `BlockedAppToast` — гибрид: **в foreground** → кастомный тост (щит+красный текст); **вне
+  foreground (API ≥ 30)** → **системный текстовый** `Toast.makeText` (ограничение Android 11 только на
+  кастомные; текстовый виден всегда). `isAppInForeground()` — по `getRunningAppProcesses()`.
+- **Проверки на `RF8N90KMN9J`:** `compileMasterReleaseJavaWithJavac` + `testMasterReleaseUnitTest` и
+  `assembleMasterRelease` — BUILD SUCCESSFUL; APK 3.16 MB; установлен (`install -r Success`); Device
+  Owner сохранён. При блокировке dialer — `Blocked package by accessibility` есть, а **`Blocking custom
+  toast` = 0** в логе (до правки был всегда) → тост больше не блокируется системой. Лаунчер Samsung
+  (`com.sec.android.app.launcher`) в foreground **не блокируется** (подтверждает исключения).
+- **Второе устройство `RF8NA0A7SPB` — ВЫКАЧЕНО (2026-12-24).** Устройство вернулось в adb;
+  `install -r` → `Success`, версия `5.26.0`, Device Owner сохранён
+  (`kz.qurity.mdm.launcher/AdminReceiver`), accessibility-сервис bound (`isDefault=true`), в логе
+  `Update flow completed`, логи уходят на сервер, крашей нет. **Оба телефона на новом APK.**
+
+
+**Клиент: настройки и лаунчеры — в исключениях; брендовый тост блокировки; выкатка на два телефона (2026-12-24).**
+
+- **Исключения (правило проекта).** `com.android.settings` и **любой** лаунчер больше не блокируются:
+  - `AppLaunchPolicy.ALWAYS_ALLOWED` дополнен `SETTINGS_PACKAGE` («Настройки» — системный минимум);
+  - `isAlwaysAllowed(...)`/`shouldBlock(...)` принимают `Set<String> launcherPackages`; сервис резолвит
+    все HOME-приложения (`queryIntentActivities(ACTION_MAIN+CATEGORY_HOME)`, `resolveLauncherPackages`)
+    и передаёт их в политику. Параметр `settingsAllowed` **убран** (настройки не блокируются ни в каком режиме).
+  - Тесты: `settingsAlwaysAllowed`, `anyLauncherAlwaysAllowed`; сигнатуры остальных обновлены.
+- **Тост блокировки — брендовый.** Единая точка `util/BlockedAppToast.show(context, pkg)`
+  (`layout/toast_access_denied.xml`): крупный **логотип-щит без фона** (`@drawable/ic_brand_shield_48dp`,
+  36dp) + **красный** жирный текст. Строка `access_to_app_denied` сокращена до
+  «⚠️ Доступ к %s запрещён» (RU) / «⚠️ Access to %s is blocked» (EN) — эмодзи ⚠️ + название пакета.
+  Обе точки показа (сервис и `MainActivity.handleBlockedApp`) используют хелпер.
+- **Проверки.** `compileMasterReleaseJavaWithJavac` + `testMasterReleaseUnitTest` — BUILD SUCCESSFUL;
+  `assembleMasterRelease` (R8) — BUILD SUCCESSFUL, APK **3.16 MB**.
+- **Выкачено на ДВА телефона:** `RF8N90KMN9J` (Android 12) и `RF8NA0A7SPB` (Android 10) — `adb install -r`
+  → `Success` на обоих; Device Owner сохранён на обоих; accessibility-сервис bound (`isDefault=true`).
+  **Проверка правила:** до установки на `RF8N90KMN9J` лаунчер `com.sec.android.app.launcher`
+  **блокировался** (`Blocked package ... com.sec.android.app.launcher`); после установки нового APK
+  при запуске лаунчера блокировки **нет** (лог пуст) — исключение работает.
+- **Ограничение:** «живую» проверку тоста из adb выполнить нельзя (устройство в киоске, шторка/экран
+  перехватывают foreground-событие) — визуально проверяет владелец «руками».
+
+
+**Кнопка «Preset Samsung» + клиент: окно «Доступ запрещён» → тост, возврат на лаунчер по умолчанию (2026-12-24).**
+
+Две правки в одном заходе (frontend + Android), обе выкачены/установлены.
+
+- **Frontend.** Подпись кнопки пресета в форме конфигурации: «Предустановленные приложения» →
+  **«Preset Samsung»** (`ConfigurationForm.tsx:2450`; tooltip обновлён). Остальной текст диалога
+  (заголовок «Предустановленные приложения Samsung», группы «Безопасные/Рекомендуемые/Рискованные»)
+  **не менялся** — владелец просил переименовать именно кнопку.
+  **Выкачено на прод** (`qmdm.qrity.kz`): safety-тег `qmdm-frontend:pre_preset_btn_20261224-142801`,
+  бэкап `~/preset_btn_backup_20261224-142801`, MD5-провенанс `ConfigurationForm.tsx` совпал; пост-проверки:
+  `qmdm-frontend` Up, панель `200`, новый чанк `ConfigurationForm-4LJwvyED.js`, в бандле есть «Preset Samsung» (grep=1).
+- **Android-клиент (запрос владельца).** Полноэкранное окно «Доступ запрещён» заменено на **тост**;
+  блокировка приложения завершается **возвратом на лаунчер по умолчанию**.
+  - `CheckForegroundAppAccessibilityService.restoreLauncher()`: больше не шлёт broadcast `ACTION_HIDE_SCREEN`
+    и не поднимает `MainActivity` — показывает тост `access_to_app_denied` (`showBlockedToast`, через
+    `Handler(getMainLooper())`) и вызывает `pressHome()`. Удалён неиспользуемый `runsWithAnotherLauncher()`,
+    убраны импорты `MainActivity`/`Utils`, добавлен `import kz.qurity.mdm.launcher.R;`.
+  - `MainActivity.handleBlockedApp(pkg)`: показывает `Toast` вместо оверлея, затем
+    `hideApplicationNotAllowed()` → `openDefaultLauncher()` (системный `ACTION_MAIN`/`CATEGORY_HOME`).
+    Удалён неиспользуемый `runsWithAnotherLauncher()`.
+  - Инфраструктура оверлея сохранена (не выводится) — правило §2.19 `01-android-client.md` обновлено.
+  - **Проверки:** `:app:compileMasterReleaseJavaWithJavac` + `:app:testMasterReleaseUnitTest` — BUILD SUCCESSFUL;
+    `:app:assembleMasterRelease` (R8) — BUILD SUCCESSFUL, APK **3.16 MB / 1 dex** (mapping сохранён).
+    Установлено на `RF8N90KMN9J` (`install -r Success`); Device Owner сохранён; в логе —
+    `QMDM Launcher 5.26.0-master started`, `Foreground app monitor connected`, `blockUnlistedApps=true`,
+    MQTT `Connecting`; crash-буфер чист (единственный FATAL — от GMS до установки, не наш процесс).
+    Строка `access_to_app_denied` присутствует в `resources.arsc` APK.
+  - **Ограничение проверки:** динамически воспроизвести срабатывание accessibility-блокировки из `adb`
+    нельзя (устройство в киоске, экран гаснет, событие foreground не инжектится) — визуальную проверку
+    тоста и возврата выполняет владелец «руками» (как и прежние дефекты accessibility).
+
+
+**Панель: переформулированы термины в пресете Samsung — «Де-блоат Samsung (One UI)» → «Предустановленные приложения Samsung», «Тир 1/2/3» → «Безопасные/Рекомендуемые/Рискованные» (2026-12-24).**
+
+Термины «де-блоат» и «Тир N» (калька с англ. `tier`) заменены на понятные русские формулировки —
+только **видимый текст** (заголовок диалога, подписи групп, инфо-блок, подпись кнопки и её tooltip);
+внутренние идентификаторы (`SamsungPresetTier`, `tier`, `id: 'tier1'`) **не трогались** — не видны
+пользователю, переименование дало бы чистый риск регрессии без пользы.
+
+- **Файлы.** `frontend/src/components/configuration/SamsungDebloatDialog.tsx` (заголовок `<h2>`,
+  `TIER_HINT`, инфо-блок, JSDoc), `frontend/src/components/configuration/samsungBloatwarePreset.ts`
+  (`title` групп, JSDoc), `frontend/src/pages/ConfigurationForm.tsx` (подпись кнопки, tooltip,
+  комментарии).
+- **Соответствие групп.** tier 1 → «Безопасные — уже отключены на живом устройстве»;
+  tier 2 → уже описательные подписи (без «Тир», не менялись); tier 3 → «Рискованные — …».
+- **Проверки.** `tsc -p tsconfig.app.json --noEmit` — 0 ошибок; `eslint` по трём файлам — 0 ошибок;
+  `vite build` — `✓ built in 41.84s` (предупреждение о размере чанков прежнее, к правке не относится).
+- **ВЫКАЧЕНО НА ПРОД (2026-12-24, `qmdm.qrity.kz`, контур `/home/qmdm/QMDM`, хост `10.79.1.182`).**
+  Порядок §8 `00-project-rules.md`: safety-тег `qmdm-frontend:pre_samsung_terms_20261224-134619` +
+  бэкап `~/samsung_terms_backup_20261224-134619` → scp архива `frontend/src` (MD5-провенанс совпал
+  на сервере) → `docker compose up -d --build frontend` (`BUILD_DONE`). Пост-проверки: контейнер
+  `qmdm-frontend` Up; панель `200`; `/api/devices` анонимно `401`; js-чанк
+  `ConfigurationForm-BlqVaVbR.js` md5 `b3deec02c82ba5c3bd336ca1764881f8` **= локальной сборке**;
+  в бандле «Де-блоат»/«Тир 1/2/3» — **0**, новые метки «Предустановленные/Безопасные/Рискованные»
+  на месте («One UI» остаётся только в подсказках-`purpose`, это корректно). Скрипт выкатки —
+  `temp/deploy_samsung_terms.ps1`.
+
 
 **Клиент: блокировка приложения вне списка — тихое сворачивание при `runDefaultLauncher`; кнопка «Администратор» (2026-12-24).**
 

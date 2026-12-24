@@ -186,18 +186,18 @@ function LegacyInfoSections({
           <h3 className="text-md font-semibold text-gray-800 mb-3 flex items-center">
             <Activity className="w-4 h-4 mr-2" /> Приложения ({info.applications.length})
           </h3>
-          {/* Карточный режим `rt` (гайд `responsive-table`): на узком экране строки становятся
-              карточками, на широком остаётся таблица Название / Пакет / Версия. Контейнер помечен
-              `rt-host` — у него уже есть своя прокрутка (`max-h-60`), поэтому второй слой
-              прокрутки (`.rt-scroll`) не добавляется; `role="region"` + `tabIndex` сохранены
-              (доступность прокрутки, WCAG 1.4.10). */}
+          {/* Таблица приложений (запрос владельца): список показывается ТАБЛИЦЕЙ, а не карточками.
+              Прежний `rt-host` делал контейнером запросов сам бокс (~688px < 768px), поэтому
+              правило `@container rt-table` срабатывало ВСЕГДА и список всегда выглядел карточками.
+              Здесь — та же модель, что у обычной таблицы панели: горизонтальная прокрутка внутри
+              своего бокса (`table-scroll`), `role="region"` + `tabIndex` для доступности (WCAG 1.4.10). */}
           <div
-            className="table-scroll max-h-60 overflow-y-auto rounded-lg bg-gray-50 p-4 rt-host"
+            className="table-scroll max-h-60 overflow-y-auto rounded-lg bg-gray-50 p-4"
             tabIndex={0}
             role="region"
             aria-label="Приложения устройства"
           >
-            <table className="rt min-w-full text-sm">
+            <table className="min-w-full text-sm">
               <caption className="sr-only">Приложения устройства</caption>
               <thead className="text-gray-500">
                 <tr>
@@ -209,9 +209,9 @@ function LegacyInfoSections({
               <tbody>
                 {info.applications.map((app, idx) => (
                   <tr key={idx} className="border-t border-border">
-                    <td data-label="Название" className="py-1 pr-4">{app.name || '—'}</td>
-                    <td data-label="Пакет" className="py-1 pr-4">{app.pkg || '—'}</td>
-                    <td data-label="Версия" className="py-1">{app.version || app.versionCode || '—'}</td>
+                    <td className="py-1 pr-4">{app.name || '—'}</td>
+                    <td className="py-1 pr-4 font-mono text-xs break-all">{app.pkg || '—'}</td>
+                    <td className="py-1 whitespace-nowrap">{app.version || app.versionCode || '—'}</td>
                   </tr>
                 ))}
               </tbody>

@@ -291,7 +291,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
   const [appFilter, setAppFilter] = useState('');
   // Диалог выбора приложений из каталога сервера («загруженные» приложения).
   const [appPickerOpen, setAppPickerOpen] = useState(false);
-  // Пресет «де-блоат Samsung» (One UI): скрытие системных приложений (V57, §11.1 плана).
+  // Пресет «предустановленные приложения Samsung»: скрытие системных приложений (V57, §11.1 плана).
   const [samsungPresetOpen, setSamsungPresetOpen] = useState(false);
   // Идёт создание приложений пресета в каталоге — применение заблокировано.
   const [presetBusy, setPresetBusy] = useState(false);
@@ -622,7 +622,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
    * конфигурации, поэтому запись в состояние формы и есть «добавление». Дубликаты
    * отсекаются (модалка уже исключает уже добавленные, но проверка защищает от гонки).
    *
-   * @param options.hidden добавить сразу со отметкой «Скрыть» (пресет «де-блоат Samsung»);
+   * @param options.hidden добавить сразу со отметкой «Скрыть» (пресет «предустановленные приложения Samsung»);
    * @param options.silent не показывать тост «Добавлено приложений» — вызывающий отчитывается сам.
    */
   const addApplicationsFromCatalog = (
@@ -702,7 +702,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
   );
 
   /**
-   * Применяет пресет «де-блоат Samsung» (бэклог §11.1 `plan-samsung-debloat.md`).
+   * Применяет пресет «предустановленные приложения Samsung» (бэклог §11.1 `plan-samsung-debloat.md`).
    *
    * <p>Каталог — источник `applicationId`: если пакета в каталоге нет, он создаётся как
    * системный (`systemApp: true`, без файла APK) — тот же смысл, что у импорта приложений
@@ -1198,7 +1198,10 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   <span>+</span><span>Добавить правило</span>
                 </button>
               </div>
-              {/* Карточный адаптив — общий механизм `rt-*` (см. `index.css`, гайд `responsive-table`). */}
+              {/* Карточный адаптив — общий механизм `rt-*` (см. `index.css`, гайд `responsive-table`).
+                  Ширины столбцов НЕ фиксируем (`table-fixed` + `%` убирали у «Действий» место под
+                  тач-цели 44×44 и столбец перекрывал «Приложение»): пусть колонки распределяются
+                  по содержимому, а на узком экране таблица становится карточками. */}
               <div className="rt-wrap">
                 <div
                   className="rt-scroll"
@@ -1206,22 +1209,22 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   role="region"
                   aria-label="Правила логирования"
                 >
-                  <table className="rt min-w-full table-fixed divide-y divide-border">
+                  <table className="rt min-w-full divide-y divide-border">
                     <caption className="sr-only">Правила логирования</caption>
                     <thead className="bg-gray-50">
                       <tr>
-                        <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[22%]">Наименование правила</th>
-                        <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[9%]">Активно</th>
-                        <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[11%]">Уровень</th>
-                        <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[24%]">Фильтр</th>
-                        <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider w-[22%]">Приложение</th>
-                        <th scope="col" className="px-6 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider w-[12%]">Действия</th>
+                        <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Наименование правила</th>
+                        <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Активно</th>
+                        <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Уровень</th>
+                        <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Фильтр</th>
+                        <th scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Приложение</th>
+                        <th scope="col" className="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider">Действия</th>
                       </tr>
                     </thead>
                   <tbody className="bg-surface divide-y divide-border">
                     {formData.loggingRules.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="px-6 py-10 text-center text-gray-500">Нет добавленных правил</td>
+                        <td colSpan={6} className="px-4 py-10 text-center text-gray-500">Нет добавленных правил</td>
                       </tr>
                     ) : (
                       formData.loggingRules.map((rule, idx) => {
@@ -1231,18 +1234,18 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                           : null;
                         return (
                           <tr key={idx} className="group hover:bg-gray-50 transition-colors">
-                            <th scope="row" className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{rule.name}</th>
-                            <td data-label="Активно" className="px-6 py-4 whitespace-nowrap">
+                            <th scope="row" className="px-4 py-4 text-sm font-medium text-gray-900">{rule.name}</th>
+                            <td data-label="Активно" className="px-4 py-4 whitespace-nowrap">
                               <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${rule.active ? 'bg-green-100 dark:bg-green-500/15 text-green-800 dark:text-green-300' : 'bg-gray-100 text-gray-600'}`}>
                                 {rule.active ? 'Да' : 'Нет'}
                               </span>
                             </td>
-                            <td data-label="Уровень" className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{levelName(rule.logLevel)}</td>
-                            <td data-label="Фильтр" className="px-6 py-4 text-sm text-gray-700 max-w-xs truncate" title={rule.filter}>{rule.filter || '—'}</td>
-                            <td data-label="Приложение" className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-                              {appDisplay ? <code className="text-xs text-gray-700">{appDisplay}</code> : <span className="text-gray-400">Все приложения</span>}
+                            <td data-label="Уровень" className="px-4 py-4 whitespace-nowrap text-sm text-gray-700">{levelName(rule.logLevel)}</td>
+                            <td data-label="Фильтр" className="px-4 py-4 text-sm text-gray-700 max-w-xs truncate" title={rule.filter}>{rule.filter || '—'}</td>
+                            <td data-label="Приложение" className="px-4 py-4 text-sm text-gray-700">
+                              {appDisplay ? <code className="text-xs text-gray-700 break-all">{appDisplay}</code> : <span className="text-gray-400">Все приложения</span>}
                             </td>
-                            <td className="rt-actions px-6 py-4 whitespace-nowrap text-right">
+                            <td className="rt-actions px-4 py-4 text-right">
                               {/* «Компромиссный режим»: в покое группа приглушена (`.row-actions`),
                                   при наведении на строку / фокусе в ней — полный тон (index.css). */}
                               <div className="row-actions flex items-center justify-end gap-1">
@@ -1254,6 +1257,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                   className="row-action row-action-edit touch-target"
                                 >
                                   <Edit className="w-4 h-4" />
+                                  <span className="rt-action-text">Редактировать</span>
                                 </button>
                                 <button
                                   type="button"
@@ -1263,6 +1267,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                                   className="row-action row-action-delete touch-target"
                                 >
                                   <Trash2 className="w-4 h-4" />
+                                  <span className="rt-action-text">Удалить</span>
                                 </button>
                               </div>
                             </td>
@@ -2444,10 +2449,10 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                   type="button"
                   onClick={() => setSamsungPresetOpen(true)}
                   className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-border-strong bg-surface px-4 py-2.5 font-medium text-gray-700 transition-colors hover:bg-gray-50 sm:w-auto"
-                  title="Скрыть системные приложения Samsung (One UI) одним списком — каталог де-блоата из плана"
+                  title="Скрыть системные приложения Samsung одним списком — каталог предустановленного ПО из плана"
                 >
                   <Smartphone className="h-4 w-4" />
-                  Де-блоат Samsung
+                  Preset Samsung
                 </button>
               </div>
 
@@ -2960,7 +2965,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
         />
       )}
 
-      {/* Пресет «де-блоат Samsung» (One UI): скрытие системных приложений (`hidden`, V57).
+      {/* Пресет «предустановленные приложения Samsung»: скрытие системных приложений (`hidden`, V57).
           Пакеты без записи в каталоге панель создаст как системные — см. `applySamsungPreset`. */}
       {samsungPresetOpen && (
         <SamsungDebloatDialog

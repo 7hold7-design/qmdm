@@ -46,17 +46,24 @@ public final class AppLaunchPolicy {
     public static final String SYSTEM_UI_PACKAGE = "com.android.systemui";
     /** Сервисы Google — блокировать нельзя (push/аккаунты/FCM). */
     public static final String GSF_PACKAGE = "com.google.android.gsf";
-    /** Системные «Настройки». */
+    /** Системные «Настройки» — блокировать нельзя (нужны администратору и системе). */
     public static final String SETTINGS_PACKAGE = "com.android.settings";
 
     /**
      * Пакеты, которые НИКОГДА не блокируются (иначе устройство станет неуправляемым):
-     * SystemUI, GSF, установщик пакетов, контроллер разрешений и системный «android».
-     * Константы зеркалят {@code Const.SYSTEM_UI_PACKAGE_NAME}/{@code Const.GSF_PACKAGE_NAME}.
+     * SystemUI, GSF, системные «Настройки», установщик пакетов, контроллер разрешений
+     * и системный «android». Константы зеркалят
+     * {@code Const.SYSTEM_UI_PACKAGE_NAME}/{@code Const.GSF_PACKAGE_NAME}.
+     *
+     * <p><b>Почему «Настройки» — всегда разрешены (правило проекта, 2026-12-24).</b> Без доступа
+     * к системным «Настройкам» администратор и система теряют точку управления устройством
+     * (Wi-Fi/APN/версия/обновления). Ранее они открывались только в «админском» режиме; теперь
+     * исключены безусловно — как системный минимум.
      */
     private static final Set<String> ALWAYS_ALLOWED = new HashSet<>(Arrays.asList(
             SYSTEM_UI_PACKAGE,
             GSF_PACKAGE,
+            SETTINGS_PACKAGE,
             "com.android.packageinstaller",
             "com.google.android.packageinstaller",
             "com.android.permissioncontroller",
@@ -89,15 +96,23 @@ public final class AppLaunchPolicy {
     }
 
     /**
-     * Критичный пакет, который блокировать нельзя: свой лаунчер, текущий HOME, текущая
-     * клавиатура и системный минимум ({@link #ALWAYS_ALLOWED}).
+     * Критичный пакет, который блокировать нельзя: свой лаунчер, текущий HOME, любой другой
+     * лаунчер устройства, текущая клавиатура и системный минимум ({@link #ALWAYS_ALLOWED}).
+     *
+     * @param launcherPackages пакеты всех найденных HOME-приложений (может быть {@code null})
      */
-    public static boolean isAlwaysAllowed(String pkg, String ownPackage, String homePackage, String imePackage) {
+    public static boolean isAlwaysAllowed(String pkg, String ownPackage, String homePackage,
+                                          String imePackage, Set<String> launcherPackages) {
         if (pkg == null || pkg.isEmpty()) {
             // Нет данных о пакете — трактуем как «не блокировать».
             return true;
         }
         if (pkg.equals(ownPackage) || pkg.equals(homePackage) || pkg.equals(imePackage)) {
+            return true;
+        }
+        // Любой лаунчер (не только текущий HOME) — исключение: подмена/блокировка лаунчера
+        // делает устройство неуправляемым (правило проекта, 2026-12-24).
+        if (launcherPackages != null && launcherPackages.contains(pkg)) {
             return true;
         }
         return ALWAYS_ALLOWED.contains(pkg);
@@ -106,26 +121,23 @@ public final class AppLaunchPolicy {
     /**
      * Решение о блокировке foreground-приложения.
      *
-     * @param pkg             пакет активного приложения
-     * @param blockEnabled    включён ли запрет ({@code config.blockUnlistedApps})
-     * @param deviceLocked    устройство заблокировано администратором ({@code config.lock})
-     * @param allowedPackages пакеты из конфигурации ({@link #allowedPackagesFrom})
-     * @param ownPackage      свой пакет (лаунчер)
-     * @param homePackage     текущий HOME-пакет
-     * @param imePackage      текущая клавиатура
-     * @param settingsAllowed разрешены ли системные «Настройки» (админский доступ)
+     * @param pkg              пакет активного приложения
+     * @param blockEnabled     включён ли запрет ({@code config.blockUnlistedApps})
+     * @param deviceLocked     устройство заблокировано администратором ({@code config.lock})
+     * @param allowedPackages  пакеты из конфигурации ({@link #allowedPackagesFrom})
+     * @param ownPackage       свой пакет (лаунчер)
+     * @param homePackage      текущий HOME-пакет
+     * @param imePackage       текущая клавиатура
+     * @param launcherPackages пакеты всех HOME-приложений устройства (исключения)
      * @return {@code true} — приложение нужно заблокировать (вернуть на лаунчер)
      */
     public static boolean shouldBlock(String pkg, boolean blockEnabled, boolean deviceLocked,
                                       Set<String> allowedPackages, String ownPackage,
-                                      String homePackage, String imePackage, boolean settingsAllowed) {
+                                      String homePackage, String imePackage, Set<String> launcherPackages) {
         if (pkg == null || pkg.isEmpty()) {
             return false;
         }
-        if (isAlwaysAllowed(pkg, ownPackage, homePackage, imePackage)) {
-            return false;
-        }
-        if (settingsAllowed && SETTINGS_PACKAGE.equals(pkg)) {
+        if (isAlwaysAllowed(pkg, ownPackage, homePackage, imePackage, launcherPackages)) {
             return false;
         }
         // Блокировка администратором: «залипаем» только на экран блокировки — блокируем всё прочее.

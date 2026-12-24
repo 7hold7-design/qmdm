@@ -973,38 +973,57 @@ password quality ≥ 131072/393216) **больше не появляется**: 
 
 19. **Запрет запуска приложений вне списка конфигурации (V40) — «монитор foreground».**
     Поле `blockUnlistedApps` (по умолчанию `false`) включает блокировку: приложение, которого нет
-    в `config.applications`, возвращает пользователя на лаунчер через
-    `CheckForegroundAppAccessibilityService` (`ACTION_HIDE_SCREEN` → диалог «Доступ запрещён»).
+    в `config.applications`, возвращает пользователя на лаунчер (тост «Доступ запрещён», см. ниже).
     Решение принимает **чистая** `util/AppLaunchPolicy` (JVM-тесты, паттерн `FileAccessPolicy`).
     Обязательно к соблюдению:
     - **Не сужать фильтр событий.** `accessibility_service_config.xml` — **без** `android:packageNames`:
       иначе события `typeWindowStateChanged` не доставляются для посторонних пакетов, и блокировка
       не срабатывает (фильтр удалён 2026-12-02).
-    - **Always-allow неизменяем:** свой пакет, SystemUI, GSF, установщик пакетов, контроллер
-      разрешений, текущая клавиатура, текущий HOME. Иначе устройство становится неуправляемым.
+    - **Always-allow неизменяем:** свой пакет, SystemUI, GSF, **системные «Настройки»
+      (`com.android.settings`)**, установщик пакетов, контроллер разрешений, текущая клавиатура,
+      текущий HOME **и ЛЮБОЙ лаунчер устройства** (все HOME-приложения). Иначе устройство становится
+      неуправляемым. **«Настройки» и лаунчеры — исключения безусловные** (правило проекта, 2026-12-24):
+      «Настройки» добавлены в `AppLaunchPolicy.ALWAYS_ALLOWED`; лаунчеры резолвятся
+      `queryIntentActivities(ACTION_MAIN+CATEGORY_HOME)` (`CheckForegroundAppAccessibilityService
+      .resolveLauncherPackages`) и передаются в `shouldBlock(..., launcherPackages)`. Параметр
+      `settingsAllowed` из политики **убран** — «Настройки» блокировать нельзя ни при каком режиме.
     - **Пустой список приложений ⇒ не блокировать** («нечем запрещать» — иначе «кирпич»).
     - **Админский выход** «permissive» (`ACTION_PERMISSIVE_MODE`, AdminActivity/push) действует
       временно и **сбрасывается** при синхронизации конфигурации (`ConfigUpdater.applyAppBlockingPolicy`).
     - Механизм **реактивный** (возможно краткое мелькание) — известное ограничение; «жёсткий»
       режим = киоск (lock task, `setLockTaskPackages`), он уже ограничивает список приложений.
-    - **Куда возвращать — решает `util/AppLaunchPolicy.shouldReturnToDefaultLauncher` (2026-12-24).**
-      При включённом «Запускать с другим лаунчером» (`runDefaultLauncher`) устройство работает со
-      **штатным** лаунчером (One UI и т.п.), и возврат после блокировки **обязан** идти туда, а не в
-      Qurity MDM. Accessibility-сервис передаёт пакет в `Const.EXTRA_BLOCKED_PACKAGE`; `MainActivity`
-      показывает «Доступ запрещён» и по таймауту (`BLOCK_OVERLAY_VISIBLE_MS`) или по кнопке «Закрыть»
-      вызывает `openDefaultLauncher()`. `showContent()` при непустом `pendingBlockedPackage` **не**
-      уходит на рабочий стол и **не** меняет режим лаунчера — иначе сообщение исчезло бы, не появившись.
-      Раньше безусловный `startActivity(MainActivity)` из сервиса поднимал `singleInstance`-задачу
-      лаунчера на передний план и оставлял пользователя в QMDM (дефект 2026-12-24).
-    - **Тихое сворачивание без окна (запрос владельца, 2026-12-24).** При `runDefaultLauncher` сервис
-      блокирует приложение **без окна «Доступ запрещён»**: в `restoreLauncher` (тем же решением
-      `shouldReturnToDefaultLauncher`) вызывается `pressHome()` (`GLOBAL_ACTION_HOME`) — система сама
-      сворачивает приложение, пользователь остаётся на штатном рабочем столе. `MainActivity` и
-      broadcast `ACTION_HIDE_SCREEN` при этом **не задействуются**. Окно имеет смысл только когда
-      лаунчер — сам QMDM (`runDefaultLauncher=false`); тогда прежний путь сохранён. Лог:
-      `Blocked package minimized to the stock launcher (no dialog): <pkg>, home=true|false`.
+    - **Куда возвращать — возврат на лаунчер по умолчанию (обновлено 2026-12-24).**
+      После блокировки приложения пользователь **всегда** возвращается на лаунчер по умолчанию
+      (системный интент `ACTION_MAIN`/`CATEGORY_HOME`, метод `MainActivity.openDefaultLauncher()`).
+      Решение «куда возвращать» инкапсулировано: accessibility-сервис вызывает
+      `pressHome()` (`GLOBAL_ACTION_HOME`) — система сворачивает приложение.
+    - **Окно «Доступ запрещён» заменено на БРЕНДОВЫЙ ТОСТ (2026-12-24).** Полноэкранный
+      оверлей `applicationNotAllowed` больше **не показывается**: блокировка приложения
+      сопровождается коротким тостом и возвратом на лаунчер по умолчанию. Единая точка оформления —
+      `util/BlockedAppToast.show(context, pkg)`. Текст — строка `access_to_app_denied`
+      (**«Сообщение Access is denied»**, эмодзи ⚠️ + `%s`).
+      **⚠️ ДЕФЕКТ Android 11+ (найден прогоном 2026-12-24 на `RF8N90KMN9J`, Android 12):**
+      система **блокирует КАСТОМНЫЕ тосты** (`Toast.setView`) от пакета, который в момент показа
+      **не в foreground**: `NotificationService: Blocking custom toast from package … due to package
+      not in the foreground`. Наш сценарий — блокировка ЧУЖОГО приложения сервисом, то есть наш пакет
+      как раз не foreground → кастомный тост **не показывался вовсе** (в логе — `Blocking custom toast`,
+      на экране — тишина). Поэтому `BlockedAppToast` — **гибрид**:
+      - приложение **в foreground** → кастомный тост (`setView`, `layout/toast_access_denied.xml`:
+        **крупный щит без фона** `@drawable/ic_brand_shield_48dp` 36dp + **красный** жирный текст);
+      - **не в foreground** (API ≥ 30) → **системный текстовый** `Toast.makeText` (ограничение
+        Android 11 касается ТОЛЬКО кастомных тостов; текстовый показывается всегда; щита в этом
+        режиме нет — это принятый компромисс ради видимости).
+      Проверка дефекта: в `logcat` **не должно быть** `Blocking custom toast` при срабатывании
+      блокировки (до правки он был всегда). Требование: показ только из main-thread (`Handler` у сервиса).
+      Логи: `Blocked package by accessibility: <pkg>` → `Blocked package minimized, returned to default
+      launcher: <pkg>, home=true|false` (сервис) либо `Blocked package: shown toast, returning to
+      default launcher: <pkg>` (Activity).
+      **Инфраструктура оверлея** (`layout_application_not_allowed.xml`, `createApplicationNotAllowedScreen`,
+      `hideBlockOverlayRunnable`, `BLOCK_OVERLAY_VISIBLE_MS`) сохранена, но оверлей **не выводится** —
+      не удалять без отдельного решения (в нём была админ-кнопка входа).
     - Ряд кнопок окна «Доступ запрещён» — **равные доли ширины** (`layout_application_not_allowed.xml`):
       прежняя фиксированная ширина 150dp обрезала длинную подпись «Администратор» (2026-12-24).
+      (На случай возврата оверлея; в текущем поведении окно не показывается — см. выше.)
 
 20. **Ограничения устройства (V42): управляемость вместо скрытых тумблеров.**
     - **`no_safe_boot` управляется конфигурацией** (чекбокс каталога `restrictions`), а не

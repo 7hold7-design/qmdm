@@ -3,6 +3,73 @@
 > Отвечает на вопрос: «что уже работает, что в процессе, что осталось».
 > Обновляется по мере продвижения. Читается после `activeContext.md`.
 
+**Клиент: 3 пробела после эмодзи в тосте (2026-12-24).**
+В строке `access_to_app_denied` (RU/EN) после эмодзи ⚠️ теперь **три неразрывных пробела** (`\u00A0\u00A0\u00A0`):
+`⚠️\u00A0\u00A0\u00A0Доступ запрещён` / `⚠️\u00A0\u00A0\u00A0Access is denied`. `compile`+`unit`+`lint`(0)+`assemble`(R8)
+= BUILD SUCCESSFUL, APK 3 162 011 Б (md5 `e05c9a72…`), установлен на два телефона (`RF8N90KMN9J`, `RF8NA0A7SPB`,
+5.26.0, DO сохранён, 0 FATAL). **ВЫКАЧЕНО**: APK каталога «Приложения» (`4238fc13…apk`, served 200/3 162 011,
+md5 = локальной сборке), `application_versions` id 23 обновлён.
+
+**Клиент: пробел перед «Доступ запрещён» (2026-12-24).**
+В строке `access_to_app_denied` (RU/EN) пробел между эмодзи ⚠️ и текстом заменён на неразрывный `\u00A0`
+(обычный на устройстве не читался): `⚠️\u00A0Доступ запрещён` / `⚠️\u00A0Access is denied`.
+`compile`+`unit`+`lint`(0)+`assemble`(R8) = BUILD SUCCESSFUL, APK 3 161 999 Б (md5 `7a0e60af…`), установлен на
+два телефона (`RF8N90KMN9J`, `RF8NA0A7SPB`, 5.26.0, DO сохранён, 0 FATAL). **ВЫКАЧЕНО**: APK каталога
+«Приложения» (`4238fc13…apk`, served 200/3 161 999, md5 = локальной сборке), `application_versions` id 23 обновлён.
+
+**Клиент: текст тоста → «Доступ запрещён» (2026-12-24).**
+Строка `access_to_app_denied` (RU/EN) сокращена до `⚠️ Доступ запрещён` / `⚠️ Access is denied` (имя пакета
+не подставляется). `compile`+`unit`+`lint`(0)+`assemble`(R8) = BUILD SUCCESSFUL, APK 3 161 991 Б (md5 `893da342…`),
+установлен на два телефона (`RF8N90KMN9J`, `RF8NA0A7SPB`, 5.26.0, DO сохранён, 0 FATAL). **ВЫКАЧЕНО**: APK
+каталога «Приложения» (`4238fc13…apk`, served 200/3 161 991, md5 = локальной сборке), `application_versions` id 23
+обновлён; панель 200, api анон 401.
+
+**Frontend: таблица «Настройка логирования» + компактные карточки «Детальной информации» (2026-12-24).**
+(1) В `ConfigurationForm.tsx` у `table-fixed` + `%`-ширины не оставалось места столбцу «Действия» — он
+перекрывал «Приложение»; убраны фикс-ширины, `px-4`, `break-all`, подписи `.rt-action-text`. (2) В
+`DeviceDetail.tsx` карточки «Модель»/«Система»/др. — из сетки `1→2→4` в одну строку `flex flex-wrap`
+(плитки `px-3 py-2.5`, `text-[11px]`). (3) В `DeviceInfoModal.tsx` список приложений — таблицей (убран
+`rt-host`). `typecheck:all`/`lint`/`build` = OK. Выкачено: safety-тег `qmdm-frontend:pre_fe_resp_20261224-223843`,
+бэкап `fe_resp_backup_20261224-223843`; панель 200, api анон 401, md5 src совпал, маркеры в бандле.
+Вне-скоупные правки параллельного агента (DevicesTable/Dashboard/metrics) отреверчены.
+
+**Панель: «Недавно на связи» по ID + в таблице «Устройства» Device ID/Название местами (2026-12-24).**
+Дашборд «Недавно на связи» теперь показывает устройства по `deviceId` (название — второй строкой, если
+отличается). В таблице «Устройства» колонка «Устройство» переставлена: сверху Device ID, снизу название.
+Правки: `pages/Dashboard.tsx`, `components/DevicesTable.tsx`, `utils/dashboardMetrics.ts` (`RecentDevice.deviceId`).
+typecheck/lint/build = OK. **Выкачено на прод** (safety-тег `pre_dash_id_20261224-172142`; md5 исходников и
+обоих чанков `Dashboard-M1Do3E-f.js`/`Devices-0dsySz8L.js` совпали; панель `200`, `/api` анонимно `401`).
+
+**Клиент: тост без имени пакета → «Доступ к приложению запрещён» (2026-12-24).**
+Строка `access_to_app_denied` (RU/EN) — без `%s`: `⚠️ Доступ к приложению запрещён` / `⚠️ Access to the
+application is denied`; `BlockedAppToast.show(Context)` — без пакета. `compile`+`unit`+`lint`(0)+`assemble`(R8)
+= BUILD SUCCESSFUL, APK 3 162 048 Б (md5 `ba9b7478…`), установлен на два телефона (`RF8N90KMN9J`,
+`RF8NA0A7SPB`, 5.26.0, DO сохранён, 0 FATAL). **ВЫКАЧЕНО**: APK каталога «Приложения» (`4238fc13…apk`,
+served 200/3 162 048, md5 = локальной сборке), `application_versions` id 23 обновлён. Панель 200, api анон 401.
+
+**Страница входа: удалены неработающие «Запомнить меня» и «Забыли пароль?» (2026-12-24).**
+Аудит показал: оба элемента — заглушки (чекбокс неуправляемый и никуда не передаётся; ссылка `href="#"`
+без маршрута и без backend-эндпоинта восстановления пароля). Удалён блок в `frontend/src/pages/Login.tsx`.
+Проверки: typecheck/lint/build = OK (0 вхождений строк в `dist`). **Выкачено на прод** (safety-тег
+`pre_login_cleanup_20261224-165722`; MD5 провенанс и чанк `Login-DtJ40NP4.js` совпали; панель `200`,
+`/api` анонимно `401`, в разданном бандле строк — 0). Фактический путь сброса пароля панели —
+ADMIN через «Пользователи»; полноценный forgot-password (email/токен) — отдельная фича при необходимости.
+
+**Клиент: тост блокировки через поднятие активити + мгновенный возврат на рабочий стол; выкачено (2026-12-24).**
+Тост «Доступ запрещён» не был виден: Android 11+ блокирует **кастомные** тосты от пакета не в foreground
+(`Blocking custom toast`), а accessibility-сервис в «блокирующем» сценарии не foreground. Фикс:
+`CheckForegroundAppAccessibilityService.restoreLauncher()` поднимает активити лаунчера
+(`EXTRA_BLOCKED_PACKAGE`), затем `pressHome()`; `MainActivity.showBlockedApp()` показывает брендовый тост
+уже будучи foreground и **сразу** возвращает на рабочий стол (`hideBlockedAppToast`, флаг `blockToastHandled`;
+возврат отменяется при админском входе). Путь через `SYSTEM_ALERT_WINDOW` (AppOpsManager.setMode) отклонён —
+на Android 12 «по умолчанию» не помогает. Проверки: `compile`+`unit`+`lint`(0 errors)+`assemble`(R8) =
+BUILD SUCCESSFUL, APK 3.02 MB (md5 `a5c780766b136da306474787bf6cefb2`), установлен на `RF8N90KMN9J` и
+`RF8NA0A7SPB` (Device Owner сохранён). **ВЫКАЧЕНО**: заменён APK в каталоге «Приложения» панели
+(`4238fc13…apk`, md5 = локальной сборке, served 200/3 163 556), обновлены `applications`/`application_versions`
+(5.25→5.26.0, vc 5026000), бэкап `/home/qmdm/toast_fix_backup_20261224_164314/`. Пост-проверки:
+backend UP, панель 200, api анон 401. **Ограничение:** визуально accessibility-блокировку из adb на
+`RF8N90KMN9J` не воспроизвести (`mIsAMEnabled=false`) — проверяет владелец «руками».
+
 **Единая версия продукта (SemVer) — внедрено (2026-12-23).** Источник истины — `version.properties`
 в корне репозитория (`5.26.0`). Android: `versionName` `5.25` → `5.26.0`, `versionCode` из SemVer
 (`14250` → `5026000`), helper APK — тем же номером; backend `version` `1.0.0-SNAPSHOT` → `5.26.0`

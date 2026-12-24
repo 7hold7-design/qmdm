@@ -44,9 +44,12 @@ public class AppLaunchPolicyTest {
     private static final String HOME = "kz.qurity.mdm.launcher";
     private static final String IME = "com.example.ime";
     private static final Set<String> ALLOWED = new HashSet<>(Arrays.asList("com.allowed.app", "com.other.app"));
+    /** Лаунчеры (HOME-приложения) — исключения. */
+    private static final Set<String> LAUNCHERS = new HashSet<>(Arrays.asList(
+            "kz.qurity.mdm.launcher", "com.sec.android.app.launcher", "com.miui.home"));
 
     private static boolean shouldBlock(String pkg, boolean enabled, boolean locked) {
-        return AppLaunchPolicy.shouldBlock(pkg, enabled, locked, ALLOWED, OWN, HOME, IME, false);
+        return AppLaunchPolicy.shouldBlock(pkg, enabled, locked, ALLOWED, OWN, HOME, IME, LAUNCHERS);
     }
 
     @Test
@@ -76,25 +79,34 @@ public class AppLaunchPolicyTest {
     }
 
     @Test
-    public void settingsBlockedUnlessAllowed() {
-        assertTrue(shouldBlock(AppLaunchPolicy.SETTINGS_PACKAGE, true, false));
-        assertFalse(AppLaunchPolicy.shouldBlock(AppLaunchPolicy.SETTINGS_PACKAGE, true, false,
-                ALLOWED, OWN, HOME, IME, true));
+    public void settingsAlwaysAllowed() {
+        // Правило проекта (2026-12-24): системные «Настройки» — исключение, блокировать нельзя.
+        assertFalse(shouldBlock(AppLaunchPolicy.SETTINGS_PACKAGE, true, false));
+        // Даже при блокировке администратором «Настройки» остаются доступны как системный минимум.
+        assertFalse(AppLaunchPolicy.shouldBlock(AppLaunchPolicy.SETTINGS_PACKAGE, false, true,
+                ALLOWED, OWN, HOME, IME, LAUNCHERS));
+    }
+
+    @Test
+    public void anyLauncherAlwaysAllowed() {
+        // Любой лаунчер (не только текущий HOME) — исключение (правило проекта, 2026-12-24).
+        assertFalse(shouldBlock("com.sec.android.app.launcher", true, false));
+        assertFalse(shouldBlock("com.miui.home", true, false));
     }
 
     @Test
     public void emptyAllowedListMeansAllowAll() {
         assertFalse(AppLaunchPolicy.shouldBlock("com.evil.app", true, false,
-                Collections.<String>emptySet(), OWN, HOME, IME, false));
-        assertFalse(AppLaunchPolicy.shouldBlock("com.evil.app", true, false, null, OWN, HOME, IME, false));
+                Collections.<String>emptySet(), OWN, HOME, IME, LAUNCHERS));
+        assertFalse(AppLaunchPolicy.shouldBlock("com.evil.app", true, false, null, OWN, HOME, IME, LAUNCHERS));
     }
 
     @Test
     public void lockedBlocksEverythingExceptCritical() {
-        assertTrue(AppLaunchPolicy.shouldBlock("com.allowed.app", false, true, ALLOWED, OWN, HOME, IME, false));
+        assertTrue(AppLaunchPolicy.shouldBlock("com.allowed.app", false, true, ALLOWED, OWN, HOME, IME, LAUNCHERS));
         assertFalse(AppLaunchPolicy.shouldBlock(AppLaunchPolicy.SYSTEM_UI_PACKAGE, false, true,
-                ALLOWED, OWN, HOME, IME, false));
-        assertFalse(AppLaunchPolicy.shouldBlock(OWN, false, true, ALLOWED, OWN, HOME, IME, false));
+                ALLOWED, OWN, HOME, IME, LAUNCHERS));
+        assertFalse(AppLaunchPolicy.shouldBlock(OWN, false, true, ALLOWED, OWN, HOME, IME, LAUNCHERS));
     }
 
     @Test

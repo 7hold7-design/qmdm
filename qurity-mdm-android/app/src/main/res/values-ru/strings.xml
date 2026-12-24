@@ -59,7 +59,7 @@
     <string name="dialog_accessibility_service_message">Пожалуйста, разрешите приложению использовать специальные возможности. Сейчас откроется окно настроек Android, выберите пункт \"%s\", в открывшемся окне активируйте приложение и нажмите \"Назад\".</string>
     <string name="dialog_accessibility_service_continue">Продолжить</string>
     <string name="dialog_accessibility_service_skip">Без разрешения</string>
-    <string name="access_to_app_denied">Доступ к этому приложению (%s) ограничен администратором. Нажмите \'Home\' для возврата.</string>
+    <string name="access_to_app_denied">\u26A0\uFE0F\u00A0\u00A0\u00A0\u0414\u043E\u0441\u0442\u0443\u043F \u0437\u0430\u043F\u0440\u0435\u0449\u0451\u043D</string>
     <string name="dialog_app_not_allowed_close">Закрыть</string>
     <string name="dialog_app_not_allowed_admin">Администратор</string>
     <string name="device_id">ID устройства</string>
