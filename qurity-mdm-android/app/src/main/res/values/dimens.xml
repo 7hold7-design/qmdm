@@ -27,7 +27,6 @@
     <dimen name="app_list_item_size">100dp</dimen>
     <dimen name="prevent_applications_list_width">8dp</dimen>
     <dimen name="info_icon_margin">40dp</dimen>
-    <dimen name="block_window_button_width">150dp</dimen>
     <!-- Текст — только в sp (масштабируется системной настройкой шрифта; было dp). -->
     <dimen name="button_text_size">12sp</dimen>
     <dimen name="button_text_size_small">12sp</dimen>

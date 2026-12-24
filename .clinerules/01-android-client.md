@@ -987,6 +987,24 @@ password quality ≥ 131072/393216) **больше не появляется**: 
       временно и **сбрасывается** при синхронизации конфигурации (`ConfigUpdater.applyAppBlockingPolicy`).
     - Механизм **реактивный** (возможно краткое мелькание) — известное ограничение; «жёсткий»
       режим = киоск (lock task, `setLockTaskPackages`), он уже ограничивает список приложений.
+    - **Куда возвращать — решает `util/AppLaunchPolicy.shouldReturnToDefaultLauncher` (2026-12-24).**
+      При включённом «Запускать с другим лаунчером» (`runDefaultLauncher`) устройство работает со
+      **штатным** лаунчером (One UI и т.п.), и возврат после блокировки **обязан** идти туда, а не в
+      Qurity MDM. Accessibility-сервис передаёт пакет в `Const.EXTRA_BLOCKED_PACKAGE`; `MainActivity`
+      показывает «Доступ запрещён» и по таймауту (`BLOCK_OVERLAY_VISIBLE_MS`) или по кнопке «Закрыть»
+      вызывает `openDefaultLauncher()`. `showContent()` при непустом `pendingBlockedPackage` **не**
+      уходит на рабочий стол и **не** меняет режим лаунчера — иначе сообщение исчезло бы, не появившись.
+      Раньше безусловный `startActivity(MainActivity)` из сервиса поднимал `singleInstance`-задачу
+      лаунчера на передний план и оставлял пользователя в QMDM (дефект 2026-12-24).
+    - **Тихое сворачивание без окна (запрос владельца, 2026-12-24).** При `runDefaultLauncher` сервис
+      блокирует приложение **без окна «Доступ запрещён»**: в `restoreLauncher` (тем же решением
+      `shouldReturnToDefaultLauncher`) вызывается `pressHome()` (`GLOBAL_ACTION_HOME`) — система сама
+      сворачивает приложение, пользователь остаётся на штатном рабочем столе. `MainActivity` и
+      broadcast `ACTION_HIDE_SCREEN` при этом **не задействуются**. Окно имеет смысл только когда
+      лаунчер — сам QMDM (`runDefaultLauncher=false`); тогда прежний путь сохранён. Лог:
+      `Blocked package minimized to the stock launcher (no dialog): <pkg>, home=true|false`.
+    - Ряд кнопок окна «Доступ запрещён» — **равные доли ширины** (`layout_application_not_allowed.xml`):
+      прежняя фиксированная ширина 150dp обрезала длинную подпись «Администратор» (2026-12-24).
 
 20. **Ограничения устройства (V42): управляемость вместо скрытых тумблеров.**
     - **`no_safe_boot` управляется конфигурацией** (чекбокс каталога `restrictions`), а не

@@ -51,6 +51,17 @@ public class Const {
     public static final String EXTRA_MESSAGE_ID = "kz.qurity.mdm.MESSAGE_ID";
 
     /**
+     * Дополнительное поле «лаунчер поднят ради сообщения о запрете приложения»: пакет, доступ
+     * к которому запрещён ({@code blockUnlistedApps}).
+     *
+     * <p>Передаётся и в {@link #ACTION_HIDE_SCREEN} (broadcast — если лаунчер уже на экране),
+     * и в интенте {@code MainActivity}: у {@code singleInstance}-активности broadcast может не
+     * дойти, а сообщение показать нужно в обоих случаях. Само решение о возврате (штатный
+     * лаунчер вместо Qurity MDM при {@code runDefaultLauncher}) принимает {@code MainActivity}.
+     */
+    public static final String EXTRA_BLOCKED_PACKAGE = "kz.qurity.mdm.BLOCKED_PACKAGE";
+
+    /**
      * Переключение киоска командой сервера (push {@code enableKiosk}/{@code disableKiosk}).
      * Обрабатывается {@code MainActivity}: решение принимает {@link ProUtils#kioskModeRequired},
      * учитывающий локальный флаг {@code SettingsHelper#setKioskOverride}.

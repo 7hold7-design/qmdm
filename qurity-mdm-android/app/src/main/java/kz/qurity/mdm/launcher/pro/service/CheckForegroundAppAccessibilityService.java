@@ -39,6 +39,7 @@ import kz.qurity.mdm.launcher.json.ServerConfig;
 import kz.qurity.mdm.launcher.ui.MainActivity;
 import kz.qurity.mdm.launcher.util.AppLaunchPolicy;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
+import kz.qurity.mdm.launcher.util.Utils;
 
 import java.lang.ref.WeakReference;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -142,15 +143,52 @@ public class CheckForegroundAppAccessibilityService extends AccessibilityService
     }
     private void restoreLauncher(String str) {
         Log.i(Const.LOG_TAG, "CheckForegroundAppAccessibilityService: package " + str + " blocked");
+        // При «Запускать с другим лаунчером» (runDefaultLauncher) устройство работает со штатным
+        // лаунчером (One UI и т.п.) — тогда пользователя просто возвращаем на рабочий стол системным
+        // действием HOME, БЕЗ окна «Доступ запрещён» QMDM и без поднятия MainActivity. Иначе система
+        // сама сворачивает приложение и пользователь остаётся там, где был (запрос владельца,
+        // 2026-12-24). «Куда возвращать» решает та же чистая политика, что и в MainActivity, —
+        // AppLaunchPolicy.shouldReturnToDefaultLauncher.
+        if (runsWithAnotherLauncher()) {
+            boolean minimized = pressHome();
+            RemoteLogger.log(this, Const.LOG_INFO,
+                    "Blocked package minimized to the stock launcher (no dialog): " + str
+                            + ", home=" + minimized);
+            return;
+        }
         Intent intent = new Intent(Const.ACTION_HIDE_SCREEN);
         intent.putExtra(Const.PACKAGE_NAME, str);
+        // Пакет нужен MainActivity и для того, чтобы решить, куда вернуть пользователя
+        // (штатный лаунчер при runDefaultLauncher — см. handleBlockedApp).
+        intent.putExtra(Const.EXTRA_BLOCKED_PACKAGE, str);
         LocalBroadcastManager.getInstance(this).sendBroadcast(intent);
         Intent intent2 = new Intent(this, MainActivity.class);
         // Запуск Activity из Service без UI-контекста требует FLAG_ACTIVITY_NEW_TASK.
         // Ранее здесь ошибочно передавался ClientDefaults.MAX_MSG_SIZE (размер сообщения Paho),
         // что делало флаги невалидными (lint WrongConstant).
         intent2.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        // Дублируем пакет в интенте: у singleInstance-активности broadcast может не дойти
+        // (если процесс ещё не создан), а сообщение показать нужно.
+        intent2.putExtra(Const.EXTRA_BLOCKED_PACKAGE, str);
         startActivity(intent2);
+    }
+
+    /**
+     * Устройство работает со штатным лаунчером, а не с Qurity MDM в роли HOME: при таком режиме
+     * блокировка приложения — тихое сворачивание на рабочий стол, без окна QMDM.
+     *
+     * <p>Приоритет — значение конфигурации {@code runDefaultLauncher}; если поля нет (старая
+     * конфигурация или она ещё не загружена), решение берётся по факту: не является ли Qurity MDM
+     * текущим HOME. Тот же расчёт делает {@code MainActivity.runsWithAnotherLauncher()} — единое
+     * решение {@link AppLaunchPolicy#shouldReturnToDefaultLauncher} не даёт расхождений.
+     */
+    private boolean runsWithAnotherLauncher() {
+        SettingsHelper helper = SettingsHelper.getInstance(this);
+        ServerConfig config = helper != null ? helper.getConfig() : null;
+        String home = Utils.getDefaultLauncher(this);
+        boolean qmdmIsHome = home == null || getPackageName().equals(home);
+        return AppLaunchPolicy.shouldReturnToDefaultLauncher(
+                config != null ? config.getRunDefaultLauncher() : null, qmdmIsHome);
     }
     /**
      * Запрещён ли запуск приложения (политика {@code blockUnlistedApps} / блокировка админом).

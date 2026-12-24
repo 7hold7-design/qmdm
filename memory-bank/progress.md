@@ -19,6 +19,23 @@ Android/backend разбираются (`gradlew help` BUILD SUCCESSFUL). Раз
 режим `rt-host`/`rt`/`data-label` в `components/artifacts/FileListingView.tsx` (запрос владельца: панель
 узкая, карточки мешали). Исключение — `.clinerules/06-frontend-modern-web.md` §6b. Выкачено на прод
 (чанк `DeviceDetail-BasDOL-a.js` md5 `f1450a84…` = локальной сборке).
+**Клиент: блокировка приложения вне списка — тихое сворачивание при `runDefaultLauncher` (2026-12-24).** При включённых
+«Запускать с другим лаунчером» (`runDefaultLauncher`) и «Запретить запуск приложений вне списка»
+(`blockUnlistedApps`) открытие чужого приложения возвращало к лаунчеру **QMDM** вместо штатного (**One UI**),
+а окно «Доступ запрещён» вообще не нужно — **штатная система сама сворачивает приложение** (запрос владельца).
+Фикс: `CheckForegroundAppAccessibilityService.restoreLauncher()` перед прежней веткой проверяет
+`runsWithAnotherLauncher()` (чистая `AppLaunchPolicy.shouldReturnToDefaultLauncher` — та же, что в `MainActivity`)
+и при `true` вызывает `pressHome()` (`GLOBAL_ACTION_HOME`) — приложение сворачивается на рабочий стол **без**
+`MainActivity` и без broadcast. Лог `Blocked package minimized to the stock launcher (no dialog): <pkg>, home=…`.
+Режим QMDM-лаунчера (`false`) сохраняет прежний путь (сообщение + возврат). Кнопка «Администратор» в окне:
+`layout_application_not_allowed.xml` — равные доли ширины с зазором `dialog_button_gap`,
+`@dimen/block_window_button_width` (150dp) удалён. Проверено (код): тесты **397/0** (`AppLaunchPolicyTest` 12 → 13),
+R8-сборка и lint — BUILD SUCCESSFUL, APK установлен на `RF8N90KMN9J`. **Прогон тихого возврата — на владельце:**
+в adb accessibility-блокировка на этом Samsung-стенде не воспроизводится (при программном включении сервиса
+`mIsAMEnabled=false` ⇒ событие не доставляется), а окно у владельца появляется — значит штатное включение
+accessibility через UI работает. Правило `.clinerules/01-android-client.md` §2.19 обновлено.
+
+
 
 **Имя организации выводится на экран блокировки — исправлено (2026-12-23).** Владелец: надпись на
 локскрине не менялась при вводе «Название организации». `setOrganizationName` имя задаёт, но текст

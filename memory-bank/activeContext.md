@@ -3,6 +3,41 @@
 > Живой документ. **Обновляется при каждой смене задачи.**
 > Отвечает на вопросы: что делаем прямо сейчас, какие решения приняты, что дальше.
 
+**Клиент: блокировка приложения вне списка — тихое сворачивание при `runDefaultLauncher`; кнопка «Администратор» (2026-12-24).**
+
+Владелец (условия: «Запускать с другим лаунчером» = вкл, «Запретить запуск приложений вне списка» = вкл):
+при открытии приложения вне списка возвращало к лаунчеру **QMDM**, а не к **One UI**; окно «Доступ
+запрещён» вообще не нужно — **штатная система сама сворачивает приложение**; в окне кнопка
+«Администратор» обрезалась.
+
+- **Решение владельца (уточнено).** При `runDefaultLauncher=true` блокировка должна быть **без окна**:
+  приложение просто сворачивается на штатный рабочий стол (One UI). Окно «Доступ запрещён» QMDM имеет
+  смысл только когда лаунчером работает **сам QMDM** (`runDefaultLauncher=false`).
+- **Причина возврата в QMDM.** `restoreLauncher()` accessibility-сервиса **безусловно** поднимал
+  `MainActivity`. При `runDefaultLauncher=true` QMDM своим HOME не является (alias `LauncherAlias`
+  отключён, HOME = One UI), но `singleInstance`-задача QMDM выводилась на передний план и оставалась там.
+- **Фикс.** В `CheckForegroundAppAccessibilityService.restoreLauncher()` перед прежней веткой добавлена
+  проверка `runsWithAnotherLauncher()` (то же чистое решение `AppLaunchPolicy.shouldReturnToDefaultLauncher`,
+  что и в `MainActivity`): при `true` вызывается `pressHome()` (`GLOBAL_ACTION_HOME`) — система сама
+  сворачивает приложение, **без** `MainActivity` и broadcast `ACTION_HIDE_SCREEN`. Лог:
+  `Blocked package minimized to the stock launcher (no dialog): <pkg>, home=true|false`. Режим QMDM-лаунчера
+  (`false`) сохраняет прежний путь: сообщение + возврат по таймауту/кнопке.
+- **Кнопка «Администратор».** `layout_application_not_allowed.xml` — фиксированная ширина 150dp на кнопку.
+  Теперь кнопки — **равные доли ширины** (`0dp` + `layout_weight=1`) с зазором `@dimen/dialog_button_gap`;
+  подпись видна целиком; неиспользуемый `@dimen/block_window_button_width` удалён.
+- **Проверки (код).** `:app:compileMasterReleaseJavaWithJavac`, `:app:testMasterReleaseUnitTest` — BUILD
+  SUCCESSFUL (**397 тестов**, 0 падений/ошибок; `AppLaunchPolicyTest` 12 → 13). `:app:assembleMasterRelease`
+  + `:app:lintMasterRelease` — BUILD SUCCESSFUL (lint: 0 ошибок). APK установлен на `RF8N90KMN9J`.
+- **Прогон на устройстве — ограничение.** Динамически воспроизвести срабатывание accessibility-блокировки
+  из adb не удалось: на этом Samsung-стенде (`RF8N90KMN9J`, Android 12/One UI) при **программном**
+  включении сервиса `dumpsys accessibility` показывает `mIsAMEnabled=false`, из-за чего system не
+  доставляет `TYPE_WINDOW_STATE_CHANGED` нашему сервису — блокировка не срабатывает ни в старом (окно),
+  ни в новом (тихий возврат) виде. У владельца окно появляется — значит событие доходит при «настоящем»
+  включении accessibility через UI. Проверку тихого возврата нужно выполнить у владельца на живом
+  сценарии (открыть приложение вне списка — ожидается возврат на One UI **без** окна QMDM).
+- **Правило обновлено:** `.clinerules/01-android-client.md` §2.19 (куда возвращать + тихое сворачивание + ряд кнопок).
+
+
 **Шум «Password minimum … not applied» убран (2026-12-24).** На каждой синхронизации клиент писал
 8 ложных `WARN`: `setPasswordMinimum*` вызывались даже при качестве пароля ниже требуемого (при режиме
 «нет» качество = `UNSPECIFIED`, платформа отклоняет). `Utils.applyMinimum` теперь пропускает заведомо

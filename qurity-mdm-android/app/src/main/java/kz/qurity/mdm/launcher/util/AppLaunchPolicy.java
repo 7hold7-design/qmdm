@@ -141,4 +141,32 @@ public final class AppLaunchPolicy {
         }
         return !allowedPackages.contains(pkg);
     }
+
+    /**
+     * Куда возвращать пользователя после блокировки «приложение вне списка»: на штатный лаунчер
+     * устройства или в Qurity MDM?
+     *
+     * <p><b>Зачем отдельное решение (дефект 2026-12-24).</b> При включённом поле «Запускать с другим
+     * лаунчером» ({@code runDefaultLauncher}) устройство работает со штатным лаунчером (например,
+     * One UI), а Qurity MDM своим HOME-компонентом выступать НЕ должен. Прежнее поведение всегда
+     * поднимало {@code MainActivity} — пользователь, открывший запрещённое приложение, попадал
+     * в Qurity MDM, а не на системный рабочий стол.
+     *
+     * <p><b>Тихое сворачивание (запрос владельца, 2026-12-24).</b> Когда этот метод возвращает
+     * {@code true}, блокировка приложения выполняется <b>без окна «Доступ запрещён»</b>: accessibility-сервис
+     * просто выполняет системное действие HOME, и пользователь остаётся на штатном рабочем столе.
+     * Окно QMDM имеет смысл только тогда, когда лаунчером является сам Qurity MDM; при работе со
+     * штатным лаунчером лишний экран-сообщение не нужен — систему не подменяем.
+     *
+     * @param runDefaultLauncher значение {@code config.runDefaultLauncher} ({@code null} — поле не задано)
+     * @param qmdmIsCurrentHome  является ли Qurity MDM текущим HOME — резерв на случай, когда
+     *                           конфигурация ещё не загружена (тогда решение берётся по факту)
+     * @return {@code true} — работаем со штатным лаунчером (тихое сворачивание без окна QMDM)
+     */
+    public static boolean shouldReturnToDefaultLauncher(Boolean runDefaultLauncher, boolean qmdmIsCurrentHome) {
+        if (runDefaultLauncher != null) {
+            return runDefaultLauncher;
+        }
+        return !qmdmIsCurrentHome;
+    }
 }

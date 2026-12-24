@@ -122,4 +122,34 @@ public class AppLaunchPolicyTest {
         assertFalse(allowed.contains(""));
         assertTrue(AppLaunchPolicy.allowedPackagesFrom(null).isEmpty());
     }
+
+    @Test
+    public void returnsToDefaultLauncherWhenRunDefaultLauncherEnabled() {
+        // «Запускать с другим лаунчером»: Qurity MDM своим HOME не является — возвращаем на штатный.
+        assertTrue(AppLaunchPolicy.shouldReturnToDefaultLauncher(Boolean.TRUE, true));
+    }
+
+    @Test
+    public void staysInQmdmWhenRunDefaultLauncherDisabledOrSet() {
+        assertFalse(AppLaunchPolicy.shouldReturnToDefaultLauncher(Boolean.FALSE, false));
+        // Даже если по факту Qurity MDM HOME не является, явная конфигурация важнее.
+        assertFalse(AppLaunchPolicy.shouldReturnToDefaultLauncher(Boolean.FALSE, true));
+    }
+
+    @Test
+    public void fallsBackToActualHomeWhenFlagMissing() {
+        // Поле конфигурации не задано: решение по факту — является ли Qurity MDM текущим HOME.
+        assertFalse(AppLaunchPolicy.shouldReturnToDefaultLauncher(null, true));
+        assertTrue(AppLaunchPolicy.shouldReturnToDefaultLauncher(null, false));
+    }
+
+    @Test
+    public void blockedAppIsMinimizedSilentlyInStockLauncherMode() {
+        // Дефект/запрос владельца 2026-12-24: при работе со штатным лаунчером (One UI) блокировка
+        // приложения — ТИХОЕ сворачивание на рабочий стол, БЕЗ окна «Доступ запрещён» QMDM.
+        // Решение о «тихом» режиме — то же, что и «куда возвращать»: true ⇒ окно не показываем.
+        assertTrue(AppLaunchPolicy.shouldReturnToDefaultLauncher(Boolean.TRUE, true));
+        // В режиме QMDM-лаунчера (runDefaultLauncher=false) окно остаётся — режим «с окном».
+        assertFalse(AppLaunchPolicy.shouldReturnToDefaultLauncher(Boolean.FALSE, true));
+    }
 }

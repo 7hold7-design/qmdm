@@ -42,25 +42,34 @@
             android:id="@+id/message"/>
 
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
+            android:gravity="center"
             android:layout_marginTop="@dimen/activity_horizontal_margin">
 
+            <!--
+              Кнопки — равные доли ширины и зазор @dimen/dialog_button_gap (правило диалоговых
+              кнопок §2.34). Прежняя фиксированная ширина 150dp обрезала
+              длинную подпись «Администратор» (2026-12-24) — при равных долях текст помещается
+              целиком на любом разрешении.
+            -->
             <Button
-                android:layout_width="@dimen/block_window_button_width"
+                android:layout_width="0dp"
+                android:layout_weight="1"
                 android:layout_height="wrap_content"
                 android:id="@+id/layout_application_not_allowed_continue"
                 android:textSize="@dimen/button_text_size"
                 android:text="@string/dialog_app_not_allowed_close"/>
 
             <Button
-                android:layout_width="@dimen/block_window_button_width"
+                android:layout_width="0dp"
+                android:layout_weight="1"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/dialog_button_gap"
                 android:id="@+id/layout_application_not_allowed_admin"
                 android:textSize="@dimen/button_text_size"
-                android:text="@string/dialog_app_not_allowed_admin"
-                android:layout_marginRight="@dimen/activity_horizontal_margin"/>
+                android:text="@string/dialog_app_not_allowed_admin"/>
 
         </LinearLayout>
 

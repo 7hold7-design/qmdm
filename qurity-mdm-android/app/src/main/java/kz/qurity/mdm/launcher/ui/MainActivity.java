@@ -120,6 +120,7 @@ import kz.qurity.mdm.launcher.task.GetServerConfigTask;
 import kz.qurity.mdm.launcher.util.StorageHelper;
 import kz.qurity.mdm.launcher.util.AccessibilityServiceHelper;
 import kz.qurity.mdm.launcher.util.AppInfo;
+import kz.qurity.mdm.launcher.util.AppLaunchPolicy;
 import kz.qurity.mdm.launcher.util.BackgroundRunner;
 import kz.qurity.mdm.launcher.util.CrashLoopProtection;
 import kz.qurity.mdm.launcher.util.DeviceInfoProvider;
@@ -199,6 +200,32 @@ public class MainActivity
     private Handler handler = new Handler();
     private View applicationNotAllowed;
     private View lockScreen;
+
+    /**
+     * Пакет, ради сообщения «Доступ запрещён» был поднят лаунчер (см. {@link #handleBlockedApp}).
+     *
+     * <p>Пока значение не {@code null}, {@code showContent()} не уходит на системный рабочий стол
+     * и не меняет режим лаунчера — иначе сообщение исчезло бы, не успев появиться.
+     */
+    private String pendingBlockedPackage;
+
+    /**
+     * Сколько держать «Доступ запрещён» перед возвратом на штатный лаунчер (режим
+     * {@code runDefaultLauncher}): пользователь должен успеть прочитать причину.
+     */
+    private static final long BLOCK_OVERLAY_VISIBLE_MS = 4000L;
+
+    /**
+     * Автоматическое скрытие «Доступ запрещён»: по истечении {@link #BLOCK_OVERLAY_VISIBLE_MS}
+     * возвращает пользователя на рабочий стол — штатный лаунчер («Запускать с другим лаунчером»)
+     * либо сам Qurity MDM (киоск). См. {@link #hideApplicationNotAllowed()}.
+     */
+    private final Runnable hideBlockOverlayRunnable = new Runnable() {
+        @Override
+        public void run() {
+            hideApplicationNotAllowed();
+        }
+    };
 
     /**
      * Показывается ли в данный момент экран блокировки (LockActivity для API 28+).
@@ -355,24 +382,9 @@ public class MainActivity
                     updateConfig(false);
                     break;
                 case Const.ACTION_HIDE_SCREEN:
-                    ServerConfig serverConfig = SettingsHelper.getInstance(MainActivity.this).getConfig();
-                    if (serverConfig != null && serverConfig.getLock() != null && serverConfig.getLock()) {
-                        // Device is locked by the server administrator!
-                        showLockScreen();
-                    } else if ( applicationNotAllowed != null &&
-                            (!ProUtils.kioskModeRequired(MainActivity.this) || !ProUtils.isKioskAppInstalled(MainActivity.this)) ) {
-                        TextView textView = ( TextView ) applicationNotAllowed.findViewById( R.id.message );
-                        textView.setText( String.format( getString(R.string.access_to_app_denied),
-                                intent.getStringExtra( Const.PACKAGE_NAME ) ) );
-
-                        applicationNotAllowed.setVisibility( View.VISIBLE );
-                        handler.postDelayed( new Runnable() {
-                            @Override
-                            public void run() {
-                                applicationNotAllowed.setVisibility( View.GONE );
-                            }
-                        }, 5000 );
-                    }
+                    // Решение «куда вернуть» и показ сообщения — в handleBlockedApp()
+                    // (при runDefaultLauncher возврат идёт на штатный лаунчер, а не в Qurity MDM).
+                    handleBlockedApp(intent.getStringExtra(Const.PACKAGE_NAME));
                     break;
 
                 case Const.ACTION_DISABLE_BLOCK_WINDOW:
@@ -848,6 +860,19 @@ public class MainActivity
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        // getIntent() намеренно НЕ перезаписываем: он определяет «пользователь открыл лаунчер
+        // с иконки» (showContent → Utils.isLauncherIntent) и не должен терять это свойство.
+        if (intent != null) {
+            String blockedPackage = intent.getStringExtra(Const.EXTRA_BLOCKED_PACKAGE);
+            if (blockedPackage != null) {
+                handleBlockedApp(blockedPackage);
+            }
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
 
@@ -1307,6 +1332,14 @@ public class MainActivity
         }
         createApplicationNotAllowedScreen();
         createLockScreen();
+        // Лаунчер мог быть поднят ТОЛЬКО ради сообщения «Доступ запрещён» (blockUnlistedApps):
+        // показываем его и запоминаем пакет, чтобы showContent() не увёл экран раньше времени.
+        // При runDefaultLauncher возврат на штатный рабочий стол выполнит hideApplicationNotAllowed().
+        String blockedPackage = getIntent() != null
+                ? getIntent().getStringExtra(Const.EXTRA_BLOCKED_PACKAGE) : null;
+        if (blockedPackage != null) {
+            handleBlockedApp(blockedPackage);
+        }
         startLauncher();
     }
 
@@ -1595,12 +1628,18 @@ public class MainActivity
         applicationNotAllowed.findViewById( R.id.layout_application_not_allowed_continue ).setOnClickListener( new View.OnClickListener() {
             @Override
             public void onClick( View v ) {
-                applicationNotAllowed.setVisibility( View.GONE );
+                // «Закрыть»: пользователь ознакомился. В режиме «Запускать с другим лаунчером»
+                // возвращаем на штатный рабочий стол, иначе просто прячем сообщение.
+                hideApplicationNotAllowed();
             }
         } );
         applicationNotAllowed.findViewById( R.id.layout_application_not_allowed_admin ).setOnClickListener( new View.OnClickListener() {
             @Override
             public void onClick( View v ) {
+                // Админский вход: сообщение прячем, но с экрана НЕ уходим — открывается ввод пароля.
+                // Автоматический возврат на лаунчер отменяем, иначе диалог пароля будет закрыт.
+                handler.removeCallbacks( hideBlockOverlayRunnable );
+                pendingBlockedPackage = null;
                 applicationNotAllowed.setVisibility( View.GONE );
                 createAndShowEnterPasswordDialog();
             }
@@ -1619,6 +1658,72 @@ public class MainActivity
                 e1.printStackTrace();
             }
         }
+    }
+
+    /**
+     * Сообщение «Доступ запрещён» (оверлей) для пакета {@code pkg} — и запоминание того, что
+     * лаунчер поднят ради этого сообщения.
+     *
+     * <p><b>Куда вернуть пользователя</b> решает {@link AppLaunchPolicy#shouldReturnToDefaultLauncher}:
+     * при включённом «Запускать с другим лаунчером» ({@code runDefaultLauncher}) устройство работает
+     * со штатным лаунчером (One UI и т.п.), и возврат обязан идти туда — иначе пользователь
+     * оставался в Qurity MDM (дефект 2026-12-24: {@code singleInstance}-задача лаунчера просто
+     * поднималась на передний план и оставалась там).
+     */
+    private void handleBlockedApp(String pkg) {
+        if (pkg == null) {
+            return;
+        }
+        ServerConfig serverConfig = SettingsHelper.getInstance(this) != null
+                ? SettingsHelper.getInstance(this).getConfig() : null;
+        if (serverConfig != null && serverConfig.getLock() != null && serverConfig.getLock()) {
+            // Устройство заблокировано администратором — показываем экран блокировки.
+            showLockScreen();
+            return;
+        }
+        if (applicationNotAllowed == null
+                || (ProUtils.kioskModeRequired(this) && ProUtils.isKioskAppInstalled(this))) {
+            // В киоске сообщение показывает само киоск-приложение — оверлей лаунчера не нужен.
+            return;
+        }
+        pendingBlockedPackage = pkg;
+        TextView textView = ( TextView ) applicationNotAllowed.findViewById( R.id.message );
+        textView.setText( String.format( getString( R.string.access_to_app_denied ), pkg ) );
+        applicationNotAllowed.setVisibility( View.VISIBLE );
+        handler.removeCallbacks( hideBlockOverlayRunnable );
+        handler.postDelayed( hideBlockOverlayRunnable, BLOCK_OVERLAY_VISIBLE_MS );
+    }
+
+    /**
+     * Спрятать «Доступ запрещён» и, если устройство работает со штатным лаунчером, вернуть на него
+     * пользователя (иначе он остался бы в Qurity MDM — дефект 2026-12-24).
+     */
+    private void hideApplicationNotAllowed() {
+        handler.removeCallbacks( hideBlockOverlayRunnable );
+        if ( applicationNotAllowed != null ) {
+            applicationNotAllowed.setVisibility( View.GONE );
+        }
+        pendingBlockedPackage = null;
+        if ( runsWithAnotherLauncher() ) {
+            openDefaultLauncher();
+        }
+    }
+
+    /**
+     * Устройство работает со штатным лаунчером, а не с Qurity MDM в роли HOME.
+     *
+     * <p>Приоритет — значение конфигурации {@code runDefaultLauncher}; если поля нет (старая
+     * конфигурация или она ещё не загружена), решение принимается по факту: не является ли
+     * Qurity MDM текущим HOME. Неизвестный HOME трактуем как «Qurity MDM является HOME» —
+     * лишний уход с экрана хуже, чем отсутствие возврата.
+     */
+    private boolean runsWithAnotherLauncher() {
+        SettingsHelper helper = SettingsHelper.getInstance(this);
+        ServerConfig config = helper != null ? helper.getConfig() : null;
+        String home = Utils.getDefaultLauncher(this);
+        boolean qmdmIsHome = home == null || getPackageName().equals(home);
+        return AppLaunchPolicy.shouldReturnToDefaultLauncher(
+                config != null ? config.getRunDefaultLauncher() : null, qmdmIsHome);
     }
 
     private void createLockScreen() {
@@ -2488,6 +2593,14 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
             return;
         } else {
             hideLockScreen(this);
+        }
+
+        // Лаунчер поднят для показа «Доступ запрещён»: не уходим на штатный рабочий стол и
+        // не меняем режим лаунчера — сообщение уже показано, а возврат выполнит
+        // hideApplicationNotAllowed() (см. handleBlockedApp). Иначе сообщение исчезло бы,
+        // не успев появиться (дефект 2026-12-24).
+        if (pendingBlockedPackage != null) {
+            return;
         }
 
         // Run default launcher option
