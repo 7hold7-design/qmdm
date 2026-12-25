@@ -82,6 +82,8 @@ public class DeviceService {
     private final ComplianceService complianceService;
     /** Публикация событий для real-time панели (SSE), см. {@code event/}. */
     private final DomainEventPublisher eventPublisher;
+    /** Per-device ключ подписи контура /rest/** (ADR-030): выдача при enrollment. */
+    private final DeviceAuthKeyService deviceAuthKeyService;
 
     // ==================== Registration / reports ====================
 
@@ -744,6 +746,17 @@ public class DeviceService {
         ServerConfigResponse response = new ServerConfigResponse();
         response.setStatus("OK");
         response.setData(serverConfig);
+
+        // Per-device ключ подписи /rest/** (ADR-030): выдаём один раз — при первом enrollment.
+        // Ключ возвращается только когда он реально выдан (повторный sync — null). Секрет в лог
+        // не пишем (04 §1.2). Устройство импортирует его в Keystore и подписывает только им.
+        String issuedKey = deviceAuthKeyService.issueIfMissing(device);
+        if (issuedKey != null) {
+            deviceRepository.save(device);
+            response.setAuthKey(issuedKey);
+            log.info("Per-device auth key issued for device {} (v{})",
+                    device.getDeviceId(), device.getAuthKeyVersion());
+        }
         return response;
     }
 

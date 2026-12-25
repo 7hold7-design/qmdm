@@ -370,9 +370,10 @@ protection level *signature*), `PluginApiService` (защита — `PluginApiAc
 
 | Место | Что | Статус |
 |---|---|---|
-| `qurity-mdm-android/app/build.gradle` | `REQUEST_SIGNATURE` | ✅ **Только `local.properties`** (ключ `QMDM_REQUEST_SIGNATURE`, файл в `.gitignore`; техдолг №1 закрыт 2026-11-12). **Остаточный риск:** значение попадает в APK как compile-time константа (`buildConfigField`) — закрывается только серверной проверкой владения устройством |
-| `qurity-mdm-android/app/build.gradle` | `LIBRARY_API_KEY` | ✅ **Только `local.properties`** (`QMDM_LIBRARY_API_KEY`; техдолг №2 закрыт 2026-11-12) — тот же остаточный риск APK-константы |
-| `backend/src/main/resources/application.yml` | `qmdm.security.shared-secret` | ✅ **Только env `${QMDM_SHARED_SECRET}`** (техдолг №3 закрыт 2026-11-12); в файле остаётся dev-заглушка-дефолт, боевое значение задаётся в `.env` контура |
+| `qurity-mdm-android/app/build.gradle` | `REQUEST_SIGNATURE` | ✅ **Только `local.properties`** (ключ `QMDM_REQUEST_SIGNATURE`, файл в `.gitignore`; техдолг №1 закрыт 2026-11-12). **Остаточный риск для подписи `/rest/**` ЗАКРЫТ (ADR-030, 2026-12-26):** подпись контура устройств больше **не** использует общий секрет — она считается **per-device ключом** (Android Keystore, выдан при enrollment). Значение `REQUEST_SIGNATURE` в APK осталось только для **не-подписывающих**用途 (QR-шифрование APN, `ApnBootstrapManager`, `MigrationHelper`, `InstallUtils`, MQTT-fallback) — это отдельный остаток |
+| `qurity-mdm-android/app/build.gradle` | `LIBRARY_API_KEY` | ✅ **Только `local.properties`** (`QMDM_LIBRARY_API_KEY`; техдолг №2 закрыт 2026-11-12) — остаточный риск APK-константы сохраняется (AIDL `queryPrivilegedConfig`; закрывается отдельной задачей, ADR-030 §5) |
+| `backend/src/main/resources/application.yml` | `qmdm.security.shared-secret` | ✅ **Только env `${QMDM_SHARED_SECRET}`** (техдолг №3 закрыт 2026-11-12); **DEPRECATED с ADR-030** — для подписи `/rest/**` не используется (заменён per-device ключом); в файле остаётся dev-заглушка-дефолт, боевое значение задаётся в `.env` контура |
+| `backend` (env) | `QMDM_AUTH_KEY_ENC_KEY` | **Только env** (ADR-030): ключ шифрования per-device ключей подписи (AES-256-GCM, 32 байта, Base64). Обязателен на проде; без него ключи устройству не выдаются (fail-closed) |
 | `open-webui.env` | env-файл | В рабочей копии |
 | `mosquitto/config/passwd*` | пароли MQTT | В рабочей копии |
 | `ssl/**` | приватные ключи/сертификаты | В рабочей копии |

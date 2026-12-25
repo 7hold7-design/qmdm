@@ -87,9 +87,9 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | Алгоритм | **HMAC-SHA256**, результат в **Base64** |
 | Заголовки | `X-Signature` (Base64-подпись), `X-Timestamp` (epoch ms) |
 | Сравнение на сервере | constant-time (`MessageDigest.isEqual`) |
-| Общий секрет | `QMDM_SHARED_SECRET` (backend, env) = `QMDM_REQUEST_SIGNATURE` (`local.properties` клиента) |
-| Реализация клиента | `server/SignatureInterceptor.java` (OkHttp interceptor) |
-| Реализация сервера | `security/HmacSignatureValidator.java`, `security/HmacSignatureFilter.java` |
+| **Ключ подписи** | **Per-device ключ** (2026-12-26, ADR-030): сервер генерирует уникальный ключ при enrollment, устройство хранит его в **Android Keystore** и подписывает **только им**; сервер выбирает ключ по `{number}` **из пути**. Общий секрет `QMDM_SHARED_SECRET`/`QMDM_REQUEST_SIGNATURE` для подписи `/rest/**` **больше НЕ используется** |
+| Реализация клиента | `server/SignatureInterceptor.java` + `helper/DeviceAuthKeyStore.java` |
+| Реализация сервера | `security/HmacSignatureValidator.java`, `security/HmacSignatureFilter.java`, `service/DeviceAuthKeyService.java` |
 
 **Режимы сервера (`qmdm.security.require-signature`):**
 
@@ -106,6 +106,16 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 **Клиентский флаг `BuildConfig.SEND_SIGNATURE`** (из `local.properties`, ключ `QMDM_SEND_SIGNATURE`):
 клиент отправляет подпись только при `true`. **Включать после выката backend с HmacSHA256** —
 прежний сервер проверял SHA-1 и отклонял новые значения.
+
+> **Per-device ключ (2026-12-26, ADR-030) — контракт выдачи.** При enrollment
+> (`POST /rest/public/sync/configuration/{number}`, exempt-путь) сервер, если у устройства ещё нет
+> ключа, генерирует уникальный ключ (`SecureRandom` 32 → base64url), сохраняет его **зашифрованным**
+> (`devices.auth_key_enc`, AES-256-GCM) + SHA-256 хеш, и возвращает **сырой ключ один раз** в
+> **верхнеуровневом** поле ответа `ServerConfigResponse.authKey` (**НЕ** внутри `ServerConfig`).
+> Клиент импортирует его в Android Keystore (`helper/DeviceAuthKeyStore`) и подписывает `/rest/**`
+> только им. Повторный enrollment ключ не присылает (уже есть). Ротация — `POST /api/devices/{deviceId}/auth-key/rotate`.
+> Секрет ключа **никогда** не логируется и не попадает в аудит (`04 §1.2`). Значение ключа и его
+> форма — **внутренние**; наружу в контрактном смысле важно только поле `authKey` в enrollment-ответе.
 
 ### 2.1. `ServerResponse` (контур устройств)
 

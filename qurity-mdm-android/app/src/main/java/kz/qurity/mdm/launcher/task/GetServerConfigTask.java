@@ -30,6 +30,7 @@ import kz.qurity.mdm.launcher.BuildConfig;
 import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.helper.ApnBootstrapManager;
 import kz.qurity.mdm.launcher.helper.CryptoHelper;
+import kz.qurity.mdm.launcher.helper.DeviceAuthKeyStore;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.DeviceCreateOptions;
 import kz.qurity.mdm.launcher.json.ServerConfig;
@@ -185,6 +186,7 @@ public class GetServerConfigTask extends BackgroundRunner< Void, Integer, Intege
                 && Const.STATUS_OK.equals(body.getStatus())
                 && body.getData() != null) {
             SettingsHelper.getInstance(context).setExternalIp(response.headers().get(Const.HEADER_IP_ADDRESS));
+            applyAuthKey(body);
             return body.getData();
         } else {
             // response может быть null (оба сервера упали), а body() — null (204/пустое тело)
@@ -261,6 +263,8 @@ public class GetServerConfigTask extends BackgroundRunner< Void, Integer, Intege
                 buildTaskErrorTextSecure(response, serverResponse);
                 return null;
             }
+            applyAuthKey(serverConfigResponse);
+
             return new ObjectMapper().readValue(serverData, ServerConfig.class);
         } else {
             buildTaskErrorTextSecure(response, null);
@@ -291,6 +295,7 @@ public class GetServerConfigTask extends BackgroundRunner< Void, Integer, Intege
                 && Const.STATUS_OK.equals(body.getStatus())
                 && body.getData() != null) {
             SettingsHelper.getInstance(context).setExternalIp(response.headers().get(Const.HEADER_IP_ADDRESS));
+            applyAuthKey(body);
             return body.getData();
         } else {
             isDeviceNotFound = body != null && notFoundError.equals(body.getMessage());
@@ -370,12 +375,36 @@ public class GetServerConfigTask extends BackgroundRunner< Void, Integer, Intege
                 buildTaskErrorTextSecure(response, serverResponse);
                 return null;
             }
+            applyAuthKey(serverConfigResponse);
+
             return new ObjectMapper().readValue(serverData, ServerConfig.class);
         } else {
             buildTaskErrorTextSecure(response, null);
         }
         return null;
     }
+
+    /**
+     * Применяет per-device ключ подписи (ADR-030), если сервер его выдал.
+     *
+     * <p>Ключ приходит только при выдаче/ротации (поле {@code authKey}); в этом случае он
+     * импортируется в Android Keystore и используется для подписи {@code /rest/**}. Значение
+     * ключа никогда не логируется (§1.2 {@code 04-security-mdm.md}).
+     */
+    private void applyAuthKey(ServerConfigResponse response) {
+        if (response == null) {
+            return;
+        }
+        String key = response.getAuthKey();
+        if (key != null && !key.trim().isEmpty()) {
+            if (DeviceAuthKeyStore.importKey(key)) {
+                RemoteLogger.log(context, Const.LOG_INFO, "Device auth key provisioned");
+            } else {
+                RemoteLogger.log(context, Const.LOG_WARN, "Failed to provision device auth key");
+            }
+        }
+    }
+
 
     private void buildTaskErrorText(Response<ServerConfigResponse> response) {
         String message = "HTTP status: " + ResponseUtils.code(response);

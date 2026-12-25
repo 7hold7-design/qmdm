@@ -184,4 +184,31 @@ public class Device {
    */
   @Column(name = "security_accessibility_can_enable")
   private Boolean securityAccessibilityCanEnable;
+
+  // ================= Per-device ключ подписи /rest/** (ADR-030, миграция V63) =================
+  //
+  // Заменяет общий секрет HMAC-подписи контура устройств. Ключ генерируется при enrollment,
+  // Клиент хранит его в Android Keystore и подписывает /rest/** только им; сервер выбирает
+  // ключ по {number} из пути. Секрет на устройство уходит один раз (в ответе enrollment).
+  // Логировать значения НЕЛЬЗЯ (04-security-mdm.md §1.2).
+
+  /**
+   * Ключ подписи в зашифрованном виде (AES-256-GCM; ключ шифрования — контурный env-секрет
+   * {@code QMDM_AUTH_KEY_ENC_KEY}). Сервер расшифровывает его для вычисления HMAC при проверке
+   * подписи. Открытым текстом НЕ хранится.
+   */
+  @Column(name = "auth_key_enc")
+  private String authKeyEnc;
+
+  /** SHA-256 (hex) от ключа подписи — быстрые операции и страховка. Не «ключ подписи». */
+  @Column(name = "auth_key_hash", length = 64)
+  private String authKeyHash;
+
+  /** Когда ключ выдан/ротирован. */
+  @Column(name = "auth_key_issued_at")
+  private LocalDateTime authKeyIssuedAt;
+
+  /** Версия ключа (растёт при ротации). */
+  @Column(name = "auth_key_version", nullable = false)
+  private Integer authKeyVersion = 0;
 }

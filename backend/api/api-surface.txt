@@ -130,6 +130,7 @@ POST /api/devices/import [body:List<DeviceRequest>] -> Map<String, Object> [hasA
 POST /api/devices/{deviceId}/app-settings/apply [body:ApplyReportedSettingRequest,path:deviceId] -> ResponseEntity<ConfigurationApplicationSettingResponse> [hasAuthority('device:write')]
 POST /api/devices/{deviceId}/apps/import [body:app.ImportAppsRequest,path:deviceId] -> app.ImportAppsResult [hasAuthority('device:write')]
 POST /api/devices/{deviceId}/apps/scan [path:deviceId] -> ResponseEntity<Void> [hasAuthority('device:write')]
+POST /api/devices/{deviceId}/auth-key/rotate [path:deviceId] -> ResponseEntity<Map<String, Object>> [hasAuthority('device:write')]
 POST /api/devices/{deviceId}/commands [body:CommandDTO,path:deviceId] -> ResponseEntity<Void> [hasAuthority('command:send')]
 POST /api/devices/{deviceId}/commands/{commandId}/ack [body:CommandResult,path:commandId,path:deviceId] -> ResponseEntity<Void> [hasAuthority('device:write')]
 POST /api/devices/{deviceId}/remote-sessions [body:remote.RemoteSessionRequest,path:deviceId] -> ResponseEntity<remote.RemoteSessionDto> [hasAuthority('device:write')]

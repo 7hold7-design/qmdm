@@ -26,11 +26,25 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 public class ServerConfigResponse extends ServerResponse {
     private ServerConfig data;
 
+    /**
+     * Per-device ключ подписи {@code /rest/**} (ADR-030). Возвращается только при выдаче/ротации
+     * (иначе {@code null}). Импортируется в Android Keystore и больше не персистится.
+     */
+    private String authKey;
+
     public ServerConfig getData() {
         return data;
     }
 
     public void setData( ServerConfig data ) {
         this.data = data;
+    }
+
+    public String getAuthKey() {
+        return authKey;
+    }
+
+    public void setAuthKey( String authKey ) {
+        this.authKey = authKey;
     }
 }

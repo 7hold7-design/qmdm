@@ -82,6 +82,8 @@ public class DeviceController {
     /** История изменений «Настроек приложений» (техдолг №45.3, D18). */
     private final AppSettingsHistoryService appSettingsHistoryService;
     private final ObjectMapper objectMapper;
+    /** Per-device ключ подписи /rest/** (ADR-030): ротация из панели. */
+    private final com.qmdm.service.DeviceAuthKeyService deviceAuthKeyService;
     /** Событие «устройство изменилось» для живого обновления панели (SSE). */
     private final DomainEventPublisher eventPublisher;
     /** Лицензия: лимит абонентов при создании/импорте устройств. */
@@ -475,6 +477,29 @@ public class DeviceController {
                 com.qmdm.service.AuditService.ENTITY_DEVICE, deviceId,
                 Map.of("purpose", "admin-password"));
         return ResponseEntity.ok(dto);
+    }
+
+    /**
+     * Ротация per-device ключа подписи контура {@code /rest/**} (ADR-030).
+     *
+     * <p>Путь восстановления при подозрении на компрометацию ключа устройства: сервер генерирует
+     * новый ключ, устройство получит его при следующем enrollment (ключ возвращается только в ответе
+     * enrollment, не отсюда — секрет не выдаётся через контур панели). Старый ключ немедленно
+     * перестаёт приниматься.
+     *
+     * <p>Значение ключа в аудит <b>не пишется</b> ({@code 04-security-mdm.md} §1.2) — только факт.
+     */
+    @PostMapping("/{deviceId}/auth-key/rotate")
+    @PreAuthorize("hasAuthority('device:write')")
+    public ResponseEntity<Map<String, Object>> rotateDeviceAuthKey(@PathVariable String deviceId) {
+        String issued = deviceAuthKeyService.rotate(deviceId);
+        auditService.record(com.qmdm.service.AuditService.ACTION_UPDATE,
+                com.qmdm.service.AuditService.ENTITY_DEVICE, deviceId,
+                Map.of("action", "auth-key-rotate"));
+        // Ключ наружу не отдаём: устройство заберёт его следующим enrollment.
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("rotated", issued != null);
+        return ResponseEntity.ok(body);
     }
 
     /**

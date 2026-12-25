@@ -5,6 +5,41 @@
 
 ---
 
+**Per-device HMAC-ключ для `/rest/**` (закрытие остаточного риска утечки APK) — РЕАЛИЗАЦИЯ (2026-12-26).**
+
+- **Задача владельца:** закрыть остаточный риск «общий секрет HMAC-подписи инлайнён в APK как
+  compile-time константа» (техдолг §4.1 `04-security-mdm.md`). Выбор владельца — **per-device ключ**.
+- **Решение:** `memory-bank/adr-030-per-device-hmac.md`; план — `memory-bank/plan-per-device-hmac.md`.
+  **Без обратной совместимости** (парка нет — 2 телефона перепрошиваются): общий секрет для подписи
+  `/rest/**` **не принимается вовсе** (жёсткий cutover).
+- **Backend:**
+  - миграция **V63** — `devices.auth_key_enc` (AES-256-GCM), `auth_key_hash` (SHA-256),
+    `auth_key_issued_at`, `auth_key_version`; страж `DeviceAuthKeySchemaTest`.
+  - `util/DeviceAuthKeyPolicy` (чистые функции генерации/хеша/канонической строки, тесты),
+    `security/DeviceAuthKeyCipher` (AES-256-GCM, `QMDM_AUTH_KEY_ENC_KEY`, fail-closed — как `TotpSecretCipher`),
+    `service/DeviceAuthKeyService` (issue/rotate/verify, constant-time).
+  - `HmacSignatureFilter` — подпись проверяется **только** per-device ключом; номер устройства берётся
+    из последнего сегмента пути (для `POST /rest/public/sync/info` — из подписанного тела).
+  - `DeviceService.getHmdmConfigForDevice` — выдача ключа один раз при enrollment в **верхнеуровневое**
+    поле `ServerConfigResponse.authKey` (не в `ServerConfig`!).
+  - Панель: `POST /api/devices/{deviceId}/auth-key/rotate` (`device:write`, аудит `UPDATE`/`DEVICE` без значения).
+    `api-surface.txt` — дифф **только добавление** (1 маршрут).
+- **Android-клиент:** `helper/DeviceAuthKeyStore` (неэкспортируемый HMAC-ключ Keystore, по образцу
+  `AdminTotpStore`); `SignatureInterceptor` подписывает **только** Keystore-ключом (общий секрет убран);
+  `GetServerConfigTask` импортирует `authKey` из ответа enrollment. R8-правил добавлять не нужно.
+- **Валидация:** backend `compileJava`/`test` — BUILD SUCCESSFUL (new tests: `DeviceAuthKeyPolicyTest` 5,
+  `DeviceAuthKeySchemaTest` 2, `HmacSignatureFilterTest` 13 — все зелёные; snapshot регенерирован);
+  клиент `compile`/`unit` — BUILD SUCCESSFUL; `lint`+`assembleMasterRelease` — см. ниже.
+- **Осталось:** прогон на `RF8N90KMN9J` **и** `RF8NA0A7SPB`; выкатка backend+APK (вместе — нет совместимости);
+  `QMDM_AUTH_KEY_ENC_KEY` на контур. `LIBRARY_API_KEY` и не-подписывающие用途 `REQUEST_SIGNATURE` — остаток (§5 ADR-030).
+- **Файлы:** `Device.java`, `V63__device_auth_key.sql`, `DeviceAuthKeyPolicy`, `DeviceAuthKeyCipher`,
+  `DeviceAuthKeyService`, `HmacSignatureFilter`, `DeviceService`, `DeviceController`, `ServerConfigResponse`,
+  `DeviceAuthKeySchemaTest`, `DeviceAuthKeyPolicyTest`, `HmacSignatureFilterTest`, `application.yml`,
+  `.env.example`, `techContext.md`, `.clinerules/03-api-contracts.md`, `api-surface.txt`,
+  Android: `DeviceAuthKeyStore`, `SignatureInterceptor`, `ServerConfigResponse`, `GetServerConfigTask`.
+
+---
+
 **Релиз клиента 5.27.0 (MQTT-TLS APK) выкачен в каталог «Приложения» панели (2026-12-25).**
 
 - **Зачем.** Чтобы TLS-сборка клиента доставлялась на парк **штатно** (автообновление по

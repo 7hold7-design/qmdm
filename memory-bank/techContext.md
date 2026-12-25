@@ -845,8 +845,10 @@ Backend читает параметры из `application.yml` с подстан
 | `SERVER_URL` | Публичный URL сервера (для QR-кода) |
 | `PROVISIONING_*` | Параметры QR Android Enterprise provisioning |
 | `FILE_BASE_URL` | Базовый URL раздачи файлов |
-| `QMDM_SHARED_SECRET` | Общий секрет HMAC-подписи запросов устройств (**секрет!**) |
+| `QMDM_SHARED_SECRET` | Общий секрет HMAC-подписи запросов устройств (**секрет!**; **DEPRECATED** с ADR-030 — для подписи `/rest/**` не используется) |
 | `QMDM_REQUIRE_SIGNATURE` | Строгий режим подписи `/rest/**` (неподписанные → 401) |
+| `QMDM_AUTH_KEY_ENC_KEY` | Ключ шифрования per-device ключей подписи (AES-256-GCM, 32 байта, Base64; **секрет!**; ADR-030). Обязателен на проде |
+| `QMDM_PER_DEVICE_KEY_ENABLED` | Включатель выдачи per-device ключей при enrollment (по умолчанию `true`; ADR-030) |
 | `QMDM_EVENTS_*` | Параметры SSE-потока (timeout, heartbeat, лимит соединений, TTL тикета) |
 | `QMDM_ALERT_WEBHOOK_URL` | Адрес webhook для оповещений геозон (**секрет!** обычно содержит токен; B2) |
 | `QMDM_ALERT_SMTP_HOST` / `_PORT` / `_USERNAME` / `_PASSWORD` | SMTP для e-mail-канала оповещений (B2); `_PASSWORD` — **секрет!** |

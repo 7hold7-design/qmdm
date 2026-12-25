@@ -3,6 +3,19 @@
 > Отвечает на вопрос: «что уже работает, что в процессе, что осталось».
 > Обновляется по мере продвижения. Читается после `activeContext.md`.
 
+**Per-device HMAC-ключ для `/rest/**` — закрытие остаточного риска утечки APK (2026-12-26, в реализации).**
+Заменяет общий секрет HMAC-подписи контура устройств на уникальный ключ каждого устройства.
+Решение — `memory-bank/adr-030-per-device-hmac.md`, план — `memory-bank/plan-per-device-hmac.md`.
+Backend: миграция **V63** (`devices.auth_key_enc`/`auth_key_hash`/`auth_key_issued_at`/`auth_key_version`),
+`DeviceAuthKeyPolicy`/`DeviceAuthKeyCipher`/`DeviceAuthKeyService`, `HmacSignatureFilter` (подпись только
+per-device ключом; номер из пути), выдача ключа при enrollment (`ServerConfigResponse.authKey`),
+маршрут ротации `POST /api/devices/{deviceId}/auth-key/rotate`. Клиент: `DeviceAuthKeyStore` (Keystore),
+`SignatureInterceptor` (только Keystore-ключ), приём ключа в `GetServerConfigTask`. Проверки: backend
+`compileJava`/`test` — SUCCESS (новые тесты 5+2+13 зелёные, snapshot регенерирован: дифф 1 строка),
+клиент `compile`/`unit` — SUCCESS. Осталось: прогон на двух устройствах, выкатка backend+APK вместе
+(нет обратной совместимости), `QMDM_AUTH_KEY_ENC_KEY` на контур. Остаток: `LIBRARY_API_KEY` и
+не-подписывающие用途 `REQUEST_SIGNATURE`.
+
 **Релиз клиента 5.27.0 (MQTT-TLS APK) выкачен в каталог «Приложения» панели (2026-12-25).**
 Served-APK лаунчера на контуре подменён TLS-сборкой (**3 169 325 Б**, sha256 `60c0b4bb…`);
 `application_versions` id 23 и `applications` (id `584713d9-…`) обновлены до `version='5.27.0'`,

@@ -1,5 +1,6 @@
 package com.qmdm.security;
 
+import com.qmdm.service.DeviceAuthKeyService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -20,23 +21,28 @@ import java.util.List;
  * <p>Защищает {@code /rest/**}: без валидной подписи (заголовки {@code X-Signature} +
  * {@code X-Timestamp}) запрос отклоняется с {@code 401}.
  *
- * <p><b>Порядок внедрения.</b> Флаг {@code qmdm.security.require-signature} управляет режимом:
+ * <p><b>Ключ подписи — per-device (ADR-030).</b> С 2026-12-26 подпись проверяется <b>уникальным
+ * ключом устройства</b> (выдан при enrollment, хранится в Android Keystore клиента). Ключ выбирается
+ * по номеру устройства: из последнего сегмента пути, а для {@code POST /rest/public/sync/info}
+ * (номера в пути нет) — из поля {@code deviceId} подписанного тела. Общий секрет
+ * ({@code qmdm.security.shared-secret}) в проверке <b>не</b> используется.
+ *
+ * <p><b>Порядок и режим.</b> Флаг {@code qmdm.security.require-signature} управляет режимом:
  * <ul>
- *   <li>{@code false} (по умолчанию) — запросы без подписи логируются («режим наблюдения»),
- *       чтобы убедиться, что все клиенты подписывают запросы;</li>
- *   <li>{@code true} — запросы без подписи отклоняются.</li>
+ *   <li>{@code false} (по умолчанию) — невалидные/отсутствующие подписи логируются («наблюдение»);</li>
+ *   <li>{@code true} — запросы без подписи / с невалидной подписью отклоняются ({@code 401}).</li>
  * </ul>
- * После подтверждения на тестовом устройстве флаг включается через переменные окружения.
+ * На боевом контуре включён строгий режим.
  *
  * <p>Исключения ({@code qmdm.security.signature-exempt-paths}) — служебные и публичные пути
- * (health, первый enrollment-запрос).
+ * (health, enrollment, приём бинарного содержимого артефакта).
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class HmacSignatureFilter extends OncePerRequestFilter {
 
-    private final HmacSignatureValidator signatureValidator;
+    private final DeviceAuthKeyService deviceAuthKeyService;
 
     private static final String SIGNATURE_HEADER = "X-Signature";
     private static final String TIMESTAMP_HEADER = "X-Timestamp";
@@ -122,8 +128,12 @@ public class HmacSignatureFilter extends OncePerRequestFilter {
                 new CachedBodyHttpServletRequest(request, bodyBytes);
         String body = cachedRequest.getBodyAsString();
 
-        // Проверяем подпись
-        boolean isValid = signatureValidator.isValidSignature(
+        // Ключ подписи — per-device (ADR-030): выбираем устройство и проверяем его ключом.
+        String deviceNumber = resolveDeviceNumber(path, body);
+
+        // Проверяем подпись per-device ключом
+        boolean isValid = deviceNumber != null && deviceAuthKeyService.verify(
+            deviceNumber,
             signature,
             timestamp,
             request.getMethod(),
@@ -133,19 +143,82 @@ public class HmacSignatureFilter extends OncePerRequestFilter {
 
         if (!isValid) {
             if (requireSignature) {
-                log.warn("Rejected request with invalid signature: {} {}", request.getMethod(), path);
+                log.warn("Rejected request with invalid/missing per-device signature: {} {} (device={})",
+                        request.getMethod(), path, deviceNumber);
                 response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Invalid signature");
                 return;
             }
-            // Режим наблюдения: не блокируем, но фиксируем расхождение канонической строки,
-            // чтобы безопасно завершить раскатку (клиент уже подписывает запросы).
-            log.warn("Invalid signature (enforcement disabled, request passed): {} {}", request.getMethod(), path);
+            // Режим наблюдения: не блокируем, но фиксируем, что подпись не сошлась.
+            log.warn("Invalid per-device signature (enforcement disabled, request passed): {} {} (device={})",
+                    request.getMethod(), path, deviceNumber);
             filterChain.doFilter(cachedRequest, response);
             return;
         }
 
-        log.debug("Signature validated successfully for: {} {}", request.getMethod(), path);
+        log.debug("Signature validated (per-device) for: {} {} (device={})",
+                request.getMethod(), path, deviceNumber);
         filterChain.doFilter(cachedRequest, response);
+    }
+
+    /**
+     * Определяет номер устройства из пути запроса.
+     *
+     * <p>Для всех маршрутов контура {@code /rest/**} номер — <b>последний</b> сегмент пути
+     * ({@code /rest/.../{number}}). Исключение — {@code POST /rest/public/sync/info}: номера в пути
+     * нет, но идентификатор есть в <b>теле</b>, а тело покрыто подписью (подделать его без ключа
+     * устройства нельзя), поэтому он берётся из JSON-поля {@code deviceId}.
+     *
+     * @return номер устройства либо {@code null}, если определить не удалось
+     */
+    private String resolveDeviceNumber(String path, String body) {
+        if (path == null) {
+            return null;
+        }
+        // POST /rest/public/sync/info — устройство идентифицируется телом (подписано).
+        if (path.equals("/rest/public/sync/info")) {
+            return extractDeviceIdFromBody(body);
+        }
+        int slash = path.lastIndexOf('/');
+        if (slash < 0 || slash == path.length() - 1) {
+            return null;
+        }
+        String last = path.substring(slash + 1);
+        // Защита от мусора: номер устройства — это идентификатор (IMEI/серийник/логин),
+        // ограничиваем длину и запрещаем пробелы/слэши (уже исключены lastIndexOf).
+        if (last.isBlank() || last.length() > 128) {
+            return null;
+        }
+        return last;
+    }
+
+    /**
+     * Извлекает {@code deviceId} из JSON-тела {@code /rest/public/sync/info} без полного парсинга
+     * (тело небольшое, доверенное лишь постольку, поскольку подписано). Ищем простое поле
+     * {@code "deviceId":"<value>"}. Возвращает {@code null}, если поле не найдено.
+     */
+    private String extractDeviceIdFromBody(String body) {
+        if (body == null) {
+            return null;
+        }
+        final String marker = "\"deviceId\"";
+        int pos = body.indexOf(marker);
+        if (pos < 0) {
+            return null;
+        }
+        int colon = body.indexOf(':', pos + marker.length());
+        if (colon < 0) {
+            return null;
+        }
+        int firstQuote = body.indexOf('"', colon + 1);
+        if (firstQuote < 0) {
+            return null;
+        }
+        int secondQuote = body.indexOf('"', firstQuote + 1);
+        if (secondQuote < 0) {
+            return null;
+        }
+        String value = body.substring(firstQuote + 1, secondQuote);
+        return value.isBlank() ? null : value;
     }
 
     /** Полностью вычитывает тело запроса (пустой массив, если тела нет). */

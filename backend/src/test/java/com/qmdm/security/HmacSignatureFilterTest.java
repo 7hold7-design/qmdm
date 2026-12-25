@@ -1,5 +1,6 @@
 package com.qmdm.security;
 
+import com.qmdm.service.DeviceAuthKeyService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -30,12 +31,15 @@ import static org.mockito.Mockito.when;
  * неподписанные запросы пропускаются) и строгий ({@code true} → 401).
  * Также: валидная подпись проходит в обоих режимах, пути вне {@code /rest}
  * фильтром не затрагиваются, исключённые пути не требуют подписи.
+ *
+ * <p>С ADR-030 подпись проверяется per-device ключом ({@link DeviceAuthKeyService}); номер
+ * устройства фильтр извлекает из пути (или из тела для {@code /rest/public/sync/info}).
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class HmacSignatureFilterTest {
 
-    @Mock private HmacSignatureValidator validator;
+    @Mock private DeviceAuthKeyService deviceAuthKeyService;
     @Mock private HttpServletRequest request;
     @Mock private HttpServletResponse response;
     @Mock private FilterChain chain;
@@ -44,7 +48,7 @@ class HmacSignatureFilterTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        filter = new HmacSignatureFilter(validator);
+        filter = new HmacSignatureFilter(deviceAuthKeyService);
         ReflectionTestUtils.setField(filter, "exemptPaths",
                 List.of("/actuator/health/**", "/rest/public/sync/configuration/**"));
 
@@ -98,7 +102,7 @@ class HmacSignatureFilterTest {
     void validSignaturePassedInStrictMode() throws Exception {
         ReflectionTestUtils.setField(filter, "requireSignature", true);
         configureRequest("GET", "/rest/notifications/device/test3", "valid", freshTimestamp());
-        when(validator.isValidSignature(anyString(), anyString(), anyString(), anyString(), anyString()))
+        when(deviceAuthKeyService.verify(anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(true);
 
         filter.doFilterInternal(request, response, chain);
@@ -112,7 +116,7 @@ class HmacSignatureFilterTest {
     void invalidSignatureRejectedInStrictMode() throws Exception {
         ReflectionTestUtils.setField(filter, "requireSignature", true);
         configureRequest("GET", "/rest/notifications/device/test3", "bad", freshTimestamp());
-        when(validator.isValidSignature(anyString(), anyString(), anyString(), anyString(), anyString()))
+        when(deviceAuthKeyService.verify(anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(false);
 
         filter.doFilterInternal(request, response, chain);
@@ -127,7 +131,7 @@ class HmacSignatureFilterTest {
         ReflectionTestUtils.setField(filter, "requireSignature", true);
         String oldTs = Long.toString(System.currentTimeMillis() - 120_000);
         configureRequest("GET", "/rest/notifications/device/test3", "sig", oldTs);
-        when(validator.isValidSignature(anyString(), anyString(), anyString(), anyString(), anyString()))
+        when(deviceAuthKeyService.verify(anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(true);
 
         filter.doFilterInternal(request, response, chain);
@@ -157,7 +161,7 @@ class HmacSignatureFilterTest {
         filter.doFilterInternal(request, response, chain);
 
         verify(chain).doFilter(eq(request), eq(response));
-        verify(validator, never()).isValidSignature(anyString(), anyString(), anyString(), anyString(), anyString());
+        verify(deviceAuthKeyService, never()).verify(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
     }
 
     @Test
@@ -201,5 +205,54 @@ class HmacSignatureFilterTest {
 
         verify(chain, never()).doFilter(any(), any());
         verify(response).sendError(eq(401), anyString());
+    }
+
+    @Test
+    @DisplayName("ADR-030: номер устройства берётся из последнего сегмента пути")
+    void deviceNumberResolvedFromPath() throws Exception {
+        ReflectionTestUtils.setField(filter, "requireSignature", true);
+        configureRequest("POST", "/rest/plugins/devicelog/log/list/RF8N90KMN9J", "sig", freshTimestamp());
+        when(deviceAuthKeyService.verify(eq("RF8N90KMN9J"), anyString(), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+
+        filter.doFilterInternal(request, response, chain);
+
+        verify(deviceAuthKeyService).verify(eq("RF8N90KMN9J"), anyString(), anyString(), anyString(), anyString(), anyString());
+        verify(chain).doFilter(any(), eq(response));
+    }
+
+    @Test
+    @DisplayName("ADR-030: /rest/public/sync/info — номер устройства из подписанного тела")
+    void deviceNumberResolvedFromBodyForSyncInfo() throws Exception {
+        ReflectionTestUtils.setField(filter, "requireSignature", true);
+        String body = "{\"model\":\"SM-A315F\",\"deviceId\":\"RF8N90KMN9J\"}";
+        CachedBodyHttpServletRequest withBody =
+                new CachedBodyHttpServletRequest(request, body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        when(request.getInputStream()).thenReturn(withBody.getInputStream());
+        when(request.getMethod()).thenReturn("POST");
+        when(request.getRequestURI()).thenReturn("/rest/public/sync/info");
+        when(request.getHeader("X-Signature")).thenReturn("sig");
+        when(request.getHeader("X-Timestamp")).thenReturn(freshTimestamp());
+        when(deviceAuthKeyService.verify(eq("RF8N90KMN9J"), anyString(), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+
+        filter.doFilterInternal(request, response, chain);
+
+        verify(deviceAuthKeyService).verify(eq("RF8N90KMN9J"), anyString(), anyString(), anyString(), anyString(), anyString());
+        verify(chain).doFilter(any(), eq(response));
+    }
+
+    @Test
+    @DisplayName("ADR-030: строгий режим — подпись общим секретом (verify=false) даёт 401")
+    void sharedSecretSignatureRejectedInStrictMode() throws Exception {
+        ReflectionTestUtils.setField(filter, "requireSignature", true);
+        configureRequest("POST", "/rest/plugins/devicereset/public/RF8N90KMN9J", "old-shared-secret-sig", freshTimestamp());
+        when(deviceAuthKeyService.verify(anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(false);
+
+        filter.doFilterInternal(request, response, chain);
+
+        verify(response).sendError(eq(401), anyString());
+        verify(chain, never()).doFilter(any(), any());
     }
 }

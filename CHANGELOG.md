@@ -13,6 +13,23 @@
 
 ## [Unreleased]
 
+### Security
+- **Per-device HMAC-ключ для контура устройств `/rest/**` (ADR-030, 2026-12-26).** Закрыт остаточный
+  риск «общий секрет HMAC-подписи инлайнён в APK как compile-time константа»: подпись контура
+  устройств больше **не** использует общий секрет — каждое устройство получает уникальный ключ при
+  enrollment, хранит его в **Android Keystore** (неэкспортируемый HMAC-ключ) и подписывает только им.
+  Сервер хранит ключ зашифрованным (`devices.auth_key_enc`, AES-256-GCM) + SHA-256-хеш и выбирает его
+  по номеру устройства из пути запроса. Без обратной совместимости — общий секрет для подписи
+  `/rest/**` не принимается (парка нет, оба тестовых устройства перепрошиваются).
+  - Backend: миграция **V63** (`devices.auth_key_*`), `DeviceAuthKeyPolicy`/`DeviceAuthKeyCipher`/
+    `DeviceAuthKeyService`, `HmacSignatureFilter` (per-device verification), выдача ключа при enrollment
+    (`ServerConfigResponse.authKey`), маршрут ротации `POST /api/devices/{deviceId}/auth-key/rotate`.
+    Новые env: `QMDM_AUTH_KEY_ENC_KEY` (обязателен на проде), `QMDM_PER_DEVICE_KEY_ENABLED`.
+  - Android: `helper/DeviceAuthKeyStore` (Keystore), `SignatureInterceptor` (подпись только Keystore-ключом),
+    приём ключа в `GetServerConfigTask`. R8-правил добавлять не требуется.
+  - Остаток (отдельные задачи): `LIBRARY_API_KEY` (AIDL) и не-подписывающие用途 `REQUEST_SIGNATURE`
+    (QR-шифрование APN, APN bootstrap, миграция, MQTT-fallback) — ADR-030 §5.
+
 ## [5.27.0] - 2026-12-25
 
 ### Security

@@ -26,7 +26,8 @@ import java.io.IOException;
 
 import kz.qurity.mdm.launcher.BuildConfig;
 import kz.qurity.mdm.launcher.Const;
-import kz.qurity.mdm.launcher.helper.CryptoHelper;
+import kz.qurity.mdm.launcher.helper.DeviceAuthKeyStore;
+import kz.qurity.mdm.launcher.util.RemoteLogger;
 import okhttp3.Interceptor;
 import okhttp3.Request;
 import okhttp3.RequestBody;
@@ -45,8 +46,10 @@ import okio.Buffer;
  * где {@code URI} — путь без query (как {@code HttpServletRequest#getRequestURI()}),
  * {@code BODY} — тело как есть (пустая строка, если тела нет).
  *
- * <p>Алгоритм — HMAC-SHA256, Base64. Секрет берётся из {@link BuildConfig#REQUEST_SIGNATURE}
- * (на следующем шаге планируется перенос в KeyStore/EncryptedSharedPreferences).
+ * <p>Алгоритм — HMAC-SHA256, Base64. Ключ — <b>per-device</b> (ADR-030): неэкспортируемый
+ * HMAC-ключ Android Keystore, полученный при enrollment ({@code helper/DeviceAuthKeyStore}).
+ * Общий секрет {@code BuildConfig.REQUEST_SIGNATURE} для подписи {@code /rest/**} больше
+ * не используется.
  *
  * <p>Интерцептор применяется ко всем запросам OkHttp, поэтому подпись получают и те
  * эндпоинты, которые ранее отправлялись без неё ({@code sendLogs}, {@code sendDetailedInfo},
@@ -92,16 +95,15 @@ public class SignatureInterceptor implements Interceptor {
                 + timestamp + "\n"
                 + body;
 
-        String secret = getSharedSecret();
-        if (secret == null || secret.isEmpty()) {
-            // Секрет недоступен — не подписываем (сервер в режиме наблюдения пропустит,
-            // а при строгом режиме вернёт 401, что будет видно в логах).
-            Log.w(Const.LOG_TAG, "SignatureInterceptor: shared secret is empty, skipping signature");
-            return chain.proceed(original);
-        }
-
-        String signature = CryptoHelper.getHmacSha256Base64(secret, stringToSign);
+        // Per-device ключ подписи (ADR-030): HMAC считается неэкспортируемым ключом Keystore.
+        // Общий секрет BuildConfig.REQUEST_SIGNATURE для подписи /rest/** больше не используется.
+        String signature = DeviceAuthKeyStore.sign(stringToSign);
         if (signature == null) {
+            // Ключа нет (ещё не получили при enrollment) или сбой крипто.
+            // Не подписываем: сервер в строгом режиме вернёт 401 — это видно в логах.
+            Log.w(Const.LOG_TAG, "SignatureInterceptor: device auth key missing, skipping signature");
+            RemoteLogger.log(context, Const.LOG_WARN,
+                    "Request signature skipped: device auth key is not provisioned yet");
             return chain.proceed(original);
         }
 
@@ -127,10 +129,5 @@ public class SignatureInterceptor implements Interceptor {
             Log.w(Const.LOG_TAG, "SignatureInterceptor: failed to read request body", e);
             return "";
         }
-    }
-
-    /** Общий секрет подписи (в будущем — из KeyStore). */
-    private String getSharedSecret() {
-        return BuildConfig.REQUEST_SIGNATURE;
     }
 }
