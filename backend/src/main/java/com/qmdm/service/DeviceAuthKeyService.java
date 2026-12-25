@@ -135,7 +135,15 @@ public class DeviceAuthKeyService {
         if (rawKey == null || rawKey.isEmpty()) {
             return false; // ключ не выдан
         }
-        String computed = hmacBase64(rawKey, DeviceAuthKeyPolicy.buildStringToSign(method, uri, timestamp, body));
+        // Клиент импортирует ключ в Keystore из Base64 → HMAC считается СЫРЫМИ байтами ключа.
+        // Значит и на сервере нужно декодировать Base64 перед вычислением HMAC (иначе ключ
+        // был бы строкой Base64, а не ключом — подписи не совпали бы).
+        byte[] keyBytes = decodeKey(rawKey);
+        if (keyBytes == null || keyBytes.length == 0) {
+            log.warn("Device auth key for {} is malformed (Base64 decode failed)", deviceNumber);
+            return false;
+        }
+        String computed = hmacBase64(keyBytes, DeviceAuthKeyPolicy.buildStringToSign(method, uri, timestamp, body));
         if (computed == null) {
             return false;
         }
@@ -151,13 +159,22 @@ public class DeviceAuthKeyService {
     }
 
     /** HMAC-SHA256 по строке → Base64 (без переносов). {@code null} при недоступности алгоритма. */
-    private String hmacBase64(String secret, String data) {
+    private String hmacBase64(byte[] key, String data) {
         try {
             Mac mac = Mac.getInstance(HMAC_ALGORITHM);
-            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), HMAC_ALGORITHM));
+            mac.init(new SecretKeySpec(key, HMAC_ALGORITHM));
             return Base64.getEncoder().encodeToString(mac.doFinal(data.getBytes(StandardCharsets.UTF_8)));
         } catch (Exception e) {
             log.error("Device auth key HMAC failed: {}", e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    /** Декодирует ключ из Base64 (формат выдачи) в сырые байты. {@code null} при неверном формате. */
+    private byte[] decodeKey(String base64Key) {
+        try {
+            return Base64.getDecoder().decode(base64Key.trim());
+        } catch (IllegalArgumentException e) {
             return null;
         }
     }
