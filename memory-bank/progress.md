@@ -23,6 +23,16 @@ Backend/контракты/клиент не менялись.
 md5 `Applications.tsx` на сервере == локальному; панель `200`, `/api/devices` анонимно `401`, чанк
 `Applications-Cqzszl4B.js` (md5 `d40b05f8…`) == локальной сборке, `data-label:.URL` в чанке каталога — **0**.
 
+**Панель: исправлено «привязанное приложение не появляется в конфигурации» (2026-12-25).**
+Симптом: привязка приложения к конфигурации («Установить») даёт тост «Привязка сохранена», но в самой
+конфигурации приложение не появляется. По боевой БД привязка **сохраняется корректно**
+(`configuration_applications` содержит запись с `remove=false`), сервер её отдаёт — значит дефект в панели:
+`Applications.tsx → handleAttach` не инвалидировал кэш React Query после POST. Фикс: добавлен `useQueryClient`
++ `invalidateQueries({ queryKey: ['configurations'] })` после успешной привязки. Проверки `tsc`/`eslint`/`vite build`
+— ок. **ВЫКАЧЕНО**: safety-тег `qmdm-frontend:pre_attachcache_20261225-164250`, бэкап
+`/home/qmdm/attachcache_backup_20261225-164250/src`; md5 `Applications.tsx` на сервере == локальному; панель
+`200`, `/api/devices` анонимно `401`, чанк `Applications-C9X92y1Z.js` (md5 `d7114497…`) == локальной сборке.
+
 **Per-device HMAC-ключ для `/rest/**` — закрытие остаточного риска утечки APK (2026-12-26, в реализации).**
 Заменяет общий секрет HMAC-подписи контура устройств на уникальный ключ каждого устройства.
 Решение — `memory-bank/adr-030-per-device-hmac.md`, план — `memory-bank/plan-per-device-hmac.md`.
@@ -32,9 +42,12 @@ per-device ключом; номер из пути), выдача ключа пр
 маршрут ротации `POST /api/devices/{deviceId}/auth-key/rotate`. Клиент: `DeviceAuthKeyStore` (Keystore),
 `SignatureInterceptor` (только Keystore-ключ), приём ключа в `GetServerConfigTask`. Проверки: backend
 `compileJava`/`test` — SUCCESS (новые тесты 5+2+13 зелёные, snapshot регенерирован: дифф 1 строка),
-клиент `compile`/`unit` — SUCCESS. Осталось: прогон на двух устройствах, выкатка backend+APK вместе
-(нет обратной совместимости), `QMDM_AUTH_KEY_ENC_KEY` на контур. Остаток: `LIBRARY_API_KEY` и
-не-подписывающие用途 `REQUEST_SIGNATURE`.
+клиент `compile`/`unit`/`lint`/`assembleMasterRelease` — SUCCESS. **✅ ВЫКАЧЕНО И ПРОВЕРЕНО на обоих
+устройствах (2026-12-25):** backend на контуре (Flyway v63, `healthy`, панель `200`, `/api/**` `401`),
+оба устройства подписывают per-device ключом (`Signature validated via device key v1 …`, `Rejected: 0`),
+Device Owner сохранён, 0 FATAL, MQTT/push работает; served-APK каталога заменён (sha256 `719ae82a…`).
+Дефект прогона (HMAC по Base64-строке вместо байтов) исправлен и перевыкачен. Остаток: `LIBRARY_API_KEY`
+и не-подписывающие用途 `REQUEST_SIGNATURE`.
 
 **Релиз клиента 5.27.0 (MQTT-TLS APK) выкачен в каталог «Приложения» панели (2026-12-25).**
 Served-APK лаунчера на контуре подменён TLS-сборкой (**3 169 325 Б**, sha256 `60c0b4bb…`);

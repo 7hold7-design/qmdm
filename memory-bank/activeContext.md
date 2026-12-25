@@ -29,9 +29,16 @@
   `GetServerConfigTask` импортирует `authKey` из ответа enrollment. R8-правил добавлять не нужно.
 - **Валидация:** backend `compileJava`/`test` — BUILD SUCCESSFUL (new tests: `DeviceAuthKeyPolicyTest` 5,
   `DeviceAuthKeySchemaTest` 2, `HmacSignatureFilterTest` 13 — все зелёные; snapshot регенерирован);
-  клиент `compile`/`unit` — BUILD SUCCESSFUL; `lint`+`assembleMasterRelease` — см. ниже.
-- **Осталось:** прогон на `RF8N90KMN9J` **и** `RF8NA0A7SPB`; выкатка backend+APK (вместе — нет совместимости);
-  `QMDM_AUTH_KEY_ENC_KEY` на контур. `LIBRARY_API_KEY` и не-подписывающие用途 `REQUEST_SIGNATURE` — остаток (§5 ADR-030).
+  клиент `compile`/`unit`/`lint`(0 errors)/`assembleMasterRelease` (R8) — BUILD SUCCESSFUL.
+- **✅ ВЫКАЧЕНО И ПРОВЕРЕНО НА УСТРОЙСТВАХ (2026-12-25):**
+  - backend на контуре, Flyway **v63**; панель `200`, `/api/**` анонимно `401`, `Up (healthy)`;
+  - **оба устройства** (`RF8N90KMN9J`/`test3`, `RF8NA0A7SPB`) подписывают per-device ключом
+    (`Signature validated via device key v1 …`, `Rejected: 0`); логи/локации/detailed info/`sync/info`/
+    опрос — приняты; Device Owner сохранён, **0 FATAL**, MQTT/push работает;
+  - served-APK каталога панели заменён сборкой с per-device ключом (sha256 `719ae82a…`), id 23 обновлён.
+  - **Дефект прогона:** первая версия считала HMAC по Base64-строке ключа вместо сырых байтов —
+    исправлено (`decodeKey` + `hmacBase64(byte[])`), перевыкачено (см. `plan-per-device-hmac.md` §9a).
+- **Остаток:** `LIBRARY_API_KEY` и не-подписывающие用途 `REQUEST_SIGNATURE` (ADR-030 §5).
 - **Файлы:** `Device.java`, `V63__device_auth_key.sql`, `DeviceAuthKeyPolicy`, `DeviceAuthKeyCipher`,
   `DeviceAuthKeyService`, `HmacSignatureFilter`, `DeviceService`, `DeviceController`, `ServerConfigResponse`,
   `DeviceAuthKeySchemaTest`, `DeviceAuthKeyPolicyTest`, `HmacSignatureFilterTest`, `application.yml`,
@@ -40,7 +47,31 @@
 
 ---
 
-**Панель: из таблицы «Приложения» убрана колонка «URL» (2026-12-25).**
+**Панель: исправлено «привязанное приложение не появляется в конфигурации» (2026-12-25).**
+
+- **Симптом.** «Приложения» → привязка `kz.qurity.shumomer` к конфигурации `test_geozone` («Установить») →
+  тост «Привязка сохранена», но в самой конфигурации приложение **не появляется**.
+- **Диагностика (боевая БД, read-only).** Привязка **сохраняется корректно**: в
+  `configuration_applications` есть строка `id=82, configuration_id=…test_geozone…, application_id=…shumomer…,
+  remove=false`; сервер её отдаёт (`ConfigurationService.toResponse` → `ConfigurationApplicationMapper`,
+  без фильтрации `remove=false`). Вывод: дефект — **в панели (кэш)**, а не в сохранении.
+- **Причина.** `Applications.tsx → handleAttach` делает `apiClient.post(...)` **без инвалидации React Query**:
+  кэш `['configurations']`/`['configurations', id]` не сбрасывался, поэтому открытая форма конфигурации
+  показывала прежний список. (Другие мутации конфигураций кэш инвалидируют — `api/configurations.ts`.)
+- **Фикс (frontend-only, 1 файл).** В `Applications.tsx`: добавлен `useQueryClient`, в `handleAttach` после
+  успешного POST — `await queryClient.invalidateQueries({ queryKey: ['configurations'] })`.
+- **Проверки.** `tsc --noEmit` — ок; `eslint src/pages/Applications.tsx` — чисто; `vite build` — `✓ built`.
+- **ВЫКАЧЕНО НА ПРОД** (`qmdm.qrity.kz`): safety-тег `qmdm-frontend:pre_attachcache_20261225-164250`,
+  бэкап `/home/qmdm/attachcache_backup_20261225-164250/src`; md5 `Applications.tsx` на сервере == локальному
+  (`9b3dd7ac3b1f52fd18426f6a9b76b000`); `BUILD_DONE`; панель `200`, `/api/devices` анонимно `401`, чанк
+  `Applications-C9X92y1Z.js` в контейнере (md5 `d71144971d5d6398cab94aee3d5bb07e`) == локальной сборке.
+- **Осталось (проверяет владелец).** Установка на устройство: у `kz.qurity.shumomer` `system_app=false`,
+  две версии (`1.1` id 18 и `1.0` id 26, обе universal); привязка без `application_version_id` → «авто» =
+  последняя (1.1). Устройства конфигурации `test_geozone` — `RF8NA0A7SPB` (Android 10) и `test4`.
+- **Backend/контракты/клиент не менялись.
+
+---
+
 
 - **Запрос владельца.** В разделе «Приложения» в таблице каталога убрать колонку **URL**.
 - **Что сделано (frontend-only, 1 файл).** В `frontend/src/pages/Applications.tsx` из таблицы

@@ -29,6 +29,11 @@
     приём ключа в `GetServerConfigTask`. R8-правил добавлять не требуется.
   - Остаток (отдельные задачи): `LIBRARY_API_KEY` (AIDL) и не-подписывающие用途 `REQUEST_SIGNATURE`
     (QR-шифрование APN, APN bootstrap, миграция, MQTT-fallback) — ADR-030 §5.
+  - **Выкачено на контур и проверено на устройствах (2026-12-25):** миграция **V63** применена; оба
+    тестовых устройства (`RF8N90KMN9J`/`test3`, `RF8NA0A7SPB`) подписывают per-device ключом
+    (`Signature validated via device key v1 …`, `Rejected: 0`), Device Owner сохранён, 0 FATAL;
+    served-APK каталога панели заменён сборкой с поддержкой per-device ключа.
+    Прогон выявил и закрыл дефект: HMAC считался по Base64-строке ключа вместо сырых байтов.
 
 ## [5.27.0] - 2026-12-25
 
