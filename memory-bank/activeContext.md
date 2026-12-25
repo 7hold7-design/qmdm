@@ -5,6 +5,40 @@
 
 ---
 
+**Панель: подменю «Администрирование» больше не сворачивается при переходе на «Сообщения» (2026-12-26).**
+
+- **Симптом (жалоба владельца).** При выборе пункта «Сообщения» в подменю «Администрирование»
+  подменю **сворачивалось** (и терялась активная подсветка раздела).
+- **Причина (класс дефекта, не единичный случай).** В `App.tsx` `MainLayout` был **в каждом**
+  `element` маршрута: React монтировал его заново на каждой навигации, и состояние `adminOpen`
+  сбрасывалось к значению `adminSectionActive` на момент открытия страницы. Для путей `/admin/*`
+  это незаметно (`adminSectionActive = true`), а «Сообщения» лежат на `/messages` — **не** под
+  `/admin`, поэтому подменю открывалось свёрнутым. Дополнительно при каждом переходе
+  переподключалась SSE-подписка (`useServerEvents`) и переигрывалась анимация сайдбара.
+- **Фикс «в корне».** Роутинг переведён на **layout-route**: `ProtectedLayout` (`ProtectedRoute`
+  + `MainLayout`) оборачивает все защищённые страницы, содержимое приходит через `<Outlet/>`.
+  `MainLayout` теперь монтируется **один раз** — состояние (`adminOpen`, мобильный сайдбар) и
+  SSE-подписка сохраняются между переходами. Публичные `/login`, `/totp-setup` — вне оболочки.
+  Плюс в `MainLayout` в `adminSectionActive` добавлен `/messages` (пункт живёт в этом подменю —
+  так восстанавливается и активная подсветка раздела).
+- **Файлы:** `frontend/src/App.tsx` (layout-route, 25 маршрутов без потерь), `frontend/src/layouts/MainLayout.tsx`
+  (`children?` + `{children ?? <Outlet/>}`, `adminSectionActive`).
+- **Проверки.** `tsc`/`eslint` — 0 ошибок; `vite build` — `✓ built`; статически: `<MainLayout/>` —
+  **ровно одно** вхождение в `App.tsx`, дублей путей нет, `useOutletContext` не используется.
+- **ВЫКАЧЕНО НА ПРОД** (`qmdm.qrity.kz`): safety-тег `qmdm-frontend:pre_menufix_20261225-203631`,
+  бэкап `/home/qmdm/menufix_backup_20261225-203631/`; md5 `MainLayout.tsx`/`App.tsx` на сервере ==
+  локальным; `BUILD_DONE`; панель `200`; entry-чанки `index-CmFfoP3c.js`
+  (`ff00b1f971283ba4312de52e028ae6c7`) и `index-Mcanxd0y.js` (`22cc9732250ccbdb9fdcb0391c91a6ec`)
+  в контейнере == локальной сборке.
+- **Визуальная проверка — за владельцем.** Сессии панели у агента нет: `temp/token.txt`+`refresh.txt`
+  просрочены (`POST /api/auth/refresh` → **401**, повтор не делался — иначе `AUTH_TOKEN_REUSE`),
+  профили `chrome-cdp`/`panelcheck` уходят на `/login`. Для самостоятельных проверок нужен
+  **один вход владельца** в окне с `--remote-debugging-port` (`panel-ui-verification.md` §3.1).
+  Готовый скрипт проверки — `temp/menu_check.mjs` (read-only: открывает подменю, переходит на
+  «Сообщения», проверяет факты DOM и снимает скриншот).
+
+---
+
 **Per-device HMAC-ключ для `/rest/**` (закрытие остаточного риска утечки APK) — РЕАЛИЗАЦИЯ (2026-12-26).**
 
 - **Задача владельца:** закрыть остаточный риск «общий секрет HMAC-подписи инлайнён в APK как
@@ -47,28 +81,32 @@
 
 ---
 
-**Панель: исправлено «привязанное приложение не появляется в конфигурации» (2026-12-25).**
+**Панель/backend: привязка приложения к конфигурации — исправлено «не появляется без F5» (2026-12-25).**
 
-- **Симптом.** «Приложения» → привязка `kz.qurity.shumomer` к конфигурации `test_geozone` («Установить») →
-  тост «Привязка сохранена», но в самой конфигурации приложение **не появляется**.
-- **Диагностика (боевая БД, read-only).** Привязка **сохраняется корректно**: в
-  `configuration_applications` есть строка `id=82, configuration_id=…test_geozone…, application_id=…shumomer…,
-  remove=false`; сервер её отдаёт (`ConfigurationService.toResponse` → `ConfigurationApplicationMapper`,
-  без фильтрации `remove=false`). Вывод: дефект — **в панели (кэш)**, а не в сохранении.
-- **Причина.** `Applications.tsx → handleAttach` делает `apiClient.post(...)` **без инвалидации React Query**:
-  кэш `['configurations']`/`['configurations', id]` не сбрасывался, поэтому открытая форма конфигурации
-  показывала прежний список. (Другие мутации конфигураций кэш инвалидируют — `api/configurations.ts`.)
-- **Фикс (frontend-only, 1 файл).** В `Applications.tsx`: добавлен `useQueryClient`, в `handleAttach` после
-  успешного POST — `await queryClient.invalidateQueries({ queryKey: ['configurations'] })`.
-- **Проверки.** `tsc --noEmit` — ок; `eslint src/pages/Applications.tsx` — чисто; `vite build` — `✓ built`.
-- **ВЫКАЧЕНО НА ПРОД** (`qmdm.qrity.kz`): safety-тег `qmdm-frontend:pre_attachcache_20261225-164250`,
-  бэкап `/home/qmdm/attachcache_backup_20261225-164250/src`; md5 `Applications.tsx` на сервере == локальному
-  (`9b3dd7ac3b1f52fd18426f6a9b76b000`); `BUILD_DONE`; панель `200`, `/api/devices` анонимно `401`, чанк
-  `Applications-C9X92y1Z.js` в контейнере (md5 `d71144971d5d6398cab94aee3d5bb07e`) == локальной сборке.
+- **Симптом.** «Приложения» → привязка `kz.qurity.shumomer` к конфигурации `test_geozone` («Установить») → тост
+  «Привязка сохранена», но в разделе «Приложения и файлы» конфигурации приложение появляется **только после F5**.
+- **Диагностика (боевая БД, read-only).** Привязка сохраняется корректно (в `configuration_applications` есть
+  строка с `remove=false`), сервер её отдаёт. Причина — **форма конфигурации переинициализируется по сигнатуре
+  `id|updatedAt`**, а `POST /api/applications/{id}/attach-to-configurations` писал дочернюю таблицу и **не трогал
+  `configurations.updated_at`** (`@UpdateTimestamp` срабатывает лишь при UPDATE строки конфигурации). Поэтому
+  перезапрос кэша возвращал тот же `updatedAt` и форма данные не перечитывала.
+- **Фикс «в корне» (backend, `ApplicationService.attachToConfigurations`).** При изменении состава приложений
+  собирается множество затронутых конфигураций (в т.ч. снятые привязки), у них обновляется `updatedAt`, и
+  **после коммита** устройствам этих конфигураций рассылается `configUpdated` (как при обычном сохранении
+  конфигурации; паттерн ADR-007). Добавлены зависимости `DeviceRepository`, `MqttPublisher`.
+- **Фикс панели (frontend, `Applications.tsx`).** В `handleAttach` после успешного POST —
+  `invalidateQueries({ queryKey: ['configurations'] })`, чтобы форма получила новый `updatedAt` сразу.
+- **Проверки.** Backend: `compileJava` + `test` — **BUILD SUCCESSFUL** (включая Contract Guard — форма API не
+  менялась). Frontend: `tsc` + `eslint` + `vite build` — `✓ built`.
+- **ВЫКАЧЕНО НА ПРОД** (`qmdm.qrity.kz`): safety-теги `qmdm-backend:pre_appattach_20261225-173854` и
+  `qmdm-frontend:pre_appattach_20261225-173854`, бэкап `/home/qmdm/appattach_backup_20261225-173854/`;
+  md5 трёх файлов на сервере == локальным; контурный `docker-compose.yml` **не перезаписан** (`QMDM_LICENSE`
+  на месте — 4 вхождения). Backend `Started QmdmApplication`, health **UP**; панель `200`, `/api/devices`
+  анонимно `401`; чанки `ConfigurationForm-Br7KfpuP.js` / `Applications-C9X92y1Z.js` == локальной сборке.
 - **Осталось (проверяет владелец).** Установка на устройство: у `kz.qurity.shumomer` `system_app=false`,
-  две версии (`1.1` id 18 и `1.0` id 26, обе universal); привязка без `application_version_id` → «авто» =
-  последняя (1.1). Устройства конфигурации `test_geozone` — `RF8NA0A7SPB` (Android 10) и `test4`.
-- **Backend/контракты/клиент не менялись.
+  две версии (`1.1` id 18 и `1.0` id 26, обе universal); привязка без `application_version_id` → «авто» = 1.1.
+  Устройства `test_geozone` — `RF8NA0A7SPB` (Android 10) и `test4`. `updated_at` `test_geozone` «до» =
+  `2026-12-25 17:05:43` — после следующей привязки должен обновиться.
 
 ---
 
