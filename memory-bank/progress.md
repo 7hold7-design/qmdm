@@ -3,6 +3,86 @@
 > Отвечает на вопрос: «что уже работает, что в процессе, что осталось».
 > Обновляется по мере продвижения. Читается после `activeContext.md`.
 
+**Релиз клиента 5.27.0 (MQTT-TLS APK) выкачен в каталог «Приложения» панели (2026-12-25).**
+Served-APK лаунчера на контуре подменён TLS-сборкой (**3 169 325 Б**, sha256 `60c0b4bb…`);
+`application_versions` id 23 и `applications` (id `584713d9-…`) обновлены до `version='5.27.0'`,
+`version_code=5027000`, `checksum=60c0b4bb…`, `file_size=3169325`. Пост-проверки: скачивание APK
+из панели `200`/3169325/sha256 совпал; панель `200`, `/api/**` анонимно `401`, backend `Up (healthy)`;
+оба тестовых устройства — **5.27.0 / versionCode 5027000** (`dumpsys package`), подключены по
+`ssl://…:31002`. Бэкап `/home/qmdm/apk_update_backup_<ts>/`. Исходники репозитория не менялись
+(APK соответствовал `version.properties` 5.27.0).
+
+**Документация: миграция Mintlify → Astro Starlight (2026-12-24).**
+`docs/` сконвертирована в автономный статический сайт Astro Starlight + `starlight-openapi`.
+`_backup` создавалась и удалена; зависимость от Node/npm (astro 7.3.6, starlight 0.43.4,
+starlight-openapi 0.27.3). Sidebar перенесён из `docs.json` в `astro.config.mjs`. 34 страницы
+сконвертированы (import компонентов Starlight, `:::note/:::caution`, `<TabItem>`, Steps→список,
+`<Aside>` внутри JSX, экранирование `<placeholder>`, frontmatter title+description). `npm run build`
+→ **243 страницы, Complete, 0 ошибок** (dist 30.9 MB). Код приложения не менялся.
+
+**MQTT TLS — Шаг 7 выполнен: plaintext снят, второй телефон обновлён (2026-12-25).**
+Оба тестовых устройства на TLS-APK: `RF8NA0A7SPB` обновлён (`adb install -r`, md5 `e05c9a72…` → `D9B3184E…`),
+подтверждён вход по `ssl://qmdm.qrity.kz:31002` (лог `Reconnect Client: RF8NA0A7SPB/ssl://qmdm.qrity.kz:31002`),
+Device Owner сохранён. Внешняя публикация plaintext-порта `31000:1883` убрана из `docker-compose.yml`
+(на контуре — точечным `sed`, сервис `mosquitto` пересоздан). Проверки: `docker port` → только `31002→8883`
+(+`9001`); `31000` → `Connection refused`; `31002` (TLS) отвечает полной цепочкой Sectigo; в логе брокера
+внешних подключений на `1883` нет, оба устройства — на `8883`; backend `healthy`, публикует (`qmdm-server-out`);
+push по TLS дошёл на **обоих** (`Got Push Message, type configUpdated` → `Configuration updated`).
+Внутренний листенер `1883` **оставлен** (backend + healthcheck, доверенный bridge — ADR-029 §2 п.3).
+Бэкап `/home/qmdm/step7_backup_<ts>/` + safety-тег `eclipse-mosquitto:pre_step7_<ts>`. Обновлены
+`docker-compose.yml`, `.env.example`, `docs/deployment/{environment,docker}.mdx` (Astro/Starlight build →
+243 pages OK), `.clinerules/03 §3.2`, `techContext.md`, `progress.md` №34, `activeContext.md`.
+
+
+реальному коду», «актуальная схема `docs.json` + компоненты MDX», «`mint validate` после каждой
+правки» + чек-лист. Зарегистрирован в `00-project-rules.md` §4.
+
+**Документация `docs/`: валидация Mintlify пройдена (2026-12-24).**
+`mint validate` → success; `mint broken-links` → success. Навигация: все 29 не-API страниц и 8
+OpenAPI-операций в `docs.json` валидны, потерянных `.mdx` нет. Исправлено 10 ошибок: HTML-комментарии
+`<!-- -->` → `{/* */}` в 9 файлах (MDX v3), `<устройство>` в backticks, созданы отсутствовавшие
+ассеты `docs/favicon.svg` + `docs/logo/{light,dark}.svg`. Код приложения не менялся.
+
+**Документация: раздел «Руководство» заполнен (2026-12-24).**
+12 страниц `docs/guides/*` с пошаговыми сценариями по реальным UI-компонентам и логике клиента:
+устройства, команды, удалённое управление/поддержка, сообщения, enrollment (QR), конфигурации,
+приложения, группы, геозоны/оповещения, логи/телеметрия, пользователи/роли. Использованы
+`<Tabs>`/`<Steps>`/`<Note>`/`<Warning>`, mermaid-схемы. Проверки: frontmatter, баланс тегов и
+fences, ссылки. Код не менялся.
+
+**Документация: раздел «Архитектура и безопасность» заполнен (2026-12-24).**
+Четыре страницы по модулям авторизации/шифрования/синхронизации: `architecture/api-contours`
+(два контура + схемы потоков), `internals/security-crypto` (HMAC/JWT/refresh/TOTP/Keystore/
+целостность — форматы токенов и ключей, mermaid-диаграммы), `internals/security-policies`
+(CA/VPN/пароль/compliance), `internals/configuration-sync` (гибридная синхронизация, миграция).
+Проверки: frontmatter, баланс fences (mermaid), ссылки, `docs.json`. Код не менялся.
+
+**Документация: раздел «Развёртывание» заполнен (2026-12-24).**
+Четыре страницы `docs/deployment/*` наполнены текстом по фактам `docker-compose.yml`, `Dockerfile`,
+`application.yml`/`application-docker.yml`, `.env.example`, `deploy.md`: `quickstart` (системные
+требования + `<Steps>` запуска), `environment` (полный справочник `.env` — 11 групп во вкладках,
+таблицы тип/дефолт/описание), `docker` (сервисы, профили, тома, пересборка), `production`
+(параметры контура, выкатка в `<Steps>`, пост-проверки, откат, чистка). Проверки: frontmatter,
+баланс тегов (`Steps`/`Tabs`/code-fences), навигация `docs.json`. Код не менялся.
+
+**Документация: OpenAPI 3.1 спецификация (2026-12-24).**
+Сгенерирован `docs/openapi.yaml` (OpenAPI 3.1.0): **139 путей / 183 операции / 132 схемы**,
+схемы безопасности bearerAuth (JWT) и hmacAuth (HMAC), общие ответы/параметры, 26 тегов.
+**Полное покрытие контура:** все 180 маршрутов `api-surface.txt` присутствуют (0 пропусков) +
+SSE (`/api/events/*`) и WebSocket (`/rest/remote/stream`). Подключено в `docs/docs.json`
+(группа «OpenAPI (интерактивный)», `"openapi": "/openapi.yaml"`). Проверки: YAML валиден,
+все `$ref` резолвятся, `docs.json` — валидный JSON. Код backend/frontend/Android не менялся —
+выкатка на прод не требуется.
+
+**Документация: каркас `docs/` на Mintlify (2026-12-24).**
+Спроектирована архитектура документации в `docs/` на базе Mintlify **без написания текстов страниц**.
+Создан `docs/docs.json` (`theme: mint`, бренд-цвета, **5 tabs**: «Начало и архитектура», «Развёртывание»,
+«Руководство», «Внутренние модули», «API-справочник»; внутри — логические groups). Создано **29 заготовок
+`.mdx`** с заполненным frontmatter (`title`/`description`/`keywords`/`icon`) и кратким планом разделов
+(комментарии; полный текст — отдельной задачей). Проверки: `docs.json` — валидный JSON (tabs=5); все 29
+страниц навигации существуют; у каждого `.mdx` есть frontmatter. **Код backend/frontend/Android и
+контракты не менялись — выкатка на прод не требуется.** Тексты страниц — в бэклоге.
+
 **Клиент: 3 пробела после эмодзи в тосте (2026-12-24).**
 В строке `access_to_app_denied` (RU/EN) после эмодзи ⚠️ теперь **три неразрывных пробела** (`\u00A0\u00A0\u00A0`):
 `⚠️\u00A0\u00A0\u00A0Доступ запрещён` / `⚠️\u00A0\u00A0\u00A0Access is denied`. `compile`+`unit`+`lint`(0)+`assemble`(R8)
@@ -2672,7 +2752,7 @@ NameNotFoundException if the package could not be found»), т.е. состоя�
 | 31 | **`proguard-android-optimize.txt` не включён** | ✅ **Закрыто 2026-11-18.** Release переведён на `getDefaultProguardFile('proguard-android-optimize.txt')` — настоящие оптимизации R8 включены. **APK 4.79 → 4.44 MB**, **dex 4426 → 3262 KB (−26 %)**, активного `-dontoptimize` в `configuration.txt` нет (появились `-optimizationpasses 5`/`-allowaccessmodification`; искать надо регуляркой `^\s*-dontoptimize` — в файле есть комментарий с этим словом). Обоснование безопасности: вся рефлексия проекта направлена на framework-классы (`SystemProperties`, `TelephonyManager.getSubscriberId`, `AppOpsManager.setMode`), а `Utils.isMobileDataEnabled` берёт имя класса в рантайме (`cm.getClass().getName()`), а не из строковой константы. Пилот на `RF8N90KMN9J`: **0** `FATAL`/`ExceptionInInitializerError`/`NoSuchMethodError`/`VerifyError`, `Serial number: RF8N90KMN9J` (reflection жив), MQTT `connect success!`, логи/инфо/локации уходят, Device Owner сохранён. Факт работы оптимизатора: `PluginApiAccessPolicy` в `mapping.txt` → `R8$$REMOVED$$CLASS$$1077` (заинлайнен). Разбор — `.clinerules/01-android-client.md` §1.4.5 «е». Откат — `e0a34f8` |
 | 32 | **Выкатка APK — решено: `adb install -r`** | ✅ **Закрыто 2026-11-18 (решение владельца).** Парка нет (`techContext.md` §3.0) — обновление ставится на тестовое устройство напрямую: `adb install -r app-master-release.apk` (проверено, `Success`, Device Owner сохранён). Загрузка APK в панель и подъём `versionName`/`versionCode` (5.25/14250 → 5.26/14260) — **нужны только** для проверки автообновления через панель (`InstallUtils.areVersionsEqual`), сейчас не требуются. `mapping.txt` хранить рядом с релизом — для `retrace` стектрейсов |
 | 33 | **`PluginApiService.queryConfig()` — закрыт** | ✅ **Закрыто 2026-11-18.** Проверено, что метод **никем не используется**: в dex всех трёх приложений на устройстве (`kz.qurity.shumomer`, `kz.qurity.qinfonit`, `kz.qrity.m3`) **нет** ссылок на `IMdmApi`/`MDMService`/`QurityMDM`/`queryConfig`/`queryAppPreference` — AIDL не вызывается вообще. Решение: `queryConfig()` (без ключа) доступен **только своему процессу** (`PluginApiAccessPolicy.canCallQueryConfig`: `Binder.getCallingUid() == Process.myUid()`, т.е. включая приложения с тем же `sharedUserId`+подписью); внешним потребителям остаётся аутентифицированный `queryPrivilegedConfig(apiKey)`. AIDL-метод **не удалён** — иначе сломалась бы Binder-совместимость собранных AAR. `lib` сделан null-safe (был признанный NPE-риск) + понятное предупреждение «нужен `setApiKey()`». Тесты политики **8 → 10**, всего **32/32**; пилот: 0 FATAL, MQTT/config/логи/локации работают, Device Owner сохранён |
-| 34 | **MQTT-стек: vendored-форк Paho 1.2.0 (клиент) против 1.2.5 (backend)** | ⚠️ **Открыто 2026-11-18 (осознанно отложено).** Клиент содержит **собственный форк** `org.eclipse.paho.android.service` (16 файлов) + Maven-зависимость `org.eclipse.paho.client.mqttv3:1.2.0`; backend уже на **1.2.5**. **Бинарной несовместимости нет** — версия библиотеки не влияет на формат сообщений на проводе. Безопасность: в 1.2.0 отсутствует проверка имени хоста при TLS (**исправлено в 1.2.1+**), но клиент использует `tcp://` (без TLS) ⇒ **уязвимость неприменима**. **Триггер обязательного обновления — включение TLS (`ssl://`).** Цена апгрейда: (а) заново закрыть keep-правилом новый `ServiceLoader`-провайдер `META-INF/services/org.eclipse.paho.client.mqttv3.spi.NetworkModuleFactory`; (б) сохранить свои классы форка (`MqttAndroidConnectOptions`, `WorkerPingSender`, `PingDeathDetector` — upstream их не содержит, проверено `jar -tf`); (в) повторить прогон на устройстве (слепой апгрейд MQTT ломает push — так был найден дефект R8 с `LoggerFactory`). Полная замена форка на официальный `org.eclipse.paho.android.service` — отдельная задача. Состав форка, патчи и принципы обновления — `app/src/main/java/org/eclipse/paho/android/service/FORK-NOTES.md`; атрибуция — `NOTICE`. **Лицензии:** форк под EPL-1.0/EDL-1.0 (не Apache-2.0), `.clinerules/01-android-client.md` §1.6 |
+| 34 | **MQTT-стек: vendored-форк Paho 1.2.0 (клиент) против 1.2.5 (backend)** — ✅ **ЗАКРЫТ (2026-12-25). TLS включён и ПРОВЕРЕН на устройстве `RF8N90KMN9J`; контур выкачен.** Решение — `memory-bank/adr-029-mqtt-tls.md`, план — `memory-bank/plan-mqtt-tls.md`. **Итог прогона (2026-12-25, `RF8N90KMN9J`/Android 12):** клиент подключается по **`ssl://qmdm.qrity.kz:31002`** (лог `Reconnect Client: test3/ssl://qmdm.qrity.kz:31002`); push дошёл по TLS (`Got Push Message, type configUpdated` → `Configuration updated` → `updateRemoteLogConfig(): result=0`); логи ушли (`RemoteLogWorker … SUCCESS`); обрыв/возврат сети (data disable/enable) → автопереподключение, `MQTT automatic reconnect in flight, ignoring duplicate connect request` (guard техдолга №50 цел), **0 «reconnection loop detected»**; Device Owner сохранён, crash-буфер пуст (**0 FATAL**). **Сторона брокера (контур `qmdm.qrity.kz`):** TLS-листенер `8883` (наружу `31002`) отвечает полной цепочкой Sectigo; `openssl s_client -connect localhost:31002 -servername qmdm.qrity.kz` → `Verify return code: 0 (ok)`, SAN `*.qrity.kz` покрывает `qmdm.qrity.kz`; в логе брокера — `New client connected from <ip>:<port> as test3 (… u'qmdm')` **на порту 8883** (TLS), а соединения `::1 … 1883` — это healthcheck и backend (доверенный внутренний путь, ADR-029 §2). Dual-listener сохранён (plain `31000` жив — переходный период). ✅ **Шаг 7 выполнен (2026-12-25):** оба устройства обновлены на TLS-APK (`RF8NA0A7SPB`: md5 `e05c9a72…` → `D9B3184E…`, подключился `ssl://qmdm.qrity.kz:31002`), внешняя публикация plaintext-порта `31000:1883` снята из `docker-compose.yml`, `.env.example`/docs обновлены. Внутренний листенер `1883` оставлен (backend + healthcheck, доверенный bridge). **Шаг 1 (сделано 2026-12-25):** `app/build.gradle` → Paho **1.2.0 → 1.2.5** (техдолг закрывает уязвимость hostname-verification: в 1.2.0 её нет, исправлено в 1.2.1+); добавлены keep-правила SPI-провайдера (`app/proguard-rules.pro` §4): `NetworkModuleFactory` + `TCP/SSLNetworkModuleFactory` + модули; **форк пришлось дополнить тремя методами**, появившимися в `IMqttAsyncClient` 1.2.5 — `getInFlightMessageCount()`, `reconnect()`, `removeMessage(IMqttDeliveryToken)` (делегирование `MqttAndroidClient → MqttService → MqttConnection → MqttAsyncClient`, по образцу `getBufferedMessageCount`). **Проверено:** `assembleMasterRelease` + `testMasterReleaseUnitTest` → BUILD SUCCESSFUL, APK **3.02 MB**; в `mapping.txt` все 4 реализации `NetworkModuleFactory` и `MqttService`/`MqttAndroidClient` **сохранили имена**, `META-INF/services/…NetworkModuleFactory` **в APK**. **Осталось (Шаги 2–6):** TLS-листенер `8883` (dual-listener, `1883` оставить), backend `ssl://`, клиент `ssl://` + `setSocketFactory`, **прогон на `RF8N90KMN9J`** (locked-режим, обрыв сети, `tcpdump`=TLS-handshake, негативный тест чужого SAN). Прежняя формулировка (открыто 2026-11-18): клиент содержал **собственный форк** `org.eclipse.paho.android.service` (16 файлов) + Maven-зависимость `1.2.0`; backend уже на **1.2.5**. Состав форка, патчи и принципы обновления — `app/src/main/java/org/eclipse/paho/android/service/FORK-NOTES.md`; атрибуция — `NOTICE`. **Лицензии:** форк под EPL-1.0/EDL-1.0 (не Apache-2.0), `.clinerules/01-android-client.md` §1.6 |
 | 35 | **Ввод текста (`ACTION_SET_TEXT`) и фильтр `packageNames` в G10** | ✅ **Закрыт 2026-11-19 (спайк на `RF8N90KMN9J`).** Гипотеза «фильтр `android:packageNames` отсекает узлы чужих приложений → ввод текста невозможен» **опровергнута фактом**: при `packageNames="com.sec.android.app.launcher,com.android.systemui"` узел **`com.android.settings`** виден (`getRootInActiveWindow()` вернул дерево, `childCount=3`). **Расширять `packageNames` не нужно** — значит и рост объёма событий/приватностный риск не возникают. Остаток (**открыт**, сверено 2026-12-23): подтвердить `ACTION_SET_TEXT` **на реальном поле в чужом приложении** — в спайке узла в фокусе не было, а финальный прогон G10 (2026-11-20) подтвердил кадры/жесты/клавиши; отдельного подтверждения ввода текста в поле нет. Проверяется при следующем касании удалённого управления. Данные — `adr-004` §«Спайк G10.0» |
 | 36 | **G10: платформенный rate-limit `takeScreenshot`** | ✅ **Учтён 2026-11-19 (спайк), закрыт как «известное поведение».** Подряд идущие снимки отклоняются с `errorCode=3`: без паузы проходит **1/10**, при 250 мс — 10/10, при 300 мс — стабильно 10/10. **Рабочая частота — 3 fps** (пауза ≈333 мс); `errorCode=3` трактуется как backpressure. Зафиксировано правилом `.clinerules/01-android-client.md` §2.15. **Не дефект, а ограничение платформы** — требование к реализации, а не техдолг на устранение |
 | 37 | **G10: `framesSent` пуст, если сессию остановила панель** | ✅ **Закрыт и проверен на устройстве 2026-11-20.** Сервер считает кадры сам (`RemoteSessionRegistry.framesSent`, `LongAdder` в отдельной карте — переживает отключение концов) и пишет их при закрытии (`closeInternal`/`closeByTransportLoss`/ветка `FAILED` в R19), если отчёт устройства не дошёл. Отчёт устройства имеет **приоритет**. Тесты: `RemoteSessionRegistryTest` +3, `RemoteSessionServiceTest` +3. **Прогон на проде (`RF8N90KMN9J`):** остановка с панели → `CLOSED/STOP`, `framesSent=**18**` (до правки — `NULL`). Разбор — `adr-004` §«G10.4-бис» |

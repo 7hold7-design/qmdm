@@ -1,0 +1,5934 @@
+openapi: 3.1.0
+info:
+  title: Qurity MDM API
+  version: "5.26.0"
+  description: |
+    Полная спецификация REST API системы управления Android-устройствами **Qurity MDM**.
+
+    Сервер обслуживает **два независимых контура**:
+
+    * **`/rest/**`** — контур Android-устройств (HMDM-совместимый). Доступ публичный
+      (`permitAll`), защита — **HMAC-подпись** запросов (`X-Signature`/`X-Timestamp`) и
+      валидация данных. Контракты — `dto/hmdm/**`, обёртка ответа — `ServerResponse`
+      (`status: "OK"|"ERROR"`, `message`, `data`).
+    * **`/api/**`** — контур веб-панели администратора. Аутентификация — **JWT**
+      (`Authorization: Bearer <token>`), авторизация — роли `ADMIN`/`OPERATOR`/`VIEWER`
+      и authority-права (`device:read`, `device:write`, `command:send`, `stats:read`).
+      Ошибки — плоские тела `{"message": "...", "status": "error"}`.
+
+    Дополнительно: **SSE** (`/api/events/stream`) для живого обновления панели и
+    **WebSocket** (`/rest/remote/stream`) для сессии удалённого управления.
+
+    > Секретов в контрактах нет: пароли, токены, подписи, содержимое сертификатов —
+    > никогда (`04-security-mdm.md` §1.2).
+  contact:
+    name: Qurity MDM
+    url: https://qmdm.qrity.kz
+  license:
+    name: Proprietary
+
+servers:
+  - url: https://qmdm.qrity.kz
+    description: Боевой контур (production)
+  - url: http://localhost:8080
+    description: Локальная разработка (backend напрямую)
+  - url: https://{host}
+    description: Произвольный контур
+    variables:
+      host:
+        default: qmdm.qrity.kz
+
+tags:
+  - name: Auth
+    description: Аутентификация панели, сессии (access + refresh), второй фактор (TOTP).
+  - name: Users
+    description: Управление учётными записями панели (только ADMIN).
+  - name: Devices
+    description: Устройства, команды, информационные снимки, настройки приложений.
+  - name: Groups
+    description: Дерево групп (компаний/проектов) и QR-развёртывание по группе.
+  - name: Configurations
+    description: Конфигурации (профили желаемого состояния устройства).
+  - name: Applications
+    description: Каталог приложений и их версии.
+  - name: Files
+    description: Загрузка/удаление файлов и APK.
+  - name: DeviceLogs
+    description: Удалённые логи устройств и очистка телеметрии.
+  - name: Push
+    description: Административные push-сообщения и их история.
+  - name: Messages
+    description: Сообщения администратора на устройства (рассылки, подтверждения).
+  - name: Geofences
+    description: Геозоны и действия при пересечении границ.
+  - name: Alerts
+    description: Журнал оповещений (переходы геозон).
+  - name: RemoteSupport
+    description: Удалённая поддержка — снимки экрана и выгрузка файлов (артефакты).
+  - name: RemoteControl
+    description: Сессии удалённого управления (живой экран и ввод).
+  - name: Certificates
+    description: Публичные CA-сертификаты (G9).
+  - name: Compliance
+    description: Отчёты соответствия (CSV).
+  - name: Profiles
+    description: Профили устройств — переопределения поверх конфигурации.
+  - name: Settings
+    description: Настройки панели (карта, алерты, артефакты, ретеншен, геолокация).
+  - name: Stats
+    description: Статистика, метрики, состояние инфраструктуры и MQTT.
+  - name: Audit
+    description: Журнал аудита (действия администраторов).
+  - name: License
+    description: Лицензирование (офлайн-модель, Ed25519).
+  - name: QR
+    description: Генератор QR-кода (подсчёт подписи APK).
+  - name: Reports
+    description: Выгрузка отчётов в CSV.
+  - name: DeviceApi
+    description: Контур устройств (/rest) — HMAC-подпись.
+  - name: Events
+    description: Server-Sent Events для живого обновления панели.
+
+security:
+  - bearerAuth: []
+
+paths:
+
+  # ==========================================================================
+  #  AUTH — аутентификация панели (публичный контур /api/auth/**)
+  # ==========================================================================
+
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Вход в панель (первый шаг)
+      description: |
+        Аутентификация по логину и паролю. Возможны три исхода:
+
+        * **обычный вход** — возвращается `LoginResponse` с парой токенов;
+        * **`TOTP_REQUIRED`** — включён второй фактор: токены не выдаются, возвращается
+          `TotpChallengeResponse` с `challengeId`; вход продолжается на `POST /api/auth/login/totp`;
+        * **`TOTP_SETUP_REQUIRED`** — второму фактору подлежит `ROLE_ADMIN`, но он не настроен:
+          возвращается `setupToken` для привязки аутентификатора.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              username: admin
+              password: "changeme"
+      responses:
+        '200':
+          description: Успешный вход либо требование второго фактора.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/LoginResponse'
+                  - $ref: '#/components/schemas/TotpChallengeResponse'
+        '401':
+          description: Неверный логин или пароль.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: Invalid username or password
+        '403':
+          description: Учётная запись отключена или заблокирована.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: User account is disabled
+        '500':
+          description: Внутренняя ошибка (без деталей наружу).
+
+  /api/auth/login/totp:
+    post:
+      tags: [Auth]
+      summary: Вход в панель (второй шаг, TOTP)
+      description: |
+        Предъявление кода аутентификатора либо одноразового кода восстановления.
+        Challenge одноразовый (TTL 5 мин): при успехе «сжигается», при ошибке растёт
+        счётчик попыток (после 5 неудач — `429`). Коды в логи не попадают.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpLoginRequest'
+      responses:
+        '200':
+          description: Токены сессии.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Неверный код.
+        '410':
+          description: Challenge истёк или уже использован.
+        '429':
+          description: Исчерпаны попытки (5).
+
+  /api/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Продление сессии (ротация токенов)
+      description: |
+        Предъявление refresh-токена → новая пара (access + refresh). Ротация обязательна:
+        клиент заменяет сохранённый refresh новым. Повторное предъявление отозванного
+        токена трактуется как инцидент (`AUTH_TOKEN_REUSE`) — вся цепочка отзывается.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: Новая пара токенов.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          description: Сессия истекла или токен недействителен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '403':
+          description: Учётная запись отключена.
+
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Выход (отзыв refresh-токена)
+      description: Отзыв refresh-токена на сервере. Идемпотентно — неизвестный/пустой токен не ошибка.
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+  /api/auth/totp/status:
+    get:
+      tags: [Auth]
+      summary: Состояние второго фактора
+      description: Факты о 2FA текущего пользователя (без секрета и кодов).
+      responses:
+        '200':
+          description: Состояние 2FA.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpStatusResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/auth/totp/setup:
+    post:
+      tags: [Auth]
+      summary: Данные привязки аутентификатора
+      description: |
+        Секрет (Base32) и `otpauth`-URI для QR по setup-токену. Панель на этом шаге ещё
+        не аутентифицирована — право даёт только `setupToken`. **Секрет не логируется.**
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpSetupRequest'
+      responses:
+        '200':
+          description: Секрет и otpauth-URI.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpSetupResponse'
+        '410':
+          description: Setup-токен истёк или использован.
+        '503':
+          description: Ключ шифрования контура не настроен (QMDM_TOTP_ENC_KEY).
+
+  /api/auth/totp/setup/confirm:
+    post:
+      tags: [Auth]
+      summary: Подтверждение привязки
+      description: |
+        Первый верный 6-значный код + подтверждённое сохранение кодов восстановления.
+        Без `savedRecoveryCodes = true` сессия не выдаётся (ADR-016 §6).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpSetupConfirmRequest'
+      responses:
+        '200':
+          description: Одноразовый показ кодов восстановления и сессия.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpSetupConfirmResponse'
+        '400':
+          description: Не подтверждено сохранение кодов.
+        '401':
+          description: Неверный код.
+        '410':
+          description: Setup-токен истёк.
+
+  /api/auth/totp/disable:
+    post:
+      tags: [Auth]
+      summary: Отключение второго фактора
+      description: Пароль + код (TOTP или восстановление). Для `ROLE_ADMIN` — `403`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpCodeRequest'
+      responses:
+        '200':
+          description: Второй фактор отключён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpStatusResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Отключение запрещено для ROLE_ADMIN.
+
+  /api/auth/totp/rebind/start:
+    post:
+      tags: [Auth]
+      summary: Перепривязка аутентификатора
+      description: Смена секрета — пароль + текущий код. Возвращает новые данные привязки.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpCodeRequest'
+      responses:
+        '200':
+          description: Новые данные привязки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpSetupResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/auth/totp/recovery-codes:
+    post:
+      tags: [Auth]
+      summary: Перевыпуск кодов восстановления
+      description: Пароль + код. Старые коды становятся недействительными.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpCodeRequest'
+      responses:
+        '200':
+          description: Новые коды восстановления (показ один раз).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpRecoveryReissueResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Второй фактор не включён.
+
+  # ==========================================================================
+  #  USERS — учётные записи панели (только ADMIN)
+  # ==========================================================================
+
+  /api/admin/users:
+    get:
+      tags: [Users]
+      summary: Список пользователей
+      parameters:
+        - name: search
+          in: query
+          description: Фильтр по логину, email или ФИО.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Список пользователей.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserDto'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Users]
+      summary: Создать пользователя
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreateRequest'
+      responses:
+        '201':
+          description: Пользователь создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Логин или email занят.
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/admin/users/{id}:
+    get:
+      tags: [Users]
+      summary: Пользователь по id
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Пользователь.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDto'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Users]
+      summary: Обновить пользователя
+      description: Логин и пароль здесь не меняются (пароль — отдельным эндпоинтом).
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdateRequest'
+      responses:
+        '200':
+          description: Пользователь обновлён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Email занят.
+    delete:
+      tags: [Users]
+      summary: Удалить пользователя
+      description: Нельзя удалить себя или последнего администратора (`400`).
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '204':
+          description: Пользователь удалён.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/admin/users/{id}/password:
+    post:
+      tags: [Users]
+      summary: Сбросить пароль пользователю
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+      responses:
+        '200':
+          description: Пароль изменён.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/admin/users/{id}/totp/reset:
+    post:
+      tags: [Users]
+      summary: Сбросить второй фактор пользователю
+      description: Сброс 2FA другому пользователю (нельзя себе — `400`). Аудит `AUTH_TOTP_RESET`.
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: 2FA сброшен (`totpEnabled = false`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDto'
+        '400':
+          description: Попытка сбросить себе.
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ==========================================================================
+  #  DEVICES — устройства
+  # ==========================================================================
+
+  /api/devices:
+    get:
+      tags: [Devices]
+      summary: Список устройств
+      parameters:
+        - name: groupId
+          in: query
+          description: UUID группы (`__none__` — без группы).
+          schema: { type: string }
+        - name: configurationId
+          in: query
+          description: UUID конфигурации (`__none__` — без конфигурации).
+          schema: { type: string }
+        - name: search
+          in: query
+          description: LIKE по имени, deviceId, модели.
+          schema: { type: string }
+        - name: includeDescendants
+          in: query
+          description: Включить устройства всего поддерева группы.
+          schema: { type: boolean, default: false }
+        - name: compliance
+          in: query
+          description: Фильтр по статусу соответствия (OK/VIOLATION/UNKNOWN).
+          schema: { type: string }
+      responses:
+        '200':
+          description: Список устройств.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DeviceDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Devices]
+      summary: Создать устройство
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceRequest'
+      responses:
+        '200':
+          description: Устройство создано (статус `PENDING`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceDTO'
+        '400':
+          description: Пустой `deviceId`.
+        '409':
+          description: Устройство с таким deviceId уже существует.
+
+  /api/devices/import:
+    post:
+      tags: [Devices]
+      summary: Импорт устройств (upsert по deviceId)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/DeviceRequest'
+      responses:
+        '200':
+          description: Результат импорта.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportResult'
+
+  /api/devices/bulk/group:
+    patch:
+      tags: [Devices]
+      summary: Массовая привязка к группе
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkGroupRequest'
+      responses:
+        '200':
+          description: Число обновлённых устройств.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  updated: { type: integer }
+
+  /api/devices/{id}:
+    get:
+      tags: [Devices]
+      summary: Устройство по UUID
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Устройство.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceDTO'
+        '400':
+          description: Не найдено.
+    put:
+      tags: [Devices]
+      summary: Обновить устройство
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceRequest'
+      responses:
+        '200':
+          description: Устройство обновлено.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceDTO'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Devices]
+      summary: Удалить устройство
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '204':
+          description: Удалено.
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/devices/{id}/group:
+    patch:
+      tags: [Devices]
+      summary: Привязать устройство к группе
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+        - name: groupId
+          in: query
+          description: UUID группы; отсутствует — отвязать.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Устройство с обновлённой группой.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceDTO'
+        '400':
+          description: Неизвестная группа.
+        '404':
+          description: Устройство не найдено.
+
+  /api/devices/{deviceId}/configuration:
+    get:
+      tags: [Devices]
+      summary: Конфигурация устройства
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+      responses:
+        '200':
+          description: Конфигурация.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigurationResponse'
+        '400':
+          description: Конфигурация не назначена.
+    patch:
+      tags: [Devices]
+      summary: Назначить конфигурацию устройству
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+        - name: configurationId
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Конфигурация назначена.
+        '400':
+          description: Конфигурация не найдена.
+
+  /api/devices/{deviceId}/commands:
+    get:
+      tags: [Devices]
+      summary: Команды устройства
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+      responses:
+        '200':
+          description: Список команд.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CommandDTO'
+    post:
+      tags: [Devices]
+      summary: Отправить команду устройству
+      description: |
+        Опасные типы (`WIPE_DEVICE`, `RESET_PASSWORD`, `LOCK_DEVICE`, `CLEAR_APP_DATA`) —
+        только `ROLE_ADMIN`. Команды удалённой поддержки (`REQUEST_SCREENSHOT`,
+        `LIST_FILES`, `PULL_FILE`) требуют соблюдения guard'ов.
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommandDTO'
+            example:
+              type: UPDATE_CONFIGURATION
+              parameters: {}
+      responses:
+        '202':
+          description: Команда создана и поставлена в очередь.
+        '400':
+          description: Неверные параметры (например, путь вне белого списка).
+        '403':
+          description: Опасная команда или политика запрещает операцию.
+        '409':
+          description: Guard не выполнен (например, `apiLevel < 30`).
+
+  /api/devices/{deviceId}/commands/pending:
+    get:
+      tags: [Devices]
+      summary: Ожидающие команды устройства
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+      responses:
+        '200':
+          description: Список команд со статусом `PENDING`.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CommandDTO'
+
+  /api/devices/{deviceId}/commands/{commandId}/ack:
+    post:
+      tags: [Devices]
+      summary: Подтвердить выполнение команды
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+        - name: commandId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommandResult'
+      responses:
+        '200':
+          description: Команда подтверждена.
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/devices/{deviceId}/locations:
+    get:
+      tags: [Devices]
+      summary: История геолокации устройства
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Страница точек (новейшие первыми).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfDeviceLocationDto'
+
+  /api/devices/{deviceId}/locations/latest:
+    get:
+      tags: [Devices]
+      summary: Последняя точка геолокации
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+      responses:
+        '200':
+          description: Последняя точка.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceLocationDto'
+        '204':
+          description: Данных нет.
+
+  /api/devices/{deviceId}/locations/track:
+    get:
+      tags: [Devices]
+      summary: Трек устройства за период
+      description: |
+        Точки по возрастанию `ts`. Требует `from` и `to`; период не более 31 суток.
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+        - name: from
+          in: query
+          required: true
+          description: Начало периода (ISO-8601 с офсетом).
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: true
+          description: Конец периода (ISO-8601 с офсетом).
+          schema: { type: string, format: date-time }
+        - name: maxPoints
+          in: query
+          description: Максимум точек (2..2000), равномерное прореживание.
+          schema: { type: integer, default: 1000 }
+      responses:
+        '200':
+          description: Трек.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DeviceLocationDto'
+        '400':
+          description: Отсутствуют границы, `from > to` или период > 31 суток.
+
+  /api/devices/{deviceId}/locations/track/snapped:
+    get:
+      tags: [Devices]
+      summary: Трек с привязкой к дорогам (map matching)
+      description: |
+        Представление, а не источник истины. Всегда `200`: если движок выключен/недоступен —
+        `source = RAW` + `reason`. 5xx не отдаётся.
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: profile
+          in: query
+          description: Профиль движения (`driving`|`walking`); неизвестное → `driving`.
+          schema: { type: string, enum: [driving, walking] }
+      responses:
+        '200':
+          description: Результат (`SNAPPED`) либо исходные данные (`RAW`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnappedTrackDto'
+
+  /api/devices/{deviceId}/apps:
+    get:
+      tags: [Devices]
+      summary: Инвентарь приложений устройства
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+      responses:
+        '200':
+          description: Снимки инвентаря (новейшие первыми).
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DeviceAppInventoryDto'
+
+  /api/devices/{deviceId}/apps/scan:
+    post:
+      tags: [Devices]
+      summary: Запустить сканирование приложений
+      description: Создаёт команду `SCAN_APPS`.
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+      responses:
+        '202':
+          description: Команда создана.
+
+  /api/devices/{deviceId}/apps/import:
+    post:
+      tags: [Devices]
+      summary: Импорт приложений в конфигурацию
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportAppsRequest'
+      responses:
+        '200':
+          description: Результат импорта.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportAppsResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/devices/{deviceId}/artifacts:
+    get:
+      tags: [RemoteSupport]
+      summary: Артефакты устройства
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+      responses:
+        '200':
+          description: Список артефактов.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DeviceArtifactDto'
+
+  /api/devices/{deviceId}/file-listings:
+    get:
+      tags: [RemoteSupport]
+      summary: Снимки каталога устройства
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+      responses:
+        '200':
+          description: Список снимков каталога.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DeviceFileListingDto'
+
+  /api/devices/{deviceId}/app-settings/history:
+    get:
+      tags: [Devices]
+      summary: История «Настроек приложений» устройства
+      description: Append-only журнал изменений (техдолг №45.3). Сортировка `detectedAt DESC`.
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+        - name: packageId
+          in: query
+          schema: { type: string }
+        - name: name
+          in: query
+          schema: { type: string }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Страница истории.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfAppSettingHistoryDto'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/devices/{deviceId}/app-settings/apply:
+    post:
+      tags: [Devices]
+      summary: Применить значение настройки в конфигурацию
+      description: |
+        Значения в теле нет: сервер берёт его из снимка `devices.info`. `readOnly`-строка → `409`.
+        Запись меняет общую конфигурацию (затронет все её устройства).
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplyReportedSettingRequest'
+      responses:
+        '200':
+          description: Настройка применена/создана.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigurationApplicationSettingResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: Устройство не найдено или не сообщало настройку.
+        '409':
+          description: Строка помечена `readOnly`.
+
+  /api/devices/{deviceId}/sim-binding:
+    post:
+      tags: [Devices]
+      summary: Привязать к ICCID, сообщённому устройством
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+      responses:
+        '200':
+          description: Устройство с привязкой.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceDTO'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Devices]
+      summary: Привязать к указанному ICCID
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IccidBindingRequest'
+      responses:
+        '200':
+          description: Устройство с привязкой.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+    delete:
+      tags: [Devices]
+      summary: Снять привязку к ICCID
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+      responses:
+        '200':
+          description: Устройство без привязки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceDTO'
+
+  /api/devices/{deviceId}/admin-password:
+    get:
+      tags: [Devices]
+      summary: Производный пароль администратора устройства
+      description: |
+        Значение не секрет (выводится из серийного номера), но это доступ к админ-панели
+        устройства: только `device:write`, аудит `EXPORT`/`DEVICE`.
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+      responses:
+        '200':
+          description: Значение и оговорки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceAdminPasswordDto'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/devices/{deviceId}/qr-payload:
+    get:
+      tags: [Devices]
+      summary: QR-payload устройства
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+      responses:
+        '200':
+          description: Payload и serverUrl.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  payload: { type: string }
+                  deviceId: { type: string }
+                  serverUrl: { type: string }
+
+  /api/devices/{deviceId}/profiles:
+    get:
+      tags: [Profiles]
+      summary: Профили, применимые к устройству
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+      responses:
+        '200':
+          description: Список назначений (групповые и устройство).
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProfileAssignmentDto'
+    put:
+      tags: [Profiles]
+      summary: Назначить профили устройству (полная замена)
+      description: Порядок списка = порядок применения (сильнейший первым).
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileAssignOrderRequest'
+      responses:
+        '200':
+          description: Итоговый список назначений.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProfileAssignmentDto'
+
+  /api/devices/{deviceId}/effective-settings:
+    get:
+      tags: [Profiles]
+      summary: Эффективные настройки устройства
+      description: Итог слияния конфигурации и профилей (по полям).
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+      responses:
+        '200':
+          description: Эффективные настройки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EffectiveSettingsDto'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/devices/{deviceId}/remote-sessions:
+    get:
+      tags: [RemoteControl]
+      summary: Сессии удалённого управления устройства
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+      responses:
+        '200':
+          description: Список сессий.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RemoteSessionDto'
+    post:
+      tags: [RemoteControl]
+      summary: Запустить сессию удалённого управления
+      description: |
+        Требуется `apiLevel ≥ 30` (иначе `409`), нет запрета скриншотов (иначе `403`),
+        нет живой сессии (иначе `409`). При недоступном MQTT — `503`.
+        Инъекция — только `ROLE_ADMIN`.
+      parameters:
+        - $ref: '#/components/parameters/PathDeviceId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemoteSessionRequest'
+      responses:
+        '201':
+          description: Сессия создана (`PENDING`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemoteSessionDto'
+        '403':
+          description: Политика запрещает (нет прав / запрет скриншотов).
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Устройство не поддерживает / есть живая сессия.
+        '503':
+          description: MQTT недоступен — доставить команду нельзя.
+
+  # ==========================================================================
+  #  REMOTE CONTROL — сессии (уровень панели)
+  # ==========================================================================
+
+  /api/remote-sessions/{id}:
+    delete:
+      tags: [RemoteControl]
+      summary: Остановить сессию удалённого управления
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID сессии.
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Сессия закрыта.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemoteSessionDto'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/remote-sessions/{id}/ticket:
+    post:
+      tags: [RemoteControl]
+      summary: Одноразовый тикет для WebSocket
+      description: |
+        Браузерный WebSocket не может передать заголовок `Authorization`, поэтому
+        панель обменивает JWT на короткоживущий тикет (аналогично SSE-тикету).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Тикет и путь потока.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ticket: { type: string }
+                  expiresAt: { type: integer, format: int64 }
+                  expiresAtIso: { type: string }
+                  sessionId: { type: integer, format: int64 }
+                  streamPath: { type: string }
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Сессия закрыта.
+
+  # ==========================================================================
+  #  FILES — файлы и APK
+  # ==========================================================================
+
+  /api/files/upload:
+    post:
+      tags: [Files]
+      summary: Загрузить файл
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: URL и контрольная сумма (SHA-256).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileUploadResponse'
+
+  /api/files/upload-apk:
+    post:
+      tags: [Files]
+      summary: Загрузить APK
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: URL и контрольная сумма.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileUploadResponse'
+
+  /api/files/upload-apk-info:
+    post:
+      tags: [Files]
+      summary: Загрузить APK с метаданными
+      description: |
+        Принимает одиночный APK и ZIP-контейнеры split-пакетов (APKS/XAPK/APKM).
+        Метаданные для контейнера берутся из base-APK.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: URL, checksum, размер, признаки split-пакета и метаданные.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string }
+                  checksum: { type: string }
+                  fileSize: { type: integer, format: int64 }
+                  bundle: { type: boolean }
+                  splitCount: { type: integer }
+                  signatureChecksum: { type: string }
+                  packageName: { type: string }
+                  name: { type: string }
+                  version: { type: string }
+                  versionCode: { type: string }
+                  archType: { type: string }
+
+  /api/files/delete:
+    delete:
+      tags: [Files]
+      summary: Удалить файл
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteFileRequest'
+      responses:
+        '200':
+          description: Удалено.
+
+  /api/qr/apk-signature:
+    post:
+      tags: [QR]
+      summary: Подсчитать подпись APK (без сохранения)
+      description: |
+        Файл не сохраняется: считаются signature checksum и метаданные для поля
+        `PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM`.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Результат подсчёта.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApkSignatureDto'
+        '400':
+          description: Пустой файл.
+        '413':
+          description: Превышен размер.
+        '422':
+          description: Подпись не определена.
+
+  # ==========================================================================
+  #  GROUPS — дерево групп
+  # ==========================================================================
+
+  /api/groups:
+    get:
+      tags: [Groups]
+      summary: Список групп (плоский)
+      description: Панель строит дерево сама из плоского списка с `parentId`.
+      parameters:
+        - name: search
+          in: query
+          description: Фильтр по имени.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Список групп.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GroupDTO'
+    post:
+      tags: [Groups]
+      summary: Создать группу (ADMIN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupRequest'
+      responses:
+        '200':
+          description: Группа создана.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupDTO'
+        '409':
+          description: Имя занято в этом родителе.
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/groups/{id}:
+    get:
+      tags: [Groups]
+      summary: Группа по id (с детьми)
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Группа.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupDTO'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Groups]
+      summary: Обновить реквизиты группы (ADMIN)
+      description: Родителя не меняет (для структуры — `POST .../move`).
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupRequest'
+      responses:
+        '200':
+          description: Группа обновлена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupDTO'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Groups]
+      summary: Удалить группу (ADMIN)
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '204':
+          description: Удалено.
+        '409':
+          description: В узле есть подгруппы или устройства.
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/groups/{id}/move:
+    post:
+      tags: [Groups]
+      summary: Переместить узел (ADMIN)
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupMoveRequest'
+      responses:
+        '200':
+          description: Узел перемещён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupDTO'
+        '400':
+          description: Неизвестный родитель / перенос в себя или потомка / превышена глубина.
+
+  /api/groups/export:
+    get:
+      tags: [Groups]
+      summary: Экспорт групп
+      responses:
+        '200':
+          description: Список групп с parentId/parentName.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GroupRequest'
+
+  /api/groups/import:
+    post:
+      tags: [Groups]
+      summary: Импорт групп (ADMIN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/GroupRequest'
+      responses:
+        '200':
+          description: Счётчики импорта.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  imported: { type: integer }
+                  updated: { type: integer }
+                  skipped: { type: integer }
+                  unresolved: { type: integer }
+
+  /api/groups/{id}/profiles:
+    get:
+      tags: [Profiles]
+      summary: Профили, назначенные узлу
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Список назначений.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProfileAssignmentDto'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Profiles]
+      summary: Назначить профили узлу (полная замена)
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileAssignOrderRequest'
+      responses:
+        '200':
+          description: Итоговый список назначений.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProfileAssignmentDto'
+
+  /api/groups/{id}/qr-payload:
+    get:
+      tags: [Groups]
+      summary: QR-развёртывание группы (GET, legacy)
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+        - name: configurationId
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Provisioning-QR для группы.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QrPayloadDto'
+        '409':
+          description: APK DPC не найден.
+        '404':
+          description: Группа не найдена.
+    post:
+      tags: [Groups]
+      summary: QR-развёртывание группы (с переопределениями)
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QrPayloadRequest'
+      responses:
+        '200':
+          description: Provisioning-QR.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QrPayloadDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: APK не найден.
+
+  # ==========================================================================
+  #  CONFIGURATIONS — конфигурации
+  # ==========================================================================
+
+  /api/configurations:
+    get:
+      tags: [Configurations]
+      summary: Список конфигураций
+      responses:
+        '200':
+          description: Список конфигураций.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ConfigurationResponse'
+    post:
+      tags: [Configurations]
+      summary: Создать конфигурацию
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigurationRequest'
+      responses:
+        '200':
+          description: Конфигурация создана.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigurationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/configurations/{id}:
+    get:
+      tags: [Configurations]
+      summary: Конфигурация по id
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Конфигурация.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigurationResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Configurations]
+      summary: Обновить конфигурацию
+      description: Дочерние коллекции заменяются полностью. Удаление приложения из конфигурации снимает его с устройств.
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigurationRequest'
+      responses:
+        '200':
+          description: Конфигурация обновлена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigurationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Configurations]
+      summary: Удалить конфигурацию (ADMIN)
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '204':
+          description: Удалено.
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ==========================================================================
+  #  APPLICATIONS — каталог приложений и версии
+  # ==========================================================================
+
+  /api/applications:
+    get:
+      tags: [Applications]
+      summary: Список приложений
+      responses:
+        '200':
+          description: Каталог приложений.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ApplicationResponse'
+    post:
+      tags: [Applications]
+      summary: Создать приложение
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplicationRequest'
+      responses:
+        '200':
+          description: Приложение создано.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationResponse'
+
+  /api/applications/{id}:
+    get:
+      tags: [Applications]
+      summary: Приложение по id
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Приложение.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Applications]
+      summary: Обновить приложение
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplicationRequest'
+      responses:
+        '200':
+          description: Приложение обновлено.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Applications]
+      summary: Удалить приложение
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '204':
+          description: Удалено.
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/applications/{id}/attach-to-configurations:
+    post:
+      tags: [Applications]
+      summary: Привязать приложение к конфигурациям
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/ApplicationAttachmentRequest'
+      responses:
+        '200':
+          description: Привязки обновлены.
+
+  /api/applications/{id}/attachments:
+    get:
+      tags: [Applications]
+      summary: Привязки приложения к конфигурациям
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Список привязок.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ApplicationAttachmentResponse'
+
+  /api/applications/{appId}/versions:
+    get:
+      tags: [Applications]
+      summary: Версии приложения
+      parameters:
+        - name: appId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Список версий.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ApplicationVersionResponse'
+    post:
+      tags: [Applications]
+      summary: Добавить версию приложения
+      parameters:
+        - name: appId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplicationVersionRequest'
+      responses:
+        '200':
+          description: Версия создана.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationVersionResponse'
+
+  /api/applications/{appId}/versions/{versionId}:
+    put:
+      tags: [Applications]
+      summary: Обновить версию приложения
+      parameters:
+        - name: appId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: versionId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplicationVersionRequest'
+      responses:
+        '200':
+          description: Версия обновлена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationVersionResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Applications]
+      summary: Удалить версию приложения
+      parameters:
+        - name: appId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: versionId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204':
+          description: Удалено.
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ==========================================================================
+  #  DEVICE LOGS — удалённые логи и очистка телеметрии
+  # ==========================================================================
+
+  /api/device-logs:
+    get:
+      tags: [DeviceLogs]
+      summary: Логи устройств (с фильтрами)
+      parameters:
+        - name: deviceNumber
+          in: query
+          schema: { type: string }
+        - name: deviceId
+          in: query
+          schema: { type: string }
+        - name: minLevel
+          in: query
+          description: Минимальный уровень (`>=`).
+          schema: { type: integer }
+        - name: maxLevel
+          in: query
+          schema: { type: integer }
+        - name: packageId
+          in: query
+          schema: { type: string }
+        - name: fromTs
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: toTs
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: search
+          in: query
+          description: LIKE по тексту сообщения.
+          schema: { type: string }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - name: sort
+          in: query
+          description: Сортировка (по умолчанию `timestamp,desc`).
+          schema: { type: string }
+      responses:
+        '200':
+          description: Страница логов.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfDeviceLogEntryDto'
+
+  /api/device-logs/levels:
+    get:
+      tags: [DeviceLogs]
+      summary: Справочник уровней логирования
+      responses:
+        '200':
+          description: Соответствие кодов уровня и названий.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: { type: string }
+
+  /api/device-logs/purge:
+    delete:
+      tags: [DeviceLogs]
+      summary: Очистить логи старше даты
+      description: Аудит `DELETE`/`DEVICE_LOG`.
+      parameters:
+        - name: before
+          in: query
+          required: true
+          description: ISO date-time.
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Число удалённых записей.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: integer }
+
+  /api/device-logs/device/{deviceNumber}:
+    delete:
+      tags: [DeviceLogs]
+      summary: Очистить логи одного устройства
+      parameters:
+        - name: deviceNumber
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Число удалённых записей.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: integer }
+
+  /api/device-logs/{id}:
+    get:
+      tags: [DeviceLogs]
+      summary: Запись лога по id
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Запись лога.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceLogEntryDto'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ==========================================================================
+  #  PUSH — административные push-сообщения
+  # ==========================================================================
+
+  /api/admin/push/history:
+    get:
+      tags: [Push]
+      summary: История push-сообщений
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - name: deviceId
+          in: query
+          schema: { type: string }
+        - name: pushType
+          in: query
+          schema: { type: string }
+        - name: payload
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: dateFrom
+          in: query
+          schema: { type: string, format: date }
+        - name: dateTo
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Страница истории.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfPushHistoryDto'
+
+  /api/admin/push/send:
+    post:
+      tags: [Push]
+      summary: Отправить административный push (ADMIN)
+      description: Тип `messageType` не валидируется на принадлежность списку.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminPushRequest'
+      responses:
+        '200':
+          description: Число отправленных.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sent: { type: integer }
+
+  # ==========================================================================
+  #  MESSAGES — сообщения администратора (только ADMIN)
+  # ==========================================================================
+
+  /api/messages/recipients:
+    get:
+      tags: [Messages]
+      summary: Предпросмотр получателей
+      parameters:
+        - name: target
+          in: query
+          required: true
+          schema: { type: string, enum: [DEVICE, GROUP, CONFIGURATION, ALL] }
+        - name: deviceId
+          in: query
+          schema: { type: string }
+        - name: groupId
+          in: query
+          schema: { type: string }
+        - name: configurationId
+          in: query
+          schema: { type: string }
+        - name: includeInactive
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Количество получателей (с потолком и признаком обрезки).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageRecipientsDto'
+        '400':
+          description: Неизвестная цель / не указан получатель.
+        '404':
+          description: Узел группы не найден.
+
+  /api/messages:
+    get:
+      tags: [Messages]
+      summary: История рассылок со статистикой
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Страница рассылок.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfMessageBroadcastDto'
+    post:
+      tags: [Messages]
+      summary: Отправить сообщение на устройства (ADMIN)
+      description: |
+        Создаёт по одной команде `SHOW_MESSAGE` на устройство (durable-очередь).
+        Статус не ставится по факту публикации — команда ждёт подтверждения.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageSendRequest'
+      responses:
+        '200':
+          description: Рассылка создана.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageSendResponse'
+        '400':
+          description: Получатели не найдены / пустой текст.
+        '403':
+          description: Лицензия блокирует команды.
+        '404':
+          description: Узел группы не найден.
+
+  /api/messages/{id}/deliveries:
+    get:
+      tags: [Messages]
+      summary: Детализация доставки сообщения
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Страница доставок.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfMessageDeliveryDto'
+
+  /api/messages/{id}/cancel:
+    post:
+      tags: [Messages]
+      summary: Отменить недоставленные сообщения
+      description: Уже показанные сообщения не отзываются. Идемпотентно.
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Рассылка с обновлённой статистикой.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageBroadcastDto'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ==========================================================================
+  #  GEOFENCES — геозоны
+  # ==========================================================================
+
+  /api/geofences:
+    get:
+      tags: [Geofences]
+      summary: Список геозон
+      responses:
+        '200':
+          description: Список зон.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GeofenceDto'
+    post:
+      tags: [Geofences]
+      summary: Создать геозону
+      description: Опасные действия принимаются только для ADMIN и при `allowDangerousActions = true`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GeofenceDto'
+      responses:
+        '200':
+          description: Зона создана.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeofenceDto'
+        '400':
+          description: Неполный набор полей под тип / опасное действие без разрешения.
+        '409':
+          description: Дубликат имени.
+
+  /api/geofences/{id}:
+    get:
+      tags: [Geofences]
+      summary: Геозона по id
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Геозона.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeofenceDto'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Geofences]
+      summary: Обновить геозону
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GeofenceDto'
+      responses:
+        '200':
+          description: Зона обновлена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeofenceDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Geofences]
+      summary: Удалить геозону (ADMIN)
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '204':
+          description: Удалено.
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ==========================================================================
+  #  ALERTS — журнал оповещений
+  # ==========================================================================
+
+  /api/alerts:
+    get:
+      tags: [Alerts]
+      summary: Журнал оповещений
+      parameters:
+        - name: type
+          in: query
+          schema: { type: string }
+        - name: severity
+          in: query
+          schema: { type: string }
+        - name: deviceId
+          in: query
+          schema: { type: string }
+        - name: geofenceId
+          in: query
+          schema: { type: string }
+        - name: acknowledged
+          in: query
+          schema: { type: boolean }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Страница оповещений.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfAlertDto'
+
+  /api/alerts/unacknowledged/count:
+    get:
+      tags: [Alerts]
+      summary: Число неподтверждённых оповещений
+      responses:
+        '200':
+          description: Количество.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count: { type: integer, format: int64 }
+
+  /api/alerts/acknowledge-all:
+    post:
+      tags: [Alerts]
+      summary: Подтвердить все оповещения
+      description: Массовое подтверждение всех неподтверждённых (не только текущей выборки). Аудит `UPDATE`/`ALERT`.
+      responses:
+        '200':
+          description: Число подтверждённых.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  acknowledged: { type: integer }
+
+  /api/alerts/{id}/acknowledge:
+    post:
+      tags: [Alerts]
+      summary: Подтвердить оповещение
+      description: Идемпотентно; фиксирует логин и не удаляет запись.
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Оповещение.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertDto'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ==========================================================================
+  #  CERTIFICATES — публичные CA (G9)
+  # ==========================================================================
+
+  /api/certificates:
+    get:
+      tags: [Certificates]
+      summary: Список CA-сертификатов
+      responses:
+        '200':
+          description: Список сертификатов.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CertificateDto'
+    post:
+      tags: [Certificates]
+      summary: Загрузить CA-сертификат (ADMIN)
+      description: Только публичные CA; содержимое с `PRIVATE KEY` отвергается (`400`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CertificateUploadRequest'
+      responses:
+        '200':
+          description: Сертификат добавлен (при дубликате sha256 — существующая запись).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CertificateDto'
+        '400':
+          description: Приватный ключ или невалидный X.509.
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/certificates/{id}:
+    get:
+      tags: [Certificates]
+      summary: CA-сертификат по id
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Сертификат.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CertificateDto'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Certificates]
+      summary: Удалить CA-сертификат (ADMIN)
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '204':
+          description: Удалено.
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ==========================================================================
+  #  REMOTE SUPPORT — артефакты (снимки/файлы)
+  # ==========================================================================
+
+  /api/artifacts/{id}/content:
+    get:
+      tags: [RemoteSupport]
+      summary: Скачать содержимое артефакта
+      description: |
+        Стрим с `Content-Disposition: attachment` (читаемое имя файла), `Cache-Control: no-store`,
+        `X-Content-Type-Options: nosniff`. Аудит `EXPORT`/`ARTIFACT`.
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Содержимое файла.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/artifacts/{id}:
+    delete:
+      tags: [RemoteSupport]
+      summary: Удалить артефакт
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '204':
+          description: Удалено.
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ==========================================================================
+  #  REPORTS — выгрузка CSV
+  # ==========================================================================
+
+  /api/reports/inventory:
+    get:
+      tags: [Reports]
+      summary: Отчёт «Инвентарь»
+      responses:
+        '200':
+          description: CSV (UTF-8 + BOM, разделитель `;`).
+          content:
+            text/csv:
+              schema: { type: string }
+
+  /api/reports/commands:
+    get:
+      tags: [Reports]
+      summary: Отчёт по командам
+      parameters:
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: CSV.
+          content:
+            text/csv:
+              schema: { type: string }
+
+  /api/reports/compliance:
+    get:
+      tags: [Reports]
+      summary: Отчёт по соответствию
+      responses:
+        '200':
+          description: CSV.
+          content:
+            text/csv:
+              schema: { type: string }
+
+  /api/reports/logs-summary:
+    get:
+      tags: [Reports]
+      summary: Отчёт по логам
+      parameters:
+        - name: deviceNumber
+          in: query
+          schema: { type: string }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: CSV.
+          content:
+            text/csv:
+              schema: { type: string }
+
+  /api/reports/audit:
+    get:
+      tags: [Reports]
+      summary: Отчёт по аудиту (ADMIN)
+      parameters:
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: CSV.
+          content:
+            text/csv:
+              schema: { type: string }
+
+  /api/reports/messages:
+    get:
+      tags: [Reports]
+      summary: Отчёт по сообщениям (ADMIN)
+      description: Содержит тексты объявлений, поэтому доступ — только ADMIN.
+      responses:
+        '200':
+          description: CSV.
+          content:
+            text/csv:
+              schema: { type: string }
+
+  # ==========================================================================
+  #  SETTINGS — настройки панели (GET — все роли, PUT — только ADMIN)
+  # ==========================================================================
+
+  /api/settings/map:
+    get:
+      tags: [Settings]
+      summary: Настройки карты
+      responses:
+        '200':
+          description: Настройки источника карты.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MapSettingsDto'
+    put:
+      tags: [Settings]
+      summary: Обновить настройки карты (ADMIN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MapSettingsDto'
+      responses:
+        '200':
+          description: Настройки сохранены.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MapSettingsDto'
+        '400':
+          description: Непригодный источник (URL/тип).
+
+  /api/settings/alerts:
+    get:
+      tags: [Settings]
+      summary: Настройки оповещений
+      responses:
+        '200':
+          description: Настройки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertSettingsDto'
+    put:
+      tags: [Settings]
+      summary: Обновить настройки оповещений (ADMIN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertSettingsDto'
+      responses:
+        '200':
+          description: Настройки сохранены.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertSettingsDto'
+
+  /api/settings/artifacts:
+    get:
+      tags: [Settings]
+      summary: Настройки артефактов
+      responses:
+        '200':
+          description: Настройки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactSettingsDto'
+    put:
+      tags: [Settings]
+      summary: Обновить настройки артефактов (ADMIN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArtifactSettingsDto'
+      responses:
+        '200':
+          description: Настройки сохранены.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactSettingsDto'
+
+  /api/settings/retention:
+    get:
+      tags: [Settings]
+      summary: Настройки хранения данных
+      responses:
+        '200':
+          description: Сроки ротации.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetentionSettingsDto'
+    put:
+      tags: [Settings]
+      summary: Обновить настройки хранения (ADMIN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RetentionSettingsDto'
+      responses:
+        '200':
+          description: Настройки сохранены.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetentionSettingsDto'
+
+  /api/settings/locations:
+    get:
+      tags: [Settings]
+      summary: Настройки геолокации и трека
+      responses:
+        '200':
+          description: Настройки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationSettingsDto'
+    put:
+      tags: [Settings]
+      summary: Обновить настройки геолокации (ADMIN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocationSettingsDto'
+      responses:
+        '200':
+          description: Настройки сохранены.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationSettingsDto'
+
+  /api/settings/track-matching:
+    get:
+      tags: [Settings]
+      summary: Настройки привязки трека к дорогам
+      responses:
+        '200':
+          description: Настройки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackMatchingSettingsDto'
+    put:
+      tags: [Settings]
+      summary: Обновить настройки привязки трека (ADMIN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrackMatchingSettingsDto'
+      responses:
+        '200':
+          description: Настройки сохранены.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackMatchingSettingsDto'
+
+  # ==========================================================================
+  #  STATS — статистика и инфраструктура
+  # ==========================================================================
+
+  /api/stats/dashboard:
+    get:
+      tags: [Stats]
+      summary: Сводка дашборда
+      responses:
+        '200':
+          description: Счётчики устройств и команд.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardStatsDTO'
+
+  /api/stats/whoami:
+    get:
+      tags: [Stats]
+      summary: Текущий пользователь и его права
+      responses:
+        '200':
+          description: Имя, authorities, признак аутентификации.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  authorities:
+                    type: array
+                    items: { type: string }
+                  authenticated: { type: boolean }
+
+  /api/stats/timeseries:
+    get:
+      tags: [Stats]
+      summary: Аналитика таймсерий
+      parameters:
+        - name: range
+          in: query
+          description: Диапазон (`24h`|`7d`|`30d`|`90d`); по умолчанию `7d`.
+          schema: { type: string, enum: [24h, 7d, 30d, 90d], default: 7d }
+      responses:
+        '200':
+          description: Ряд точек с итогами.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeseriesResponseDto'
+
+  /api/stats/mqtt:
+    get:
+      tags: [Stats]
+      summary: Состояние MQTT-канала публикации
+      responses:
+        '200':
+          description: Состояние канала (без секретов).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MqttStatusDto'
+
+  /api/stats/servers:
+    get:
+      tags: [Stats]
+      summary: Состояние инфраструктуры
+      responses:
+        '200':
+          description: Метрики хоста, JVM и сервисов.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServersStatusDto'
+
+  # ==========================================================================
+  #  PROFILES — профили устройств
+  # ==========================================================================
+
+  /api/profiles:
+    get:
+      tags: [Profiles]
+      summary: Список профилей
+      parameters:
+        - name: search
+          in: query
+          description: Фильтр по имени/описанию.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Список профилей.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DeviceProfileDto'
+    post:
+      tags: [Profiles]
+      summary: Создать профиль
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceProfileRequest'
+      responses:
+        '200':
+          description: Профиль создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceProfileDto'
+        '409':
+          description: Имя занято.
+
+  /api/profiles/fields:
+    get:
+      tags: [Profiles]
+      summary: Схема полей профиля
+      responses:
+        '200':
+          description: Список полей для формы.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProfileFieldDto'
+
+  /api/profiles/templates:
+    get:
+      tags: [Profiles]
+      summary: Шаблоны профилей
+      responses:
+        '200':
+          description: Предустановленные шаблоны.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProfileTemplateDto'
+
+  /api/profiles/templates/{key}/apply:
+    post:
+      tags: [Profiles]
+      summary: Создать профиль из шаблона
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema: { type: string }
+        - name: confirmDangerous
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Профиль создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceProfileDto'
+        '403':
+          description: Опасный шаблон без прав/подтверждения.
+        '404':
+          description: Шаблон не найден.
+
+  /api/profiles/import:
+    post:
+      tags: [Profiles]
+      summary: Импорт профиля
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileImportRequest'
+      responses:
+        '200':
+          description: Профиль импортирован.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceProfileDto'
+        '400':
+          description: Неизвестное поле.
+        '403':
+          description: Опасное поле без прав/подтверждения.
+        '409':
+          description: Имя занято и нет `overwrite`.
+
+  /api/profiles/simulate:
+    post:
+      tags: [Profiles]
+      summary: Симуляция применения профилей
+      description: Ничего не сохраняется — только расчёт итога.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileSimulateRequest'
+      responses:
+        '200':
+          description: Результат симуляции.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileSimulationDto'
+
+  /api/profiles/{id}:
+    get:
+      tags: [Profiles]
+      summary: Профиль по id
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Профиль.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceProfileDto'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Profiles]
+      summary: Обновить профиль
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceProfileRequest'
+      responses:
+        '200':
+          description: Профиль обновлён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceProfileDto'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Имя занято.
+    delete:
+      tags: [Profiles]
+      summary: Удалить профиль (ADMIN)
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '204':
+          description: Удалено.
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/profiles/{id}/assignments:
+    get:
+      tags: [Profiles]
+      summary: Назначения профиля
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Список назначений.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProfileAssignmentDto'
+
+  /api/profiles/{id}/collections:
+    get:
+      tags: [Profiles]
+      summary: Коллекции профиля
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Элементы коллекций.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProfileCollectionItemDto'
+    put:
+      tags: [Profiles]
+      summary: Обновить коллекции профиля
+      description: Коллекция `APN` (несёт пароль) — опасный вид (нужен ADMIN и `confirmDangerous`).
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileCollectionsRequest'
+      responses:
+        '200':
+          description: Коллекции сохранены.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProfileCollectionItemDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          description: Опасная коллекция без прав/подтверждения.
+
+  /api/profiles/{id}/collections/catalog:
+    get:
+      tags: [Profiles]
+      summary: Каталог элементов коллекции
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+        - name: configurationId
+          in: query
+          required: true
+          schema: { type: string }
+        - name: kind
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Элементы выбранной конфигурации.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProfileCollectionCatalogItemDto'
+        '400':
+          description: Неизвестный вид коллекции.
+        '404':
+          description: Конфигурация не найдена.
+
+  /api/profiles/{id}/export:
+    get:
+      tags: [Profiles]
+      summary: Экспорт профиля
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Переносимый профиль.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileExportDto'
+
+  # ==========================================================================
+  #  AUDIT — журнал аудита (только ADMIN)
+  # ==========================================================================
+
+  /api/audit:
+    get:
+      tags: [Audit]
+      summary: Журнал аудита
+      parameters:
+        - name: username
+          in: query
+          schema: { type: string }
+        - name: action
+          in: query
+          schema: { type: string }
+        - name: entityType
+          in: query
+          schema: { type: string }
+        - name: entityId
+          in: query
+          schema: { type: string }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Страница записей аудита.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfAuditLogDto'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  # ==========================================================================
+  #  LICENSE — лицензирование (офлайн-модель, Ed25519)
+  # ==========================================================================
+
+  /api/license:
+    get:
+      tags: [License]
+      summary: Статус лицензии
+      responses:
+        '200':
+          description: Статус и права.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LicenseStatusDto'
+    post:
+      tags: [License]
+      summary: Загрузить лицензию (ADMIN)
+      description: |
+        Содержимое проверяется полностью (подпись + отпечаток) **до** сохранения;
+        битый файл не сохраняется (`400`).
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Лицензия принята.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LicenseStatusDto'
+        '400':
+          description: Невалидная лицензия (не сохраняется).
+    delete:
+      tags: [License]
+      summary: Сбросить лицензию к значению из окружения (ADMIN)
+      responses:
+        '200':
+          description: Статус после сброса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LicenseStatusDto'
+
+  /api/license/reload:
+    post:
+      tags: [License]
+      summary: Перечитать лицензию (ADMIN)
+      responses:
+        '200':
+          description: Статус после перечитывания.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LicenseStatusDto'
+
+  # ==========================================================================
+  #  EVENTS — Server-Sent Events (живое обновление панели)
+  # ==========================================================================
+
+  /api/events/ticket:
+    post:
+      tags: [Events]
+      summary: Одноразовый тикет для SSE
+      description: Ticket живёт 30 с, одноразовый. JWT в query-параметр не передаётся.
+      responses:
+        '200':
+          description: Тикет.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ticket: { type: string }
+                  expiresAt: { type: integer, format: int64 }
+                  expiresAtIso: { type: string }
+
+  /api/events/stream:
+    get:
+      tags: [Events]
+      summary: Поток доменных событий (SSE)
+      description: |
+        `text/event-stream`. События — «сигналы» (тело сущностей в поток не попадает);
+        данные берутся обычным REST. Фильтрация по authority (события аудита — только ADMIN).
+      parameters:
+        - name: ticket
+          in: query
+          description: Одноразовый тикет (альтернатива заголовку `Authorization`).
+          schema: { type: string }
+      responses:
+        '200':
+          description: Поток событий (`ready`, `domain-event`).
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ==========================================================================
+  #  DEVICE API (/rest) — контур устройств (HMAC-подпись)
+  # ==========================================================================
+
+  /rest/public/sync/configuration/{number}:
+    post:
+      tags: [DeviceApi]
+      summary: Enrollment — регистрация/получение конфигурации (R1)
+      description: |
+        Основной enrollment-запрос. Устройство должно существовать в БД (иначе `403`).
+        Опции (`groups`, `configuration`) применяются только если ещё не назначены.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PathNumber'
+        - name: X-Request-Signature
+          in: header
+          required: false
+          schema: { type: string }
+        - name: X-CPU-Arch
+          in: header
+          required: false
+          description: Архитектура CPU — выбор версии APK.
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceEnrollOptions'
+      responses:
+        '200':
+          description: Конфигурация устройства.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerConfigResponse'
+        '403':
+          description: Устройство не найдено в базе.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ERROR }
+                  message: { type: string }
+    get:
+      tags: [DeviceApi]
+      summary: Получение конфигурации (polling, R2)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PathNumber'
+        - name: X-Request-Signature
+          in: header
+          required: false
+          schema: { type: string }
+        - name: X-CPU-Arch
+          in: header
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: Конфигурация устройства.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerConfigResponse'
+        '403':
+          description: Устройство не найдено.
+
+  /rest/public/sync/info:
+    post:
+      tags: [DeviceApi]
+      summary: Отчёт device info (R3)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceInfo'
+      responses:
+        '200':
+          description: Принято.
+
+  /rest/notifications/device/{number}:
+    get:
+      tags: [DeviceApi]
+      summary: Опрос очереди команд (R4)
+      description: Выборка `Command` со статусом `PENDING`, при отдаче → `SENT`.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PathNumber'
+        - name: X-Request-Signature
+          in: header
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: Очередь push-сообщений.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushResponse'
+
+  /rest/notification/polling/{number}:
+    get:
+      tags: [DeviceApi]
+      summary: Опрос очереди команд (long-polling, R4a)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PathNumber'
+        - name: X-Request-Signature
+          in: header
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: Очередь push-сообщений.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushResponse'
+
+  /rest/plugins/devicelog/log/rules/{number}:
+    get:
+      tags: [DeviceApi]
+      summary: Правила логирования (R5)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PathNumber'
+      responses:
+        '200':
+          description: Набор активных правил.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemoteLogConfigResponse'
+
+  /rest/plugins/devicelog/log/list/{number}:
+    post:
+      tags: [DeviceApi]
+      summary: Приём логов с устройства (R6)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PathNumber'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/RemoteLogItem'
+      responses:
+        '200':
+          description: Принято (возвращает число сохранённых).
+
+  /rest/plugins/deviceinfo/deviceinfo/public/{number}:
+    put:
+      tags: [DeviceApi]
+      summary: Приём detailed info (R7)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PathNumber'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/DetailedInfo'
+      responses:
+        '200':
+          description: Принято.
+
+  /rest/plugins/devicelocations/public/update/{number}:
+    put:
+      tags: [DeviceApi]
+      summary: Приём геолокации (R8)
+      description: Лимит пачки 500; необязательные `accuracy`/`speed`/`bearing` санитизируются.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PathNumber'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/LocationItem'
+      responses:
+        '200':
+          description: Принято.
+        '403':
+          description: Неизвестное устройство.
+
+  /rest/plugins/deviceinfo/deviceinfo-plugin-settings/device/{number}:
+    get:
+      tags: [DeviceApi]
+      summary: Настройки detailed info (R9)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PathNumber'
+      responses:
+        '200':
+          description: Конфигурация detailed info.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailedInfoConfigResponse'
+        '400':
+          description: Устройство не найдено.
+
+  /rest/plugins/devicereset/public/{number}:
+    post:
+      tags: [DeviceApi]
+      summary: Подтверждение factory reset (R10)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PathNumber'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceInfo'
+      responses:
+        '200':
+          description: Принято.
+
+  /rest/plugins/devicereset/public/reboot/{number}:
+    post:
+      tags: [DeviceApi]
+      summary: Подтверждение перезагрузки (R11)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PathNumber'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceInfo'
+      responses:
+        '200':
+          description: Принято.
+
+  /rest/plugins/devicereset/public/password/{number}:
+    post:
+      tags: [DeviceApi]
+      summary: Подтверждение сброса пароля (R12)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PathNumber'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceInfo'
+      responses:
+        '200':
+          description: Принято.
+
+  /rest/artifacts/declare/{number}:
+    post:
+      tags: [DeviceApi]
+      summary: Заявка на выгрузку артефакта (R13)
+      description: HMAC-подпись обязательна. Возвращает одноразовый токен (TTL 5 мин).
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PathNumber'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArtifactDeclareRequest'
+      responses:
+        '200':
+          description: Одноразовый токен выгрузки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactDeclareResponse'
+        '400':
+          description: Неизвестный тип / превышен размер.
+        '403':
+          description: Устройство не зарегистрировано.
+
+  /rest/artifacts/upload/{token}:
+    post:
+      tags: [DeviceApi]
+      summary: Приём содержимого артефакта (R14)
+      description: |
+        **Сырое бинарное тело.** Путь исключён из HMAC-проверки (авторизация — одноразовый токен).
+        Сервер считает SHA-256 стримом; несовпадение → файл не сохраняется.
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Принято.
+        '400':
+          description: Превышен размер или несовпадение SHA-256.
+        '401':
+          description: Неизвестный/истёкший токен.
+
+  /rest/plugins/devicefiles/list/{number}:
+    put:
+      tags: [DeviceApi]
+      summary: Снимок каталога (R15)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PathNumber'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FileListingRequest'
+      responses:
+        '200':
+          description: Число записанных записей.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recorded: { type: integer }
+        '403':
+          description: Устройство не зарегистрировано.
+
+  /rest/plugins/devicefiles/artifact/{number}/status:
+    post:
+      tags: [DeviceApi]
+      summary: Отчёт о судьбе артефакта (R16)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PathNumber'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArtifactStatusRequest'
+      responses:
+        '200':
+          description: Принято.
+        '403':
+          description: Артефакт принадлежит другому устройству.
+
+  /rest/devicesecurity/public/{number}:
+    post:
+      tags: [DeviceApi]
+      summary: Отчёт о состоянии безопасности (R21)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PathNumber'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceSecurityReport'
+      responses:
+        '200':
+          description: Принято.
+        '403':
+          description: Устройство не зарегистрировано.
+
+  /rest/plugins/deviceapps/list/{number}:
+    put:
+      tags: [DeviceApi]
+      summary: Снимок инвентаря приложений (R22)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PathNumber'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppInventoryRequest'
+      responses:
+        '200':
+          description: Число записанных записей.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recorded: { type: integer }
+        '403':
+          description: Устройство не зарегистрировано.
+
+  /rest/plugins/devicemessages/public/{number}/ack:
+    post:
+      tags: [DeviceApi]
+      summary: Подтверждение показа сообщения (R23)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PathNumber'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageAckRequest'
+      responses:
+        '200':
+          description: Принято.
+        '403':
+          description: Команда не найдена / чужая / не сообщение.
+
+  /rest/remote/claim/{number}:
+    post:
+      tags: [DeviceApi]
+      summary: Подтверждение готовности к сессии (R17)
+      description: Повторная проверка политики → одноразовый токен сессии.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PathNumber'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemoteClaimRequest'
+      responses:
+        '200':
+          description: Токен сессии.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemoteClaimResponse'
+        '403':
+          description: Политика запрещает.
+        '404':
+          description: Живой сессии нет.
+        '409':
+          description: Android < 11.
+
+  /rest/remote/config/{number}:
+    get:
+      tags: [DeviceApi]
+      summary: Параметры текущей сессии без токена (R18)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PathNumber'
+      responses:
+        '200':
+          description: Параметры сессии.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessionId: { type: integer, format: int64 }
+                  status: { type: string }
+                  fps: { type: integer }
+                  maxWidth: { type: integer }
+                  maxLongSide: { type: integer }
+                  injectionAllowed: { type: boolean }
+        '404':
+          description: Живой сессии нет.
+
+  /rest/remote/close/{number}:
+    post:
+      tags: [DeviceApi]
+      summary: Отчёт о завершении сессии (R19)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PathNumber'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemoteCloseRequest'
+      responses:
+        '200':
+          description: Принято.
+        '404':
+          description: Живой сессии нет.
+
+  /rest/remote/stream:
+    get:
+      tags: [DeviceApi]
+      summary: WebSocket-поток сессии удалённого управления (R20)
+      description: |
+        **WebSocket-апгрейд** (`wss://…/rest/remote/stream?token=…` для устройства либо
+        `?ticket=…&sessionId=…` для панели). Кадры (binary JPEG) устройство → панель;
+        ввод (text) панель → устройство. Лимиты: binary ≤ 2 МБ, text ≤ 64 КБ.
+      security: []
+      parameters:
+        - name: token
+          in: query
+          description: Одноразовый токен устройства.
+          schema: { type: string }
+        - name: ticket
+          in: query
+          description: Одноразовый тикет панели.
+          schema: { type: string }
+        - name: sessionId
+          in: query
+          schema: { type: integer, format: int64 }
+      responses:
+        '101':
+          description: Протокол переключён на WebSocket.
+        '400':
+          description: Неверный токен/тикет.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Access-токен панели (`Authorization: Bearer <JWT>`), получен на `POST /api/auth/login`.
+        Короткоживущий (15 мин); продление — `POST /api/auth/refresh`.
+    hmacAuth:
+      type: apiKey
+      in: header
+      name: X-Signature
+      description: |
+        HMAC-подпись контура устройств (`/rest/**`): заголовки `X-Signature` (Base64) и
+        `X-Timestamp` (epoch ms). Каноническая строка — `METHOD\nURI\nTIMESTAMP\nBODY`.
+        Алгоритм HMAC-SHA256; окно расхождения 60 с. Режим строгой проверки —
+        `qmdm.security.require-signature`.
+
+  parameters:
+    PathId:
+      name: id
+      in: path
+      required: true
+      description: Идентификатор ресурса (UUID или числовой, в зависимости от ресурса).
+      schema: { type: string }
+    PathDeviceId:
+      name: deviceId
+      in: path
+      required: true
+      description: Номер устройства (`deviceId`).
+      schema: { type: string }
+    PathNumber:
+      name: number
+      in: path
+      required: true
+      description: Номер устройства (IMEI / серийный номер / заданное значение).
+      schema: { type: string }
+    Page:
+      name: page
+      in: query
+      description: Номер страницы (с нуля).
+      schema: { type: integer, default: 0 }
+    Size:
+      name: size
+      in: query
+      description: Размер страницы (клампится `[1,500]`).
+      schema: { type: integer, default: 50 }
+
+  responses:
+    BadRequest:
+      description: Невалидные данные запроса.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    Unauthorized:
+      description: Требуется авторизация (нет/просрочен/невалиден токен).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    Forbidden:
+      description: Недостаточно прав.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    NotFound:
+      description: Объект не найден.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    Conflict:
+      description: Конфликт состояния (дубликат, конфликт политики).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+
+  schemas:
+
+    # ---------- Общие ----------
+    ErrorBody:
+      type: object
+      description: Единый формат ошибки контура панели.
+      properties:
+        message:
+          type: string
+          description: Человекочитаемое сообщение (без внутренних деталей).
+        status:
+          type: string
+          description: Всегда `error`.
+          example: error
+
+    PageMeta:
+      type: object
+      description: Метаданные страницы (`Page<T>`).
+      properties:
+        totalElements: { type: integer, format: int64 }
+        totalPages: { type: integer }
+        size: { type: integer }
+        number: { type: integer }
+        first: { type: boolean }
+        last: { type: boolean }
+        numberOfElements: { type: integer }
+        empty: { type: boolean }
+
+    # ---------- Auth ----------
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string }
+        password: { type: string, format: password }
+
+    LoginResponse:
+      type: object
+      properties:
+        token: { type: string, description: Access-токен (JWT). }
+        refreshToken: { type: string, description: Refresh-токен (опаковый секрет). }
+        username: { type: string }
+        email: { type: string }
+        roles:
+          type: array
+          items: { type: string }
+
+    RefreshRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken: { type: string }
+
+    TokenResponse:
+      type: object
+      properties:
+        token: { type: string }
+        refreshToken: { type: string }
+        expiresAt: { type: integer, format: int64, description: Момент истечения access-токена (epoch ms). }
+
+    TotpChallengeResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [TOTP_REQUIRED, TOTP_SETUP_REQUIRED]
+        challengeId: { type: string, description: Одноразовый идентификатор второго шага (только при `TOTP_REQUIRED`). }
+        setupToken: { type: string, description: Токен привязки (только при `TOTP_SETUP_REQUIRED`, TTL 10 мин). }
+        expiresAt: { type: integer, format: int64 }
+
+    TotpLoginRequest:
+      type: object
+      required: [challengeId, code]
+      properties:
+        challengeId: { type: string, maxLength: 64 }
+        code:
+          type: string
+          maxLength: 32
+          description: 6-значный код TOTP либо 8-значный код восстановления.
+          pattern: '^[0-9\-\s]+$'
+
+    TotpSetupRequest:
+      type: object
+      required: [setupToken]
+      properties:
+        setupToken: { type: string, maxLength: 64 }
+
+    TotpSetupResponse:
+      type: object
+      description: Секрет — чувствительные данные, в логи не пишется.
+      properties:
+        secretBase32: { type: string, description: Секрет в Base32 (только для показа/ручного ввода). }
+        otpauthUri: { type: string, description: URI `otpauth://totp/...` для QR. }
+        expiresAt: { type: integer, format: int64 }
+        setupToken: { type: string, description: Заполняется только при перепривязке. }
+
+    TotpSetupConfirmRequest:
+      type: object
+      required: [setupToken, code, savedRecoveryCodes]
+      properties:
+        setupToken: { type: string, maxLength: 64 }
+        code: { type: string, pattern: '^[0-9]{6}$' }
+        savedRecoveryCodes: { type: boolean, description: Обязательно `true`. }
+
+    TotpSetupConfirmResponse:
+      type: object
+      properties:
+        recoveryCodes:
+          type: array
+          description: Одноразовый показ кодов восстановления (формат `XXXX-XXXX`).
+          items: { type: string }
+        token: { type: string }
+        refreshToken: { type: string }
+        username: { type: string }
+        email: { type: string }
+        roles:
+          type: array
+          items: { type: string }
+
+    TotpCodeRequest:
+      type: object
+      required: [password, code]
+      properties:
+        password: { type: string, format: password, maxLength: 128 }
+        code:
+          type: string
+          maxLength: 32
+          pattern: '^[0-9\-\s]+$'
+
+    TotpRecoveryReissueResponse:
+      type: object
+      properties:
+        recoveryCodes:
+          type: array
+          items: { type: string }
+
+    TotpStatusResponse:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        confirmedAt: { type: string, format: date-time, nullable: true }
+        recoveryCodesLeft: { type: integer, format: int64 }
+        requiredForRole: { type: boolean }
+        encryptionConfigured: { type: boolean }
+
+    # ---------- Users ----------
+    UserDto:
+      type: object
+      properties:
+        id: { type: string }
+        username: { type: string }
+        email: { type: string }
+        fullName: { type: string, nullable: true }
+        enabled: { type: boolean }
+        roles:
+          type: array
+          items: { type: string }
+        totpEnabled: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    UserCreateRequest:
+      type: object
+      required: [username, email, password, roles]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 64
+          pattern: '^[A-Za-z0-9._-]+$'
+        email: { type: string, format: email, maxLength: 255 }
+        password: { type: string, format: password, minLength: 8, maxLength: 128 }
+        fullName: { type: string, maxLength: 255 }
+        enabled: { type: boolean, default: true }
+        roles:
+          type: array
+          description: Имена ролей `ROLE_*` (минимум одна).
+          items: { type: string }
+          minItems: 1
+
+    UserUpdateRequest:
+      type: object
+      properties:
+        email: { type: string, format: email, maxLength: 255 }
+        fullName: { type: string, maxLength: 255 }
+        enabled: { type: boolean }
+        roles:
+          type: array
+          items: { type: string }
+
+    PasswordResetRequest:
+      type: object
+      required: [newPassword]
+      properties:
+        newPassword: { type: string, format: password, minLength: 8, maxLength: 128 }
+
+    # ---------- Devices ----------
+    DeviceDTO:
+      type: object
+      properties:
+        id: { type: string }
+        deviceId: { type: string }
+        name: { type: string, nullable: true }
+        model: { type: string, nullable: true }
+        manufacturer: { type: string, nullable: true }
+        androidVersion: { type: string, nullable: true }
+        apiLevel: { type: integer, nullable: true }
+        status:
+          type: string
+          enum: [PENDING, ACTIVE, SUSPENDED, RETIRED]
+        lastSeen: { type: string, format: date-time, nullable: true }
+        enrolledAt: { type: string, format: date-time, nullable: true }
+        groupId: { type: string, nullable: true }
+        properties:
+          type: object
+          additionalProperties: { type: string }
+        createdAt: { type: string, format: date-time, nullable: true }
+        updatedAt: { type: string, format: date-time, nullable: true }
+        configurationId: { type: string, nullable: true }
+        info: { type: string, nullable: true, description: JSON-снимок device info. }
+        detailedInfo: { type: string, nullable: true }
+        locked: { type: boolean, nullable: true }
+        lockMessage: { type: string, nullable: true }
+        boundIccid: { type: string, nullable: true, description: Привязка к ICCID (V55). }
+        complianceStatus: { type: string, nullable: true, enum: [OK, VIOLATION, UNKNOWN] }
+        complianceViolations: { type: string, nullable: true }
+        complianceCheckedAt: { type: string, format: date-time, nullable: true }
+        securityEncryptionStatus: { type: string, nullable: true }
+        securityVpnActive: { type: boolean, nullable: true }
+        securityCaCount: { type: integer, nullable: true }
+        securityRooted: { type: boolean, nullable: true }
+        securityTotpEnabled: { type: boolean, nullable: true }
+        securityAccessibilityEnabled: { type: boolean, nullable: true }
+        securityAccessibilityCanEnable: { type: boolean, nullable: true }
+        securityReportedAt: { type: string, format: date-time, nullable: true }
+
+    DeviceRequest:
+      type: object
+      properties:
+        deviceId: { type: string }
+        name: { type: string }
+        model: { type: string }
+        manufacturer: { type: string }
+        groupId: { type: string }
+        configurationId: { type: string }
+        groupName: { type: string }
+        configurationName: { type: string }
+        imei: { type: string }
+        serial: { type: string }
+        phone: { type: string }
+
+    BulkGroupRequest:
+      type: object
+      properties:
+        deviceIds:
+          type: array
+          description: UUID устройств (не deviceId).
+          items: { type: string }
+        groupId: { type: string, nullable: true, description: '`null` — отвязать.' }
+
+    IccidBindingRequest:
+      type: object
+      required: [iccid]
+      properties:
+        iccid:
+          type: string
+          maxLength: 64
+          description: Полный ICCID или префикс; несколько значений через запятую.
+
+    ApplyReportedSettingRequest:
+      type: object
+      required: [packageId, name]
+      properties:
+        packageId:
+          type: string
+          maxLength: 255
+          pattern: '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$'
+        name:
+          type: string
+          maxLength: 64
+          pattern: '^[a-z][a-z0-9_]*$'
+
+    ImportResult:
+      type: object
+      properties:
+        created: { type: integer }
+        updated: { type: integer }
+        skipped: { type: integer }
+        errors:
+          type: array
+          items: { type: string }
+
+    DeviceAdminPasswordDto:
+      type: object
+      properties:
+        deviceId: { type: string }
+        identitySource: { type: string, description: 'SERIAL | IMEI | DEVICE_ID | NONE' }
+        identity: { type: string, nullable: true }
+        derivedPassword: { type: string, nullable: true, description: Производный пароль — 6 цифр. }
+        onlinePasswordSet: { type: boolean, nullable: true }
+        effectiveSource: { type: string, description: 'ONLINE | DERIVED | NONE' }
+        warning: { type: string, nullable: true }
+
+    # ---------- Commands ----------
+    CommandDTO:
+      type: object
+      properties:
+        id: { type: string }
+        deviceId: { type: string }
+        type:
+          type: string
+          enum: [INSTALL_APP, UNINSTALL_APP, UPDATE_APP, LOCK_DEVICE, UNLOCK_DEVICE, WIPE_DEVICE, REBOOT, RESET_PASSWORD, UPDATE_CONFIGURATION, GET_DEVICE_INFO, CLEAR_APP_DATA, ENABLE_KIOSK_MODE, DISABLE_KIOSK_MODE, REQUEST_SCREENSHOT, LIST_FILES, PULL_FILE, SCAN_APPS, SHOW_MESSAGE]
+        parameters:
+          type: object
+          additionalProperties: true
+        status:
+          type: string
+          enum: [PENDING, SENT, DELIVERED, COMPLETED, FAILED, EXPIRED]
+        result:
+          type: object
+          nullable: true
+          additionalProperties: true
+        errorMessage: { type: string, nullable: true }
+        sentAt: { type: string, format: date-time, nullable: true }
+        completedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time, nullable: true }
+
+    CommandResult:
+      type: object
+      properties:
+        commandId: { type: string }
+        status: { type: string }
+        result:
+          type: object
+          additionalProperties: true
+        errorMessage: { type: string }
+
+    DashboardStatsDTO:
+      type: object
+      properties:
+        totalDevices: { type: integer, format: int64 }
+        activeDevices: { type: integer, format: int64 }
+        pendingDevices: { type: integer, format: int64 }
+        suspendedDevices: { type: integer, format: int64 }
+        retiredDevices: { type: integer, format: int64 }
+        recentCommands: { type: integer, format: int64 }
+        failedCommands: { type: integer, format: int64 }
+
+    # ---------- Groups ----------
+    GroupDTO:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        color: { type: string, nullable: true }
+        parentId: { type: string, nullable: true }
+        parentName: { type: string, nullable: true }
+        path:
+          type: array
+          items: { type: string }
+        defaultConfigurationId: { type: string, nullable: true }
+        defaultConfigurationName: { type: string, nullable: true }
+        deviceCount: { type: integer, format: int64 }
+        subtreeDeviceCount: { type: integer, format: int64 }
+        children:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+        createdAt: { type: string, format: date-time, nullable: true }
+        updatedAt: { type: string, format: date-time, nullable: true }
+
+    GroupRequest:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string }
+        color: { type: string }
+        parentId: { type: string, nullable: true }
+        parentName: { type: string, nullable: true }
+        defaultConfigurationId: { type: string, nullable: true }
+
+    GroupMoveRequest:
+      type: object
+      properties:
+        parentId: { type: string, nullable: true, description: '`null` — перенос в корень.' }
+
+    # ---------- Applications ----------
+    ApplicationRequest:
+      type: object
+      properties:
+        packageName: { type: string }
+        name: { type: string }
+        version: { type: string }
+        versionCode: { type: string }
+        apkUrl: { type: string }
+        iconUrl: { type: string }
+        systemApp: { type: boolean }
+        showIcon: { type: boolean }
+        runAfterInstall: { type: boolean }
+        runAtBoot: { type: boolean }
+        archType: { type: string }
+        signatureChecksum: { type: string }
+
+    ApplicationResponse:
+      type: object
+      properties:
+        id: { type: string }
+        packageName: { type: string }
+        name: { type: string }
+        version: { type: string }
+        versionCode: { type: string }
+        apkUrl: { type: string, nullable: true }
+        iconUrl: { type: string, nullable: true }
+        systemApp: { type: boolean }
+        showIcon: { type: boolean }
+        runAfterInstall: { type: boolean }
+        runAtBoot: { type: boolean }
+        archType: { type: string }
+        signatureChecksum: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time, nullable: true }
+        updatedAt: { type: string, format: date-time, nullable: true }
+
+    ApplicationAttachmentRequest:
+      type: object
+      properties:
+        configurationId: { type: string }
+        action: { type: string, enum: [install, remove, none] }
+        showIcon: { type: boolean }
+        versionId: { type: string }
+
+    ApplicationAttachmentResponse:
+      type: object
+      properties:
+        configurationId: { type: string }
+        configurationName: { type: string }
+        remove: { type: boolean }
+        showIcon: { type: boolean }
+        applicationVersionId: { type: string, nullable: true }
+
+    ApplicationVersionRequest:
+      type: object
+      properties:
+        version: { type: string }
+        versionCode: { type: string }
+        url: { type: string }
+        archType: { type: string, enum: [universal, arm64, armeabi, x86, x86_64] }
+        checksum: { type: string }
+        fileSize: { type: integer, format: int64 }
+        deprecated: { type: boolean }
+
+    ApplicationVersionResponse:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        applicationId: { type: string }
+        version: { type: string }
+        versionCode: { type: string }
+        url: { type: string }
+        archType: { type: string }
+        checksum: { type: string }
+        fileSize: { type: integer, format: int64 }
+        deprecated: { type: boolean }
+        createdAt: { type: string, format: date-time, nullable: true }
+
+    # ---------- Files ----------
+    FileUploadResponse:
+      type: object
+      properties:
+        url: { type: string }
+        checksum: { type: string, description: SHA-256 (64 hex). }
+
+    DeleteFileRequest:
+      type: object
+      properties:
+        url: { type: string }
+
+    ApkSignatureDto:
+      type: object
+      properties:
+        signatureChecksum: { type: string, description: Base64url (без padding) SHA-256 DER-сертификата. }
+        packageName: { type: string, nullable: true }
+        appName: { type: string, nullable: true }
+        versionName: { type: string, nullable: true }
+        sizeBytes: { type: integer, format: int64 }
+        bundle: { type: boolean, description: Контейнер split-пакета (APKS/XAPK/APKM). }
+
+    LoggingRuleRequest:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        active: { type: boolean }
+        logLevel: { type: integer }
+        filter: { type: string }
+        packageId: { type: string }
+
+    LoggingRuleResponse:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        active: { type: boolean }
+        logLevel: { type: integer }
+        filter: { type: string }
+        packageId: { type: string }
+
+    ConfigurationApnRequest:
+      type: object
+      properties:
+        entryName: { type: string }
+        apn: { type: string }
+        mcc: { type: string }
+        mnc: { type: string }
+        authType: { type: integer }
+        user: { type: string }
+        password: { type: string, format: password, description: Учётные данные — в логи не пишется. }
+        proxyHost: { type: string }
+        proxyPort: { type: integer }
+        mmsc: { type: string }
+        mmsProxyHost: { type: string }
+        mmsProxyPort: { type: integer }
+        apnTypes: { type: integer }
+        protocol: { type: integer }
+        roamingProtocol: { type: integer }
+        networkTypeBitmask: { type: integer, nullable: true }
+        carrierEnabled: { type: boolean }
+        mtuV4: { type: integer, nullable: true }
+        mtuV6: { type: integer, nullable: true }
+        lastUpdate: { type: integer, format: int64 }
+
+    ConfigurationApplicationSettingResponse:
+      type: object
+      properties:
+        id: { type: string }
+        packageId: { type: string }
+        settingName: { type: string }
+        settingType: { type: integer }
+        settingValue: { type: string }
+        readOnly: { type: boolean }
+        lastUpdate: { type: integer, format: int64 }
+
+    # ---------- QR / provisioning ----------
+    QrPayloadDto:
+      type: object
+      properties:
+        payload: { type: string, description: JSON-строка provisioning-настроек. }
+        target: { type: string, description: 'GROUP (расширяемо).' }
+        groupId: { type: string, nullable: true }
+        groupName: { type: string, nullable: true }
+        groupPath: { type: string, nullable: true }
+        configurationId: { type: string, nullable: true }
+        configurationName: { type: string, nullable: true }
+        serverUrl: { type: string }
+        downloadLocation: { type: string, nullable: true }
+        signatureChecksum: { type: string, nullable: true }
+        wifiSsid: { type: string, nullable: true }
+        wifiSecurity: { type: string, nullable: true }
+        deviceIdUse: { type: string, nullable: true, description: 'imei | serial.' }
+        extraKeys:
+          type: array
+          items: { type: string }
+        ignoredExtraKeys:
+          type: array
+          items: { type: string }
+        apnNames:
+          type: array
+          items: { type: string }
+        apnSource: { type: string, description: 'MANUAL | CONFIG | NONE' }
+        allowDataRoaming: { type: boolean, nullable: true }
+
+    QrPayloadRequest:
+      type: object
+      description: Все поля необязательны; пусто = «как настроено».
+      properties:
+        configurationId: { type: string, maxLength: 255 }
+        downloadLocation:
+          type: string
+          maxLength: 2048
+          pattern: '^$|^https?://.+'
+        signatureChecksum:
+          type: string
+          maxLength: 128
+          pattern: '^$|[A-Za-z0-9_\-=]{16,128}'
+        deviceIdUse:
+          type: string
+          maxLength: 16
+          pattern: '^$|(?i)(imei|serial)'
+        wifiSsid: { type: string, maxLength: 64 }
+        wifiPassword: { type: string, format: password, maxLength: 256 }
+        wifiSecurity:
+          type: string
+          maxLength: 16
+          pattern: '^$|(?i)(WPA|WPA2|WPA3|SAE|WEP|EAP|NONE)$'
+        extraBundle:
+          type: object
+          additionalProperties: { type: string }
+        apn:
+          $ref: '#/components/schemas/QrApnRequest'
+        allowDataRoaming: { type: boolean }
+
+    QrApnRequest:
+      type: object
+      description: Объект необязателен; при передаче `entryName`/`apn` обязательны.
+      properties:
+        entryName: { type: string, minLength: 1, maxLength: 64 }
+        apn: { type: string, minLength: 1, maxLength: 100 }
+        user: { type: string, maxLength: 64 }
+        password: { type: string, format: password, maxLength: 64 }
+        mcc: { type: string, pattern: '^$|^\d{2,3}$' }
+        mnc: { type: string, pattern: '^$|^\d{2,3}$' }
+        authType: { type: integer, minimum: 0, maximum: 3 }
+        apnTypes: { type: integer, minimum: 0 }
+        protocol: { type: integer, minimum: 0, maximum: 2 }
+        roamingProtocol: { type: integer, minimum: 0, maximum: 2 }
+        carrierEnabled: { type: boolean }
+
+    # ---------- Configurations ----------
+    ConfigurationResponse:
+      type: object
+      description: |
+        Полный набор полей конфигурации (профиль желаемого состояния устройства).
+        Дочерние коллекции описываются отдельными схемами.
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        backgroundColor: { type: string, nullable: true }
+        textColor: { type: string, nullable: true }
+        backgroundImageUrl: { type: string, nullable: true }
+        lockScreenImageUrl: { type: string, nullable: true }
+        wallpaperChangeMode: { type: string, nullable: true }
+        iconSize: { type: string, nullable: true }
+        title: { type: string, nullable: true }
+        displayStatus: { type: boolean, nullable: true }
+        gps: { type: boolean, nullable: true }
+        bluetooth: { type: boolean, nullable: true }
+        wifi: { type: boolean, nullable: true }
+        mobileData: { type: boolean, nullable: true }
+        kioskMode: { type: boolean, nullable: true }
+        mainApp: { type: string, nullable: true }
+        lockStatusBar: { type: boolean, nullable: true }
+        systemUpdateType: { type: integer, nullable: true }
+        systemUpdateFrom: { type: string, nullable: true }
+        systemUpdateTo: { type: string, nullable: true }
+        scheduleAppUpdate: { type: boolean, nullable: true }
+        appUpdateFrom: { type: string, nullable: true }
+        appUpdateTo: { type: string, nullable: true }
+        factoryReset: { type: boolean, nullable: true }
+        reboot: { type: boolean, nullable: true }
+        lock: { type: boolean, nullable: true }
+        lockMessage: { type: string, nullable: true }
+        passwordReset: { type: string, nullable: true }
+        pushOptions: { type: string, nullable: true }
+        keepaliveTime: { type: integer, nullable: true }
+        disableLocation: { type: boolean, nullable: true }
+        appPermissions: { type: string, nullable: true }
+        usbStorage: { type: boolean, nullable: true }
+        autoBrightness: { type: boolean, nullable: true }
+        brightness: { type: integer, nullable: true }
+        manageTimeout: { type: boolean, nullable: true }
+        timeout: { type: integer, nullable: true }
+        lockVolume: { type: boolean, nullable: true }
+        manageVolume: { type: boolean, nullable: true }
+        volume: { type: integer, nullable: true }
+        passwordMode: { type: string, nullable: true }
+        timeZone: { type: string, nullable: true }
+        orientation: { type: integer, nullable: true }
+        kioskHome: { type: boolean, nullable: true }
+        kioskRecents: { type: boolean, nullable: true }
+        kioskNotifications: { type: boolean, nullable: true }
+        kioskSystemInfo: { type: boolean, nullable: true }
+        kioskKeyguard: { type: boolean, nullable: true }
+        kioskLockButtons: { type: boolean, nullable: true }
+        kioskScreenOn: { type: boolean, nullable: true }
+        kioskExit: { type: boolean, nullable: true }
+        restrictions: { type: string, nullable: true, description: CSV имён `UserManager.DISALLOW_*`. }
+        keyguardDisabledFeatures: { type: string, nullable: true }
+        bluetoothAllowedDevices: { type: string, nullable: true }
+        bluetoothEnforceAllowlist: { type: boolean, nullable: true }
+        blockUnlistedApps: { type: boolean, nullable: true }
+        suspendHiddenApps: { type: boolean, nullable: true }
+        adminTotpAllowed: { type: boolean, nullable: true }
+        disableScreenshots: { type: boolean, nullable: true }
+        autostartForeground: { type: boolean, nullable: true }
+        showWifi: { type: boolean, nullable: true }
+        appName: { type: string, nullable: true }
+        vendor: { type: string, nullable: true }
+        organizationName: { type: string, nullable: true }
+        runDefaultLauncher: { type: boolean, nullable: true }
+        newServerUrl: { type: string, nullable: true }
+        permissive: { type: boolean, nullable: true }
+        custom1: { type: string, nullable: true }
+        custom2: { type: string, nullable: true }
+        custom3: { type: string, nullable: true }
+        apnOverrideEnabled: { type: boolean, nullable: true }
+        allowDataRoaming: { type: boolean, nullable: true }
+        requireEncryption: { type: boolean, nullable: true }
+        passwordMinLength: { type: integer, nullable: true }
+        passwordExpirationDays: { type: integer, nullable: true }
+        keyguardTimeoutSecs: { type: integer, nullable: true }
+        vpnEnabled: { type: boolean, nullable: true }
+        vpnPackage: { type: string, nullable: true }
+        vpnAlwaysOn: { type: boolean, nullable: true }
+        vpnLockdown: { type: boolean, nullable: true }
+        applications:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              packageName: { type: string }
+              name: { type: string }
+              hidden: { type: boolean }
+              runAfterInstall: { type: boolean }
+              runAtBoot: { type: boolean }
+              pkg: { type: string }
+              remove: { type: boolean }
+              sortOrder: { type: integer }
+              keycode: { type: string }
+              bottom: { type: boolean }
+              longtap: { type: string }
+              applicationVersionId: { type: string }
+              iconText: { type: string }
+              iconUrl: { type: string }
+        applicationSettings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigurationApplicationSettingResponse'
+        files:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              devicePath: { type: string }
+              filePath: { type: string }
+              externalUrl: { type: string }
+              remove: { type: boolean }
+              checksum: { type: string }
+              lastUpdate: { type: integer, format: int64 }
+        actions:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              action: { type: string }
+              categories: { type: string }
+              packageId: { type: string }
+              activity: { type: string }
+              schemes: { type: string }
+              hosts: { type: string }
+              mimeTypes: { type: string }
+        loggingRules:
+          type: array
+          items:
+            $ref: '#/components/schemas/LoggingRuleResponse'
+        apnSettings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigurationApnRequest'
+        certificates:
+          type: array
+          items:
+            $ref: '#/components/schemas/CertificateDto'
+        createdAt: { type: string, format: date-time, nullable: true }
+        updatedAt: { type: string, format: date-time, nullable: true }
+
+    ConfigurationRequest:
+      type: object
+      description: Тело запроса создания/обновления конфигурации (плоская часть + дочерние коллекции).
+      properties:
+        name: { type: string }
+        description: { type: string }
+        mainApp:
+          type: string
+          maxLength: 255
+          pattern: '^$|^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$'
+        organizationName: { type: string, maxLength: 255 }
+        bluetoothAllowedDevices: { type: string, maxLength: 8192 }
+        applications:
+          type: array
+          items:
+            type: object
+            properties:
+              applicationId: { type: string }
+              remove: { type: boolean }
+              showIcon: { type: boolean }
+              hidden: { type: boolean }
+              sortOrder: { type: integer }
+              keycode: { type: string }
+              bottom: { type: boolean }
+              longtap: { type: string }
+              versionId: { type: string }
+              runAfterInstall: { type: boolean }
+              runAtBoot: { type: boolean }
+              iconText: { type: string }
+              iconUrl: { type: string }
+        applicationSettings:
+          type: array
+          items:
+            type: object
+            properties:
+              packageId: { type: string }
+              settingName: { type: string }
+              settingType: { type: integer }
+              settingValue: { type: string }
+              readOnly: { type: boolean }
+              lastUpdate: { type: integer, format: int64 }
+        files:
+          type: array
+          items:
+            type: object
+            properties:
+              devicePath: { type: string }
+              filePath: { type: string }
+              externalUrl: { type: string }
+              remove: { type: boolean }
+              checksum: { type: string }
+              lastUpdate: { type: integer, format: int64 }
+        actions:
+          type: array
+          items:
+            type: object
+            properties:
+              action: { type: string }
+              categories: { type: string }
+              packageId: { type: string }
+              activity: { type: string }
+              schemes: { type: string }
+              hosts: { type: string }
+              mimeTypes: { type: string }
+        loggingRules:
+          type: array
+          items:
+            $ref: '#/components/schemas/LoggingRuleRequest'
+        apnSettings:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/ConfigurationApnRequest'
+        certificateIds:
+          type: array
+          items: { type: integer, format: int64 }
+
+    # ---------- Logs / pages ----------
+    DeviceLogEntryDto:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        deviceNumber: { type: string }
+        deviceId: { type: string }
+        timestamp: { type: integer, format: int64, description: Epoch millis. }
+        logLevel: { type: integer }
+        levelName: { type: string, description: 'ERROR(1) | WARN(2) | INFO(3) | DEBUG(4) | VERBOSE(5).' }
+        packageId: { type: string }
+        message: { type: string }
+        receivedAt: { type: string, format: date-time }
+
+    PageOfDeviceLogEntryDto:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          properties:
+            content:
+              type: array
+              items:
+                $ref: '#/components/schemas/DeviceLogEntryDto'
+
+    PageOfAuditLogDto:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          properties:
+            content:
+              type: array
+              items:
+                $ref: '#/components/schemas/AuditLogDto'
+
+    PageOfDeviceLocationDto:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          properties:
+            content:
+              type: array
+              items:
+                $ref: '#/components/schemas/DeviceLocationDto'
+
+    PageOfAppSettingHistoryDto:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          properties:
+            content:
+              type: array
+              items:
+                $ref: '#/components/schemas/AppSettingHistoryDto'
+
+    PageOfPushHistoryDto:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          properties:
+            content:
+              type: array
+              items:
+                $ref: '#/components/schemas/PushHistoryDto'
+
+    PageOfMessageBroadcastDto:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          properties:
+            content:
+              type: array
+              items:
+                $ref: '#/components/schemas/MessageBroadcastDto'
+
+    PageOfMessageDeliveryDto:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          properties:
+            content:
+              type: array
+              items:
+                $ref: '#/components/schemas/MessageDeliveryDto'
+
+    PageOfAlertDto:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          properties:
+            content:
+              type: array
+              items:
+                $ref: '#/components/schemas/AlertDto'
+
+    # ---------- Audit ----------
+    AuditLogDto:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        userId: { type: string, nullable: true }
+        username: { type: string, nullable: true }
+        action: { type: string }
+        entityType: { type: string }
+        entityId: { type: string, nullable: true }
+        details:
+          type: object
+          additionalProperties: true
+        ipAddress: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    # ---------- App settings history ----------
+    AppSettingHistoryDto:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        deviceId: { type: string }
+        packageId: { type: string }
+        name: { type: string }
+        value: { type: string }
+        changeType: { type: string, description: 'FIRST_SEEN | CHANGED | REMOVED.' }
+        reportedAt: { type: integer, format: int64 }
+        detectedAt: { type: string, format: date-time }
+
+    # ---------- Push ----------
+    AdminPushRequest:
+      type: object
+      properties:
+        target: { type: string, enum: [DEVICE, CONFIGURATION, GROUP, ALL] }
+        deviceId: { type: string }
+        configurationId: { type: string }
+        groupId: { type: string }
+        messageType: { type: string }
+        payload: { type: string }
+
+    PushHistoryDto:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        deviceId: { type: string }
+        pushType: { type: string }
+        payload: { type: string, nullable: true }
+        status: { type: string, enum: [PENDING, SENT, FAILED] }
+        errorMessage: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        sentAt: { type: string, format: date-time, nullable: true }
+
+    # ---------- Messages ----------
+    MessageSendRequest:
+      type: object
+      required: [target, text]
+      properties:
+        target: { type: string, enum: [DEVICE, GROUP, CONFIGURATION, ALL] }
+        deviceId: { type: string, maxLength: 255 }
+        groupId: { type: string, maxLength: 64 }
+        configurationId: { type: string, maxLength: 64 }
+        title: { type: string, maxLength: 120 }
+        text: { type: string, maxLength: 2000 }
+        severity: { type: string, enum: [INFO, WARNING, CRITICAL], default: INFO }
+        requireAck: { type: boolean, default: false }
+        ttlMinutes: { type: integer, minimum: 5, maximum: 10080 }
+        includeInactive: { type: boolean, default: false }
+
+    MessageSendResponse:
+      type: object
+      properties:
+        messageId: { type: string }
+        recipients: { type: integer }
+        truncated: { type: boolean }
+
+    MessageRecipientsDto:
+      type: object
+      properties:
+        count: { type: integer }
+        limit: { type: integer }
+        truncated: { type: boolean }
+        sample:
+          type: array
+          items: { type: string }
+
+    MessageBroadcastDto:
+      type: object
+      properties:
+        id: { type: string }
+        createdBy: { type: string }
+        title: { type: string, nullable: true }
+        body: { type: string }
+        severity: { type: string }
+        requireAck: { type: boolean }
+        target: { type: string }
+        targetId: { type: string, nullable: true }
+        recipients: { type: integer }
+        truncated: { type: boolean }
+        cancelled: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, nullable: true }
+        stats:
+          type: object
+          properties:
+            recipients: { type: integer }
+            pending: { type: integer }
+            delivered: { type: integer }
+            read: { type: integer }
+            failed: { type: integer }
+
+    MessageDeliveryDto:
+      type: object
+      properties:
+        deviceId: { type: string }
+        status: { type: string }
+        sentAt: { type: string, format: date-time, nullable: true }
+        completedAt: { type: string, format: date-time, nullable: true }
+        errorMessage: { type: string, nullable: true }
+
+    # ---------- Geofences ----------
+    GeofenceDto:
+      type: object
+      required: [name, kind]
+      properties:
+        id: { type: string }
+        name: { type: string, maxLength: 255 }
+        description: { type: string, maxLength: 1000 }
+        kind: { type: string, enum: [CIRCLE, POLYGON] }
+        centerLat: { type: number, minimum: -90, maximum: 90 }
+        centerLon: { type: number, minimum: -180, maximum: 180 }
+        radiusM: { type: integer, minimum: 10, maximum: 100000 }
+        points:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            properties:
+              lat: { type: number }
+              lon: { type: number }
+        groupId: { type: string, nullable: true }
+        configurationId: { type: string, nullable: true }
+        enabled: { type: boolean, default: true }
+        actions:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/GeofenceAction'
+        allowDangerousActions: { type: boolean, default: false }
+        createdAt: { type: string, format: date-time, nullable: true }
+        updatedAt: { type: string, format: date-time, nullable: true }
+
+    GeofenceAction:
+      type: object
+      properties:
+        trigger: { type: string, enum: [ENTER, EXIT] }
+        actionType: { type: string, enum: [ASSIGN_CONFIGURATION, SEND_COMMAND, LOCK_SCREEN, UNLOCK_SCREEN, ENABLE_KIOSK, DISABLE_KIOSK, SEND_PUSH] }
+        configurationId: { type: string, nullable: true }
+        commandType: { type: string, nullable: true }
+        parameters:
+          type: object
+          additionalProperties: true
+        messageType: { type: string, nullable: true }
+        lockMessage: { type: string, nullable: true }
+        delaySeconds: { type: integer, minimum: 0, maximum: 3600 }
+        enabled: { type: boolean, default: true }
+
+    # ---------- Alerts ----------
+    AlertDto:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        type: { type: string, description: 'GEOFENCE_ENTER | GEOFENCE_EXIT | APP_SETTING_CHANGED.' }
+        severity: { type: string, enum: [INFO, WARNING, CRITICAL] }
+        geofenceId: { type: string, nullable: true }
+        geofenceName: { type: string, nullable: true }
+        deviceId: { type: string, nullable: true }
+        message: { type: string }
+        lat: { type: number, nullable: true }
+        lon: { type: number, nullable: true }
+        ts: { type: integer, format: int64, nullable: true }
+        acknowledged: { type: boolean }
+        acknowledgedAt: { type: string, format: date-time, nullable: true }
+        acknowledgedBy: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    # ---------- Certificates ----------
+    CertificateDto:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string, nullable: true }
+        subject: { type: string }
+        issuer: { type: string }
+        serial: { type: string }
+        notBefore: { type: string, format: date-time }
+        notAfter: { type: string, format: date-time }
+        sha256: { type: string }
+        expired: { type: boolean }
+        createdBy: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        usedByConfigurations: { type: integer }
+
+    CertificateUploadRequest:
+      type: object
+      required: [pem]
+      properties:
+        name: { type: string, maxLength: 255 }
+        pem: { type: string, maxLength: 65536, description: Только публичный CA; с `PRIVATE KEY` → 400. }
+
+    # ---------- Artifacts (remote support) ----------
+    DeviceArtifactDto:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        deviceId: { type: string }
+        kind: { type: string, enum: [SCREENSHOT, PULLED_FILE] }
+        status: { type: string, enum: [PENDING, READY, FAILED] }
+        originalName: { type: string, nullable: true }
+        mime: { type: string, nullable: true }
+        sizeBytes: { type: integer, format: int64, nullable: true }
+        sha256: { type: string, nullable: true }
+        createdBy: { type: string, nullable: true }
+        errorMessage: { type: string, nullable: true }
+        downloadable: { type: boolean }
+        downloadUrl: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        uploadedAt: { type: string, format: date-time, nullable: true }
+
+    DeviceFileListingDto:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        deviceId: { type: string }
+        path: { type: string }
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileEntryDto'
+        truncated: { type: boolean }
+        createdAt: { type: string, format: date-time }
+
+    FileEntryDto:
+      type: object
+      properties:
+        name: { type: string }
+        path: { type: string }
+        directory: { type: boolean }
+        size: { type: integer, format: int64 }
+        lastModified: { type: integer, format: int64 }
+        readable: { type: boolean }
+
+    # ---------- Locations ----------
+    DeviceLocationDto:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        deviceId: { type: string }
+        lat: { type: number }
+        lon: { type: number }
+        ts: { type: integer, format: int64, description: Время точки на устройстве (epoch ms). }
+        accuracy: { type: number, nullable: true, description: Радиус неточности, метры. }
+        speed: { type: number, nullable: true, description: Скорость, м/с. }
+        bearing: { type: number, nullable: true, description: Курс, 0..360. }
+        receivedAt: { type: string, format: date-time }
+
+    SnappedTrackDto:
+      type: object
+      properties:
+        source: { type: string, enum: [SNAPPED, RAW] }
+        profile: { type: string, nullable: true }
+        reason: { type: string, nullable: true }
+        confidence: { type: number, nullable: true }
+        matchedPoints: { type: integer }
+        totalPoints: { type: integer }
+        from: { type: integer, format: int64 }
+        to: { type: integer, format: int64 }
+        runs:
+          type: array
+          items:
+            type: object
+            properties:
+              coords:
+                type: array
+                description: Пары `[lon, lat]` (порядок GeoJSON).
+                items:
+                  type: array
+                  items: { type: number }
+              speedKmh: { type: number }
+              confidence: { type: number }
+
+    # ---------- Settings ----------
+    MapSettingsDto:
+      type: object
+      properties:
+        kind: { type: string, enum: [RASTER, VECTOR], default: RASTER }
+        tilesUrl:
+          type: string
+          maxLength: 500
+          pattern: '^$|^https?://[^\s]+$'
+        styleUrl:
+          type: string
+          maxLength: 500
+          pattern: '^$|^https?://[^\s]+$'
+        maxNativeZoom: { type: integer, minimum: 1, maximum: 22 }
+        attribution: { type: string, maxLength: 255 }
+
+    AlertSettingsDto:
+      type: object
+      properties:
+        geofenceEnabled: { type: boolean, default: true }
+        appSettingsEnabled: { type: boolean, default: false }
+        webhookEnabled: { type: boolean, default: false }
+        webhookConfigured: { type: boolean, description: Только чтение — задан ли `QMDM_ALERT_WEBHOOK_URL`. }
+        emailEnabled: { type: boolean, default: false }
+        emailConfigured: { type: boolean, description: Только чтение — задан ли SMTP. }
+        emailRecipients:
+          type: array
+          maxItems: 50
+          items: { type: string }
+        retentionDays: { type: integer, minimum: 0, maximum: 3650, default: 90 }
+
+    ArtifactSettingsDto:
+      type: object
+      properties:
+        retentionDays: { type: integer, minimum: 0, maximum: 365, default: 7 }
+        maxFileMb: { type: integer, minimum: 1, maximum: 200, default: 25 }
+
+    RetentionSettingsDto:
+      type: object
+      properties:
+        deviceLogDays: { type: integer, minimum: 0, maximum: 3650 }
+        detailedInfoDays: { type: integer, minimum: 0, maximum: 3650 }
+        locationDays: { type: integer, minimum: 0, maximum: 3650 }
+        auditLogDays: { type: integer, minimum: 0, maximum: 3650 }
+        pushHistoryDays: { type: integer, minimum: 0, maximum: 3650 }
+        alertDays: { type: integer, minimum: 0, maximum: 3650 }
+        artifactDays: { type: integer, minimum: 0, maximum: 365 }
+        remoteSessionDays: { type: integer, minimum: 0, maximum: 3650 }
+        refreshTokenDays: { type: integer, minimum: 0, maximum: 3650 }
+        appSettingsHistoryDays: { type: integer, minimum: 0, maximum: 3650 }
+        commandDays: { type: integer, minimum: 0, maximum: 3650 }
+        messageDays: { type: integer, minimum: 0, maximum: 3650 }
+
+    LocationSettingsDto:
+      type: object
+      description: Частичное обновление — все поля обёртки (можно передавать по отдельности).
+      properties:
+        maxPlausibleSpeedMps: { type: integer, minimum: 0, maximum: 300 }
+        trackSpikeMinDeviationM: { type: integer, minimum: 0, maximum: 5000 }
+        trackMedianOutlierM: { type: integer, minimum: 0, maximum: 5000 }
+        trackMaxAccuracyM: { type: integer, minimum: 0, maximum: 1000 }
+        maxAccuracyM: { type: integer, minimum: 0, maximum: 10000 }
+        locationIntervalSec: { type: integer, minimum: 5, maximum: 600 }
+        locationMinDistanceM: { type: integer, minimum: 0, maximum: 1000 }
+        gpsOnly: { type: boolean }
+        locationFreezeWhenStill: { type: boolean }
+        locationStillnessSeconds: { type: integer, minimum: 10, maximum: 600 }
+        trackSmoothLevel: { type: integer, minimum: 0, maximum: 3 }
+        suplEnabled: { type: boolean }
+        suplHost: { type: string, maxLength: 253 }
+        suplPort: { type: integer, minimum: 1, maximum: 65535 }
+
+    TrackMatchingSettingsDto:
+      type: object
+      properties:
+        enabled: { type: boolean, default: false }
+        profile: { type: string, enum: [driving, walking], default: driving }
+        maxRadiusM: { type: integer, minimum: 5, maximum: 500, default: 25 }
+        simplifyToleranceM: { type: integer, minimum: 0, maximum: 100, default: 5 }
+        engineConfigured: { type: boolean, description: Только чтение — заданы ли адреса движка OSRM. }
+
+    # ---------- Stats ----------
+    MqttStatusDto:
+      type: object
+      properties:
+        healthy: { type: boolean }
+        lastSuccessAt: { type: string, format: date-time, nullable: true }
+        lastFailureAt: { type: string, format: date-time, nullable: true }
+        lastError: { type: string, nullable: true, description: Корень причины (≤200 симв.), без секретов. }
+        consecutiveFailures: { type: integer }
+
+    TimeseriesResponseDto:
+      type: object
+      properties:
+        range: { type: string }
+        interval: { type: string, enum: [HOUR, DAY] }
+        from: { type: string }
+        to: { type: string }
+        points:
+          type: array
+          items:
+            type: object
+            properties:
+              bucket: { type: string }
+              logs: { type: integer, format: int64 }
+              commands: { type: integer, format: int64 }
+              failedCommands: { type: integer, format: int64 }
+              enrollments: { type: integer, format: int64 }
+        totals:
+          type: object
+          properties:
+            logs: { type: integer, format: int64 }
+            commands: { type: integer, format: int64 }
+            failedCommands: { type: integer, format: int64 }
+            enrollments: { type: integer, format: int64 }
+
+    ServersStatusDto:
+      type: object
+      properties:
+        source: { type: string, enum: [native, prometheus] }
+        capturedAt: { type: string, format: date-time }
+        host:
+          type: object
+          properties:
+            cpuUsagePct: { type: number }
+            cpuCores: { type: integer }
+            loadAvg1m: { type: number }
+            ramUsedBytes: { type: integer, format: int64 }
+            ramTotalBytes: { type: integer, format: int64 }
+            ramUsagePct: { type: number }
+            disks:
+              type: array
+              items:
+                type: object
+                properties:
+                  label: { type: string }
+                  mount: { type: string }
+                  usedBytes: { type: integer, format: int64 }
+                  totalBytes: { type: integer, format: int64 }
+                  usagePct: { type: number }
+        jvm:
+          type: object
+          properties:
+            heapUsedBytes: { type: integer, format: int64 }
+            heapMaxBytes: { type: integer, format: int64 }
+            heapUsagePct: { type: number }
+            threads: { type: integer }
+            uptimeSeconds: { type: integer, format: int64 }
+        services:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string, enum: [db, redis, rabbit, diskSpace, ping, mqtt] }
+              up: { type: boolean }
+              latencyMs: { type: integer, nullable: true }
+              detail: { type: string, nullable: true }
+        warnings:
+          type: array
+          items: { type: string }
+
+    # ---------- License ----------
+    LicenseStatusDto:
+      type: object
+      properties:
+        configured: { type: boolean }
+        state: { type: string, enum: [VALID, EXPIRING, GRACE, EXPIRED, NOT_STARTED, NO_LICENSE, INVALID, FINGERPRINT_MISMATCH] }
+        blocking: { type: boolean }
+        customer: { type: string, nullable: true }
+        licenseId: { type: string, nullable: true }
+        validFrom: { type: string, nullable: true, description: 'yyyy-MM-dd.' }
+        validUntil: { type: string, nullable: true, description: 'yyyy-MM-dd.' }
+        daysLeft: { type: integer, format: int64, nullable: true }
+        used: { type: integer, format: int64 }
+        limit: { type: integer, nullable: true }
+        overLimit: { type: boolean }
+        features:
+          type: array
+          items: { type: string }
+        instanceFingerprint: { type: string, nullable: true }
+        licenseSource: { type: string, enum: [PANEL, FILE, INLINE, NONE] }
+        message: { type: string, nullable: true }
+
+    # ---------- Profiles ----------
+    DeviceProfileDto:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        enabled: { type: boolean }
+        createdBy: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time, nullable: true }
+        updatedAt: { type: string, format: date-time, nullable: true }
+        settings:
+          type: object
+          description: Переопределения (только заданные).
+          additionalProperties: { type: string }
+        groupCount: { type: integer, format: int64 }
+        deviceCount: { type: integer, format: int64 }
+        dangerous: { type: boolean }
+        collectionCount: { type: integer }
+        collections:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileCollectionItemDto'
+
+    DeviceProfileRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 255 }
+        description: { type: string, maxLength: 1000 }
+        enabled: { type: boolean }
+        settings:
+          type: object
+          additionalProperties: { type: string }
+        confirmDangerous: { type: boolean }
+        collections:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileCollectionItemDto'
+
+    ProfileFieldDto:
+      type: object
+      properties:
+        key: { type: string }
+        label: { type: string }
+        section: { type: string }
+        type: { type: string, enum: [BOOL, INT, STRING, ENUM] }
+        dangerous: { type: boolean }
+        min: { type: integer, nullable: true }
+        max: { type: integer, nullable: true }
+        maxLength: { type: integer, nullable: true }
+        allowed:
+          type: array
+          nullable: true
+          items: { type: string }
+        hint: { type: string, nullable: true }
+        url: { type: boolean }
+
+    ProfileTemplateDto:
+      type: object
+      properties:
+        key: { type: string }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        dangerous: { type: boolean }
+        settings:
+          type: object
+          additionalProperties: { type: string }
+
+    ProfileAssignmentDto:
+      type: object
+      properties:
+        profileId: { type: string }
+        profileName: { type: string }
+        scope: { type: string, enum: [GROUP, DEVICE] }
+        targetId: { type: string }
+        targetName: { type: string, nullable: true }
+        priority: { type: integer }
+        enabled: { type: boolean }
+        settingsCount: { type: integer }
+        dangerous: { type: boolean }
+
+    ProfileAssignOrderRequest:
+      type: object
+      properties:
+        profileIds:
+          type: array
+          maxItems: 100
+          description: Порядок от сильнейшего.
+          items: { type: string }
+
+    ProfileCollectionItemDto:
+      type: object
+      required: [kind, strategy]
+      properties:
+        kind:
+          type: string
+          pattern: '^[A-Z_]{3,32}$'
+        strategy:
+          type: string
+          enum: [ADD, EXCLUDE, REPLACE]
+        itemKey: { type: string, maxLength: 255 }
+        payload:
+          type: object
+          additionalProperties: true
+        position: { type: integer }
+
+    ProfileCollectionCatalogItemDto:
+      type: object
+      properties:
+        kind: { type: string }
+        itemKey: { type: string }
+        label: { type: string }
+        payload:
+          type: object
+          additionalProperties: true
+
+    ProfileCollectionsRequest:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileCollectionItemDto'
+        confirmDangerous: { type: boolean }
+
+    ProfileExportDto:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string, nullable: true }
+        enabled: { type: boolean }
+        settings:
+          type: object
+          additionalProperties: { type: string }
+        collections:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileCollectionItemDto'
+
+    ProfileImportRequest:
+      allOf:
+        - $ref: '#/components/schemas/ProfileExportDto'
+        - type: object
+          properties:
+            overwrite: { type: boolean }
+            confirmDangerous: { type: boolean }
+
+    ProfileSimulateRequest:
+      type: object
+      properties:
+        configurationId: { type: string }
+        profileIds:
+          type: array
+          items: { type: string }
+
+    ProfileSimulationDto:
+      type: object
+      properties:
+        profiles:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileAssignmentDto'
+        settings:
+          type: array
+          items:
+            $ref: '#/components/schemas/EffectiveSettingDto'
+        collections:
+          type: array
+          items:
+            type: object
+            properties:
+              kind: { type: string }
+              label: { type: string }
+              strategy: { type: string }
+              count: { type: integer }
+              profileId: { type: string }
+              profileName: { type: string }
+
+    EffectiveSettingsDto:
+      type: object
+      properties:
+        deviceId: { type: string }
+        deviceName: { type: string, nullable: true }
+        configurationId: { type: string, nullable: true }
+        configurationName: { type: string, nullable: true }
+        profiles:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileAssignmentDto'
+        settings:
+          type: array
+          items:
+            $ref: '#/components/schemas/EffectiveSettingDto'
+        blockedFields:
+          type: array
+          items: { type: string }
+
+    EffectiveSettingDto:
+      type: object
+      properties:
+        key: { type: string }
+        label: { type: string }
+        section: { type: string }
+        type: { type: string }
+        value: { type: string, nullable: true }
+        baseValue: { type: string, nullable: true }
+        source: { type: string, enum: [CONFIG, PROFILE] }
+        profileId: { type: string, nullable: true }
+        profileName: { type: string, nullable: true }
+        scope: { type: string, nullable: true }
+        overridden: { type: boolean }
+        dangerous: { type: boolean }
+        blocked: { type: boolean }
+
+    # ---------- Remote control ----------
+    RemoteSessionRequest:
+      type: object
+      properties:
+        fps: { type: integer, minimum: 1, maximum: 15 }
+        maxWidth: { type: integer, minimum: 320, maximum: 1920 }
+        maxLongSide: { type: integer, minimum: 320, maximum: 1920 }
+
+    RemoteSessionDto:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        deviceId: { type: string }
+        requestedBy: { type: string, nullable: true }
+        status: { type: string, enum: [PENDING, ACTIVE, CLOSED, FAILED] }
+        closeReason: { type: string, nullable: true, enum: [STOP, TTL, HEARTBEAT, ERROR, USER] }
+        fps: { type: integer, nullable: true }
+        maxWidth: { type: integer, nullable: true }
+        maxLongSide: { type: integer, nullable: true }
+        ttlSeconds: { type: integer, nullable: true }
+        framesSent: { type: integer, format: int64, nullable: true }
+        injectionAllowed: { type: boolean }
+        errorMessage: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time, nullable: true }
+        startedAt: { type: string, format: date-time, nullable: true }
+        closedAt: { type: string, format: date-time, nullable: true }
+
+    RemoteClaimRequest:
+      type: object
+      properties:
+        apiLevel: { type: integer }
+        gesturesAvailable: { type: boolean }
+        protocolVersion: { type: string, maxLength: 16 }
+
+    RemoteClaimResponse:
+      type: object
+      description: Токен сессии — секрет момента, в логи не пишется.
+      properties:
+        sessionId: { type: integer, format: int64 }
+        sessionToken: { type: string }
+        expiresAt: { type: integer, format: int64 }
+        expiresAtIso: { type: string }
+        fps: { type: integer }
+        maxWidth: { type: integer, description: Legacy — ширина кадра. }
+        maxLongSide: { type: integer, description: Предельная длинная сторона кадра. }
+        injectionAllowed: { type: boolean }
+        streamPath: { type: string }
+
+    RemoteCloseRequest:
+      type: object
+      properties:
+        reason: { type: string, enum: [STOP, TTL, HEARTBEAT, ERROR, USER] }
+        framesSent: { type: integer, format: int64 }
+        errorMessage: { type: string, maxLength: 512 }
+
+    # ---------- Apps inventory ----------
+    AppEntryDto:
+      type: object
+      properties:
+        pkg: { type: string }
+        name: { type: string }
+        version: { type: string }
+        system: { type: boolean }
+        enabled: { type: boolean }
+
+    AppInventoryRequest:
+      type: object
+      properties:
+        entries:
+          type: array
+          maxItems: 2000
+          items:
+            $ref: '#/components/schemas/AppEntryDto'
+        truncated: { type: boolean }
+
+    DeviceAppInventoryDto:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        deviceId: { type: string }
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/AppEntryDto'
+        truncated: { type: boolean }
+        createdAt: { type: string, format: date-time }
+
+    ImportAppsRequest:
+      type: object
+      required: [configurationId]
+      properties:
+        configurationId: { type: string, maxLength: 255 }
+        packages:
+          type: array
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/AppEntryDto'
+
+    ImportAppsResult:
+      type: object
+      properties:
+        configurationId: { type: string }
+        configurationName: { type: string }
+        created: { type: integer }
+        attached: { type: integer }
+        skipped: { type: integer }
+        errors:
+          type: array
+          items: { type: string }
+
+    # ---------- Device contour (/rest) ----------
+    DeviceEnrollOptions:
+      type: object
+      properties:
+        customer: { type: string }
+        configuration: { type: string }
+        groups:
+          type: array
+          description: Пути групп. Принимается массив либо CSV-строка.
+          items: { type: string }
+
+    ServerResponse:
+      type: object
+      properties:
+        status: { type: string, description: 'OK | ERROR.' }
+
+    ServerConfigResponse:
+      allOf:
+        - $ref: '#/components/schemas/ServerResponse'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/ServerConfig'
+
+    ServerConfig:
+      type: object
+      description: |
+        Полная конфигурация устройства (контур `/rest/**`). Коллекции описаны упрощённо
+        (полный набор полей — в коде клиента `launcher/json/ServerConfig`).
+      properties:
+        newNumber: { type: string, nullable: true }
+        backgroundColor: { type: string, nullable: true }
+        textColor: { type: string, nullable: true }
+        phone: { type: string, nullable: true }
+        imei: { type: string, nullable: true }
+        title: { type: string, nullable: true }
+        displayStatus: { type: boolean, nullable: true }
+        gps: { type: boolean, nullable: true }
+        bluetooth: { type: boolean, nullable: true }
+        wifi: { type: boolean, nullable: true }
+        mobileData: { type: boolean, nullable: true }
+        kioskMode: { type: boolean, nullable: true }
+        mainApp: { type: string, nullable: true }
+        lockStatusBar: { type: boolean, nullable: true }
+        systemUpdateType: { type: integer, nullable: true }
+        scheduleAppUpdate: { type: boolean, nullable: true }
+        factoryReset: { type: boolean, nullable: true }
+        reboot: { type: boolean, nullable: true }
+        lock: { type: boolean, nullable: true }
+        lockMessage: { type: string, nullable: true }
+        allowedIccid: { type: string, nullable: true }
+        passwordReset: { type: string, nullable: true }
+        pushOptions: { type: string, nullable: true }
+        keepaliveTime: { type: integer, nullable: true }
+        disableLocation: { type: boolean, nullable: true }
+        appPermissions: { type: string, nullable: true }
+        usbStorage: { type: boolean, nullable: true }
+        autoBrightness: { type: boolean, nullable: true }
+        brightness: { type: integer, nullable: true }
+        timeout: { type: integer, nullable: true }
+        volume: { type: integer, nullable: true }
+        passwordMode: { type: string, nullable: true }
+        timeZone: { type: string, nullable: true }
+        orientation: { type: integer, nullable: true }
+        kioskHome: { type: boolean, nullable: true }
+        kioskRecents: { type: boolean, nullable: true }
+        kioskNotifications: { type: boolean, nullable: true }
+        kioskSystemInfo: { type: boolean, nullable: true }
+        kioskKeyguard: { type: boolean, nullable: true }
+        kioskLockButtons: { type: boolean, nullable: true }
+        kioskScreenOn: { type: boolean, nullable: true }
+        kioskExit: { type: boolean, nullable: true }
+        restrictions: { type: string, nullable: true }
+        keyguardDisabledFeatures: { type: string, nullable: true }
+        bluetoothAllowedDevices: { type: string, nullable: true }
+        bluetoothEnforceAllowlist: { type: boolean, nullable: true }
+        blockUnlistedApps: { type: boolean, nullable: true }
+        suspendHiddenApps: { type: boolean, nullable: true }
+        adminTotpAllowed: { type: boolean, nullable: true }
+        disableScreenshots: { type: boolean, nullable: true }
+        autostartForeground: { type: boolean, nullable: true }
+        showWifi: { type: boolean, nullable: true }
+        appName: { type: string, nullable: true }
+        vendor: { type: string, nullable: true }
+        organizationName: { type: string, nullable: true }
+        runDefaultLauncher: { type: boolean, nullable: true }
+        newServerUrl: { type: string, nullable: true }
+        permissive: { type: boolean, nullable: true }
+        custom1: { type: string, nullable: true }
+        custom2: { type: string, nullable: true }
+        custom3: { type: string, nullable: true }
+        requireEncryption: { type: boolean, nullable: true }
+        passwordMinLength: { type: integer, nullable: true }
+        passwordExpirationDays: { type: integer, nullable: true }
+        keyguardTimeoutSecs: { type: integer, nullable: true }
+        vpnEnabled: { type: boolean, nullable: true }
+        vpnPackage: { type: string, nullable: true }
+        vpnAlwaysOn: { type: boolean, nullable: true }
+        vpnLockdown: { type: boolean, nullable: true }
+        apnOverrideEnabled: { type: boolean, nullable: true }
+        allowDataRoaming: { type: boolean, nullable: true }
+        maxLocationAccuracyM: { type: integer, nullable: true }
+        locationIntervalSec: { type: integer, nullable: true }
+        locationMinDistanceM: { type: integer, nullable: true }
+        gpsOnly: { type: boolean, nullable: true }
+        locationFreezeWhenStill: { type: boolean, nullable: true }
+        locationStillnessSeconds: { type: integer, nullable: true }
+        suplEnabled: { type: boolean, nullable: true }
+        suplHost: { type: string, nullable: true }
+        suplPort: { type: integer, nullable: true }
+        applications:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        applicationSettings:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        files:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        actions:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        caCertificates:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              sha256: { type: string, description: Хеш от нормализованной PEM-строки. }
+              pem: { type: string }
+        apnSettings:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+
+    DeviceInfo:
+      type: object
+      properties:
+        model: { type: string, nullable: true }
+        manufacturer: { type: string, nullable: true }
+        apiLevel: { type: integer, nullable: true }
+        permissions:
+          type: array
+          items: { type: integer }
+        applications:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        files:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        deviceId: { type: string, nullable: true }
+        phone: { type: string, nullable: true }
+        imei: { type: string, nullable: true }
+        mdmMode: { type: boolean, nullable: true }
+        kioskMode: { type: boolean, nullable: true }
+        batteryLevel: { type: integer, nullable: true }
+        batteryCharging: { type: string, nullable: true }
+        androidVersion: { type: string, nullable: true }
+        location:
+          type: object
+          nullable: true
+          properties:
+            ts: { type: integer, format: int64 }
+            lat: { type: number }
+            lon: { type: number }
+        launcherType: { type: string, nullable: true }
+        launcherPackage: { type: string, nullable: true }
+        defaultLauncher: { type: boolean, nullable: true }
+        iccid: { type: string, nullable: true }
+        imsi: { type: string, nullable: true }
+        phone2: { type: string, nullable: true }
+        imei2: { type: string, nullable: true }
+        iccid2: { type: string, nullable: true }
+        imsi2: { type: string, nullable: true }
+        cpu: { type: string, nullable: true }
+        serial: { type: string, nullable: true }
+        custom1: { type: string, nullable: true }
+        custom2: { type: string, nullable: true }
+        custom3: { type: string, nullable: true }
+        applicationSettings:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        gitCommit: { type: string, nullable: true, description: Провенанс сборки клиента. }
+
+    DetailedInfoConfigResponse:
+      allOf:
+        - $ref: '#/components/schemas/ServerResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                sendData: { type: boolean }
+                intervalMins: { type: integer }
+
+    DetailedInfo:
+      type: object
+      description: Снимок состояния устройства (плоская структура с вложенными блоками).
+      properties:
+        ts: { type: integer, format: int64 }
+        device:
+          type: object
+          additionalProperties: true
+        wifi:
+          type: object
+          additionalProperties: true
+        gps:
+          type: object
+          additionalProperties: true
+        mobile:
+          type: object
+          additionalProperties: true
+        mobile2:
+          type: object
+          additionalProperties: true
+
+    LocationItem:
+      type: object
+      properties:
+        lat: { type: number }
+        lon: { type: number }
+        timestamp: { type: integer, format: int64, description: Принимается как `timestamp` или `ts`. }
+        accuracy: { type: number, nullable: true }
+        speed: { type: number, nullable: true }
+        bearing: { type: number, nullable: true }
+
+    PushResponse:
+      type: object
+      properties:
+        status: { type: string }
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/PushMessage'
+
+    PushMessage:
+      type: object
+      properties:
+        messageType: { type: string }
+        payload: { type: string, nullable: true, description: JSON-строка или `null`. }
+
+    RemoteLogConfigResponse:
+      type: object
+      properties:
+        status: { type: string, default: OK }
+        message: { type: string, nullable: true }
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/RemoteLogRule'
+
+    RemoteLogRule:
+      type: object
+      properties:
+        name: { type: string }
+        enabled: { type: boolean }
+        logLevel: { type: integer }
+        filter: { type: string }
+        packageId: { type: string }
+
+    RemoteLogItem:
+      type: object
+      properties:
+        timestamp: { type: integer, format: int64 }
+        logLevel: { type: integer }
+        packageId: { type: string }
+        message: { type: string }
+
+    DeviceSecurityReport:
+      type: object
+      properties:
+        encryptionStatus: { type: string, nullable: true, description: 'ENCRYPTED | UNENCRYPTED | UNKNOWN.' }
+        vpnActive: { type: boolean, nullable: true }
+        vpnPackage: { type: string, nullable: true }
+        caCount: { type: integer, nullable: true }
+        installedCaSha256:
+          type: array
+          items: { type: string }
+        bondedBluetoothDevices:
+          type: array
+          items: { type: string }
+        rooted: { type: boolean, nullable: true }
+        totpEnabled: { type: boolean, nullable: true }
+        accessibilityEnabled: { type: boolean, nullable: true }
+        accessibilityCanEnable: { type: boolean, nullable: true }
+
+    MessageAckRequest:
+      type: object
+      required: [commandId, status]
+      properties:
+        commandId: { type: string, maxLength: 64 }
+        messageId: { type: string, maxLength: 64 }
+        status: { type: string, pattern: 'DELIVERED|READ' }
+
+    ArtifactDeclareRequest:
+      type: object
+      required: [kind, sha256]
+      properties:
+        kind: { type: string, pattern: 'SCREENSHOT|PULLED_FILE' }
+        originalName: { type: string, maxLength: 255 }
+        mime: { type: string, maxLength: 128 }
+        sizeBytes: { type: integer, format: int64 }
+        sha256: { type: string, pattern: '[0-9a-fA-F]{64}' }
+        artifactId: { type: integer, format: int64, description: Переиспользование записи, созданной панелью. }
+        commandId: { type: string, maxLength: 64 }
+
+    ArtifactDeclareResponse:
+      type: object
+      properties:
+        artifactId: { type: integer, format: int64 }
+        uploadToken: { type: string, description: Секрет момента — в логи не пишется. }
+        expiresAt: { type: integer, format: int64 }
+        expiresAtIso: { type: string }
+
+    ArtifactStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, maxLength: 16, description: 'READY | FAILED.' }
+        artifactId: { type: integer, format: int64 }
+        errorMessage: { type: string, maxLength: 512 }
+
+    FileListingRequest:
+      type: object
+      properties:
+        path: { type: string, maxLength: 1024 }
+        entries:
+          type: array
+          maxItems: 2000
+          items:
+            $ref: '#/components/schemas/FileEntryDto'
+        truncated: { type: boolean }
+

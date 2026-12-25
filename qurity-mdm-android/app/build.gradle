@@ -125,6 +125,10 @@ android {
         // чтобы можно было проверять локальный брокер (он публикуется на нестандартном порту
         // из-за занятого Windows-диапазона).
         buildConfigField("Integer", "MQTT_PORT", "${localProps.getProperty('QMDM_MQTT_PORT') ?: '31000'}")
+        // MQTT TLS port (техдолг №34, ADR-029): клиент подключается по ssl:// на этот порт.
+        // Наружный порт TLS-листенера брокера (внутри 8883). Пока plaintext-порт 31000 жив
+        // (переходный период) — см. memory-bank/plan-mqtt-tls.md. Значение — из local.properties.
+        buildConfigField("Integer", "MQTT_TLS_PORT", "${localProps.getProperty('QMDM_MQTT_TLS_PORT') ?: '31002'}")
         // Пароль MQTT-брокера. Значение — из local.properties (ключ QMDM_MQTT_PASSWORD)
         // и должно совпадать с MQTT_PASSWORD на сервере (см. docker-compose.yml).
         // Если пусто — используется устаревшая схема SHA1 (только для совместимости).
@@ -314,7 +318,13 @@ dependencies {
     implementation 'androidx.profileinstaller:profileinstaller:1.3.0'
 
     // MQTT messaging
-    implementation 'org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.0'
+    // Paho 1.2.0 → 1.2.5 (2026-12-25, техдолг №34). Причина: в 1.2.0 отсутствует
+    // проверка имени хоста при TLS (исправлено в 1.2.1+) — иначе включение ssl://
+    // не закрывало бы MITM. Версия выровнена с backend (spring-integration-mqtt → 1.2.5).
+    // В 1.2.5 появился SPI-провайдер META-INF/services/...NetworkModuleFactory — он
+    // требует keep-правила (см. proguard-rules.pro §4), иначе R8 вырежет провайдера
+    // (аналог дефекта LoggerFactory 2026-11-18). Разбор — memory-bank/adr-029-mqtt-tls.md.
+    implementation 'org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5'
 
     // Image loading: Glide (заменяет Picasso).
     // okhttp3-integration тянет okhttp 3.10.0 — исключаем, чтобы не понижать okhttp 4.12.0 ниже.

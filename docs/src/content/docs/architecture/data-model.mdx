@@ -1,0 +1,25 @@
+---
+title: "Модель данных"
+description: "Хранение данных: PostgreSQL + Flyway на сервере и SQLite-очереди на устройстве."
+---
+
+:::note
+**Черновик.** Заголовок (frontmatter) заполнен; текст страницы — отдельная задача.
+:::
+
+## Серверное хранилище
+
+ {/* PostgreSQL 16 + Flyway; ddl-auto: validate (схему меняет только Flyway). */} 
+
+## Ключевые сущности
+
+ {/* Device, Configuration, Application/ApplicationVersion, Command, Group,
+     DeviceLogEntry, LoggingRule, PushHistory, User/Role/Permission. */} 
+
+## Устройство: SQLite-очереди
+
+ {/* DatabaseHelper + таблицы-очереди (logs, locations, info_history, ...). */} 
+
+## Инвариант единой часовой зоны
+
+ {/* LocalDateTime (без зоны) vs OffsetDateTime (с офсетом); TZ=Asia/Almaty. */} 

@@ -1,0 +1,143 @@
+---
+title: "Инфраструктура (Docker)"
+description: "Состав Docker Compose: сервисы, профили, тома и порядок сборки контура Qurity MDM."
+---
+
+Полный стек Qurity MDM описан в `docker-compose.yml` (Compose v2, без `version:`). Файл использует
+якорь `x-logging` для ротации логов контейнеров (`json-file`, `max-size: 10m`, `max-file: 5`) —
+без него json-file растёт без лимита и заполняет диск.
+
+## Стек сервисов
+
+### Основной контур
+
+| Сервис | Образ | Контейнер | Порты | Роль |
+|---|---|---|---|---|
+| `postgres` | `postgres:16-alpine` | `qmdm-postgres` | `5432:5432` | СУБД |
+| `redis` | `redis:7-alpine` | `qmdm-redis` | `6379:6379` | Кэш (AOF включён) |
+| `rabbitmq` | `rabbitmq:3.12-management-alpine` | `qmdm-rabbitmq` | `5672`, `15672` | Брокер сообщений |
+| `mosquitto` | `eclipse-mosquitto:2` | `qmdm-mosquitto` | `${MQTT_TLS_HOST_PORT:-31002}:8883` (TLS — единственный путь клиента), `9001` | MQTT-брокер (push) |
+| `backend` | сборка `./backend/Dockerfile` | `qmdm-backend` | `8080:8080` | Spring Boot API |
+| `frontend` | сборка `./frontend/Dockerfile` | `qmdm-frontend` | `3000:80`, `443:443` | nginx + React SPA |
+
+`backend` поднимается **после** готовности зависимостей (`depends_on: condition: service_healthy`
+у postgres/redis/rabbitmq/mosquitto), `frontend` зависит от `backend`.
+
+### Вспомогательные (compose-профили)
+
+| Сервис | Профиль | Порты | Роль |
+|---|---|---|---|
+| `prometheus` | `monitoring` | — (не публикуется) | Сбор метрик |
+| `grafana` | `monitoring` | `127.0.0.1:3001:3000` | Дашборды |
+| `osrm-car` | `matching` | — | Привязка трека к дорогам (авто) |
+| `osrm-foot` | `matching` | — | Привязка трека к дорогам (пешком) |
+| `osrm-prepare` | `matching-prepare` | — (разовый) | Подготовка датасета OSRM |
+
+### Зависимости сборки (образы)
+
+| Слой | Образ | Назначение |
+|---|---|---|
+| Backend build | `gradle:8.5-jdk21` | Сборка `bootJar` (с кэш-mount Gradle) |
+| Backend runtime | `eclipse-temurin:21-jre-alpine` | Запуск jar; `tzdata` для применения `TZ` |
+| Frontend build | `node:20-alpine` | `npm ci` + `npm run build` |
+| Frontend runtime | `nginx:alpine` | Отдача SPA + проксирование API |
+
+:::note
+**Backend-образ** включает third-party уведомления Eclipse Paho в `/app/licenses/`
+(перераспространяется по EDL-1.0 — см. §1.6.6 `01-android-client.md`). Также создаются рабочие
+каталоги `/app/uploads` и `/app/artifacts` (раздельно — см. [Тома и данные](#тома-и-данные)).
+:::
+
+## Профили compose
+
+Профили позволяют поднимать обычные сервисы без тяжёлых опциональных компонентов.
+
+```bash
+docker compose up -d                              # только основной контур
+docker compose --profile monitoring up -d         # + Prometheus + Grafana
+docker compose --profile matching up -d           # + OSRM (после подготовки датасета)
+docker compose --profile matching-prepare run --rm osrm-prepare   # разовая подготовка датасета
+```
+
+### `monitoring` (Prometheus + Grafana)
+
+- `prometheus` — **без публикации портов** (доступен только внутри сети `qmdm-network`);
+  читает `/actuator/prometheus` у backend по HTTP Basic, ретеншен метрик — 15 дней.
+- `grafana` — слушает **только `127.0.0.1:3001`** (доступ через SSH-туннель). Анонимный вход и
+  регистрация выключены.
+
+:::caution
+Метрики и дашборд раскрывают внутреннее устройство контура — наружу они не публикуются
+(`04-security-mdm.md` §7). Профиль `monitoring` не поднимается обычным `up -d`.
+:::
+
+### `matching` / `matching-prepare` (OSRM)
+
+Собственный движок привязки трека к дорогам — координаты устройств (перемещения сотрудников)
+**не отправляются** третьей стороне, OSRM считает локально. Порядок:
+
+```bash
+# 1) Подготовить датасеты (одноразово; входной .osm.pbf в ./osrm/data)
+docker compose --profile matching-prepare run --rm osrm-prepare
+# 2) Поднять движки
+docker compose --profile matching up -d osrm-car osrm-foot
+```
+
+Датасеты лежат в `./osrm/data/<профиль>/` и в git не попадают. Замена региона = заменить `.pbf`
+и повторить `prepare` (код/compose не меняются). Детали — `osrm/README.md`.
+
+## Тома и данные
+
+Данные основного контура хранятся в **bind-mount каталогах** внутри папки проекта (не именованные
+тома) — бэкап/переезд = копирование каталога QMDM.
+
+| Сервис | Том (host → container) | Содержимое |
+|---|---|---|
+| `postgres` | `./postgres_qmdm → /var/lib/postgresql/data` | Данные БД |
+| `redis` | `./redis → /data` | Снапшоты Redis |
+| `rabbitmq` | `./rabbitmq → /var/lib/rabbitmq` | Состояние брокера |
+| `mosquitto` | `./mosquitto/config → /mosquitto/config:ro`; `./mosquitto/data`; `./mosquitto/log` | Конфиг (ro) и данные брокера |
+| `backend` | `./logs → /app/logs`; `./uploads → /app/uploads`; `./artifacts → /app/artifacts` | Логи, загрузки, артефакты |
+| `frontend` | `./ssl → /etc/nginx/ssl:ro` | TLS-сертификаты |
+
+:::caution
+`uploads` и `artifacts` — **раздельные** каталоги. Публичная раздача `/files/**` отдаёт всё
+содержимое `/app/uploads` **без авторизации**, поэтому снимки экрана и выгруженные файлы лежат
+в `/app/artifacts` — они отдаются только через `GET /api/artifacts/{id}/content` под JWT
+(`04-security-mdm.md` §6).
+:::
+
+Именованные тома используются **только** для мониторинга (профиль `monitoring`): `prometheus_data`,
+`grafana_data` — чтобы история метрик и логины Grafana пережили перезапуск.
+
+:::note
+**Не удалять** при обслуживании контура: `postgres_qmdm/`, `uploads/`, `artifacts/`, `redis/`,
+`rabbitmq/`, `.env`, `license.json`.
+:::
+
+## Пересборка сервисов
+
+Пересобрать и поднять **только** нужный сервис, не трогая зависимости:
+
+```bash
+docker compose up -d --build backend      # пересборка backend
+docker compose up -d --build frontend     # пересборка frontend
+docker compose up -d --no-deps backend    # пересоздать без перезапуска зависимостей
+```
+
+Особые случаи:
+
+- **Изменились переменные `.env`:** `docker compose up -d` их **не видит** →
+  `docker compose up -d --no-deps --force-recreate <service>`.
+- **Изменён `application.yml`:** он **вшит в образ**, поэтому требуется **пересборка**
+  (`--build`), простой рестарт не подхватит правки.
+- **Override-файл** (`docker-compose.override.yml`) применяется автоматически; откат — удалить файл
+  и `docker compose up -d --no-deps <service>`.
+
+## Связанные документы
+
+- [Быстрый старт](/deployment/quickstart) — первый запуск стека.
+- [Переменные окружения](/deployment/environment) — все `.env`-переменные.
+- [Боевой контур](/deployment/production) — выкатка на прод.
+- `monitoring/`, `mosquitto/`, `osrm/README.md` — конфигурации подсистем.
+

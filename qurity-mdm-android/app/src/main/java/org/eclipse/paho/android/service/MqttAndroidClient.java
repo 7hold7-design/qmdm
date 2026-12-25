@@ -1723,6 +1723,42 @@ public class MqttAndroidClient extends BroadcastReceiver implements
 		return mqttService.getBufferedMessageCount(clientHandle);
 	}
 
+	/**
+	 * Число сообщений «в полёте» (Paho 1.2.5, метод появился в {@code IMqttAsyncClient}).
+	 *
+	 * <p>Добавлено при апгрейде Paho 1.2.0 → 1.2.5 (2026-12-25, техдолг №34): без этого метода
+	 * наш форк не реализует интерфейс 1.2.5 и не компилируется. Делегируется через
+	 * {@link MqttService} по {@code clientHandle} — как {@link #getBufferedMessageCount()}.
+	 */
+	public int getInFlightMessageCount(){
+		return mqttService.getInFlightMessageCount(clientHandle);
+	}
+
+	/**
+	 * Переподключение клиента (метод появился в {@code IMqttAsyncClient} Paho 1.2.5).
+	 *
+	 * <p>Добавлено при апгрейде Paho 1.2.0 → 1.2.5 (2026-12-25, техдолг №34). Делегирует в
+	 * {@link MqttService#reconnect(String)} для ЭТОГО клиента (по {@code clientHandle}) —
+	 * в отличие от пакетного {@link MqttService#reconnect()}, который переподключает все клиенты.
+	 *
+	 * <p>Реальная работа — в {@code MqttConnection.reconnect()}: он учитывает
+	 * {@code isAutomaticReconnect()} и {@code cleanSession} (наш лаунчер подключается с
+	 * {@code cleanSession=false} и {@code setAutomaticReconnect(true)}).
+	 */
+	public void reconnect() throws MqttException {
+		mqttService.reconnect(clientHandle);
+	}
+
+	/**
+	 * Удаление сообщения из очереди «в полёте» (метод {@code IMqttAsyncClient} в Paho 1.2.5).
+	 *
+	 * <p>Добавлено при апгрейде Paho 1.2.0 → 1.2.5 (2026-12-25, техдолг №34). Делегирует через
+	 * {@link MqttService} по {@code clientHandle}.
+	 */
+	public boolean removeMessage(IMqttDeliveryToken token) throws MqttException {
+		return mqttService.removeMessage(clientHandle, token);
+	}
+
 	public MqttMessage getBufferedMessage(int bufferIndex){
 		return mqttService.getBufferedMessage(clientHandle, bufferIndex);
 	}

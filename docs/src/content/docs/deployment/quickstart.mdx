@@ -1,0 +1,135 @@
+---
+title: "Быстрый старт"
+description: "Минимальные шаги, чтобы поднять Qurity MDM локально: системные требования, клонирование, .env, docker compose up."
+---
+
+import { Steps, Card, CardGrid, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+
+Запуск полного стека Qurity MDM (backend + frontend + PostgreSQL + Redis + RabbitMQ + Mosquitto)
+через Docker Compose. Для локальной разработки этого достаточно; боевой контур — см.
+[Боевой контур](/deployment/production).
+
+## Системные требования
+
+### Аппаратное обеспечение
+
+| Ресурс | Минимум | Рекомендуется |
+|---|---|---|
+| CPU | 2 ядра | 4 ядра |
+| RAM | 4 ГБ | 8 ГБ и более |
+| Диск | 20 ГБ свободно | 40 ГБ+ (образы, данные БД, uploads, артефакты) |
+
+### Программное обеспечение
+
+| Компонент | Версия | Назначение |
+|---|---|---|
+| **Docker Engine** | 24+ | Запуск контейнеров |
+| **Docker Compose** | v2 (`docker compose`) | Оркестрация стека. Команды — **без `sudo`** (пользователь в группе `docker`) |
+| **ОС** | Windows 10/11 (Docker Desktop), Linux (Ubuntu 22.04+) | Хост контура |
+| **JDK** | Java 21 | Сборка backend локально (`gradlew`) |
+| **Node.js** | 20 или 22 | Frontend и вспомогательные CLI-инструменты |
+
+:::note
+Для **чисто Docker-запуска** JDK и Node.js на хосте **не нужны** — их несёт сборка внутри образов
+(`gradle:8.5-jdk21`, `node:20-alpine`). JDK/Node требуются только при локальной сборке и тестах
+вне контейнеров.
+:::
+
+### Образы (тянутся автоматически)
+
+| Образ | Роль |
+|---|---|
+| `postgres:16-alpine` | СУБД |
+| `redis:7-alpine` | Кэш |
+| `rabbitmq:3.12-management-alpine` | Брокер сообщений |
+| `eclipse-mosquitto:2` | MQTT-брокер (push-канал устройств) |
+| `eclipse-temurin:21-jre-alpine` | Runtime backend (сборочный слой — `gradle:8.5-jdk21`) |
+| `nginx:alpine` | Раздача панели + проксирование API |
+
+## Шаги запуска
+
+<Steps>
+1. **Клонирование репозитория**
+   ```bash
+   git clone <repo-url> qmdm
+   cd qmdm
+   ```
+
+   Структура проекта: `backend/` (Spring Boot), `frontend/` (React SPA), `qurity-mdm-android/`
+   (Android-клиент), `docker-compose.yml` (стек), `monitoring/`, `mosquitto/`, `ssl/`.
+2. **Настройка окружения (.env)**
+     Скопируйте пример и заполните секреты:
+
+     ```bash
+     cp .env.example .env        # Windows PowerShell: Copy-Item .env.example .env
+     ```
+
+     Минимум, что нужно задать до первого запуска (полный справочник —
+     [Переменные окружения](/deployment/environment)):
+
+     - `POSTGRES_PASSWORD` и `DB_PASSWORD` — **одинаковые** (креды СУБД);
+     - `REDIS_PASSWORD`, `RABBITMQ_PASSWORD`;
+     - `MQTT_PASSWORD` — должен совпасть с паролем пользователя в `mosquitto/config/passwd`;
+     - `JWT_SECRET` — ≥ 32 символа;
+     - `QMDM_SHARED_SECRET` — HMAC-секрет контура устройств;
+     - `TZ=Asia/Almaty` — **обязательно одинаковый** на backend и СУБД;
+     - `QMDM_BOOTSTRAP_ADMIN_PASSWORD` — пароль учётки `admin` при **пустой** БД (≥ 8 символов).
+
+     <Aside type="caution">
+   Файл `.env` в `.gitignore` — **никогда не коммитить**. Секреты хранятся только здесь
+   (см. `04-security-mdm.md` §4).
+     </Aside>
+3. **Запуск стека**
+   Соберите образы backend/frontend и поднимите все сервисы:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+   Compose поднимает `postgres`, `redis`, `rabbitmq`, `mosquitto`, `backend`, `frontend` в порядке
+   готовности зависимостей (`depends_on: condition: service_healthy`). Первая сборка занимает
+   несколько минут (скачивание зависимостей Gradle/npm).
+4. **Проверка состояния**
+   Дождитесь статуса `Up (healthy)`:
+
+   ```bash
+   docker ps --format "{{.Names}}  {{.Status}}"
+   ```
+
+   Проверьте health backend и доступность панели:
+
+   ```bash
+   curl http://localhost:8080/actuator/health     # {"status":"UP",...}
+   curl -o /dev/null -w "%{http_code}\n" http://localhost:3000/   # 200
+   ```
+5. **Вход в панель**
+     Откройте `http://localhost:3000` и войдите логином `admin` и паролем из
+     `QMDM_BOOTSTRAP_ADMIN_PASSWORD`. Учётка `admin` создаётся автоматически **только** при старте
+     на пустой БД; на существующем контуре переменная не нужна.
+
+     <Aside type="note">
+   Процедура восстановления доступа, если пароль утерян или 2FA недоступна — см.
+   `docs/panel-access-recovery.md`.
+     </Aside>
+6. **Следующие шаги (опционально)**
+   - **Развёртывание устройства по QR** — `docs/qr-provisioning-android10.md` (Android Enterprise,
+     6 тапов в мастере настройки).
+   - **Мониторинг (Prometheus + Grafana)** — отдельный профиль:
+     `docker compose --profile monitoring up -d`.
+   - **Привязка трека к дорогам (OSRM)** — профиль `matching` (см.
+     [Инфраструктура](/deployment/docker)).
+</Steps>
+
+## Полезные команды
+
+```bash
+docker compose ps                       # статус сервисов
+docker compose logs -f backend          # логи backend
+docker compose down                     # остановить стек (данные сохраняются)
+docker compose up -d --build backend    # пересобрать только backend
+```
+
+:::note
+Остановка стандартного стека `docker compose down` **не удаляет** данные: они хранятся в
+bind-каталогах проекта (`postgres_qmdm/`, `redis/`, `rabbitmq/`, `uploads/`, `artifacts/`).
+:::

@@ -1,4 +1,7 @@
-# Подключение гарнитуры / сканера Bluetooth (Just Works)
+---
+title: "Подключение гарнитуры / сканера Bluetooth (Just Works)"
+description: "Подключение гарнитуры / сканера Bluetooth (Just Works)"
+---
 
 **Область:** MDM-панель + Android-клиент **Qurity MDM (V43 и новее)**.
 **Кому:** администратор MDM.

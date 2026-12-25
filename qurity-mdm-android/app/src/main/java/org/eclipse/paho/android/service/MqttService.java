@@ -371,6 +371,18 @@ public class MqttService extends Service implements MqttTraceHandler {
   }
 
   /**
+   * Переподключение ОДНОГО клиента по его handle (Paho 1.2.5, апгрейд 2026-12-25, техдолг №34).
+   *
+   * <p>Метод {@code IMqttAsyncClient.reconnect()} в 1.2.5 стал частью публичного интерфейса;
+   * наш форк {@code MqttAndroidClient} делегирует сюда. В отличие от пакетного
+   * {@link #reconnect()}, работает с конкретным клиентом — как и подобает интерфейсному методу.
+   */
+  void reconnect(String clientHandle) {
+    MqttConnection client = getConnection(clientHandle);
+    client.reconnect();
+  }
+
+  /**
    * Close connection from a particular client
    *
    * @param clientHandle
@@ -973,6 +985,24 @@ public class MqttService extends Service implements MqttTraceHandler {
   public int getBufferedMessageCount(String clientHandle){
     MqttConnection client = getConnection(clientHandle);
     return client.getBufferedMessageCount();
+  }
+
+  /**
+   * Число сообщений «в полёте» (Paho 1.2.5, апгрейд 2026-12-25, техдолг №34).
+   * Делегирует в {@link MqttConnection#getInFlightMessageCount()}.
+   */
+  public int getInFlightMessageCount(String clientHandle){
+    MqttConnection client = getConnection(clientHandle);
+    return client.getInFlightMessageCount();
+  }
+
+  /**
+   * Удаление сообщения из очереди «в полёте» (Paho 1.2.5, апгрейд 2026-12-25, техдолг №34).
+   * Делегирует в {@link MqttConnection#removeMessage(IMqttDeliveryToken)}.
+   */
+  boolean removeMessage(String clientHandle, IMqttDeliveryToken token) throws MqttException {
+    MqttConnection client = getConnection(clientHandle);
+    return client.removeMessage(token);
   }
 
   public MqttMessage getBufferedMessage(String clientHandle, int bufferIndex){

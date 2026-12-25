@@ -86,15 +86,27 @@ services:
       MQTT_USERNAME: ${MQTT_USERNAME:-qmdm}
       MQTT_PASSWORD: ${MQTT_PASSWORD:-qmdm123}
     ports:
-      # ВАЖНО: на Windows диапазон 1883 часто попадает в excluded port range Hyper-V
-      # (см. `netsh int ipv4 show excludedportrange protocol=tcp`). Наружный порт
-      # вынесен в переменную, чтобы можно было поднять стек на любом хосте.
-      - "${MQTT_HOST_PORT:-31000}:1883"
+      # TLS-листенер (8883 внутри). Единственный публикуемый наружу MQTT-порт.
+      # Клиент подключается по ssl:// (техдолг №34, ADR-029).
+      - "${MQTT_TLS_HOST_PORT:-31002}:8883"
+      # WebSockets-листенер (9001). Используется инструментами диагностики; клиент
+      # MDM его не применяет. При необходимости закрывается отдельно.
       - "${MQTT_WS_HOST_PORT:-9001}:9001"
+      # ⚠️ Plaintext-листенер 1883 БОЛЬШЕ НЕ ПУБЛИКУЕТСЯ наружу (Шаг 7, 2026-12-25).
+      # Раньше был `"${MQTT_HOST_PORT:-31000}:1883"` — открытый текст с командами
+      # управления на публичном порту (перехват/подмена). Все клиенты обновлены на
+      # ssl://, внешний plaintext снят. ВНУТРЕННИЙ листенер 1883 остаётся: на нём
+      # работают backend (`tcp://mosquitto:1883`, доверенная docker-сеть) и healthcheck.
+      # Добавлять публикацию 31000 снова — только с отдельным решением (ADR-029).
     volumes:
       - ./mosquitto/config:/mosquitto/config:ro
       - ./mosquitto/data:/mosquitto/data
       - ./mosquitto/log:/mosquitto/log
+      # Сертификаты TLS-листенера (wildcard *.qrity.kz). Только чтение.
+      # ВАЖНО: монтируем в /mosquitto/certs (НЕ в /mosquitto/config/certs):
+      # /mosquitto/config смонтирован как :ro, и Docker не может создать в нём
+      # подкаталог-точку монтирования (ошибка «read-only file system»).
+      - ./ssl:/mosquitto/certs:ro
     networks:
       - qmdm-network
     healthcheck:

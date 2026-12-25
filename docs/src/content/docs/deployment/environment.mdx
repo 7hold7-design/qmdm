@@ -1,0 +1,200 @@
+---
+title: "Переменные окружения"
+description: "Справочник переменных окружения Qurity MDM (.env): БД, кэш, очереди, MQTT, JWT, HMAC, лицензия, TOTP, QR-развёртывание."
+---
+
+import { Steps, Card, CardGrid, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+
+Все настройки контура задаются через файл `.env` (создаётся из `.env.example`) и подставляются
+в контейнеры Docker Compose. Секреты хранятся **только** в `.env`; значения секретов в
+документации не приводятся.
+
+<Tabs>
+  <TabItem label="БД, кэш, очереди">
+    | Переменная | Тип | По умолчанию | Описание |
+    |---|---|---|---|
+    | `POSTGRES_DB` | string | `qmdm` | Имя базы данных PostgreSQL |
+    | `POSTGRES_USER` | string | `qmdm_user` | Пользователь СУБД |
+    | `POSTGRES_PASSWORD` | secret | `qmdm_password` | Пароль СУБД (совпадает с `DB_PASSWORD`) |
+    | `DB_USERNAME` | string | `qmdm_user` | Логин, которым backend подключается к БД |
+    | `DB_PASSWORD` | secret | `qmdm_password` | Пароль БД для backend (совпадает с `POSTGRES_PASSWORD`) |
+    | `REDIS_PASSWORD` | secret | `redispass` | Пароль Redis (`requirepass`) |
+    | `RABBITMQ_USER` | string | `qmdm` | Пользователь RabbitMQ |
+    | `RABBITMQ_PASSWORD` | secret | `qmdm123` | Пароль RabbitMQ |
+
+    <Aside type="caution">
+  `POSTGRES_PASSWORD` и `DB_PASSWORD` **обязаны совпадать** — иначе backend не подключится к БД.
+  То же для пары `POSTGRES_USER`/`DB_USERNAME`.
+    </Aside>
+  </TabItem>
+
+  <TabItem label="Часовой пояс">
+    | Переменная | Тип | По умолчанию | Описание |
+    |---|---|---|---|
+    | `TZ` | string | `Asia/Almaty` | Часовой пояс. Задаётся **и** backend, и PostgreSQL (`TZ`/`PGTZ`) |
+
+    Backend хранит время как `LocalDateTime` (колонки `TIMESTAMP WITHOUT TIME ZONE`) — это
+    «стенное» локальное время сервера. Поэтому `TZ` определяет, что попадает в БД и в JSON,
+    а браузеры администраторов должны быть **в той же зоне**.
+
+    <Aside type="caution">
+  Пустой `TZ` = UTC (зависит от хоста) → время в панели «уезжает» на разницу зон. На боевом
+  контуре значение обязательно одинаковое на backend, СУБД и в панели.
+    </Aside>
+  </TabItem>
+
+  <TabItem label="MQTT-брокер">
+    | Переменная | Тип | По умолчанию | Описание |
+    |---|---|---|---|
+    | `MQTT_USERNAME` | string | `qmdm` | Пользователь брокера |
+    | `MQTT_PASSWORD` | secret | `qmdm123` | Пароль (должен совпасть с `mosquitto/config/passwd`) |
+    | `MQTT_TLS_HOST_PORT` | int | `31002` | Наружный TLS-порт брокера (8883 внутри) — **единственный путь клиента** (`ssl://`) |
+    | `MQTT_WS_HOST_PORT` | int | `9001` | Наружный WebSocket-порт брокера |
+
+    <Aside type="note">
+  Plaintext-порт `31000` (листенер `1883`) наружу **снят** (Шаг 7, 2026-12-25, техдолг №34): все клиенты
+  обновлены на `ssl://`, открытый текст с командами управления более не публикуется. Внутренний листенер
+  `1883` остаётся только в docker-сети — на нём работают backend (`tcp://mosquitto:1883`, доверенный bridge)
+  и healthcheck.
+    </Aside>
+  </TabItem>
+
+  <TabItem label="Безопасность">
+    | Переменная | Тип | По умолчанию | Описание |
+    |---|---|---|---|
+    | `JWT_SECRET` | secret | dev-заглушка | Секрет подписи JWT (≥ 32 символа) |
+    | `QMDM_SHARED_SECRET` | secret | dev-заглушка | HMAC-секрет подписи запросов устройств (`/rest/**`) |
+    | `QMDM_REQUIRE_SIGNATURE` | bool | `false` | `true` — отклонять неподписанные запросы (401) |
+    | `QMDM_JWT_EXPIRATION` | int (мс) | `900000` | Срок жизни access-токена (15 мин) |
+    | `QMDM_JWT_REFRESH_EXPIRATION` | int (мс) | `2592000000` | Срок жизни refresh-токена (30 дней) |
+    | `CORS_ALLOWED_ORIGINS` | CSV | `http://localhost:3000,http://frontend:3000` | Разрешённые origin панели |
+    | `QMDM_SIGNATURE_EXEMPT_PATHS` | CSV | `/actuator/health/**,/rest/public/sync/configuration/**,/rest/artifacts/upload/**` | Пути без HMAC-проверки |
+
+    <Aside type="note">
+  `QMDM_SHARED_SECRET` должен совпадать с `QMDM_REQUEST_SIGNATURE` в
+  `qurity-mdm-android/local.properties`. `QMDM_REQUIRE_SIGNATURE=true` включать **только**
+  после проверки, что все устройства подписывают запросы.
+    </Aside>
+  </TabItem>
+
+  <TabItem label="Публичный URL и файлы">
+    | Переменная | Тип | По умолчанию | Описание |
+    |---|---|---|---|
+    | `SERVER_URL` | url | `https://qmdm.qrity.kz` | Публичный URL сервера (QR, раздача файлов) |
+    | `FILE_BASE_URL` | url | `${SERVER_URL}/files` | Базовый URL раздачи файлов (APK/иконки) |
+    | `QMDM_ARTIFACTS_DIR` | path | `/app/artifacts` | Каталог артефактов (снимки/файлы) |
+    | `QMDM_ARTIFACTS_TOKEN_TTL_MS` | int (мс) | `300000` | TTL одноразового токена выгрузки |
+    | `QMDM_ARTIFACTS_LISTING_RETENTION_DAYS` | int (дни) | `1` | Срок хранения снимков каталогов |
+  </TabItem>
+
+  <TabItem label="QR-развёртывание">
+    | Переменная | Тип | По умолчанию | Описание |
+    |---|---|---|---|
+    | `PROVISIONING_DPC_PACKAGE` | string | `kz.qurity.mdm.launcher` | Package DPC-приложения |
+    | `PROVISIONING_DPC_COMPONENT` | string | *(пусто)* | Полное имя admin-receiver (`pkg/класс`) |
+    | `PROVISIONING_SIGNATURE_CHECKSUM` | string | *(пусто)* | Override base64url SHA-256 подписи APK |
+    | `PROVISIONING_APK_URL` | url | *(пусто)* | Override URL APK (иначе — из каталога) |
+    | `PROVISIONING_SKIP_ENCRYPTION` | bool | `false` | Пропустить шифрование при развёртывании |
+    | `PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED` | bool | `true` | Оставить системные приложения |
+    | `PROVISIONING_INCLUDE_WIFI` | bool | `true` | Включить Wi-Fi в QR |
+  </TabItem>
+
+  <TabItem label="Второй фактор (TOTP)">
+    | Переменная | Тип | По умолчанию | Описание |
+    |---|---|---|---|
+    | `QMDM_TOTP_ENC_KEY` | secret (Base64, 32 байта) | *(пусто)* | Ключ шифрования секретов TOTP (AES-256-GCM) |
+    | `QMDM_TOTP_CHALLENGE_TTL_MS` | int (мс) | `300000` | TTL challenge второго шага (5 мин) |
+    | `QMDM_TOTP_SETUP_TTL_MS` | int (мс) | `600000` | TTL setup-токена привязки (10 мин) |
+    | `QMDM_BOOTSTRAP_ADMIN_PASSWORD` | secret | *(пусто)* | Пароль учётки `admin` при пустой БД (≥ 8 символов) |
+
+    <Aside type="caution">
+  `QMDM_TOTP_ENC_KEY` генерируется командой `openssl rand -base64 32`. Пустое значение =
+  2FA выключен «глобально» (эндпоинты `503`). Ключ хранить **вместе с бэкапом БД** — без него
+  уже включённые 2FA не расшифруются.
+    </Aside>
+
+    <Aside type="note">
+  `QMDM_BOOTSTRAP_ADMIN_PASSWORD`: если учётка `admin` уже существует — переменная не нужна;
+  если учётки нет и переменная пуста — backend **не стартует** (fail-closed). Процедура
+  восстановления доступа — `docs/panel-access-recovery.md`.
+    </Aside>
+  </TabItem>
+
+  <TabItem label="Лицензия">
+    | Переменная | Тип | По умолчанию | Описание |
+    |---|---|---|---|
+    | `QMDM_LICENSE_FILE` | path | *(пусто)* | Путь к файлу лицензии (необязательно — можно загрузить через панель) |
+    | `QMDM_LICENSE_ENFORCEMENT` | enum | `hard` | `hard` — блокировать операции; `soft` — только предупреждать |
+    | `QMDM_LICENSE_PUBLIC_KEY` | string | *(пусто)* | Публичный ключ Ed25519 (**не секрет**) |
+
+    <Aside type="caution">
+  Строки `QMDM_LICENSE_*` — контурные: при выкатке **не перезаписывать** блок `environment`
+  целиком (потеря → лицензия `INVALID`, панель read-only).
+    </Aside>
+  </TabItem>
+
+  <TabItem label="Оповещения (webhook/SMTP)">
+    | Переменная | Тип | По умолчанию | Описание |
+    |---|---|---|---|
+    | `QMDM_ALERT_WEBHOOK_URL` | secret (url) | *(пусто)* | Адрес внешнего webhook (обычно содержит токен) |
+    | `QMDM_ALERT_SMTP_HOST` | string | *(пусто)* | SMTP-хост (пусто = e-mail-канал выключен) |
+    | `QMDM_ALERT_SMTP_PORT` | int | `587` | Порт SMTP (starttls) |
+    | `QMDM_ALERT_SMTP_USERNAME` | string | *(пусто)* | Логин SMTP |
+    | `QMDM_ALERT_SMTP_PASSWORD` | secret | *(пусто)* | Пароль SMTP |
+    | `MANAGEMENT_HEALTH_MAIL_ENABLED` | bool | `false` | Учитывать SMTP в `/actuator/health` |
+
+    <Aside type="note">
+  Флаги каналов, получатели и срок хранения задаются в **UI панели** («Настройки» → «Оповещения»).
+  Здесь — только секретные параметры. Пока SMTP не настроен, его проверка не должна ронять
+  `/actuator/health`.
+    </Aside>
+  </TabItem>
+
+  <TabItem label="Мониторинг">
+    | Переменная | Тип | По умолчанию | Описание |
+    |---|---|---|---|
+    | `QMDM_METRICS_USERNAME` | string | *(пусто)* | HTTP Basic для `/actuator/prometheus` |
+    | `QMDM_METRICS_PASSWORD` | secret | *(пусто)* | Пароль (пусто = эндпоинт закрыт, 401) |
+    | `QMDM_ENV` | string | `prod` | Метка контура в метриках |
+    | `GRAFANA_ADMIN_USER` | string | `admin` | Логин администратора Grafana |
+    | `GRAFANA_ADMIN_PASSWORD` | secret | *(пусто)* | Пароль администратора Grafana |
+
+    <Aside type="note">
+  Мониторинг поднимается отдельно: `docker compose --profile monitoring up -d`. Grafana слушает
+  только `127.0.0.1:3001` (доступ через SSH-туннель); Prometheus наружу не публикуется.
+    </Aside>
+  </TabItem>
+
+  <TabItem label="Привязка трека (OSRM)">
+    | Переменная | Тип | По умолчанию | Описание |
+    |---|---|---|---|
+    | `QMDM_OSRM_CAR_URL` | url | `http://osrm-car:5000` | Адрес движка OSRM (профиль «авто») |
+    | `QMDM_OSRM_FOOT_URL` | url | `http://osrm-foot:5000` | Адрес движка OSRM (профиль «пешком») |
+    | `QMDM_MATCHING_CHUNK_SIZE` | int | `100` | Координат в одном запросе к OSRM |
+    | `QMDM_MATCHING_TIMEOUT_MS` | int (мс) | `5000` | Таймаут запроса к движку |
+    | `OSM_PBF_URL` | url | *(пусто)* | URL `.osm.pbf` для подготовки датасета |
+    | `OSRM_PROFILES` | csv | `car foot` | Профили для сборки датасетов |
+  </TabItem>
+</Tabs>
+
+## Логирование
+
+Уровни логирования задаются переменными окружения (прод-безопасные значения — по умолчанию).
+
+| Переменная | Тип | По умолчанию | Описание |
+|---|---|---|---|
+| `LOGGING_SECURITY` | enum | `INFO` | Уровень `org.springframework.security` |
+| `LOGGING_WEB` | enum | `WARN` | Уровень `org.springframework.web` |
+
+:::caution
+**Запрещено включать на проде** `org.springframework.web:DEBUG` (печатает тело каждого HTTP-ответа),
+`org.hibernate.SQL:DEBUG` и `org.hibernate.type.descriptor.sql:TRACE` (значения SQL-параметров —
+персональные данные). Разовую диагностику включать точечно через `.env`, затем снимать.
+:::
+
+## См. также
+
+- [Быстрый старт](/deployment/quickstart) — первый запуск.
+- [Инфраструктура (Docker)](/deployment/docker) — сервисы, профили, тома.
+- [Боевой контур](/deployment/production) — выкатка на прод-сервер.
+

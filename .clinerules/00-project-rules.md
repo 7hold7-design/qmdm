@@ -89,6 +89,7 @@
 | `04-security-mdm.md` | **Безопасность MDM — наивысший приоритет**; скиллы безопасности (§3a) |
 | `05-memory-bank.md` | Обязательный протокол Memory Bank |
 | `06-frontend-modern-web.md` | Frontend: Modern Web Guidance (Chrome) — нативные веб-стандарты, строгая типизация React, рефакторинг `legacy-scan` |
+| `docs-workflow.md` | **Документация `docs/**`** (Astro Starlight + `starlight-openapi`): только по реальному коду, `astro.config.mjs` (sidebar/plugins), компоненты Starlight (`<Steps>`, `<Tabs>`/`<TabItem>`, `<Card>`/`<CardGrid>`, `<Aside>`), обязательный `npm run build` после каждой правки |
 | `workflows/deploy.md` | **Готовый регламент выкатки** (сервер backend/frontend + телефон/Android-клиент): константы окружения, команды, откат, пост-проверки, чистка контура |
 | `.agents/skills/**` | Установленные агент-скиллы (манифест — `skills-lock.json`) |
 | `.agents/skills/tech-spec-writer/SKILL.md` | Генерация документации **по ГОСТ 19/34** (ТЗ, ПМИ, руководства, описания ПО/ИО/ОП) и внутренних Tech Spec/RFC (**адаптирован** под проект; исходник — `ORIGINAL.md`; справочники — `references/**`) |

@@ -1,0 +1,185 @@
+---
+title: "Криптография и секреты"
+description: "HMAC-подпись запросов устройств, JWT панели, TLS, Keystore на клиенте, правила обращения с секретами."
+---
+
+:::caution
+Секреты не читать, не логировать, не выводить — даже частично. Правила — `04-security-mdm.md` (§1–§5).
+Маскирование «наполовину» (`sk-abc...xyz`) тоже раскрывает секрет.
+:::
+
+## HMAC-подпись контура устройств
+
+Весь контур `/rest/**` защищён **HMAC-подписью**. Запрос без валидной подписи не проходит (в строгом
+режиме), а каноническая строка должна совпадать **байт-в-байт** на клиенте и сервере.
+
+**Каноническая строка:**
+
+```
+METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
+```
+
+| Параметр | Значение |
+|---|---|
+| `METHOD` | HTTP-метод (`GET`, `POST`, …) |
+| `URI` | путь **без query** (`HttpServletRequest.getRequestURI()` / `HttpUrl.encodedPath()`) |
+| `TIMESTAMP` | epoch millis (строка) |
+| `BODY` | тело как есть; **пустая строка**, если тела нет |
+| Алгоритм | **HMAC-SHA256**, результат — **Base64** |
+| Заголовки | `X-Signature` (Base64-подпись), `X-Timestamp` (epoch ms) |
+| Сравнение | constant-time (`MessageDigest.isEqual`) — защита от timing-атак |
+| Окно времени | **60 000 мс** (`MAX_REQUEST_AGE_MS`) — защита от replay |
+| Общий секрет | сервер — `qmdm.security.shared-secret` (`QMDM_SHARED_SECRET`); клиент — `BuildConfig.REQUEST_SIGNATURE` |
+
+**Режимы сервера** (`qmdm.security.require-signature`):
+
+| Значение | Поведение |
+|---|---|
+| `false` (по умолчанию) | запросы без/с невалидной подписью **проходят**, но пишется `WARN` («режим наблюдения») |
+| `true` | запрос без подписи / с невалидной / истёкшей → **401** |
+
+```mermaid
+sequenceDiagram
+    participant D as Android-клиент
+    participant I as SignatureInterceptor
+    participant S as HmacSignatureFilter
+    participant V as HmacSignatureValidator
+    D->>I: HTTP-запрос к /rest/**
+    I->>I: stringToSign = METHOD\nURI\nTS\nBODY
+    I->>I: HMAC-SHA256(secret, stringToSign) → Base64
+    I->>S: запрос + X-Signature + X-Timestamp
+    S->>S: |now − TS| ≤ 60 000 мс?
+    S->>V: проверка подписи (constant-time)
+    alt подпись валидна
+        V-->>S: true → запрос к контроллеру
+    else невалидна / просрочена
+        V-->>S: false → 401 (если require-signature=true)
+    end
+```
+
+**Исключения** (`qmdm.security.signature-exempt-paths`):
+
+- `/actuator/health/**` — служебная проверка;
+- `/rest/public/sync/configuration/**` — первый enrollment-запрос;
+- `/rest/artifacts/upload/**` — приём содержимого артефакта: тело **бинарное**, а подпись строится
+  по телу как UTF-8-строке (роль подписи выполняет одноразовый токен в пути).
+
+**WebSocket-рукопожатие** (`Upgrade: websocket`) подписью не проверяется: браузер не может передать
+заголовки при открытии соединения, а аутентификация там своя (одноразовый токен устройства /
+тикет панели, проверяется до открытия). Исключение срабатывает **только** на настоящее рукопожатие.
+
+## Аутентификация панели
+
+Панель использует **JWT** (stateless), продлеваемый **refresh-токенами** с ротацией.
+
+### Access-токен (JWT)
+
+| Параметр | Значение |
+|---|---|
+| Алгоритм подписи | **HS256** (`Keys.hmacShaKeyFor(secretBytes)`) |
+| Секрет | `qmdm.security.jwt.secret` (`JWT_SECRET`, ≥ 32 символа) |
+| Срок жизни | **15 мин** (`QMDM_JWT_EXPIRATION=900000` мс) |
+| Транспорт | заголовок `Authorization: Bearer <token>` |
+| Клеймы | `sub` (логин), `userId`, `email`, `roles` (`ROLE_*`), `permissions` (authority), `iat`, `exp` |
+
+JWT **не отзывается** — поэтому access-токен короткоживущий, чтобы окно компрометации было мало́.
+
+### Refresh-токен
+
+| Параметр | Значение |
+|---|---|
+| Формат | **опаковый секрет** (`SecureRandom`), не JWT |
+| Срок жизни | **30 дней** (`QMDM_JWT_REFRESH_EXPIRATION=2592000000` мс) |
+| Хранение в БД | **только SHA-256 хеш** (сам токен не хранится) |
+| Сравнение | constant-time |
+| При продлении | **ротация**: старый токен отзывается и ссылается на замену |
+| Повторное использование | трактуется как инцидент → **вся цепочка пользователя отзывается** (+ аудит `AUTH_TOKEN_REUSE`) |
+
+```mermaid
+sequenceDiagram
+    participant P as Панель
+    participant A as AuthController
+    participant DB as refresh_tokens
+    P->>A: POST /api/auth/login {username, password}
+    A->>DB: проверка BCrypt + (если включён) TOTP
+    A-->>P: token (15 мин) + refreshToken (30 дней)
+    P->>A: POST /api/auth/refresh {refreshToken}
+    A->>DB: SHA-256 совпал? токен активен?
+    alt токен валиден
+        A->>DB: отозвать старый, вставить новый (ротация)
+        A-->>P: новая пара token + refreshToken
+    else повторно использован отозванный
+        A->>DB: отозвать всю цепочку пользователя
+        A-->>P: 401 {"message":"Сессия истекла..."}
+    end
+```
+
+:::note
+**Отзыв access-токена не мгновенен** (JWT stateless) — окно ограничено коротким TTL.
+Отзыв refresh действует **немедленно**.
+:::
+
+### Третий фактор входа: TOTP (опционально)
+
+Секрет TOTP панели шифруется на сервере: **AES-256-GCM**, ключ `QMDM_TOTP_ENC_KEY` (Base64, ровно
+32 байта). Формат хранения — `v1:<base64(iv)>:<base64(ciphertext+tag)>` (IV — 12 байт, тег — 128 бит,
+IV случайный на каждую операцию). Пусто/некорректный ключ → TOTP недоступен (fail-closed, `503`).
+
+## Транспорт
+
+- **Только TLS 1.2+.** Production-контур работает по `https://`; nginx слушает `443` с TLSv1.2/TLSv1.3.
+- **Release-клиент — только TLS.** `res/xml/network_security_config.xml` с
+  `base-config cleartextTrafficPermitted="false"`; открытый HTTP разрешён **только** в варианте
+  `debug` (`src/debug/res/xml/network_security_config.xml`).
+- `TRUST_ANY_CERTIFICATE = true` — только для локальной LAN-отладки, **никогда** в релизе
+  (`UnsafeOkHttpClient` подключается под флагом `BuildConfig.TRUST_ANY_CERTIFICATE`).
+- **MQTT** (TCP-канал push) флагом `cleartextTrafficPermitted` не регулируется — это отдельный
+  протокол; защита канала — логин/пароль брокера (`allow_anonymous false`).
+
+## Секреты на устройстве
+
+:::caution
+**Категорически запрещено** хранить секреты в обычных `SharedPreferences`, исходном коде,
+`strings.xml`, `BuildConfig` или открытых файлах.
+:::
+
+| Что | Где хранится | Механизм |
+|---|---|---|
+| Офлайн-пароль администратора (override) | `OfflinePasswordStore` | **Android Keystore**, AES/GCM (хранится зашифрованным) |
+| Секрет TOTP админ-панели устройства | `AdminTotpStore` | **неэкспортируемый HMAC-ключ Keystore** (`KEYSTORE_HMAC`) либо Base32 под AES/GCM (`ENCRYPTED_BLOB`) |
+| Список установленных CA | `SharedPreferences` (пары sha256 → PEM) | не секрет (публичные сертификаты) |
+| `REQUEST_SIGNATURE` / `LIBRARY_API_KEY` | `local.properties` → `BuildConfig` | ⚠️ остаточный риск: compile-time константа в APK (закрывается серверной проверкой) |
+
+Ключ шифрования создаётся в Keystore с явными параметрами
+(`KeyGenParameterSpec` + `setRandomizedEncryptionRequired(true)`). При сбое чтения/крипто —
+**деградация** к производному значению (не падать, не блокировать администратора).
+
+Новые секреты в `BuildConfig` **не добавлять**; при касании темы — предлагать защищённое хранилище.
+
+## Целостность
+
+Все загружаемые артефакты проверяются **до** установки/применения:
+
+| Объект | Алгоритм | Где проверяется |
+|---|---|---|
+| Файлы конфигурации | **SHA-256** (64 hex) | `CryptoUtils.matchesChecksum` на клиенте |
+| APK / split-пакеты | SHA-256 подпись | сервер считает при загрузке; клиент сверяет |
+| Содержимое артефакта (B3) | SHA-256 (стрим) | сервер считает сам; несовпадение → файл не сохраняется |
+| Пароль киоск-конфигурации | SHA-256 (верхний регистр) | `CryptoHelper.matchesPasswordHash` |
+| Пароли пользователей панели | **BCrypt** | `BCryptPasswordEncoder` |
+
+**Обратная совместимость.** Сервер перешёл с MD5 на SHA-256 для контрольных сумм, но клиент
+принимает **оба** формата, выбирая алгоритм по длине значения (32 hex = MD5, 64 hex = SHA-256) —
+старые конфигурации не требуют миграции. Пустое ожидание checksum → `false` (файл считается
+не подтверждённым и переустанавливается).
+
+**Подпись APK** — v2+v3 (`enableV2Signing`/`enableV3Signing`); при смене keystore проверять
+`apksigner verify -v --print-certs`.
+
+## См. также
+
+- [Два контура API](/architecture/api-contours) — HMAC vs JWT на уровне маршрутов.
+- [Политики безопасности](/internals/security-policies) — CA, VPN, отчёт устройства, compliance.
+- [Переменные окружения](/deployment/environment) — все секреты контура.
+
+

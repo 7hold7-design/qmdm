@@ -1,0 +1,111 @@
+---
+title: "Синхронизация конфигурации"
+description: "Гибридная синхронизация: enrollment, периодический polling, MQTT-push как триггер, force update и миграция сервера."
+---
+
+## Гибридный паттерн
+
+Клиент **не зависит от push**: MQTT — это **триггер**, а данные всегда забираются по HTTPS.
+Если брокер недоступен, устройство всё равно получит конфигурацию периодическим опросом.
+
+```mermaid
+flowchart TB
+    subgraph Triggers["Триггеры"]
+        E["Enrollment / старт"]
+        M["MQTT-push (мгновенно)"]
+        P["Периодический polling"]
+    end
+    subgraph Client["Android-клиент"]
+        FS["forceConfigUpdate()"]
+        CU["ConfigUpdater"]
+    end
+    subgraph Server["Backend (/rest)"]
+        CFG["GET /rest/public/sync/configuration/{number}"]
+    end
+    E --> FS
+    M --> FS
+    P --> FS
+    FS --> CFG
+    CFG -->|"ServerConfigResponse"| CU
+    CU -->|"применение: приложения,<br/>файлы, политики, киоск"| Client
+```
+
+## Точки синхронизации
+
+| Точка | Метод | Назначение |
+|---|---|---|
+| **Enrollment** | `POST /rest/public/sync/configuration/{number}` | первый запрос после развёртывания; устройство должно существовать в БД (иначе `403`) |
+| **Polling** | `GET /rest/public/sync/configuration/{number}` | периодический забор конфигурации |
+| **Опрос команд** | `GET /rest/notifications/device/{number}` | очередь команд (`PENDING` → `SENT`), long-polling — `GET /rest/notification/polling/{number}` |
+| **MQTT-push** | топик `<deviceId>` | триггер «забери конфигурацию» (`messageType` = `configUpdated`) |
+| **Force update** | `ConfigUpdater.forceConfigUpdate()` | явная синхронизация по push/событию |
+
+**MQTT** работает как ускоритель: после сообщения клиент вызывает `forceConfigUpdate()` и/или забирает
+очередь через REST. Источник данных — всегда HTTPS, поэтому доступность канала push не критична.
+
+## Применение конфигурации
+
+`ConfigUpdater` применяет полученный `ServerConfig` по секциям (порядок определён контрактом отчёта):
+
+1. **Приложения** — установка/обновление/удаление (скрытие, приостановка);
+2. **Файлы** — раздача по путям с проверкой SHA-256;
+3. **Политики** — `updatePolicies()`: административный TOTP → security (CA/VPN/отчёт) → ограничения,
+   пароль, Bluetooth, киоск, экран/тайм-аут (см. [Политики безопасности](/internals/security-policies));
+4. **Киоск** — режим COSU, `mainApp`, lock task;
+5. **Push-сервис** — `setupPushService()` (безопасное переподключение MQTT).
+
+:::note
+**Порядок важен для отчёта.** Политики, влияющие на поля отчёта G9 (например, `adminTotpAllowed` →
+`DeviceSecurityReport.totpEnabled`), применяются **до** отправки отчёта — иначе первый отчёт уйдёт
+со старым значением (дефект 2026-12-12).
+:::
+
+**Фоновые синхронизации** идут с `uiNotifier=null` (`ConfigUpdater.forceConfigUpdate` из
+`PushNotificationWorker` / `ServiceHelper`), поэтому политики обязаны применяться из
+`updatePolicies()`, а не из UI-пути `onConfigLoaded()`.
+
+## Переключение сервера
+
+Если в конфигурации задан `newServerUrl`, клиент **миграцией** переходит на новый сервер.
+
+```mermaid
+sequenceDiagram
+    participant S1 as Текущий сервер
+    participant D as Устройство
+    participant S2 as Новый сервер (newServerUrl)
+    D->>S1: sync конфигурации
+    S1-->>D: ServerConfig.newServerUrl = S2
+    D->>D: MigrationHelper.needMigrating?
+    D->>S2: tryNewServer() — проверка доступности
+    alt новый сервер доступен
+        D->>D: setBaseUrl(S2); setSecondaryBaseUrl(S2)
+        D->>S1: остаётся как secondary (fallback)
+    else недоступен
+        D->>D: RemoteLogger WARN, остаётся на S1
+    end
+```
+
+**Двухсерверность (primary → secondary)** — сквозной паттерн клиента: любой сетевой вызов сначала
+идёт на основной сервер, при ошибке — на вторичный. `ServerServiceKeeper` предоставляет
+`getServerServiceInstance` (primary) и `getSecondaryServerServiceInstance` (fallback).
+
+:::caution
+**Смена `newServerUrl` — опасная операция** (уход устройства с сервера, потеря управления).
+Только `ADMIN` + явное подтверждение (`04-security-mdm.md` §3.1). В профилях такое поле — только
+уровень `DEVICE`, с подтверждением.
+:::
+
+## Надёжность канала и порядок ретраев
+
+- Сетевые задачи — через `WorkManager`; при сбое `Result.retry()` (не падение).
+- **`NetworkType.CONNECTED` не использовать** для сетевых задач: на корпоративной APN валидация
+  доступа в интернет не проходит → задача не запускается вовсе.
+- MQTT: не переподключаться поверх живого соединения (иначе дубль сессии с тем же `client id`;
+  правило — `MqttConnectGuard`).
+
+## См. также
+
+- [Android-агент](/internals/agent-architecture) — архитектура клиента.
+- [Фоновые сервисы](/internals/background-services) — WorkManager и сервисы.
+- [Два контура API](/architecture/api-contours) — маршруты синхронизации.
+

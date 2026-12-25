@@ -2,6 +2,297 @@
 
 > Живой документ. **Обновляется при каждой смене задачи.**
 > Отвечает на вопросы: что делаем прямо сейчас, какие решения приняты, что дальше.
+
+---
+
+**Релиз клиента 5.27.0 (MQTT-TLS APK) выкачен в каталог «Приложения» панели (2026-12-25).**
+
+- **Зачем.** Чтобы TLS-сборка клиента доставлялась на парк **штатно** (автообновление по
+  конфигурации), а не только вручную через `adb install -r`: в каталоге «Приложения» панели
+  подменён served-APK лаунчера и обновлены строки БД до версии **5.27.0**.
+- **Что сделано (на контуре `qmdm.qrity.kz`, каталог `/home/qmdm/QMDM`):**
+  - served-файл `uploads/apk/4238fc13-6811-43b6-9dbd-5e452deef800.apk` заменён TLS-сборкой
+    (**3 169 325 Б**, sha256 `60c0b4bb8a7c8039a89253bf243fb09d3dc80b29e74c80a21d8e09b0b2c13eb7`);
+  - `application_versions` id **23**: `version='5.27.0'`, `version_code=5027000`,
+    `checksum=60c0b4bb…`, `file_size=3169325`;
+  - `applications` (лаунчер `kz.qurity.mdm.launcher`, id `584713d9-…`): `version='5.27.0'`,
+    `version_code=5027000`.
+  - Бэкап перед подменой: `/home/qmdm/apk_update_backup_<ts>/` (старый APK + строки БД).
+- **Пост-проверки (выполнены):** скачивание APK из панели через loopback → `http=200`,
+  `size=3169325`, sha256 = локальной сборке; `panel=200`, `/api/devices` анонимно **`401`**,
+  `qmdm-backend` — `Up (healthy)`; оба тестовых устройства на **5.27.0 / versionCode 5027000**
+  (`dumpsys package`), подключены по `ssl://…:31002`.
+- **Источник APK:** `qurity-mdm-android/app/build/outputs/apk/master/release/app-master-release.apk`
+  (BUILD SUCCESSFUL, R8/shrink/lint — без ошибок; unit-тесты green).
+- **Файлы:** только БД-строки каталога + served APK на контуре (исходники репозитория не менялись —
+  APK уже соответствовал закоммиченному `version.properties` 5.27.0). Скрипты шага — `temp/*.sh`.
+
+---
+
+**MQTT → TLS (техдолг №34): ✅ РЕАЛИЗОВАНО, ВЫКАЧЕНО НА КОНТУР И ПРОВЕРЕНО НА УСТРОЙСТВЕ (2026-12-25).**
+
+- **Задача владельца:** «подготовь план перехода MQTT на ssl, в этой версии есть уязвимость — можешь закрыть?».
+  **Закрыто** — техдолг №34 (MQTT без TLS → перехват/подмена команд `wipeData`/`reboot`; Paho 1.2.0 без
+  hostname-verification → MITM при включении TLS).
+- **Документы:** `memory-bank/adr-029-mqtt-tls.md` (решения), `memory-bank/plan-mqtt-tls.md` (план).
+- **Решение:** транспорт — сырой **`ssl://`** (не `wss://`); сертификат — существующий wildcard `*.qrity.kz`
+  (Sectigo; проверяется системным trust store, раздача CA через G9 не нужна); backend внутри docker-сети
+  остаётся на `tcp://` (доверенный bridge); dual-listener (plain `1883` + TLS `8883`) на переходный период.
+- **Шаг 1 (клиент):** Paho **1.2.0 → 1.2.5**; keep-правила SPI-провайдера; форк дополнен тремя методами
+  из `IMqttAsyncClient` 1.2.5 (`getInFlightMessageCount`, `reconnect`, `removeMessage`).
+- **Шаг 2 (брокер):** `mosquitto/config/mosquitto.conf` — `listener 8883` + `certfile/keyfile`
+  (`/mosquitto/certs/…`), `tls_version tlsv1.2`; `docker-compose.yml` — `${MQTT_TLS_HOST_PORT:-31002}:8883`
+  + монтирование `./ssl:/mosquitto/certs:ro`. **На контуре применено и работает.**
+- **Шаг 3 (backend):** оставлен `tcp://mosquitto:1883` внутри docker-сети (осознанно, ADR-029 §2).
+- **Шаг 4 (клиент TLS):** `PushNotificationMqttWrapper` — `serverUri = "ssl://" + host + ":" + effectivePort`
+  (`BuildConfig.MQTT_TLS_PORT`, дефолт `31002`); кастомный `SSLSocketFactory` намеренно НЕ ставится (Paho 1.2.5
+  делает hostname-verification по умолчанию — это и закрывает уязвимость).
+- **✅ Шаг 5 — ПРОГОН НА `RF8N90KMN9J` (2026-12-25) ПРОЙДЕН:**
+  - клиент подключается по **`ssl://qmdm.qrity.kz:31002`** (лог `Reconnect Client: test3/ssl://qmdm.qrity.kz:31002`);
+  - push **дошёл по TLS**: `Got Push Message, type configUpdated` → `Configuration updated` →
+    `updateRemoteLogConfig(): result=0`; логи ушли (`RemoteLogWorker … SUCCESS`);
+  - обрыв/возврат сети (`svc data disable/enable`) → автопереподключение; guard техдолга №50 цел
+    (`MQTT automatic reconnect in flight, ignoring duplicate connect request`); **0 «reconnection loop detected»**;
+  - Device Owner сохранён (`dpm list-owners` → `DeviceOwner,Affiliated`); crash-буфер **пуст** (**0 FATAL**);
+  - **сторона брокера:** TLS-листенер отвечает полной цепочкой Sectigo (`Verify return code: 0 (ok)`, SAN
+    `*.qrity.kz` покрывает `qmdm.qrity.kz`); в логе брокера устройство подключено **на порту 8883** (TLS),
+    plain-соединения на `1883` — только loopback healthcheck + backend.
+  - ⚠️ **Оговорка:** негативный тест «сертификат с чужим SAN» в этой сессии не воспроизводим без подмены
+    сертификата брокера; hostname-verification подтверждается поведением Paho 1.2.5 по умолчанию (ADR-029 §3)
+    и успешным подключением по валидному cert — не выдаётся за прямой прогон.
+- **✅ Шаг 6 (выкатка):** брокер `qmdm-mosquitto` (TLS-листенер `31002→8883`) и TLS-APK на **обоих**
+  тестовых устройствах (`RF8N90KMN9J` и `RF8NA0A7SPB`, md5 = локальной сборке `D9B3184E…`);
+  контур `healthy`, панель `200`.
+- **✅ Шаг 7 (снятие plaintext, 2026-12-25):** оба устройства обновлены на TLS-APK и подтверждён вход по
+  `ssl://qmdm.qrity.kz:31002` (`RF8NA0A7SPB`: md5 `e05c9a72…` → `D9B3184E…`); внешняя публикация
+  plaintext-порта `31000:1883` **снята** из `docker-compose.yml`; проверено: `31000` → `Connection refused`,
+  `31002` (TLS) отвечает полной цепочкой Sectigo; в логе брокера **внешних** подключений на `1883` нет,
+  оба устройства — на `8883`. **Внутренний листенер `1883` оставлен** (backend `tcp://mosquitto:1883` +
+  healthcheck — доверенный bridge). Push по TLS проверен на обоих (`Got Push Message` → `Configuration updated`).
+  Бэкап `/home/qmdm/step7_backup_<ts>/` + safety-тег `eclipse-mosquitto:pre_step7_<ts>`. Обновлены
+  `.env.example`, `docs/deployment/{environment,docker}.mdx` (docs `astro build` → 243 pages OK),
+  `.clinerules/03 §3.2`, `techContext.md`.
+- **Файлы:** `app/build.gradle`, `app/proguard-rules.pro`, `MqttConnection.java`, `MqttService.java`,
+  `MqttAndroidClient.java`, `PushNotificationMqttWrapper.java`, `mosquitto/config/mosquitto.conf`,
+  `docker-compose.yml`, `.env.example`, `docs/deployment/{environment,docker}.mdx`,
+  `.clinerules/03-api-contracts.md` §3.2, `memory-bank/{plan-mqtt-tls,adr-029-mqtt-tls}.md`, `progress.md` №34.
+
+---
+
+**Документация: конвертация Mintlify → Astro Starlight (2026-12-24).**
+
+- **Задача.** Сконвертировать `docs/` из Mintlify в автономный статический сайт Astro Starlight
+  (+ `starlight-openapi`) строго по 7 шагам.
+- **Выполнено:**
+  1. `_backup/` — сохранены все `.mdx`/`.md`, `openapi.yaml`, ассеты (`favicon.svg`, `logo/*.svg`,
+     `ui-revamp/mockup.html`), `docs.json`.
+  2. Инициализирован Astro Starlight (`astro@^7.3.6`, `@astrojs/starlight@^0.43.4`); `npm install`
+     (287 пакетов) + `starlight-openapi@^0.27.3` (совместим: astro ≥7, starlight ≥0.41).
+  3. `astro.config.mjs`: title/logo/favicon, `starlightOpenAPI` (base `api/openapi`), `sidebar`
+     перенесён из `docs.json` (tabs→группы), `...openAPISidebarGroups` в «API-справочник».
+  4. Страницы перенесены в `src/content/docs/` (главная — `index.mdx`); ассеты — в
+     `public/` и `src/assets/` (логотипы).
+  5. MDX-конвертация (скриптом): import `{ Steps, Card, CardGrid, Tabs, TabItem, Aside }`;
+     `<CardGroup>`→`<CardGrid>`; `<Tab>`→`<TabItem label=…>`; `<Note>`→`:::note`, `<Tip>`→`:::tip`,
+     `<Warning>`→`:::caution`; `<Steps>/<Step>`→`<Steps>` + Markdown ordered list; вложенные в
+     Tabs/Steps asides → `<Aside type=…>` (директивы внутри JSX ненадёжны); экранированы
+     placeholder-теги вида `<token>`/`<repo-url>` (кроме компонентов и кода); frontmatter сведён
+     к `title`+`description`; для 5 standalone `.md` добавлен frontmatter.
+  6. `_backup` удалена.
+  7. `npm run build` → **243 страницы, Complete!**, 0 ошибок/предупреждений (в т.ч. битых ссылок);
+     `dist/` 30.9 MB, 244 HTML; OpenAPI-страницы на `api/openapi/**`.
+- **Файлы:** `astro.config.mjs`, `package.json` (name `qmdm-docs`), `README.md`, `src/content/**`,
+  `public/**`, `.gitignore` (Starlight, `dist`/`.astro`/`node_modules`).
+- **Отличие от инструкции (обосновано):** в import добавлен `Aside` (без него сборка падает на
+  вложенных asides); `<Steps>` реализован Markdown-списком (Starlight требует `<ol>`/list, а не
+  `<Step title>`).
+- **Код приложения не менялся.** `.clinerules/docs-workflow.md` требует обновить под Starlight
+  (Правила 2/3 — см. ниже).
+
+---
+
+**Правила: создан `.clinerules/docs-workflow.md` (2026-12-24).** Регламент работы с `docs/**`
+из трёх правил: (1) документация только по реальному коду (не выдумывать эндпоинты/настройки;
+источники — контроллеры/DTO/сервисы/миграции, `03-api-contracts.md`, `api-surface.txt`, frontend/android);
+(2) актуальная схема `docs.json` + компоненты MDX (`<Steps>`, `<CodeGroup>`, `<ParamField>`,
+`<ResponseField>`); (3) `mint validate` (и `broken-links` при правках ссылок/навигации) после каждой
+правки. Добавлен в карту файлов правил `00-project-rules.md` §4.
+
+---
+
+**Документация: валидация `docs/` через Mintlify CLI (2026-12-24).**
+
+- **Задача.** Проверить всю `docs/`: (1) каждая страница в `docs.json` и нет потерянных файлов;
+  (2) `mint validate` + `mint broken-links`; (3) исправить ошибки MDX, неверные пути, битые ссылки.
+- **Проверка №1 (навигация):** все **29** не-API записей `docs.json` → существующие `.mdx`; обратный
+  проход (все `.mdx` в nav) — потерянных файлов **нет**; все **8** OpenAPI-операций из nav присутствуют
+  в `openapi.yaml`. Standalone `.md` (`qr-provisioning-android10.md`, `panel-access-recovery.md`,
+  `plugin-api-and-app-settings.md`, `supl-relay-runbook.md`, `bluetooth-pairing-just-works.md`) —
+  вспомогательные (ссылаются по имени в тексте), в nav их быть не должно — корректно.
+- **Проверка №2 (CLI):** установлен Mintlify CLI (`mint@4.3.206`, локально в `temp/`, затем удалён).
+  Итог: **`mint validate` → success (exit 0)**, **`mint broken-links` → success (exit 0)**.
+- **Исправлено (10 ошибок → 0):**
+  1. **HTML-комментарии `<!-- … -->` в `.mdx` (9 файлов)** — MDX v3 их не поддерживает (`parse-error
+     Unexpected character '!'`). Переведены в MDX-комментарии `{/* … */}`: `index.mdx`, `api/overview`,
+     `api/device-api`, `api/panel-api`, `architecture/overview`, `architecture/components`,
+     `architecture/data-model`, `internals/agent-architecture`, `internals/background-services`.
+     Внутри комментариев нейтрализованы `{}`→`()`, `<>`→`()`, убран внутренний `*/` (ломал закрытие
+     комментария — `api/panel-api.mdx`, glob-нотации `PR*/PC*…`).
+  2. **`plugin-api-and-app-settings.md`** — `<устройство>` парсился как JSX-тег → обёрнут в backticks
+     (`` `<устройство>` ``).
+  3. **Неверные пути (assets):** `docs.json` ссылался на `/favicon.svg` и `/logo/{light,dark}.svg`,
+     которых в `docs/` не было (`Error generating favicons: ENOENT`). Созданы из брендового
+     `frontend/src/assets/Qurity_without_fon.svg` (6.4 КБ): `docs/favicon.svg`,
+     `docs/logo/light.svg`, `docs/logo/dark.svg`.
+- **Файлы:** 12 файлов отредактировано + 3 asset-файла создано. Код приложения не менялся.
+
+---
+
+**Документация: раздел «Руководство» (docs/guides/*) (2026-12-24).**
+
+- **Задача.** На основе UI-компонентов фронтенда и логики клиента описать пошаговые сценарии в разделе
+  «Руководство»; использовать `<Tabs>`, `<Note>`, `<Warning>` для важных ограничений.
+- **Что сделано** (12 страниц, все с пошаговыми сценариями):
+  - `devices.mdx` — фильтры списка, статусы, вкладки карточки, добавление/импорт/QR, привязки.
+  - `commands.mdx` — типы команд во вкладках, опасные операции (слово `СБРОС`), состояния доставки
+    (mermaid-схема), история.
+  - `remote-control.mdx` — запуск сессии (`<Steps>`), роль/API-лимит, просмотр/управление, завершение
+    (`STOP/TTL/HEARTBEAT/ERROR/USER`).
+  - `remote-support.mdx` — снимок экрана, работа с файлами (белый список), артефакты, безопасность.
+  - `messages.mdx` — рассылка, цели, подтверждение показом (mermaid), отмена недоставленных.
+  - `enrollment.mdx` — предусловия, генерация QR, развёртывание (6 тапов), типовые отказы.
+  - `configurations.mdx` — разделы формы, restrictions (USB/безопасный режим), применение.
+  - `applications.mdx` — каталог, версии, загрузка (split-пакеты), привязка, ярлыки.
+  - `groups.mdx` — дерево, операции, конфигурация по умолчанию, подсчёт устройств.
+  - `geofences-alerts.mdx` — создание зон, антидребезг, действия (класс опасности), оповещения.
+  - `logs.mdx` — правила логирования, просмотр/очистка, detailed info, геолокация, отчёты.
+  - `users-roles.mdx` — роли, учётные записи, TOTP, восстановление доступа, аудит.
+- **Источник данных:** UI-компоненты фронтенда (`pages/Devices`, `pages/DeviceDetail`,
+  `components/remote/RemoteControlPanel`, `components/artifacts/RemoteSupportPanel`, `pages/Messages`,
+  `pages/Geofences`), логика клиента (`ConfigUpdater`, `SecurityPolicyManager`), API-контракты
+  (`.clinerules/03-api-contracts.md`) и документы (`qr-provisioning-android10.md`,
+  `panel-access-recovery.md`, `04-security-mdm.md`).
+- **Проверки:** все 12 файлов — frontmatter валиден, теги сбалансированы (`Tabs`/`Tab`, `Steps`/`Step`,
+  `Note`, `Warning`), code-fences (в т.ч. mermaid) чётные, черновиковых маркеров 0, все внутренние
+  ссылки ведут на существующие `.mdx`.
+- **Backend/frontend/Android не менялись** — выкатка на прод не требуется (документация).
+
+---
+
+**Документация: раздел «Архитектура и безопасность» (docs/architecture/*, docs/internals/*) (2026-12-24).**
+
+- **Задача.** Изучить модули авторизации, шифрования и клиент-серверного взаимодействия; заполнить
+  страницы раздела «Архитектура и безопасность»: схемы потоков данных, форматы токенов/ключей,
+  примеры конфигураций.
+- **Что сделано** (4 страницы, все со схемами `<mermaid>` и таблицами форматов):
+  - `architecture/api-contours.mdx` — два контура (HMAC `/rest` vs JWT `/api`), сравнительная
+    таблица, формат `ServerResponse` и коды ошибок панели, **схемы потоков данных** (flowchart + две
+    sequence-диаграммы: enrollment и запрос панели).
+  - `internals/security-crypto.mdx` — **HMAC** (каноническая строка, форматы заголовков, окно 60 с,
+    sequence-диаграмма подписи, исключения), **JWT** (HS256, клеймы, TTL 15 мин), **refresh-токены**
+    (опаковый, SHA-256 в БД, ротация, отзыв цепочки, sequence-диаграмма), **TOTP** (AES-256-GCM,
+    формат `v1:iv:ct`), транспорт TLS, секреты на устройстве (Keystore), таблица целостности
+    (SHA-256/BCrypt/MD5-совместимость).
+  - `internals/security-policies.mdx` — модель «требование ↔ отчёт» (flowchart), CA (таблица правил +
+    sequence), VPN-флаги, шифрование/пароль (таблица `passwordMode`→`DevicePolicyManager`),
+    compliance-коды, детект root, ограничения устройства.
+  - `internals/configuration-sync.mdx` — гибридный паттерн (flowchart), точки синхронизации,
+    применение конфигурации, миграция сервера (sequence), надёжность канала.
+- **Источник данных:** `HmacSignatureValidator`/`HmacSignatureFilter`, `JwtService`/`JwtAuthenticationFilter`,
+  `SecurityConfig`, `TotpSecretCipher`, `RefreshTokenService`, `SignatureInterceptor`, `CryptoUtils`,
+  `QrApnCrypto`, `CryptoHelper`, `ConfigUpdater`, `SecurityPolicyManager`, `.clinerules` §2.0/§3a/§4.11.
+- **Проверки:** frontmatter, баланс code-fences (в т.ч. mermaid), черновиковых маркеров 0, все
+  внутренние ссылки ведут на существующие страницы, `docs.json` валиден.
+- **Замечание:** исправлена опечатка в заголовке `configuration-sync` («Apple-подписи» → «Надёжность
+  канала и порядок ретраев»).
+- **Backend/frontend/Android не менялись** — выкатка на прод не требуется (документация).
+
+---
+
+**Документация: страницы раздела «Развёртывание» (docs/deployment/*) (2026-12-24).**
+
+- **Задача.** Прочитать `docker-compose.yml`, `Dockerfile` (backend/frontend) и конфиги приложения
+  (`application.yml`, `application-docker.yml`, `.env.example`), заполнить 4 страницы раздела
+  «Развёртывание»: системные требования, все переменные окружения (таблицей с типами и значениями
+  по умолчанию), пошаговый запуск через компонент `<Steps>`.
+- **Что сделано.**
+  - `quickstart.mdx` — системные требования (HW/SW/образы), пошаговый запуск в `<Steps>`
+    (клонирование → `.env` → `docker compose up -d --build` → проверки → вход → следующие шаги),
+    полезные команды.
+  - `environment.mdx` — **полный справочник `.env`** во вкладках `<Tabs>` (11 групп): БД/кэш/очереди,
+    TZ, MQTT, безопасность (JWT/HMAC/CORS), публичный URL/файлы, QR-развёртывание, TOTP, лицензия,
+    оповещения (webhook/SMTP), мониторинг, OSRM. Каждая переменная — таблицей (тип + дефолт + описание).
+    Плюс раздел логирования и предупреждения о секретах.
+  - `docker.mdx` — стек сервисов (таблицы: основные/профили/сборочные образы), профили compose
+    (`monitoring`, `matching`, `matching-prepare`), тома/данные (bind-mount vs именованные),
+    пересборка сервисов, особые случаи.
+  - `production.mdx` — параметры контура, порядок выкатки в `<Steps>` (предполётные проверки →
+    safety-тег → копирование → сборка → пост-проверки), критерии пост-проверок, откат, запреты, чистка.
+- **Источник данных:** `docker-compose.yml` (сервисы/порты/тома/профили/дефолты), `backend/Dockerfile`
+  и `frontend/Dockerfile` (образы сборки/runtime), `frontend/docker-entrypoint.sh`, `nginx.conf`,
+  `backend/src/main/resources/application.yml` + `application-docker.yml` (переменные и дефолты),
+  `.env.example`, `.clinerules/workflows/deploy.md` (регламент выкатки).
+- **Проверки:** все 4 файла — валидный frontmatter; теги балансированы (`Steps/Step`, `Tabs/Tab`),
+  code-fences чётные; `docs.json` валиден (URL-страницы присутствуют в табе «Развёртывание»).
+- **Замечание:** страх-комментарий `docker.mdx` упоминал профиль `supl`, которого в compose **нет** —
+  задокументированы фактические профили (`monitoring`, `matching`, `matching-prepare`).
+- **Backend/frontend/Android не менялись** — выкатка на прод не требуется (документация).
+
+---
+
+**Документация: OpenAPI 3.1 спецификация контура (docs/openapi.yaml) (2026-12-24).**
+
+- **Задача.** Просканировать все контроллеры, роуты и DTO бэкенда, сгенерировать полную
+  актуальную спецификацию OpenAPI 3.1 в `docs/openapi.yaml` (описания полей, коды ошибок,
+  схемы авторизации, примеры), подключить её в `docs/docs.json`.
+- **Что сделано.**
+  - `docs/openapi.yaml` — **OpenAPI 3.1.0**: **139 путей**, **183 операции**, **132 схемы**,
+    схемы безопасности `bearerAuth` (JWT панели) и `hmacAuth` (HMAC контура устройств),
+    общие ответы (`BadRequest`/`Unauthorized`/`Forbidden`/`NotFound`/`Conflict`),
+    параметры (`PathId`/`PathDeviceId`/`PathNumber`/`Page`/`Size`), 26 тегов.
+  - **Полное покрытие:** все **180** маршрутов из `backend/api/api-surface.txt` присутствуют
+    (сверено скриптом — `IN SURFACE, MISSING IN SPEC: 0`); дополнительно добавлены 3 реально
+    существующих, но не отслеживаемых снимком маршрута: `POST /api/events/ticket`,
+    `GET /api/events/stream` (SSE), `GET /rest/remote/stream` (WebSocket).
+  - DTO-схемы построены по исходникам `dto/**` и `dto/hmdm/**` (поля, типы, валидационные
+    ограничения `@Size`/`@Pattern`/`@Min`/`@Max`), коды ошибок — по фактическим
+    `@PreAuthorize`/`ResponseStatusException` и `.clinerules/03-api-contracts.md`.
+  - `docs/docs.json` — добавлена группа **«OpenAPI (интерактивный)»** во вкладку
+    «API-справочник»: `"openapi": "/openapi.yaml"` + 8 репрезентативных эндпоинтов
+    (Mintlify генерирует интерактивные страницы из спецификации).
+- **Проверки.** `openapi.yaml` — валидный YAML (`yaml.safe_load`), все 141 `$ref` резолвятся;
+  `docs.json` — валидный JSON (`tabs=5`). Секретов в спецификации нет (пароли/токены — только
+  как поля без значений).
+- **Backend/frontend/Android не менялись** — выкатка на прод не требуется (документация вне
+  боевого контура).
+- ⚠️ **Ручная правка:** найден и исправлен дефект YAML — plain scalar с двоеточием внутри
+  (`description: ... — опасный вид: нужен ADMIN ...`) ломал парсинг; значение переформулировано.
+
+---
+
+**Документация: каркас `docs/` на Mintlify (`docs.json` + 29 заготовок .mdx) (2026-12-24).**
+
+- **Задача.** Изучить структуру репозитория (backend/frontend/android/infra) и **без написания
+  текстов страниц** спроектировать архитектуру будущей документации в `docs/` на базе Mintlify:
+  `docs.json` + пустые `.mdx`-заготовки с заполненным frontmatter.
+- **Что сделано (docs, только каркас):**
+  - `docs/docs.json` — конфигурация Mintlify: `theme: mint`, бренд-цвета (`#FF4500`/`#FFA040`/`#0C1424`),
+    **5 вкладок (tabs)**: «Начало и архитектура», «Развёртывание», «Руководство», «Внутренние модули»,
+    «API-справочник»; внутри — логические группы (`groups`).
+  - Создано **29 заготовок `.mdx`** с заполненным frontmatter (`title`, `description`, `keywords`,
+    `icon`) и краткими HTML-комментариями-планом по разделам (полный текст — отдельной задачей):
+    `index.mdx`; `architecture/{overview,components,api-contours,data-model}`;
+    `deployment/{quickstart,docker,environment,production}`;
+    `guides/{devices,groups,configurations,applications,enrollment,commands,messages,geofences-alerts,remote-support,remote-control,logs,users-roles}`;
+    `internals/{agent-architecture,background-services,configuration-sync,security-crypto,security-policies}`;
+    `api/{overview,device-api,panel-api}`.
+- **Проверки.** `docs.json` — валидный JSON (tabs=5); **все 29 страниц навигации существуют**;
+  у каждого `.mdx` есть frontmatter с `title`.
+- **Backend/frontend/Android/контракты не менялись** — выкатка на прод не требуется (документация
+  не входит в боевой контур и не раздаётся приложением).
+
+---
+
 **Панель: «Недавно на связи» по ID + в таблице «Устройства» Device ID/Название местами (2026-12-24).**
 
 - **Задача 1 — «Недавно на связи» (дашборд) отображается по ID.** Раньше в `pages/Dashboard.tsx`

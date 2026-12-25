@@ -178,13 +178,22 @@ public class PushNotificationMqttWrapper {
         this.context = context;
         cancelReconnectionAfterFailure(context);
 
+        // Транспорт TLS (ADR-029, техдолг №34): внешний путь «устройство → брокер» шифруется.
+        // Все вызывающие передают BuildConfig.MQTT_PORT (plaintext-порт, для совместимости
+        // сигнатуры в 6+ точках вызова); фактический порт соединения вычисляется ЗДЕСЬ —
+        // единая точка, поэтому MqttConnectGuard и identity-проверка видят уже TLS-порт.
+        // Параметр `port` НЕ переприсваиваем: он захватывается лямбдами-reconnect
+        // (должен оставаться effectively final). Переходный период: на брокере слушают ОБА
+        // порта (plaintext 1883 остаётся), но клиент ходит только по TLS.
+        final int effectivePort = BuildConfig.MQTT_TLS_PORT;
+
         int effectiveKeepalive = ServerConfig.PUSH_OPTIONS_MQTT_WORKER.equals(pushType)
                 ? Const.DEFAULT_PUSH_WORKER_KEEPALIVE_TIME_SEC
                 : keepaliveTime;
 
         // Решение «подключаться или нет» вынесено в чистое правило MqttConnectGuard (JVM-тесты):
         // дефект №50 родился именно здесь — повторный connect() создавал дубль сессии.
-        boolean identityChanged = MqttConnectGuard.isIdentityChanged(host, port, pushType, deviceId,
+        boolean identityChanged = MqttConnectGuard.isIdentityChanged(host, effectivePort, pushType, deviceId,
                 currentHost, currentPort, currentPushType, currentDeviceId);
         MqttConnectGuard.Decision decision = MqttConnectGuard.decide(
                 client != null && client.isConnected(), automaticReconnectInFlight, identityChanged,
@@ -216,7 +225,7 @@ public class PushNotificationMqttWrapper {
         }
         currentKeepaliveTime = effectiveKeepalive;
         currentHost = host;
-        currentPort = port;
+        currentPort = effectivePort;
         currentPushType = pushType;
         currentDeviceId = deviceId;
         automaticReconnectInFlight = false;
@@ -254,7 +263,14 @@ public class PushNotificationMqttWrapper {
             mqttPassword = CryptoHelper.getSHA1String("qmdm" + BuildConfig.REQUEST_SIGNATURE);
         }
         connectOptions.setPassword(mqttPassword.toCharArray());
-        String serverUri = "tcp://" + host + ":" + port;
+        // TLS-транспорт (ADR-029, техдолг №34). Сертификат брокера — публичный wildcard
+        // *.qrity.kz (Sectigo), поэтому проверяется СИСТЕМНЫМ trust store Android, и
+        // раздача CA через G9 не нужна. Кастомный SSLSocketFactory НЕ ставим намеренно:
+        // Paho 1.2.5 по умолчанию использует SSLSocketFactory.getDefault() и выполняет
+        // проверку имени хоста (SAN) — именно это закрывает уязвимость hostname-verification,
+        // которой не было в Paho 1.2.0. Свой TrustManager «доверять всему» здесь запрещён
+        // (04 §5, ADR-029 §3).
+        String serverUri = "ssl://" + host + ":" + effectivePort;
 
         if (client != null) {
             // Here we go after reconnection.
@@ -359,7 +375,7 @@ public class PushNotificationMqttWrapper {
                 // Полный сброс (а не только disconnect()): снимает «залипшее» соединение из
                 // MqttService, чтобы следующая попытка стартовала с чистого клиента.
                 releaseClient();
-                scheduleReconnectionAfterFailure(context, host, port, pushType, keepaliveTime, deviceId);
+                scheduleReconnectionAfterFailure(context, host, effectivePort, pushType, keepaliveTime, deviceId);
                 if (onFailure != null) {
                     handler.post(onFailure);
                 }
@@ -401,11 +417,11 @@ public class PushNotificationMqttWrapper {
                                 "MQTT connect already in progress (32110): resetting connection, retry in "
                                         + MQTT_CONNECT_IN_PROGRESS_RETRY_SEC + " sec");
                         releaseClient();
-                        scheduleReconnectionAfterFailure(context, host, port, pushType, keepaliveTime, deviceId,
+                        scheduleReconnectionAfterFailure(context, host, effectivePort, pushType, keepaliveTime, deviceId,
                                 MQTT_CONNECT_IN_PROGRESS_RETRY_SEC);
                     } else {
                         logMqttFailure(context, describeFailure(e));
-                        scheduleReconnectionAfterFailure(context, host, port, pushType, keepaliveTime, deviceId);
+                        scheduleReconnectionAfterFailure(context, host, effectivePort, pushType, keepaliveTime, deviceId);
                     }
                     if (onFailure != null) {
                         handler.post(onFailure);

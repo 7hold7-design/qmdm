@@ -89,6 +89,24 @@
 # сохраниться целиком (имя + члены), иначе newInstance()/invoke() не найдут
 # ни класс, ни метод. Поэтому — keep всего пакета логирования.
 -keep class org.eclipse.paho.client.mqttv3.logging.** { *; }
+#
+# SPI-провайдеры транспорта (Paho 1.2.5, апгрейд 2026-12-25, техдолг №34).
+# Paho 1.2.5 загружает реализацию транспорта (TCP/SSL/WebSocket) через ServiceLoader:
+#   META-INF/services/org.eclipse.paho.client.mqttv3.spi.NetworkModuleFactory
+#     -> TCPNetworkModuleFactory, SSLNetworkModuleFactory,
+#        websocket.WebSocketNetworkModuleFactory, WebSocketSecureNetworkModuleFactory
+# Имена классов берутся из текстового файла-сервиса, то есть рефлексией — R8 их «не видит».
+# Без keep провайдер вырезается/переименовывается и MQTT не поднимается (тот же класс
+# дефектов, что LoggerFactory, найденный на пилоте RF8N90KMN9J 2026-11-18).
+# Реализовано App/AGP: service-файл сохраняется, но реализации обязаны быть сохранены
+# ПО ИМЕНИ (интерфейс + все реализации + сами модули). Разбор — adr-029-mqtt-tls.md.
+-keep interface org.eclipse.paho.client.mqttv3.spi.** { *; }
+-keep class * implements org.eclipse.paho.client.mqttv3.spi.NetworkModuleFactory { *; }
+-keep class org.eclipse.paho.client.mqttv3.internal.TCPNetworkModuleFactory { *; }
+-keep class org.eclipse.paho.client.mqttv3.internal.SSLNetworkModuleFactory { *; }
+-keep class org.eclipse.paho.client.mqttv3.internal.NetworkModule { *; }
+-keep class org.eclipse.paho.client.mqttv3.internal.SSLNetworkModule { *; }
+-keep class org.eclipse.paho.client.mqttv3.internal.TCPNetworkModule { *; }
 
 # ─── 5. Glide 4.16 ───────────────────────────────────────────────────────────
 # Consumer-правила Glide покрывают поиск модулей (по интерфейсу GlideModule),

@@ -1168,6 +1168,28 @@ class MqttConnection implements MqttCallbackExtended {
 		return myClient.getBufferedMessageCount();
 	}
 
+	/**
+	 * Число сообщений «в полёте» (Paho 1.2.5, метод появился в {@code IMqttAsyncClient}).
+	 *
+	 * <p>Добавлено при апгрейде Paho 1.2.0 → 1.2.5 (2026-12-25, техдолг №34): интерфейс
+	 * {@code IMqttAsyncClient} в 1.2.5 требует этот метод, иначе наш форк {@code MqttAndroidClient}
+	 * не компилируется. Делегируется в {@link MqttAsyncClient} так же, как
+	 * {@link #getBufferedMessageCount()}.
+	 */
+	public int getInFlightMessageCount(){
+		return myClient.getInFlightMessageCount();
+	}
+
+	/**
+	 * Удаление сообщения из очереди «в полёте» (метод {@code IMqttAsyncClient} в Paho 1.2.5).
+	 *
+	 * <p>Добавлено при апгрейде Paho 1.2.0 → 1.2.5 (2026-12-25, техдолг №34): интерфейс 1.2.5
+	 * требует этот метод. Делегирует в {@link MqttAsyncClient#removeMessage(IMqttDeliveryToken)}.
+	 */
+	boolean removeMessage(IMqttDeliveryToken token) throws MqttException {
+		return myClient.removeMessage(token);
+	}
+
 	public MqttMessage getBufferedMessage(int bufferIndex){
 		return myClient.getBufferedMessage(bufferIndex);
 	}

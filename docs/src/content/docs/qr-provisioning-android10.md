@@ -1,4 +1,7 @@
-# Развёртывание Android-клиента Qurity MDM по QR-коду (Android 10)
+---
+title: "Развёртывание Android-клиента Qurity MDM по QR-коду (Android 10)"
+description: "Развёртывание Android-клиента Qurity MDM по QR-коду (Android 10)"
+---
 
 > **Назначение.** Пошаговая инструкция: как развернуть лаунчер Qurity MDM на «чистом» устройстве
 > через QR-код мастера настройки Android (Android Enterprise / DPC provisioning), с учётом

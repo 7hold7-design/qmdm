@@ -1,0 +1,144 @@
+---
+title: "Боевой контур"
+description: "Развёртывание и выкатка на прод-сервер: SSH, бэкап, safety-теги образов, пост-проверки, откат."
+---
+
+import { Steps, Card, CardGrid, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+
+:::caution
+Опасные операции и работа с секретами — по правилам `04-security-mdm.md`. Полный регламент
+выкатки — `.clinerules/workflows/deploy.md`. Панель на прод-контуре: `https://qmdm.qrity.kz`.
+:::
+
+## Параметры контура
+
+| Параметр | Значение |
+|---|---|
+| Хост | `qmdm.qrity.kz` (A-запись на IP контура) |
+| Каталог проекта | `/home/qmdm/QMDM` (compose-проект `qmdm`) |
+| Публикация | только **443** (HTTPS) |
+| `docker` / `docker compose` | **без `sudo`** (пользователь в группе `docker`) |
+| Прод — **не** git-репозиторий | код копируется (`scp`/`tar`); `git push` прод **не** обновляет |
+| Реплики сервисов | `backend`, `frontend` — по одному контейнеру |
+
+## Порядок выкатки
+
+<Steps>
+1. **Предполётные проверки (локально)**
+   ```powershell
+   # Backend
+   Set-Location 'C:\qmdm\backend'
+   .\gradlew.bat compileJava --console=plain
+   .\gradlew.bat test                    # Contract Guard входит сюда
+
+   # Frontend
+   Set-Location 'C:\qmdm\frontend'
+   npm run typecheck:all
+   npm run lint
+   npm run build
+   ```
+2. **Бэкап исходников и safety-тег образа**
+   **До** пересборки: бэкап затронутых файлов на сервере и тег текущего образа
+   `pre_<slug>_<timestamp>` (для отката).
+
+   ```bash
+   TS=$(date +%Y%m%d_%H%M%S)
+   docker tag $(docker inspect qmdm-backend --format '{{.Image}}') qmdm-backend:pre_<slug>_$TS
+   mkdir -p /home/qmdm/<slug>_be_backup_$TS
+   cp -rp /home/qmdm/QMDM/backend/<затронутые файлы> /home/qmdm/<slug>_be_backup_$TS/
+   ```
+3. **Копирование изменённых файлов**
+     ```bash
+     scp -i <key> /tmp/be_<slug>.tgz qmdm@<host>:/tmp/be_<slug>.tgz
+     # затем на сервере:
+     cd /home/qmdm/QMDM && tar -xzf /tmp/be_<slug>.tgz --overwrite
+     ```
+
+     <Aside type="caution">
+   Контурный `docker-compose.yml` **не перезаписывать** целиком: он содержит строки, которых нет
+   в репозитории (`QMDM_LICENSE_*`, монтирование `license.json`). Правка — **только нужных секций**.
+     </Aside>
+4. **Сборка и подъём сервиса**
+   ```bash
+   cd /home/qmdm/QMDM
+   docker compose build backend
+   docker compose up -d --no-deps backend
+   ```
+
+   `--no-deps` не перезапускает зависимости (postgres/redis/rabbitmq/mosquitto). Flyway применит
+   миграции при старте. Для frontend — то же с `--build frontend` / `--no-deps frontend`.
+5. **Пост-проверки**
+   ```bash
+   docker ps --filter name=qmdm-backend --format "{{.Names}} {{.Status}}"   # Up (healthy)
+   docker logs qmdm-backend 2>&1 | grep -E "now at version|Started QmdmApplication" | tail -3
+   docker exec qmdm-backend wget -qO- http://localhost:8080/actuator/health  # {"status":"UP"...}
+   curl -s -o /dev/null -w "panel=%{http_code}\n" https://qmdm.qrity.kz/         # 200
+   curl -s -o /dev/null -w "api_anon=%{http_code}\n" https://qmdm.qrity.kz/api/devices  # 401
+   ```
+</Steps>
+
+## Пост-проверки (обязательные критерии)
+
+| Проверка | Ожидание |
+|---|---|
+| Контейнер | `Up (healthy)` |
+| Flyway | строка `now at version vN` в логе; миграции применены |
+| `/actuator/health` | `{"status":"UP"...}` |
+| Панель | `https://qmdm.qrity.kz/` → `200` |
+| Анонимный API | `/api/**` без токена → **`401`** (не `200`, не `500`) |
+| Frontend-чанк | `md5` js-чанка == локальной сборке |
+
+:::note
+**Прогон на устройстве обязателен** при изменениях клиента/R8/keep-правил: enrollment → sync
+конфигурации → push (MQTT `connect success!`) → логи → локации → артефакты → очереди после ребута;
+Device Owner сохранён; 0 FATAL.
+:::
+
+## Откат
+
+```bash
+cd /home/qmdm/QMDM
+STAMP=<из safety-тега pre_<slug>_STAMP>
+docker tag qmdm-backend:pre_<slug>_$STAMP  qmdm-backend:latest
+docker tag qmdm-frontend:pre_<slug>_$STAMP qmdm-frontend:latest
+# файловый откат: вернуть затронутые файлы из /home/qmdm/<slug>_*_backup_$STAMP/
+docker compose up -d --no-deps backend frontend
+```
+
+:::note
+**Миграции аддитивны** — откат кода их не требует (новые колонки/таблицы не мешают старой версии).
+:::
+
+## Что запрещено при выкатке
+
+- ❌ Перезаписывать контурные `docker-compose.yml` / `nginx.conf` / `application.yml` целиком.
+- ❌ Трогать применённые миграции Flyway (checksum ломает старт).
+- ❌ Затирать контурные `QMDM_LICENSE_*` (→ `state=INVALID`, панель read-only).
+- ❌ Считать сборку успешной без пост-проверок (`healthy` / `200` / `401` / md5 / Flyway).
+- ❌ Пропускать прогон на устройстве при правках клиента.
+- ❌ Публиковать секреты (`.env`, ключи, пароли, QR с Wi-Fi/APN).
+
+## Чистка диска контура
+
+После серии выкаток диск заполняется build cache и старыми safety-тегами:
+
+```bash
+docker builder prune -af                          # build cache — самый крупный вклад
+docker image ls --format '{{.Repository}}:{{.Tag}}' | grep '^qmdm-.*:pre_' \
+  | grep -v pre_<последний> | xargs -r docker image rm -f
+docker image prune -f                             # dangling-образы
+```
+
+:::caution
+**Не удалять:** `postgres_qmdm/`, `uploads/`, `artifacts/`, `redis/`, `rabbitmq/`, `.env`,
+`license.json`, `.totp_enc_key`.
+:::
+
+## Связанные документы
+
+- [Инфраструктура (Docker)](/deployment/docker) — сервисы, тома, профили.
+- [Переменные окружения](/deployment/environment) — `.env` контура.
+- `.clinerules/workflows/deploy.md` — полный регламент (сервер + телефон).
+- `memory-bank/techContext.md` §3.1a — факты боевого контура.
+- `docs/qr-provisioning-android10.md` — развёртывание устройств по QR.
+

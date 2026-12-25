@@ -1,0 +1,123 @@
+---
+title: "Два контура API"
+description: "Разделение /rest/** (контур устройств, HMAC) и /api/** (контур панели, JWT + роли) — ключевой архитектурный паттерн."
+---
+
+Сервер обслуживает **два независимых контура API**, разделённых по префиксу пути. Это ключевой
+архитектурный паттерн: разные потребители, разные модели аутентификации и разные циклы обновления.
+
+```mermaid
+flowchart LR
+    subgraph Devices["Android-устройства"]
+        A["Клиент Qurity MDM"]
+    end
+    subgraph Panel["Веб-панель"]
+        B["SPA администратора"]
+    end
+    subgraph Backend["Backend (Spring Boot)"]
+        R["/rest/**<br/>Контур устройств"]
+        P["/api/**<br/>Контур панели"]
+    end
+    A -->|"HMAC (X-Signature/X-Timestamp)"| R
+    B -->|"JWT (Authorization: Bearer)"| P
+```
+
+## Контур устройств — `/rest/**`
+
+- **Аудитория:** Android-клиент (агент на управляемых устройствах).
+- **Доступ:** публичный (`permitAll` в `SecurityConfig`) — устройства могут обращаться из любой
+  сети, включая закрытую APN.
+- **Защита:** **HMAC-подпись** запросов (заголовки `X-Signature`/`X-Timestamp`, алгоритм
+  HMAC-SHA256) + строгая валидация всех данных (контур открыт, значит любой запрос — недоверенный).
+- **Контракты:** `dto/hmdm/**` (HMDM-совместимые DTO).
+- **Обёртка ответа:** `ServerResponse` (`status: "OK"|"ERROR"`, `message`, `data`).
+- **Версионирование:** префикс проекта (`{project}/rest/...`; в текущей сборке `SERVER_PROJECT=""`);
+  изменения — **только аддитивные** (устройства не обновляются синхронно с сервером).
+
+Полный реестр маршрутов `/rest` (R1–R23) приведён в правилах проекта — `.clinerules/03-api-contracts.md` §3
+и в [OpenAPI-справочнике](/api/device-api).
+
+## Контур панели — `/api/**`
+
+- **Аудитория:** веб-панель администратора (React SPA).
+- **Доступ:** требует **JWT** (`Authorization: Bearer <token>`).
+- **Авторизация:** роли `ADMIN`/`OPERATOR`/`VIEWER` **и** authority-права
+  (`device:read`, `device:write`, `command:send`, `stats:read`). Итоговое право — **пересечение**
+  правил `SecurityConfig` (по URL/роли) и `@PreAuthorize` (по authority).
+- **Контракты:** `dto/**` (DTO панели).
+- **Формат ошибок:** плоские тела `{"message": "...", "status": "error"}`; коды `401` (нет/истёк
+  токен) и `403` (нет прав) различаются.
+- **Версионирование:** внутренний контракт (панель и backend деплоятся вместе), `/v1` не вводится;
+  форма маршрутов защищена снимком `api-surface.txt` (Contract Guard).
+
+## Почему разделено
+
+| Критерий | `/rest/**` (устройства) | `/api/**` (панель) |
+|---|---|---|
+| Потребитель | тысячи устройств без пользователя | администратор в браузере |
+| Аутентификация | HMAC-подпись (stateless, без сессии) | JWT + refresh |
+| Сеть | приватная APN, часто без интернета | браузер в зоне сервера |
+| Обновление | APK меняется редко → контракт только аддитивный | деплой вместе с backend |
+| Модель доверия | недоверенный публичный контур | аутентифицированный пользователь |
+
+Один и тот же смысл в двух контурах может иметь **разные DTO** — это норма, а не дублирование.
+
+## Обёртка ответа и коды ошибок
+
+**Контур устройств** — `ServerResponse`:
+
+```json
+{ "status": "OK", "message": null, "data": { } }
+```
+
+Клиент проверяет `Const.STATUS_OK.equals(body.getStatus()) && body.getData() != null`.
+
+**Контур панели** — плоские тела (без `timestamp`/`path`, без стектрейсов):
+
+| Случай | HTTP | Тело |
+|---|---|---|
+| Ошибка данных | `400` | `{"message":"...","status":"error"}` |
+| Нет/просрочен токен | `401` | `{"message":"Сессия истекла...","status":"error"}` + `WWW-Authenticate: Bearer` |
+| Недостаточно прав | `403` | `{"message":"Недостаточно прав...","status":"error"}` |
+| Не найдено / конфликт | `404` / `409` | `{"message":"...","status":"error"}` |
+| Ошибка enrollment (`/rest`) | `403` | `{"status":"ERROR","message":"..."}` |
+
+## Поток данных: enrollment устройства
+
+```mermaid
+sequenceDiagram
+    participant D as Android-клиент
+    participant B as Backend (/rest)
+    participant DB as PostgreSQL
+    D->>B: POST /rest/public/sync/configuration/{number}<br/>X-Signature, X-Timestamp, X-CPU-Arch
+    B->>B: HmacSignatureFilter: проверка подписи + окно 60 с
+    B->>DB: поиск устройства по {number}
+    alt устройство не найдено
+        B-->>D: 403 {"status":"ERROR"}
+    else устройство найдено
+        B->>DB: конфигурация + группы
+        B-->>D: 200 ServerConfigResponse (ServerConfig + caCertificates)
+    end
+```
+
+## Поток данных: запрос панели
+
+```mermaid
+sequenceDiagram
+    participant P as Панель (SPA)
+    participant B as Backend (/api)
+    P->>B: POST /api/auth/login {username, password}
+    B-->>P: LoginResponse {token, refreshToken, roles} (или TOTP_REQUIRED)
+    P->>B: GET /api/devices<br/>Authorization: Bearer <token>
+    B->>B: JwtAuthenticationFilter → SecurityContext
+    B->>B: SecurityConfig (роль) ∩ @PreAuthorize (authority)
+    B-->>P: 200 [DeviceDTO]
+    Note over P,B: access-токен истёк → POST /api/auth/refresh (ротация)
+```
+
+## См. также
+
+- [Криптография и секреты](/internals/security-crypto) — HMAC, JWT, TLS, Keystore.
+- [Синхронизация конфигурации](/internals/configuration-sync) — enrollment, polling, push.
+- [OpenAPI-справочник](/api/overview) — интерактивная спецификация обоих контуров.
+

@@ -1,0 +1,144 @@
+---
+title: "Политики безопасности"
+description: "Управление политиками: CA-сертификаты, VPN, шифрование, пароль, ограничения устройства, отчёт устройства и compliance."
+---
+
+## Модель
+
+Модель **двусторонняя**: панель задаёт **требования** (в конфигурации), а устройство **отчитывается**
+о фактическом состоянии (отчёт G9). На стыке работает compliance: расхождение требования и факта —
+это нарушение с кодом, а не «молчаливое» игнорирование.
+
+```mermaid
+flowchart LR
+    subgraph Panel["Панель"]
+        C["Конфигурация:<br/>CA, VPN, пароль,<br/>requireEncryption"]
+    end
+    subgraph Device["Устройство"]
+        SP["SecurityPolicyManager:<br/>applyAndReport"]
+        RPT["DeviceSecurityReport"]
+    end
+    subgraph Backend["Backend"]
+        CS["ComplianceService"]
+    end
+    C -->|"ServerConfig"| SP
+    SP -->|"установка CA, VPN,<br/>политики пароля"| Device
+    RPT -->|"POST /rest/devicesecurity/public/{number}"| CS
+    CS -->|"коды нарушений"| Panel
+```
+
+Клиентская часть — `helper/SecurityPolicyManager.applyAndReport` (CA → VPN → отчёт), вызывается из
+`ConfigUpdater.updatePolicies()`; каждый вызов под API-guard (`installCaCert` ≥ 21,
+`setAlwaysOnVpnPackage` ≥ 24).
+
+## CA-сертификаты
+
+| Правило | Деталь |
+|---|---|
+| Только **публичные** CA | содержимое с `PRIVATE KEY` сервер отвергает (`400`) |
+| Хеш | SHA-256 от **нормализованной PEM-строки** (не DER!) — клиент сверяет тот же хеш перед `installCaCert` |
+| Идемпотентность | уже доверенный сертификат проверяется через `hasCaCertInstalled` и **не переустанавливается** |
+| Отзыв | удаление CA в панели **снимает** его с устройства (`uninstallCaCert`) — иначе отзыв доверия не работает |
+| Доступ | загрузка/удаление — только **ADMIN** + аудит `CERTIFICATE` |
+
+:::caution
+**Отзыв CA обязателен.** Иначе удалённый из панели корневой сертификат остаётся доверенным, и
+подмена трафика им продолжает проходить (дефект №40, найден прогоном на устройстве).
+:::
+
+```mermaid
+sequenceDiagram
+    participant P as Панель (ADMIN)
+    participant B as Backend
+    participant D as Устройство
+    P->>B: POST /api/certificates {pem}
+    B->>B: отклоняет PRIVATE KEY; SHA-256 от нормализованной PEM
+    D->>B: sync конфигурации
+    B-->>D: ServerConfig.caCertificates[{name, sha256, pem}]
+    D->>D: hasCaCertInstalled? нет → installCaCert
+    Note over P,B: удаление CA в панели
+    D->>D: сертификата нет в конфигурации → uninstallCaCert (revoked)
+```
+
+## VPN
+
+Панель передаёт **флаги**, а не профиль туннеля (ключи/конфигурация VPN остаются на устройстве):
+
+| Флаг | Смысл |
+|---|---|
+| `vpnEnabled` | включить всегда-включённый VPN |
+| `vpnPackage` | пакет VPN-приложения |
+| `vpnAlwaysOn` | always-on режим |
+| `vpnLockdown` | **блокировать трафик без VPN** |
+
+:::caution
+**Lockdown применять только при установленном VPN-пакете.** Иначе при недоступном VPN устройство
+теряет связь с сервером, и вернуть управление можно только физическим доступом
+(`04-security-mdm.md` §3.1). Это опасная операция — подтверждение в UI обязательно.
+:::
+
+## Шифрование и пароль
+
+- **`requireEncryption` — требование, не «включение».** На FBE-устройствах шифрование уже включено,
+  `setStorageEncryption` — no-op. Фактический статус приходит **отчётом** устройства.
+- **Политика пароля** применяется одним проходом (`Utils.applyPasswordPolicy`): `passwordMode`
+  (`none`/`present`/`simple`/`medium`/`strong`), `passwordMinLength`, `passwordExpirationDays`,
+  `keyguardTimeoutSecs`. Пустое поле = **снять требование** (на устройство уходит `0`).
+
+| `passwordMode` | `DevicePolicyManager` |
+|---|---|
+| `none` / пусто | `PASSWORD_QUALITY_UNSPECIFIED` |
+| `present` | `SOMETHING` |
+| `simple` | `NUMERIC` |
+| `medium` | `ALPHANUMERIC` |
+| `strong` | `COMPLEX` |
+
+:::note
+Платформенное ограничение: `setPasswordMinimumLength` требует `passwordQuality >= NUMERIC`,
+а минимумы numeric/letters/symbols — `>= COMPLEX`. Поэтому `simple` выставляет `NUMERIC`
+(иначе «6 символов+» не применились бы), а `present` длину задать не может.
+:::
+
+## Отчёт устройства и compliance
+
+Устройство отправляет состояние на `POST /rest/devicesecurity/public/{number}` (`DeviceSecurityReport`):
+статус шифрования, активность VPN, число/хеши CA, сопряжённые Bluetooth, root, доступность сервиса
+мониторинга. **Секретов отчёт не содержит** — только состояние и счётчики. Сервер нормализует
+недоверенный ввод и пересчитывает compliance.
+
+| Код нарушения | Условие |
+|---|---|
+| `ENCRYPTION_DISABLED` | требование шифрования не выполнено |
+| `VPN_NOT_ACTIVE` | VPN требуется, но не активен |
+| `CERT_MISSING` | требование CA не выполнено |
+| `BLUETOOTH_UNEXPECTED_DEVICE` | сопряжено устройство вне allowlist (V43) |
+| `DEVICE_ROOTED` | обнаружен root / отладочная сборка ОС (V45) — **без выключателя** |
+| `MONITORING_INACTIVE` | accessibility-сервис MDM выключен, а требуется контроль foreground (V50) |
+
+:::note
+**«Нет данных» ≠ «нарушение».** Отсутствие отчёта (старый APK, `null`) даёт статус `UNKNOWN`
+(оценить нельзя), а не ложное нарушение. Требование CA не действует, если к конфигурации ничего
+не привязано.
+:::
+
+**Детект root** — только **локальные** признаки (`util/RootPolicy`: пути `su`, артефакты Magisk,
+пакеты менеджеров root, `test-keys`, `Build.TYPE != "user"`). **Play Integrity / SafetyNet не
+используются** — на закрытом корпоративном контуре нет сервисов Google Play.
+
+## Ограничения устройства
+
+Отдельные политики применяются Device Owner API:
+
+- **`restrictions`** — CSV имён `UserManager.DISALLOW_*` (49 значений в каталоге), применяется
+  **diff-ом** (`RestrictionPolicy`): снимаются только те, что больше не заданы.
+- **Ограничения экрана блокировки** — `keyguardDisabledFeatures` (камера, уведомления, биометрия).
+- **`no_safe_boot`** — управляется конфигурацией (при снятии политики ограничение **явно** снимается).
+- **Экран/тайм-аут/яркость/громкость** — `applyEarlyNonInteractivePolicies`, применяются из
+  `updatePolicies()` (а не только из UI).
+
+## См. также
+
+- [Криптография и секреты](/internals/security-crypto) — HMAC, JWT, TLS, Keystore, целостность.
+- [Синхронизация конфигурации](/internals/configuration-sync) — как политики доезжают до устройства.
+- [Android-агент](/internals/agent-architecture) — архитектура клиента.
+

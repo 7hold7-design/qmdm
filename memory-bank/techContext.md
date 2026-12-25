@@ -840,6 +840,7 @@ Backend читает параметры из `application.yml` с подстан
 | `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` | Подключение к Redis |
 | `RABBITMQ_*` | Подключение к RabbitMQ |
 | `MQTT_BROKER_URL`, `MQTT_USERNAME`, `MQTT_PASSWORD` | MQTT-брокер |
+| `MQTT_TLS_HOST_PORT` | Наружный TLS-порт брокера (`ssl://`, ADR-029). Plaintext-порт `31000` снят (Шаг 7, 2026-12-25) — наружу больше не публикуется |
 | `JWT_SECRET` | Ключ подписи JWT (**секрет!**) |
 | `SERVER_URL` | Публичный URL сервера (для QR-кода) |
 | `PROVISIONING_*` | Параметры QR Android Enterprise provisioning |

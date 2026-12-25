@@ -1,0 +1,29 @@
+---
+title: "Устройство Android-агента"
+description: "Структура Android-клиента: MainActivity-лаунчер, ConfigUpdater, SQLite-очереди, Direct Boot, модуль lib."
+---
+
+:::note
+**Черновик.** Заголовок (frontmatter) заполнен; текст страницы — отдельная задача.
+:::
+
+## Структура приложения
+
+ {/* ui/MainActivity (лаунчер), helper/ConfigUpdater (ядро применения), SettingsHelper,
+     server/ServerService (Retrofit), db/*Table (SQLite), task/*, worker/*, pro/*. */} 
+
+## Жизненный цикл
+
+ {/* InitialSetupActivity → enrollment → применение конфигурации → киоск. */} 
+
+## Direct Boot
+
+ {/* DE-хранилище, LOCKED_BOOT_COMPLETED, UserUnlockedReceiver, доступные в locked-режиме команды. */} 
+
+## Модуль lib (AAR)
+
+ {/* Публичный MDM API для сторонних приложений; AIDL, consumer-правила R8. */} 
+
+## Минификация (R8)
+
+ {/* minify+shrinkResources+optimize; keep-правила; mapping.txt. */} 

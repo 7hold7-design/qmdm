@@ -1,0 +1,29 @@
+---
+title: "Фоновые сервисы"
+description: "Фоновая работа клиента: WorkManager-воркеры, BackgroundRunner, MQTT-канал, foreground-сервисы."
+---
+
+:::note
+**Черновик.** Заголовок (frontmatter) заполнен; текст страницы — отдельная задача.
+:::
+
+## Выбор инструмента
+
+ {/* Правило: отложенная/гарантированная работа → WorkManager; «сейчас же» / Direct Boot → BackgroundRunner. */} 
+
+## Воркеры WorkManager
+
+ {/* RemoteLogWorker, PushNotificationWorker, SendDeviceInfoWorker, ArtifactUploadWorker,
+     LocationSenderWorker, ScheduledAppUpdateWorker. */} 
+
+## BackgroundRunner
+
+ {/* Замена AsyncTask: single-thread executor + Handler(mainLooper). */} 
+
+## MQTT-канал
+
+ {/* PushNotificationMqttWrapper, Direct Boot, keepalive, защита от дубль-сессий. */} 
+
+## Foreground-сервисы
+
+ {/* LocationService, StatusControlService, RemoteControlService (уведомление-индикатор). */} 
