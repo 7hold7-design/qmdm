@@ -1,5 +1,5 @@
 import React, { Suspense } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, Outlet } from 'react-router';
 import logo from '../assets/Qurity_without_fon.svg';
 import { 
   LayoutDashboard, 
@@ -38,7 +38,12 @@ import { ThemeToggle } from '../components/ThemeToggle';
 import { PageLoader } from '../components/ui/PageLoader';
 
 interface MainLayoutProps {
-  children: React.ReactNode;
+  /**
+   * Содержимое страницы. Необязательно: как layout-route (`<Route element={<MainLayout/>}>`)
+   * содержимое приходит через `<Outlet/>`. Передавать `children` и `Outlet` одновременно
+   * не нужно — при наличии `children` используется он.
+   */
+  children?: React.ReactNode;
 }
 
 
@@ -47,12 +52,16 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   const [profileMenuOpen, setProfileMenuOpen] = React.useState(false);
   const location = useLocation();
   /**
-   * Раздел «Администрирование» активен. Включает и пункт «Профиль и безопасность»,
-   * перенесённый в это подменю (решение владельца): иначе при открытой странице профиля
-   * родительская группа оставалась бы без подсветки, хотя её дочерний пункт активен.
+   * Раздел «Администрирование» активен. Включает пункты, которые лежат в этом подменю,
+   * но имеют свой путь: «Профиль и безопасность» (`/profile`) и «Сообщения» (`/messages`).
+   * Без этого при переходе на них подменю визуально «теряло» активный раздел, а у
+   * layout-route (общий экземпляр) это давало ещё и свёрнутое состояние — `adminOpen`
+   * инициализируется значением этого флага при монтировании.
    */
   const adminSectionActive =
-    location.pathname.startsWith('/admin') || location.pathname === '/profile';
+    location.pathname.startsWith('/admin') ||
+    location.pathname === '/profile' ||
+    location.pathname === '/messages';
   const { user, logout } = useAuth();
   // Глобальное ручное обновление. Live (SSE) обновляет страницы сам, но кнопка остаётся
   // как «сделать сейчас»: при офлайн-режиме (разрыв потока) и для данных без доменного
@@ -413,7 +422,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
           {/* Ленивые страницы (React.lazy): Suspense ЗДЕСЬ, а не вокруг всего дерева,
               чтобы при переходах оставались боковая панель и шапка. */}
           <Suspense fallback={<PageLoader />}>
-            {children}
+            {children ?? <Outlet />}
           </Suspense>
         </main>
       </div>

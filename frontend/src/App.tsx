@@ -74,166 +74,57 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+/**
+ * Общая оболочка защищённых страниц: `ProtectedRoute` + `MainLayout` как layout-route.
+ * Благодаря тому, что `MainLayout` смонтирован ОДИН раз (а не в каждом `element` маршрута),
+ * при навигации сохраняются его состояние (`adminOpen` подменю «Администрирование»,
+ * мобильный сайдбар) и SSE-подписка (`useServerEvents`) не переподключается на каждый переход.
+ */
+function ProtectedLayout() {
+  return (
+    <ProtectedRoute>
+      <MainLayout />
+    </ProtectedRoute>
+  );
+}
+
 function AppRoutes() {
   return (
     <Suspense fallback={<PageLoader />}>
     <Routes>
+      {/* Публичные маршруты — вне общей оболочки */}
       <Route path="/login" element={<Login />} />
       <Route path="/totp-setup" element={<TotpSetup />} />
-      <Route path="/profile" element={
-        <ProtectedRoute>
-          <MainLayout>
-            <Profile />
-          </MainLayout>
-        </ProtectedRoute>
-      } />
-      <Route path="/" element={
-        <ProtectedRoute>
-          <MainLayout>
-            <Dashboard />
-          </MainLayout>
-        </ProtectedRoute>
-      } />
-      <Route path="/devices" element={
-        <ProtectedRoute>
-          <MainLayout>
-            <Devices />
-          </MainLayout>
-        </ProtectedRoute>
-      } />
-      <Route path="/devices/:id" element={
-        <ProtectedRoute>
-          <MainLayout>
-            <DeviceDetail />
-          </MainLayout>
-        </ProtectedRoute>
-      } />
-    
-<Route path="/configurations" element={
-  <ProtectedRoute>
-    <MainLayout>
-      <Configurations />
-    </MainLayout>
-  </ProtectedRoute>
-} />
-<Route path="/configurations/new" element={
-  <ProtectedRoute>
-    <MainLayout>
-      <ConfigurationForm />
-    </MainLayout>
-  </ProtectedRoute>
-} />
-<Route path="/configurations/:id" element={
-  <ProtectedRoute>
-    <MainLayout>
-      <ConfigurationForm />
-    </MainLayout>
-  </ProtectedRoute>
-} />
-{/* Профили устройств (SOTI-подобная модель): профиль приоритетнее конфигурации. */}
-<Route path="/profiles" element={
-  <ProtectedRoute>
-    <MainLayout>
-      <DeviceProfiles />
-    </MainLayout>
-  </ProtectedRoute>
-} />
-<Route path="/profiles/new" element={
-  <ProtectedRoute>
-    <MainLayout>
-      <DeviceProfileForm />
-    </MainLayout>
-  </ProtectedRoute>
-} />
-<Route path="/profiles/:id" element={
-  <ProtectedRoute>
-    <MainLayout>
-      <DeviceProfileForm />
-    </MainLayout>
-  </ProtectedRoute>
-} />
-<Route path="/applications" element={
-  <ProtectedRoute>
-    <MainLayout>
-      <Applications />
-    </MainLayout>
-  </ProtectedRoute>
-} />
-<Route path="/logs" element={
-  <ProtectedRoute>
-    <MainLayout>
-      <DeviceLogs />
-    </MainLayout>
-  </ProtectedRoute>
-} />
-<Route path="/admin/push" element={<ProtectedRoute> <MainLayout><PushMessages /></MainLayout></ProtectedRoute>} />
-        <Route path="/messages" element={<ProtectedRoute> <MainLayout><Messages /></MainLayout></ProtectedRoute>} />
-<Route path="/admin/groups" element={
-  <ProtectedRoute>
-    <MainLayout><Groups /></MainLayout>
-  </ProtectedRoute>
-} />
-{/* Конструктор QR-кода развёртывания для группы: «чистое» устройство разворачивается
-    сразу в выбранный узел дерева. В разделе «Администрирование». */}
-<Route path="/admin/qr" element={
-  <ProtectedRoute>
-    <MainLayout><GroupQr /></MainLayout>
-  </ProtectedRoute>
-} />
-<Route path="/analytics" element={
-  <ProtectedRoute>
-    <MainLayout><Analytics /></MainLayout>
-  </ProtectedRoute>
-} />
-<Route path="/reports" element={
-  <ProtectedRoute>
-    <MainLayout><Reports /></MainLayout>
-  </ProtectedRoute>
-} />
-<Route path="/admin/audit" element={
-  <ProtectedRoute>
-    <MainLayout><Audit /></MainLayout>
-  </ProtectedRoute>
-} />
-<Route path="/admin/users" element={
-  <ProtectedRoute>
-    <MainLayout><UsersPage /></MainLayout>
-  </ProtectedRoute>
-} />
-<Route path="/admin/certificates" element={
-  <ProtectedRoute>
-    <MainLayout><CertificatesPage /></MainLayout>
-  </ProtectedRoute>
-} />
-      {/* Настройки панели (несекретные параметры: источник тайлов карты) */}
-      <Route path="/settings" element={
-        <ProtectedRoute>
-          <MainLayout><SettingsPage /></MainLayout>
-        </ProtectedRoute>
-      } />
 
-      {/* Геозоны и оповещения (B2) */}
-      <Route path="/geofences" element={
-        <ProtectedRoute>
-          <MainLayout><Geofences /></MainLayout>
-        </ProtectedRoute>
-      } />
-      <Route path="/alerts" element={
-        <ProtectedRoute>
-          <MainLayout><Alerts /></MainLayout>
-        </ProtectedRoute>
-      } />
-
-      {/* Отдельная точка на карте («Открыть на карте»): своя карта панели с маркером
-          (внешний просмотрщик TileServer метку не рисует — см. `config/map.ts`). */}
-      <Route path="/map-point" element={
-        <ProtectedRoute>
-          <MainLayout><PointMap /></MainLayout>
-        </ProtectedRoute>
-      } />
-
-
-</Routes>
+      {/* Все защищённые страницы — под одним layout-route (общий экземпляр MainLayout) */}
+      <Route element={<ProtectedLayout />}>
+        <Route path="/" element={<Dashboard />} />
+        <Route path="/devices" element={<Devices />} />
+        <Route path="/devices/:id" element={<DeviceDetail />} />
+        <Route path="/configurations" element={<Configurations />} />
+        <Route path="/configurations/new" element={<ConfigurationForm />} />
+        <Route path="/configurations/:id" element={<ConfigurationForm />} />
+        <Route path="/profiles" element={<DeviceProfiles />} />
+        <Route path="/profiles/new" element={<DeviceProfileForm />} />
+        <Route path="/profiles/:id" element={<DeviceProfileForm />} />
+        <Route path="/applications" element={<Applications />} />
+        <Route path="/logs" element={<DeviceLogs />} />
+        <Route path="/admin/push" element={<PushMessages />} />
+        <Route path="/messages" element={<Messages />} />
+        <Route path="/admin/groups" element={<Groups />} />
+        <Route path="/admin/qr" element={<GroupQr />} />
+        <Route path="/analytics" element={<Analytics />} />
+        <Route path="/reports" element={<Reports />} />
+        <Route path="/admin/audit" element={<Audit />} />
+        <Route path="/admin/users" element={<UsersPage />} />
+        <Route path="/admin/certificates" element={<CertificatesPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/geofences" element={<Geofences />} />
+        <Route path="/alerts" element={<Alerts />} />
+        <Route path="/map-point" element={<PointMap />} />
+        <Route path="/profile" element={<Profile />} />
+      </Route>
+    </Routes>
     </Suspense>
   );
 }
