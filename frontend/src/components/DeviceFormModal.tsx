@@ -1,5 +1,5 @@
 import React, { useId, useMemo, useState } from 'react';
-import { X, Save, Plus, Cpu } from 'lucide-react';
+import { X, Save, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useGroups } from '../api/groups';
 import GroupSelect from './GroupSelect';
@@ -47,23 +47,6 @@ function isMeaningful(v: InfoValue): boolean {
 /** Приводит значение из info к строке (для полей формы). */
 function asString(v: InfoValue): string {
   return v == null ? '' : String(v);
-}
-
-/**
- * Подпись «получено с устройства».
- *
- * <p>Компонент объявлен на уровне модуля (а не внутри {@code DeviceFormModal}),
- * иначе он создавался заново на каждом рендере и React сбрасывал его состояние
- * (правило {@code react-hooks/static-components}).
- */
-function FromInfo({ active }: { active: boolean }) {
-  if (!active) return null;
-  return (
-    <p className="mt-1 text-xs text-indigo-600 dark:text-indigo-300 inline-flex items-center gap-1">
-      <Cpu className="w-3 h-3" />
-      получено с устройства
-    </p>
-  );
 }
 
 /** Начальное состояние формы. */
@@ -115,20 +98,6 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
     () => ((device?.properties ?? {}) as Record<string, string>),
     [device]
   );
-
-  // Откуда взято текущее значение (для бейджа «с устройства»)
-  const sources = useMemo(() => ({
-    model:        isMeaningful(device?.model)        ? 'device' :
-                  isMeaningful(info.model)           ? 'info'   : null,
-    manufacturer: isMeaningful(device?.manufacturer) ? 'device' :
-                  isMeaningful(info.manufacturer)    ? 'info'   : null,
-    imei:         !isBlank(props.imei)               ? 'props'  :
-                  !isBlank(info.imei)                ? 'info'   : null,
-    serial:       !isBlank(props.serial)             ? 'props'  :
-                  !isBlank(info.serial)              ? 'info'   : null,
-    phone:        !isBlank(props.phone)              ? 'props'  :
-                  !isBlank(info.phone)               ? 'info'   : null,
-  }), [device, info, props]);
 
   // Начальное значение вычисляется один раз при монтировании — вместо setState в
   // useEffect. Родитель пересоздаёт модалку через key={device?.id}, поэтому при
@@ -219,7 +188,6 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
                   onChange={(e) => setForm({ ...form, model: e.target.value })}
                   className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2"
                 />
-                <FromInfo active={sources.model === 'info'} />
               </div>
 
               <div>
@@ -230,7 +198,6 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
                   onChange={(e) => setForm({ ...form, manufacturer: e.target.value })}
                   className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2"
                 />
-                <FromInfo active={sources.manufacturer === 'info'} />
               </div>
 
               <div>
@@ -241,7 +208,6 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
                   onChange={(e) => setForm({ ...form, imei: e.target.value })}
                   className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2"
                 />
-                <FromInfo active={sources.imei === 'info'} />
               </div>
 
               <div>
@@ -252,7 +218,6 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
                   onChange={(e) => setForm({ ...form, serial: e.target.value })}
                   className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2"
                 />
-                <FromInfo active={sources.serial === 'info'} />
               </div>
 
               <div>
@@ -263,7 +228,6 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   className="block w-full rounded-lg border border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm px-4 py-2"
                 />
-                <FromInfo active={sources.phone === 'info'} />
               </div>
 
               <div>
@@ -296,18 +260,6 @@ export default function DeviceFormModal({ mode, device, onClose, onSuccess }: Pr
               </div>
             </div>
 
-            {mode === 'edit' && (
-              <div className="text-xs text-gray-500 bg-gray-50 border border-border rounded-lg p-3 space-y-1">
-                <p>
-                  Поля с бейджем <span className="text-indigo-600 dark:text-indigo-300">«получено с устройства»</span> сейчас
-                  показывают данные из последнего отчёта <code>info</code> (MDM-клиент).
-                </p>
-                <p>
-                  Если очистить такое поле и сохранить — при следующем сохранении значение снова
-                  подтянется из <code>info</code> (устройство продолжает о нём сообщать).
-                </p>
-              </div>
-            )}
           </div>
 
           <div className="flex justify-end gap-3 px-6 py-4 border-t border-border bg-gray-50 flex-shrink-0">
