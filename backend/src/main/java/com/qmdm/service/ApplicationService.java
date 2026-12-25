@@ -16,11 +16,15 @@ import com.qmdm.repository.ApplicationRepository;
 import com.qmdm.repository.ApplicationVersionRepository;
 import com.qmdm.repository.ConfigurationApplicationRepository;
 import com.qmdm.repository.ConfigurationRepository;
+import com.qmdm.repository.DeviceRepository;
+import com.qmdm.mqtt.MqttPublisher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
@@ -42,6 +46,8 @@ public class ApplicationService {
     private final ApplicationVersionRepository applicationVersionRepository;
     private final ConfigurationApplicationRepository configurationApplicationRepository;
     private final ConfigurationRepository configurationRepository;
+    private final DeviceRepository deviceRepository;
+    private final MqttPublisher mqttPublisher;
     private final FileService fileService;
 
     /** Максимальная длина идентификатора пакета. */
@@ -147,6 +153,10 @@ public class ApplicationService {
                 .collect(Collectors.toMap(ca -> ca.getConfiguration().getId(), ca -> ca));
 
         List<ConfigurationApplication> toSave = new ArrayList<>();
+        // Конфигурации, состав приложений которых меняется: им нужно обновить `updatedAt`
+        // (форма панели перечитывает данные по сигнатуре `id|updatedAt|состав`) и разослать
+        // `configUpdated`, как при обычном сохранении конфигурации.
+        Set<String> touchedConfigIds = new java.util.LinkedHashSet<>();
 
         for (ApplicationAttachmentRequest req : attachments) {
             String configId = req.getConfigurationId();
@@ -154,6 +164,7 @@ public class ApplicationService {
             if ("none".equals(req.getAction())) {
                 configurationApplicationRepository
                         .deleteByConfigurationIdAndApplicationId(configId, applicationId);
+                touchedConfigIds.add(configId);
                 continue;
             }
 
@@ -184,7 +195,12 @@ public class ApplicationService {
                 ca.setApplicationVersion(null);  // auto-latest per arch
             }
             toSave.add(ca);
+            touchedConfigIds.add(configId);
         }
+
+        // Снятые привязки (не пришедшие в запросе) — тоже меняют состав.
+        existingMap.values().forEach(ca ->
+                touchedConfigIds.add(ca.getConfiguration().getId()));
 
         if (!existingMap.isEmpty()) {
             configurationApplicationRepository.deleteAll(existingMap.values());
@@ -192,7 +208,63 @@ public class ApplicationService {
         if (!toSave.isEmpty()) {
             configurationApplicationRepository.saveAll(toSave);
         }
+
+        // «Исправление в корне»: изменение состава приложений — это изменение конфигурации.
+        // Обновляем `updatedAt` затронутых конфигураций, иначе панель не видит правку без F5
+        // (привязка пишет дочернюю таблицу и не трогает строку `configurations`), а устройства
+        // не получают уведомление о новой конфигурации.
+        applyConfigTouchAndNotify(touchedConfigIds);
     }
+
+    /**
+     * Обновляет {@code updatedAt} затронутых конфигураций и (после коммита) рассылает
+     * {@code configUpdated} их устройствам — тем же поведением, что у обычного сохранения
+     * конфигурации ({@code ConfigurationService}). Записи делаются в текущей транзакции;
+     * публикация push — только после коммита (ADR-007).
+     */
+    private void applyConfigTouchAndNotify(Set<String> configIds) {
+        if (configIds.isEmpty()) {
+            return;
+        }
+        java.time.LocalDateTime now = LocalDateTime.now();
+        for (String configId : configIds) {
+            configurationRepository.findById(configId).ifPresent(config -> {
+                config.setUpdatedAt(now);
+                configurationRepository.save(config);
+            });
+        }
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    notifyDevicesAboutConfigUpdate(configIds);
+                }
+            });
+        } else {
+            notifyDevicesAboutConfigUpdate(configIds);
+        }
+        log.info("Application {} attachments changed for {} config(s): updatedAt touched, push queued",
+                configIds, configIds.size());
+    }
+
+    /** Рассылает {@code configUpdated} устройствам указанных конфигураций. */
+    private void notifyDevicesAboutConfigUpdate(Set<String> configIds) {
+        com.qmdm.dto.hmdm.PushMessage push = new com.qmdm.dto.hmdm.PushMessage();
+        push.setMessageType("configUpdated");
+        push.setPayload(null);
+        for (String configId : configIds) {
+            List<com.qmdm.model.Device> devices = deviceRepository.findByConfigurationId(configId);
+            int sent = 0, failed = 0;
+            for (com.qmdm.model.Device d : devices) {
+                if (mqttPublisher.publishPushMessage(d.getDeviceId(), push)) sent++;
+                else failed++;
+            }
+            log.info("configUpdated push sent to {}/{} device(s) for config {} (failed: {})",
+                    sent, devices.size(), configId, failed);
+        }
+    }
+
 
     public List<ApplicationAttachmentResponse> getAttachments(String applicationId) {
         return configurationApplicationRepository.findByApplicationId(applicationId).stream()

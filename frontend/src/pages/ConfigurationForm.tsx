@@ -442,6 +442,11 @@ function ConfigurationFormInner({ id }: { id?: string }) {
   // Загрузка конфигурации в форму при получении данных — guard в рендере вместо
   // эффекта (react-hooks/set-state-in-effect). Повторно применяем только когда
   // меняется применённая конфигурация (по id+updatedAt), не на каждый ре-рендер.
+  //
+  // Изменение состава приложений (в т.ч. привязка из раздела «Приложения») поднимает
+  // `updatedAt` конфигурации на сервере, поэтому сигнатура его замечает — ручной F5
+  // больше не нужен. Панель дополнительно инвалидирует кэш `['configurations']` после
+  // привязки (см. Applications.tsx).
   const appliedConfigSignature = existingConfig
     ? `${existingConfig.id}|${existingConfig.updatedAt ?? ''}`
     : null;
