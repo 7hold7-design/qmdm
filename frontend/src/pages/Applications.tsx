@@ -330,9 +330,9 @@ export default function Applications() {
             <caption className="sr-only">Каталог приложений</caption>
             <thead className="bg-gray-50">
               <tr>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">ID пакета</th>
                 <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Название</th>
                 <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Версия</th>
+                <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">ID пакета</th>
                 {/* Колонка «Ярлык» убрана: значение `showIcon` больше не редактируется в каталоге —
                     настройка перенесена в конфигурацию (ADR-020), и связь всегда её переопределяет.
                     Поле осталось в API/БД как значение по умолчанию для старых конфигураций. */}
@@ -342,9 +342,9 @@ export default function Applications() {
             <tbody className="divide-y divide-border">
               {filteredApps?.map(app => (
                 <tr key={app.id} className="group hover:bg-gray-50 transition-colors">
-                  <td data-label="ID пакета" className="px-6 py-4 text-sm text-gray-900">{app.packageName}</td>
                   <td data-label="Название" className="px-6 py-4 text-sm text-gray-900">{app.name}</td>
                   <td data-label="Версия" className="px-6 py-4 text-sm text-gray-500">{app.version || '-'}</td>
+                  <td data-label="ID пакета" className="px-6 py-4 text-sm text-gray-900">{app.packageName}</td>
                   <td className="px-6 py-4 whitespace-nowrap rt-actions">
                     {/* «Компромиссный режим» иконок действий: в покое группа приглушена
                         (класс `row-actions`), при наведении на строку / фокусе в ней — 100 %,
