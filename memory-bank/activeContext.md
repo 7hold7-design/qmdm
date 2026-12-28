@@ -59,6 +59,24 @@
   (`order_ok=True`), `data-label` на месте (9).
 
 ---
+**Предпросмотр: из подсказки по ярлыку убран ID приложения — выкачено и проверено (2026-12-28).**
+
+- **Задача владельца:** в панели «Предпросмотр экрана» при клике по ярлыку приложения в подсказке
+  (`AppHint`) **убрать ID приложения** — оставить только название.
+- **Файл:** `frontend/src/components/configuration/DevicePreviewEmulator.tsx` — в `AppHint` удалена
+  строка `<p className="break-all text-[10px] text-white/60">{app.id}</p>` (вторая строка под именем).
+  `PreviewApp.id` как поле интерфейса **оставлен** (используется как React `key` в сетке, строки 446/467;
+  заполняется в `utils/configPreview.ts`). Backend/контракты/Android-клиент не затронуты.
+- **Валидация:** `typecheck:all` — 0 ошибок, `lint` — 0 проблем, `build` — ✓ built.
+- **✅ ВЫКАЧЕНО на прод `qmdm.qrity.kz`:** safety-тег `qmdm-frontend:pre_hintid_20261228-171132` +
+  бэкап `/home/qmdm/hintid_fe_backup_20261228-171132/`; md5 серверного `DevicePreviewEmulator.tsx` =
+  `a4ef23883a68e69167aae40d6826d29f` = локальному; `qmdm-frontend` **Up**; панель **200**, `/api/**` анонимно **401**;
+  в разданном бандле `ConfigurationForm-creSquUj.js` подсказка `AppHint` содержит только `t.name`
+  (`has_id_line=False`), ID приложения отсутствует.
+
+---
+
+
 
 
 **Предпросмотр: нижний ряд ярлыков в размер ячейки + читаемая подсказка в тёмной теме — выкачено и проверено (2026-12-28).**

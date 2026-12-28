@@ -694,7 +694,6 @@ function AppHint({ app, onClose }: { app: PreviewApp; onClose: () => void }) {
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate text-[12px] font-semibold">{app.name}</p>
-          <p className="break-all text-[10px] text-white/60">{app.id}</p>
         </div>
         <button
           type="button"
