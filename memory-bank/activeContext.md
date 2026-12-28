@@ -3,6 +3,46 @@
 > Живой документ. **Обновляется при каждой смене задачи.**
 > Отвечает на вопросы: что делаем прямо сейчас, какие решения приняты, что дальше.
 
+**Релиз продукта 5.28.0 — закоммичен, собран, выкачен, проверен, помечен тегом (2026-12-28).**
+
+- **Решение владельца:** закоммитить накопленную работу и поднять версию.
+- **Версия:** `5.27.0 → 5.28.0` (**MINOR** — обратно совместимые новые функции), `versionCode 5028000`;
+  бамп штатным `tools/bump-version.ps1 -Part minor` (обновлены корень + зеркала `backend/` и `frontend/`).
+- **CHANGELOG:** добавлен раздел **`[5.28.0] - 2026-12-28`** (Keep a Changelog) — Added (пакеты приложений V64,
+  клонирование конфигурации, живой предпросмотр), Fixed (три правки предпросмотра + правки пакетов/панели),
+  Security (per-device HMAC ADR-030/V63, удаление `LIBRARY_API_KEY`/не-подписывающих `REQUEST_SIGNATURE` ADR-031),
+  Changed (чистка мёртвого кода Э0–Э7, удаление RabbitMQ, документация → Astro Starlight).
+- **Коммит:** `57dca74` — `release: 5.28.0 - app bundles, config duplicate, live device preview, security hardening, docs`
+  (135 файлов; секретов/`dist`/`.env`/`local.properties` в коммит не попало; рабочее дерево чистое).
+  **Тег:** `v5.28.0` (annotated).
+- **Android-сборка:** `:app:assembleMasterRelease` + `testMasterReleaseUnitTest` + `lintMasterRelease` →
+  **BUILD SUCCESSFUL**; **398 тестов / 0 сбоев**; R8 `configuration.txt` без активного `-dontoptimize`
+  (`-optimizationpasses 5` + `-allowaccessmodification`); APK `app-master-release.apk` **3 164 733 Б**,
+  `versionName=5.28.0`, `versionCode=5028000`; `mapping.txt` перегенерирован.
+- **Прогон на устройстве `RF8N90KMN9J`** (`adb install -r` → **Success**; принудительный реальный рестарт
+  процесса через `su -c 'kill -9'` — иначе kiosk-HOME с `singleInstance` не перезапускается):
+  `versionName=5.28.0`; **Device Owner сохранён** (`DeviceOwner,Affiliated`); `versions match: 5.28.0 5.28.0, skipping`;
+  `Serial number: RF8N90KMN9J`; `MqttConnection connect success!` + `subscribe({[test3]})`;
+  `Logs are uploaded` (`unsent 1 → 0`); `SendDeviceInfo: … HTTP 200`; `Set orientation: unspecified`;
+  accessibility `capabilities=161`; **0 FATAL**, 0 отказов подписи.
+- **Каталог панели обновлён (через живой профиль Chrome + CDP, `panel-ui-verification.md` §3.1):**
+  APK загружен (`POST /api/files/upload-apk-info` → `200`; `version=5.28.0`, `versionCode=5028000`,
+  `checksum=e082fbe9…` = локальной сборке, `iconUrl`); каталог `Application` `584713d9-…`
+  (`kz.qurity.mdm.launcher`) → `5.28.0`, `apkUrl`/`iconUrl`/`signatureChecksum` обновлены;
+  `application_versions` **id 23** → `5.28.0` (url `a534351c-….apk`, checksum `e082fbe9…`, 3 164 733 Б).
+  Иначе автообновление «сняло бы приложение со списка» (`versions match → skipping`).
+- **Выкатка прод `qmdm.qrity.kz`:** safety-тег `qmdm-frontend:pre_rel528_20261228-161735` + бэкапы
+  (`rel528_be_backup_*`/`rel528_fe_backup_*`); **образ работающего backend тег не создался**
+  (`No such image: sha256:6f37cb…` — известная находка: образ потерян, откат backend только пересборкой);
+  зеркала версии на контуре `5.27.0 → 5.28.0`; `docker compose build backend` + `up -d --no-deps backend`
+  + `up -d --build frontend`. Пост-проверки: `qmdm-backend` **Up (healthy)**, `Started QmdmApplication`;
+  `qmdm-frontend` **Up**; панель **200**, `/api/**` анонимно **401**; в разданном бандле `index-BTkS62KV.js`
+  присутствует **`5.28.0`**. Контурный `docker-compose.yml` **не перезаписан** (`QMDM_LICENSE` = 4 вхождения).
+- **Контур устройства (`/rest/**`)** не менялся (форма API без диффа); backend-изменений в релизе нет, кроме
+  зеркала версии — миграции не требовались (`Started QmdmApplication` без новых Flyway-записей).
+
+---
+
 **Предпросмотр: нижний ряд ярлыков в размер ячейки + читаемая подсказка в тёмной теме — выкачено и проверено (2026-12-28).**
 
 - **Задача владельца (3 замечания к эмулятору `DevicePreviewEmulator`):**
