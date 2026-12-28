@@ -143,7 +143,6 @@ public class HmdmPublicApiController {
     @PostMapping("/public/sync/configuration/{number}")
     public ResponseEntity<ServerConfigResponse> enrollAndGetConfig(
             @PathVariable String number,
-            @RequestHeader(value = "X-Request-Signature", required = false) String signature,
             @RequestHeader(value = "X-CPU-Arch",        required = false) String cpuArch,
             @RequestBody(required = false) DeviceEnrollOptions enrollOptions) {
 
@@ -157,7 +156,6 @@ public class HmdmPublicApiController {
     @GetMapping("/public/sync/configuration/{number}")
     public ResponseEntity<ServerConfigResponse> getConfig(
             @PathVariable String number,
-            @RequestHeader(value = "X-Request-Signature", required = false) String signature,
             @RequestHeader(value = "X-CPU-Arch",        required = false) String cpuArch) {
 
         log.info("Get config request: deviceNumber={}", number);
@@ -186,9 +184,7 @@ public class HmdmPublicApiController {
     // ==================== Push-уведомления ====================
 
     @GetMapping("/notifications/device/{number}")
-    public ResponseEntity<PushResponse> queryPushNotifications(
-            @PathVariable String number,
-            @RequestHeader(value = "X-Request-Signature", required = false) String signature) {
+    public ResponseEntity<PushResponse> queryPushNotifications(@PathVariable String number) {
         log.info("Push notifications (short polling) for device: {}", number);
         PushResponse response = new PushResponse();
         response.setStatus("OK");
@@ -198,9 +194,7 @@ public class HmdmPublicApiController {
     }
 
     @GetMapping("/notification/polling/{number}")
-    public ResponseEntity<PushResponse> queryPushLongPolling(
-            @PathVariable String number,
-            @RequestHeader(value = "X-Request-Signature", required = false) String signature) {
+    public ResponseEntity<PushResponse> queryPushLongPolling(@PathVariable String number) {
         log.info("Push notifications (long polling) for device: {}", number);
         PushResponse response = new PushResponse();
         response.setStatus("OK");

@@ -39,7 +39,6 @@ import androidx.work.WorkerParameters;
 
 import kz.qurity.mdm.launcher.BuildConfig;
 import kz.qurity.mdm.launcher.Const;
-import kz.qurity.mdm.launcher.helper.CryptoHelper;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.PushMessageJson;
 import kz.qurity.mdm.launcher.json.ServerConfig;
@@ -253,16 +252,12 @@ public class PushNotificationMqttWrapper {
             connectOptions.setKeepAliveInterval(keepaliveTime);
         }
         connectOptions.setUserName("qmdm");
-        // Пароль брокера: приоритет — значение из конфигурации сборки (QMDM_MQTT_PASSWORD,
-        // задаётся в local.properties и совпадает с MQTT_PASSWORD на сервере).
-        // Fallback на прежнюю схему SHA1 — только для сборок без явного пароля.
-        // (Ранее пароль ВСЕГДА выводился из REQUEST_SIGNATURE, что не позволяло
-        // включить password_file на брокере и тиражировало SHA-1.)
+        // Пароль брокера — только из конфигурации сборки (QMDM_MQTT_PASSWORD, задаётся в
+        // local.properties и совпадает с MQTT_PASSWORD на сервере). Прежний fallback на
+        // SHA-1 от REQUEST_SIGNATURE удалён (ADR-031 §2 п.9): он тиражировал SHA-1 и
+        // завязывал MQTT на общий секрет. Пустое значение — брокер без пароля (не наш контур).
         String mqttPassword = BuildConfig.MQTT_PASSWORD;
-        if (mqttPassword == null || mqttPassword.isEmpty()) {
-            mqttPassword = CryptoHelper.getSHA1String("qmdm" + BuildConfig.REQUEST_SIGNATURE);
-        }
-        connectOptions.setPassword(mqttPassword.toCharArray());
+        connectOptions.setPassword(mqttPassword == null ? new char[0] : mqttPassword.toCharArray());
         // TLS-транспорт (ADR-029, техдолг №34). Сертификат брокера — публичный wildcard
         // *.qrity.kz (Sectigo), поэтому проверяется СИСТЕМНЫМ trust store Android, и
         // раздача CA через G9 не нужна. Кастомный SSLSocketFactory НЕ ставим намеренно:

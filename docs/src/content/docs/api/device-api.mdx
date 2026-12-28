@@ -1,32 +1,250 @@
 ---
 title: "Контур устройств — /rest"
-description: "REST-эндпоинты контура Android-устройств (HMDM-совместимые): синхронизация, логи, телеметрия, артефакты, удалённая сессия."
+description: "REST-эндпоинты контура Android-устройств (R1–R23): HMAC-подпись, синхронизация и enrollment, команды и polling, логи и телеметрия, артефакты, удалённая сессия, инвентарь приложений."
 ---
 
-:::note
-**Черновик.** Заголовок (frontmatter) заполнен; текст страницы — отдельная задача.
-:::
+**Базовый путь:** `/rest/**`. **Доступ:** `permitAll()` — контур открыт из интернета и через
+закрытую APN, поэтому **защита обеспечивается подписью запроса** и строгой валидацией данных.
+Реализация: `controller/hmdm/HmdmPublicApiController.java` (плюс `DeviceFileApiController`,
+`DeviceAppApiController`).
+
+> На клиенте базовый путь имеет префикс проекта (`BuildConfig.SERVER_PROJECT`); в текущей сборке
+> он пуст, поэтому фактически это `/rest/...`.
 
 ## Аутентификация (HMAC)
 
- {/* Заголовки X-Signature / X-Timestamp; каноническая строка; исключения (exempt-paths). */} 
+| Параметр | Значение |
+|---|---|
+| Каноническая строка | `METHOD\nURI\nTIMESTAMP\nBODY` (`URI` — путь **без query**, `BODY` — тело как есть) |
+| Алгоритм | **HMAC-SHA256**, результат в **Base64** |
+| Заголовки | `X-Signature` (Base64-подпись), `X-Timestamp` (epoch ms) |
+| Ключ | **per-device** (ADR-030): выбирается на сервере по `{number}` из пути |
+| Окно времени | **60 000 мс** |
+| Сравнение | constant-time (`MessageDigest.isEqual`) |
 
-## Синхронизация и информация
+**Как выдаётся ключ.** При enrollment сервер генерирует уникальный ключ и возвращает его
+**один раз** в **верхнеуровневом** поле ответа `ServerConfigResponse.authKey` (не внутри
+`ServerConfig` — чтобы секрет не попал в JSON настроек устройства). Клиент импортирует его в
+Android Keystore и подписывает `/rest/**` только им. Повторный enrollment ключ не присылает.
+Ротация — `POST /api/devices/{deviceId}/auth-key/rotate` (панель). Секрет никогда не логируется.
 
- {/* R1–R3: sync/configuration, sync/info; enrollment и DeviceEnrollOptions. */} 
+**Определение `{number}`.** Для всех маршрутов номер — **последний сегмент пути**.
+Исключение — `POST /rest/public/sync/info`: номера в пути нет, идентификатор берётся из
+**подписанного тела** (`deviceId`).
 
-## Логи и телеметрия
+**Режим проверки** (`qmdm.security.require-signature`): `false` — несошедшаяся подпись только
+логируется; `true` — запрос отклоняется (`401`).
 
- {/* R5–R8: правила логирования, приём логов, detailed info, геолокация (accuracy/speed/bearing). */} 
+**Исключения (exempt-paths):**
 
-## Команды и подтверждения
+- `/actuator/health/**`;
+- `/rest/public/sync/configuration/**` — первый enrollment (ключа ещё нет);
+- `/rest/artifacts/upload/**` — тело **бинарное** (подпись строится по телу как UTF-8-строке);
+  роль подписи выполняет одноразовый токен в пути;
+- WebSocket-рукопожатие (`Upgrade: websocket`) — подпись не проверяется (своя авторизация).
 
- {/* R4/R4a (polling), R10–R12 (factory reset/reboot/password). */} 
+**Заголовки запроса (сводно):**
 
-## Артефакты и файлы
+| Заголовок | Обязательность | Смысл |
+|---|---|---|
+| `X-Signature` | при строгом режиме | HMAC-SHA256 подпись (Base64) |
+| `X-Timestamp` | при строгом режиме | Метка времени (epoch ms), окно 60 000 мс |
+| `X-CPU-Arch` | в `sync/configuration` | Архитектура CPU (выбор версии APK) |
+| `X-Request-Signature` | legacy | Историческая подпись конфигурационного запроса |
 
- {/* R13–R16: declare, upload (бинарный, exempt), file listing, artifact status. */} 
+**Заголовок ответа:** `X-Response-Signature` — проверяется клиентом при `CHECK_SIGNATURE = true`.
 
-## Дополнительное
+## Реестр маршрутов
 
- {/* R21 (devicesecurity), R22 (apps), R23 (message ack), R17–R20 (remote session + WS). */} 
+`{number}` = device ID (IMEI / серийник / заданное значение).
+
+### Синхронизация и enrollment
+
+| # | Метод | Путь | Запрос | Ответ | Коды |
+|---|---|---|---|---|---|
+| R1 | POST | `/rest/public/sync/configuration/{number}` | `DeviceEnrollOptions` (optional) + `X-CPU-Arch` | `ServerConfigResponse` | `200`; нет устройства → `403` |
+| R2 | GET | `/rest/public/sync/configuration/{number}` | `X-CPU-Arch` | `ServerConfigResponse` | `200` / `403` |
+| R3 | POST | `/rest/public/sync/info` | `DeviceInfo` | пусто | `200` |
+
+- **Enrollment (R1)** — exempt-путь. Если устройства нет в БД → `403`
+  (`{"status":"ERROR","message":…}`); при отсутствии конфигурации назначается дефолтная
+  `00000000-0000-0000-0000-000000000001`. Опции `DeviceEnrollOptions` (см. ниже) применяются
+  **только если группа/конфигурация ещё не назначены**; неизвестный путь группы enrollment
+  **не ломает** (устройство подключается без группы, причина в `WARN`).
+- **R3** принимает снимок «Настроек приложений» устройства (`applicationSettings`) — сервер
+  нормализует список и сохраняет его внутри `devices.info`.
+
+**`DeviceEnrollOptions`:**
+
+| Поле | Тип | Примечание |
+|---|---|---|
+| `customer` | `String` | — |
+| `configuration` | `String` | id или имя конфигурации |
+| `groups` | `List<String>` | Принимаются **обе** формы: JSON-массив (`["My Company"]`) и CSV-строка (`"Sales,Kiosks"`) — десериализатор `DeviceEnrollOptions.GroupPathListDeserializer`; пустые элементы отбрасываются |
+
+### Команды и polling
+
+| # | Метод | Путь | Запрос | Ответ | Коды |
+|---|---|---|---|---|---|
+| R4 | GET | `/rest/notifications/device/{number}` | — | `PushResponse` | `200` |
+| R4a | GET | `/rest/notification/polling/{number}` | — | `PushResponse` | `200` |
+
+Оба маршрута отдают очередь `Command` со статусом `PENDING` (короткий и длинный polling —
+логика одна). При отдаче команда помечается `SENT`. `PushResponse` — самостоятельный класс:
+`status` + `List<PushMessage> data`; `PushMessage` = `{ messageType: String, payload: String|null }`.
+
+**Соответствие `CommandType` → `messageType` (формирует сервер):**
+
+| `CommandType` | `messageType` | `payload` |
+|---|---|---|
+| `LOCK_DEVICE`, `UNLOCK_DEVICE`, `UPDATE_CONFIGURATION`, `INSTALL_APP`, `UPDATE_APP`, `GET_DEVICE_INFO` | `configUpdated` | `null` |
+| `REBOOT` | `reboot` | `null` |
+| `RESET_PASSWORD` | `passwordReset` | `null` (секрет не передаётся) |
+| `WIPE_DEVICE` | `wipeData` | `null` |
+| `UNINSTALL_APP` | `uninstallApp` | `{"pkg":"<package>"}` |
+| `ENABLE_KIOSK_MODE` | `enableKiosk` | `null` |
+| `DISABLE_KIOSK_MODE` | `disableKiosk` | `null` |
+| `SCAN_APPS` | `scanApps` | `null` |
+| `SHOW_MESSAGE` | `message` | JSON `{commandId, messageId, from, title, text, severity, requireAck, expiresAt}` |
+| `REQUEST_SCREENSHOT` / `LIST_FILES` / `PULL_FILE` | `requestScreenshot` / `listFiles` / `pullFile` | `{artifactId, path?}` |
+
+### Логи и телеметрия
+
+| # | Метод | Путь | Запрос | Ответ | Коды |
+|---|---|---|---|---|---|
+| R5 | GET | `/rest/plugins/devicelog/log/rules/{number}` | — | `RemoteLogConfigResponse` | `200` |
+| R6 | POST | `/rest/plugins/devicelog/log/list/{number}` | `List<RemoteLogItem>` | пусто | `200` |
+| R7 | PUT | `/rest/plugins/deviceinfo/deviceinfo/public/{number}` | `List<DetailedInfo>` | пусто | `200` |
+| R8 | PUT | `/rest/plugins/devicelocations/public/update/{number}` | `List<LocationItem>` | пусто | `200` / `403` |
+| R9 | GET | `/rest/plugins/deviceinfo/deviceinfo-plugin-settings/device/{number}` | — | `DetailedInfoConfigResponse` | `200`; нет устройства → `400` |
+
+- **R5** отдаёт только активные правила логирования (`findByConfigurationIdAndActiveTrue`).
+- **R6** принимает пачку логов; сервер возвращает число сохранённых записей в лог.
+- **R8** сохраняет точки в `device_locations`: лимит пачки 500, валидация координат/времени,
+  `403` для неизвестного устройства. Принимаются необязательные `accuracy`/`speed`/`bearing`
+  (метаданные фикса): значения санитизируются, но **точка не отбрасывается**.
+- **R9** отдаёт настройки detailed info (`sendData`, `intervalMins`; по умолчанию 15 минут).
+
+### Подтверждения (опасные команды)
+
+| # | Метод | Путь | Запрос | Ответ | Коды |
+|---|---|---|---|---|---|
+| R10 | POST | `/rest/plugins/devicereset/public/{number}` | `DeviceInfo` | пусто | `200` |
+| R11 | POST | `/rest/plugins/devicereset/public/reboot/{number}` | `DeviceInfo` | пусто | `200` |
+| R12 | POST | `/rest/plugins/devicereset/public/password/{number}` | `DeviceInfo` | пусто | `200` |
+
+Устройство подтверждает факт выполнения factory reset / reboot / password reset. Каждое
+подтверждение пишется в аудит (`DEVICE_CONFIRM` · `DEVICE`, `details.confirmation` =
+`factory_reset` / `reboot` / `password_reset`). `{number}` — номер устройства.
+
+### Артефакты и файлы (удалённая поддержка)
+
+| # | Метод | Путь | Запрос | Ответ | Коды |
+|---|---|---|---|---|---|
+| R13 | POST | `/rest/artifacts/declare/{number}` | `ArtifactDeclareRequest` | `ArtifactDeclareResponse` | `200`; нет устройства → `403`; `400` (тип/размер) |
+| R14 | POST | `/rest/artifacts/upload/{token}` | **сырое бинарное тело** | пусто | `200`; `401` (токен); `400` (размер/SHA-256) |
+| R15 | PUT | `/rest/plugins/devicefiles/list/{number}` | `FileListingRequest` | `{"recorded":<int>}` | `200`; `403`; `400` (лимит записей) |
+| R16 | POST | `/rest/plugins/devicefiles/artifact/{number}/status` | `ArtifactStatusRequest` | пусто | `200`; `403` (чужой артефакт) |
+
+- **R13** — заявка на выгрузку: сервер создаёт/переиспользует запись артефакта и выдаёт
+  **одноразовый** токен (TTL 5 мин, привязка к устройству). HMAC-подпись обязательна.
+- **R14** — приём содержимого по токену. **Исключён из HMAC-проверки**: тело бинарное, а подпись
+  строится по телу как UTF-8-строке. Авторизация — токен: в БД хранится только его SHA-256,
+  сверка constant-time. Расхождение SHA-256 заявленного и подсчитанного сервером → файл
+  **не сохраняется**.
+- **R15** — снимок каталога (ответ на `LIST_FILES`), таблица `device_file_listings`.
+- **R16** — отчёт устройства о судьбе артефакта (`READY`/`FAILED`); артефакт обязан принадлежать
+  этому устройству.
+
+**`ArtifactDeclareRequest`:** `kind` (`SCREENSHOT|PULLED_FILE`), `originalName` (≤255, только для
+отображения), `mime` (≤128), `sizeBytes`, `sha256` (64 hex), `artifactId` (опционально —
+переиспользование записи панели), `commandId` (≤64, legacy).
+**`ArtifactDeclareResponse`:** `artifactId`, `uploadToken`, `expiresAt`, `expiresAtIso`.
+
+### Удалённая сессия (G10)
+
+| # | Метод | Путь | Запрос | Ответ | Коды |
+|---|---|---|---|---|---|
+| R17 | POST | `/rest/remote/claim/{number}` | `RemoteClaimRequest` (optional) | `RemoteClaimResponse` | `200`; `404` нет живой сессии; `409` Android < 11; `403` политика запрещает снимки |
+| R18 | GET | `/rest/remote/config/{number}` | — | `Map<String,Object>` | `200`; `404` нет живой сессии |
+| R19 | POST | `/rest/remote/close/{number}` | `RemoteCloseRequest` (optional) | пусто | `200`; `404` нет живой сессии |
+| R20 | WS | `wss://<host>/rest/remote/stream?token=<sessionToken>` (устройство) | бинарные кадры / текстовые команды | — | отказ при неверном токене |
+
+- **R17** — устройство подтверждает готовность (foreground-сервис с уведомлением-индикатором
+  поднят) и получает **одноразовый** `sessionToken` (TTL из настроек). Сервер **повторно**
+  проверяет политику перед выдачей.
+- **R18** — параметры текущей сессии **без токена** (повторная выдача токена позволила бы
+  возобновить завершённый доступ к экрану).
+- **R19** — отчёт о закрытии: причина обязательна (`STOP|TTL|HEARTBEAT|ERROR|USER`) + счётчик
+  кадров.
+- **R20** — WebSocket (не STOMP): **binary** — кадры JPEG (устройство → панель), **text** — команды
+  ввода (панель → устройство). Рукопожатие **исключено из HMAC** — аутентификация своя (токен
+  устройства либо одноразовый тикет панели). Лимиты контейнера заданы явно: **binary ≤ 2 МБ**,
+  text ≤ 64 КБ.
+
+**`RemoteClaimResponse`:** `sessionId`, `sessionToken`, `expiresAt`/`expiresAtIso`, `fps`,
+`maxWidth` (legacy), `maxLongSide`, `injectionAllowed`, `streamPath`.
+
+### Безопасность, инвентарь приложений, сообщения
+
+| # | Метод | Путь | Запрос | Ответ | Коды |
+|---|---|---|---|---|---|
+| R21 | POST | `/rest/devicesecurity/public/{number}` | `DeviceSecurityReport` | пусто | `200`; `403` незарегистрированное устройство |
+| R22 | PUT | `/rest/plugins/deviceapps/list/{number}` | `AppInventoryRequest` | `{"recorded":<int>}` | `200`; `403`; `400` (лимит записей) |
+| R23 | POST | `/rest/plugins/devicemessages/public/{number}/ack` | `MessageAckRequest` | пусто | `200`; `403` (чужое сообщение) |
+
+- **R21** — отчёт о состоянии безопасности (`encryptionStatus`, `vpnActive`, `vpnPackage`,
+  `caCount`, `installedCaSha256`, `bondedBluetoothDevices`, `rooted`, `totpEnabled`).
+  Сервер нормализует статус шифрования и пишет `devices.security_*`; compliance пересчитывается.
+  **Секретов не содержит.**
+- **R22** — снимок установленных приложений (ответ на `SCAN_APPS`), таблица `device_apps`.
+  `MAX_ENTRIES = 2000`; при превышении устройство ставит `truncated = true`. Артефакт не создаётся.
+- **R23** — подтверждение показа сообщения администратора: `status` = `DELIVERED` (показано) |
+  `READ` («Ознакомлен»). Команда остаётся `PENDING` до подтверждения; номер берётся **из пути**
+  и сверяется с владельцем команды (подтвердить чужое сообщение нельзя).
+
+## Ключевые DTO
+
+### `ServerConfigResponse` → `ServerConfig`
+
+`ServerConfigResponse` = `{ status, data: ServerConfig, authKey }` (`authKey` — только при выдаче
+ключа). `ServerConfig` — плоский набор групп полей:
+
+| Группа | Поля (примеры) |
+|---|---|
+| Идентификация/текст | `newNumber`, `phone`, `imei`, `title`, `description`, `appName`, `vendor`, `organizationName` |
+| Дизайн | `backgroundColor`, `textColor`, `backgroundImageUrl`, `lockScreenImageUrl`, `iconSize`, `displayStatus` |
+| Политики | `gps`, `bluetooth`, `wifi`, `mobileData`, `usbStorage`, `brightness`, `timeout`, `lockVolume`, `passwordMode`, `lockStatusBar`, `disableScreenshots`, `timeZone`, `orientation` |
+| Обновления | `systemUpdateType`, `systemUpdateFrom/To`, `scheduleAppUpdate`, `appUpdateFrom/To`, `requestUpdates` |
+| Киоск | `kioskMode`, `mainApp`, `kioskHome`, `kioskRecents`, `kioskNotifications`, `kioskKeyguard`, `kioskLockButtons`, `kioskScreenOn`, `restrictions`, `keyguardDisabledFeatures` |
+| Геолокация | `maxLocationAccuracyM`, `locationIntervalSec`, `locationMinDistanceM`, `gpsOnly`, `suplEnabled`, `suplHost`, `suplPort` |
+| Прочее | `blockUnlistedApps`, `suspendHiddenApps`, `allowedIccid`, `apnOverrideEnabled`, `custom1`–`custom3`, `pushOptions`, `keepaliveTime` |
+| Коллекции | `applications[]`, `applicationSettings[]`, `files[]`, `actions[]`, `apnSettings[]`, `caCertificates[]` |
+
+### `DeviceInfo`
+
+Используется в R3/R10/R11/R12: `model`, `manufacturer`, `apiLevel`, `permissions: List<Integer>`,
+`applications[]`, `files[]`, `deviceId`, `phone`, `imei`, `mdmMode`, `kioskMode`, `batteryLevel`,
+`androidVersion`, `location`, `launcherType`, `iccid`, `imsi`, `phone2`, `imei2`, `cpu`, `serial`,
+`custom1`–`custom3`, `applicationSettings[]`, `gitCommit`.
+
+### `LocationItem`
+
+`lat` (Double), `lon` (Double), `timestamp` (Long) — принимается и как `ts` через
+`@JsonAlias({"ts"})` (клиент сериализует `LocationTable.Location` с полем `ts`); необязательные
+`accuracy`, `speed`, `bearing`. `@JsonIgnoreProperties(ignoreUnknown = true)`.
+
+### `RemoteLogItem`
+
+`timestamp` (long ms), `logLevel` (int 1..5), `packageId`, `message`; поле `id` (`long`) помечено
+`@JsonIgnore` и на сервер не приходит.
+
+## См. также
+
+- [Обзор API](/api/overview) — общие правила, форматы ответов, Contract Guard.
+- [Синхронизация конфигурации](/internals/configuration-sync) — enrollment, polling, push.
+- [Удалённое управление](/guides/remote-control) · [Удалённая поддержка](/guides/remote-support).
+
+
+
+

@@ -72,12 +72,17 @@ public class QrProvisioningService {
     private boolean includeWifi;
 
     /**
-     * Контурный общий секрет (тот же, что для HMAC-подписи запросов устройств): из него выводится
-     * ключ шифрования данных APN в QR ({@link ApnQrCipher}). Пусто → значение уходит открытым JSON
-     * (локальный стенд; поведение не ломаем).
+     * Отдельный контурный ключ для обфускации данных APN в QR ({@link ApnQrCipher}). Должен
+     * совпадать с клиентским {@code BuildConfig.QR_APN_KEY} ({@code QMDM_QR_APN_KEY}). Пусто →
+     * значение уходит открытым JSON (локальный стенд; поведение не ломаем).
+     *
+     * <p><b>Почему отдельный ключ, а не общий HMAC-секрет</b> (ADR-031 §2 п.6): QR-обфускация —
+     * это <em>другая</em> подсистема, и связывать её с рельсом подписи не нужно. Ключ всё равно
+     * лежит в APK (обфускация, не защита, {@code 04-security-mdm.md} §3b), но теперь это
+     * отдельная сущность, а не «тот же секрет, что подпись».
      */
-    @Value("${qmdm.security.shared-secret:}")
-    private String sharedSecret;
+    @Value("${qmdm.security.qr-apn-key:}")
+    private String qrApnKey;
 
     /** Базовый адрес сервера (панель показывает его в окне рядом с QR). */
     public String getServerUrl() {
@@ -362,7 +367,7 @@ public class QrProvisioningService {
      */
     private String serializeApns(List<ApnSettings> apns) {
         try {
-            return ApnQrCipher.encrypt(QR_APN_MAPPER.writeValueAsString(apns), sharedSecret);
+            return ApnQrCipher.encrypt(QR_APN_MAPPER.writeValueAsString(apns), qrApnKey);
         } catch (JsonProcessingException e) {
             log.warn("QR payload: failed to serialize APN entries ({})", e.getClass().getSimpleName());
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,

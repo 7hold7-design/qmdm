@@ -1,32 +1,394 @@
 ---
 title: "Контур панели — /api"
-description: "REST-эндпоинты веб-панели (JWT + роли): устройства, конфигурации, команды, геозоны, отчёты, настройки, профили."
+description: "REST-эндпоинты веб-панели (JWT + роли): аутентификация, пользователи, устройства и группы, конфигурации и приложения, команды и сообщения, геозоны и оповещения, удалённая поддержка и управление, настройки, профили, лицензия."
 ---
 
-:::note
-**Черновик.** Заголовок (frontmatter) заполнен; текст страницы — отдельная задача.
-:::
+**Базовый путь:** `/api/**`. **Аутентификация:** `Authorization: Bearer <JWT>`.
+**Авторизация:** роли `ADMIN`/`OPERATOR`/`VIEWER` (правила `SecurityConfig` по URL) **и**
+authority-права `resource:action` (`device:read`, `device:write`, `device:delete`,
+`command:send`, `stats:read`) через `@PreAuthorize`. Итоговое право — **пересечение** обоих
+уровней. Формат ошибок — «плоские» тела `{"message":…,"status":"error"}` (см.
+[Обзор API](/api/overview)).
+
+> Единственный **публичный** эндпоинт контура — `POST /api/auth/login`. Остальные пути доступны
+> только аутентифицированным (общее правило `.anyRequest().authenticated()`).
 
 ## Аутентификация и роли
 
- {/* Bearer JWT + refresh; authority (resource):(action); роли ADMIN/OPERATOR/VIEWER. */} 
+| # | Метод | Путь | Назначение |
+|---|---|---|---|
+| A1 | POST | `/api/auth/login` | Вход: `LoginRequest` → `LoginResponse` либо `TOTP_REQUIRED`/`TOTP_SETUP_REQUIRED` |
+| A2 | POST | `/api/auth/refresh` | Продление сессии по refresh-токену (с **ротацией**) |
+| A3 | POST | `/api/auth/logout` | Отзыв refresh-токена (идемпотентно) |
+| A4 | POST | `/api/auth/login/totp` | Второй шаг входа (код аутентификатора либо код восстановления) |
+| A5 | POST | `/api/auth/totp/setup` | Данные привязки (секрет + `otpauth`-URI) по `setupToken` |
+| A6 | POST | `/api/auth/totp/setup/confirm` | Подтверждение привязки (первый код + сохранение кодов восстановления) |
+| A7 | GET | `/api/auth/totp/status` | Состояние второго фактора |
+| A8 | POST | `/api/auth/totp/disable` | Отключение (пароль + код); **`403` для `ROLE_ADMIN`** |
+| A9 | POST | `/api/auth/totp/rebind/start` | Смена секрета («перепривязать») |
+| A10 | POST | `/api/auth/totp/recovery-codes` | Перевыпуск кодов восстановления |
+| A11 | POST | `/api/admin/users/{id}/totp/reset` | Сброс 2FA пользователю **другим** администратором |
 
-## Аутентификация и пользователи
+- `LoginResponse` = `{ token, refreshToken, username, email, roles[] }`. Access-токен — 15 минут
+  (HS256); refresh — 30 дней, в БД только SHA-256 хеша.
+- `POST /api/auth/register` **удалён** (был публичным и не использовался).
+- TOTP: `challengeId`/`setupToken`/коды в аудит и логи не попадают.
 
- {/* A1–A11 (login/totp), U1–U6 (admin/users). */} 
+## Пользователи панели (`/api/admin/users`)
 
-## Устройства, группы, конфигурации
+Только `ROLE_ADMIN`.
 
- {/* D1–D20, группы (дерево), C1–C5 (конфигурации), приложения/версии, файлы. */} 
+| # | Метод | Путь | Назначение |
+|---|---|---|---|
+| U1 | GET | `/api/admin/users` | Список (`search` по логину/email/ФИО) |
+| U2 | GET | `/api/admin/users/{id}` | Один пользователь |
+| U3 | POST | `/api/admin/users` | Создание (`201`; дубликат → `409`) |
+| U4 | PUT | `/api/admin/users/{id}` | Обновление (логин и пароль отсутствуют намеренно) |
+| U5 | POST | `/api/admin/users/{id}/password` | Сброс пароля (BCrypt; в DTO/аудит не пишется) |
+| U6 | DELETE | `/api/admin/users/{id}` | Удаление |
 
-## Команды, сообщения, геозоны
+Инварианты: нельзя удалить/отключить/разжаловать **себя** и **последнего** `ADMIN`; логин
+неизменяем; роли — только из справочника.
 
- {/* D7 (sendCommand), MS1–MS5 (messages), G1–G5 / AL1–AL4. */} 
+## Устройства (`/api/devices`)
+
+| # | Метод | Путь | Назначение |
+|---|---|---|---|
+| D1 | GET | `/api/devices` | Список (`groupId`, `configurationId`, `search`, `includeDescendants`, `compliance`) |
+| D2 | GET | `/api/devices/{id}` | Устройство по **UUID** |
+| D3 | POST | `/api/devices` | Создание (статус `PENDING`; дубликат → `409`) |
+| D4 | PUT | `/api/devices/{id}` | Обновление |
+| D5 | DELETE | `/api/devices/{id}` | Удаление (`device:delete`) |
+| D6 | GET | `/api/devices/{deviceId}/commands` | История команд (**deviceId**) |
+| D6a | GET | `/api/devices/{deviceId}/commands/pending` | Только `PENDING` |
+| D7 | POST | `/api/devices/{deviceId}/commands` | Отправить команду (`command:send`); опасные — только `ROLE_ADMIN` |
+| D7a | POST | `/api/devices/{deviceId}/commands/{commandId}/ack` | Подтверждение команды |
+| D8 | GET | `/api/devices/{deviceId}/configuration` | Конфигурация устройства |
+| D9 | PATCH | `/api/devices/{deviceId}/configuration` | Назначить конфигурацию |
+| D10 | PATCH | `/api/devices/{id}/group` | Назначить/снять группу (`{id}` — UUID) |
+| D11 | PATCH | `/api/devices/bulk/group` | Массовая привязка к группе |
+| D12 | POST | `/api/devices/import` | Массовый импорт (upsert по `deviceId`) |
+| D13 | GET | `/api/devices/{deviceId}/qr-payload` | QR-payload для развёртывания |
+| D14 | GET | `/api/devices/{deviceId}/locations` | История геолокации (пагинация) |
+| D15 | GET | `/api/devices/{deviceId}/locations/latest` | Последняя точка (`204`, если нет) |
+| D16 | GET | `/api/devices/{deviceId}/locations/track` | Трек за период (`from`/`to`, `maxPoints`) |
+| D16a | GET | `/api/devices/{deviceId}/locations/track/snapped` | Трек с привязкой к дорогам (всегда `200`) |
+| D17 | POST | `/api/devices/{deviceId}/app-settings/apply` | Применить значение «Настройки приложения», **сообщённое устройством** |
+| D18 | GET | `/api/devices/{deviceId}/app-settings/history` | История изменений настроек приложений |
+| D19 | POST/PUT/DELETE | `/api/devices/{deviceId}/sim-binding` | Привязка устройства к ICCID |
+| D20 | GET | `/api/devices/{deviceId}/admin-password` | Производный пароль администратора клиента (`device:write`) |
+
+- Команды: `INSTALL_APP`, `UNINSTALL_APP`, `UPDATE_APP`, `LOCK_DEVICE`, `UNLOCK_DEVICE`,
+  `WIPE_DEVICE`, `REBOOT`, `RESET_PASSWORD`, `UPDATE_CONFIGURATION`, `GET_DEVICE_INFO`,
+  `CLEAR_APP_DATA`, `ENABLE_KIOSK_MODE`, `DISABLE_KIOSK_MODE`, `REQUEST_SCREENSHOT`, `LIST_FILES`,
+  `PULL_FILE`, `SCAN_APPS`. **Опасные** (`WIPE_DEVICE`, `RESET_PASSWORD`, `LOCK_DEVICE`,
+  `CLEAR_APP_DATA`) — только `ROLE_ADMIN` + аудит.
+- `DeviceDTO`: `id`, `deviceId`, `name`, `model`, `manufacturer`, `androidVersion`, `apiLevel`,
+  `status`, `lastSeen`, `enrolledAt`, `groupId`, `properties`, `configurationId`, `info`,
+  `detailedInfo`, `locked`, `lockMessage`, `boundIccid`, `security*`.
+- `lastSeen` обновляется на **любое** обращение устройства к `/rest/**`.
+- D20: значение — не секрет, но доступ к админ-панели устройства: только `device:write`
+  (VIEWER → `403`), факт выдачи — в аудите, само значение не логируется.
+
+## Группы (`/api/groups`) — дерево компаний и проектов
+
+| Метод | Путь | Назначение |
+|---|---|---|
+| GET | `/api/groups` | Плоский список (дерево строит панель); `search` |
+| GET | `/api/groups/{id}` | Узел (+ `children`) |
+| POST | `/api/groups` | Создание (`ROLE_ADMIN`) |
+| PUT | `/api/groups/{id}` | Реквизиты (**родителя не меняет**) |
+| POST | `/api/groups/{id}/move` | Перенос узла (`parentId`, `null` — в корень) |
+| DELETE | `/api/groups/{id}` | Удаление (`409`, если есть подгруппы/устройства) |
+| GET | `/api/groups/export` | Экспорт (`groups.json`) |
+| POST | `/api/groups/import` | Импорт (`imported`/`updated`/`skipped`/`unresolved`) |
+| GET/POST | `/api/groups/{id}/qr-payload` | QR-развёртывание целой группы |
+
+`GroupDTO`: `id`, `name`, `description`, `color`, `parentId`, `parentName`, `path`,
+`defaultConfigurationId`, `deviceCount`, `subtreeDeviceCount`, `children`. Уникальность имени —
+в пределах родителя; глубина ≤ 10 (`GroupTreePolicy.MAX_DEPTH`).
+
+## Конфигурации (`/api/configurations`)
+
+| # | Метод | Путь | Назначение |
+|---|---|---|---|
+| C1 | GET | `/api/configurations` | Список конфигураций |
+| C2 | GET | `/api/configurations/{id}` | Конфигурация по id |
+| C3 | POST | `/api/configurations` | Создание (`@Valid`) |
+| C4 | PUT | `/api/configurations/{id}` | Обновление (дочерние коллекции — полная замена) |
+| C5 | DELETE | `/api/configurations/{id}` | Удаление (DELETE + `device:delete`, роль ADMIN) |
+
+`ConfigurationRequest` и `ConfigurationResponse` содержат один набор «плоских» полей;
+`ConfigurationResponse` добавляет `id`, `createdAt`, `updatedAt`.
+Дочерние коллекции: `applications`, `applicationSettings`, `files`, `actions`, `loggingRules`,
+`apnSettings`.
+Особенности: `appPermissions` (словарь панели `auto_all`/`auto_ask_location`/`auto_deny_location`/
+`ask_user` переводится backend'ом в словарь устройства), `usbStorage` — **производное** поле
+(выводится из `restrictions`), `restrictions` — CSV имён `UserManager.DISALLOW_*`,
+`mainApp` — packageId основного приложения киоска.
+
+## Приложения, версии, файлы
+
+| Метод | Путь | Назначение |
+|---|---|---|
+| GET/POST/PUT/DELETE | `/api/applications[/{id}]` | Каталог приложений |
+| GET/POST/PUT/DELETE | `/api/applications/{appId}/versions[/{versionId}]` | Версии APK (`archType`, `checksum`) |
+| POST | `/api/applications/{id}/attach-to-configurations` | Привязка к конфигурациям |
+| GET | `/api/applications/{id}/attachments` | Где приложение используется |
+| POST | `/api/files/upload` | Загрузка файла |
+| POST | `/api/files/upload-apk` | Загрузка APK |
+| POST | `/api/files/upload-apk-info` | Загрузка APK + метаданные (в т.ч. split-пакеты APKS/XAPK/APKM) |
+| DELETE | `/api/files/delete` | Удаление файла по `url` |
+
+- Имя файла на диске строится из **UUID + проверенное расширение** (`SafeFileNamePolicy`) —
+  входное имя клиента в путь не попадает.
+- Контрольные суммы файлов — **SHA-256** (клиент принимает и legacy MD5 по длине значения).
+- `/files/**` (раздача) — `permitAll()`; загруженное содержимое отдаётся без авторизации,
+  поэтому приватные данные (артефакты) там не хранятся.
+
+## Отчёты (`/api/reports`)
+
+| # | Метод | Путь | Доступ | Назначение |
+|---|---|---|---|---|
+| RP1 | GET | `/api/reports/inventory` | `device:read` | Инвентаризация (CSV) |
+| RP2 | GET | `/api/reports/commands` | `device:read` | Команды за период (CSV) |
+| RP3 | GET | `/api/reports/logs-summary` | `device:read` | Сводка логов устройства (CSV) |
+| RP4 | GET | `/api/reports/audit` | **`ROLE_ADMIN`** | Журнал аудита (CSV) |
+| RP5 | GET | `/api/reports/compliance` | `device:read` | Отчёт соответствия (CSV) |
+| RP6 | GET | `/api/reports/messages` | **`ROLE_ADMIN`** | История рассылок сообщений (CSV, содержит тексты) |
+
+Формат: **UTF-8 + BOM**, разделитель `;`, экранирование, защита от инъекции формул Excel;
+лимит строк — 10 000. Каждая выгрузка пишется в аудит (`EXPORT` · `REPORT`).
+
+## Журнал аудита и логи устройства
+
+| Метод | Путь | Доступ | Назначение |
+|---|---|---|---|
+| GET | `/api/audit` | **`ROLE_ADMIN`** | Журнал аудита (фильтры, пагинация) |
+| GET | `/api/device-logs` | `device:read` | Логи устройств (`DeviceLogFilter`) |
+| GET | `/api/device-logs/{id}` | `device:read` | Одна запись лога |
+| GET | `/api/device-logs/levels` | аутентифицированный | Справочник уровней логирования |
+| DELETE | `/api/device-logs/purge` | `device:write` | Удаление по дате (+ аудит) |
+| DELETE | `/api/device-logs/device/{deviceNumber}` | `device:write` | Удаление логов устройства (+ аудит) |
+
+`AuditLogDto`: `username`, `action`, `entityType`, `entityId`, `details`, `ipAddress`,
+`createdAt`. В `details` — имя/логин, **без** секретов.
+
+## Команды и push-сообщения
+
+| # | Метод | Путь | Доступ | Назначение |
+|---|---|---|---|---|
+| D7 | POST | `/api/devices/{deviceId}/commands` | `command:send` | Отправить команду устройству |
+| D7a | POST | `/api/devices/{deviceId}/commands/{commandId}/ack` | `device:write` | Подтверждение команды |
+| — | GET | `/api/admin/push/history` | `ADMIN`/`OPERATOR`/`VIEWER` | История push-сообщений |
+| — | POST | `/api/admin/push/send` | `ROLE_ADMIN` | Отправить push (`target`, `messageType`, `payload`) |
+
+`AdminPushRequest`: `target` (`DEVICE|CONFIGURATION|GROUP|ALL`), `deviceId`, `configurationId`,
+`groupId`, `messageType`, `payload`. `CommandDTO`: `id`, `deviceId`, `type`, `parameters`,
+`status`, `result`, `errorMessage`, `sentAt`, `completedAt`, `createdAt`.
+
+> **Доставка команд.** Опасные команды требуют явного создания в БД (`PENDING`) и подтверждения
+> с устройства. «Опасные» (`WIPE_DEVICE`, `RESET_PASSWORD`, `LOCK_DEVICE`, `CLEAR_APP_DATA`) —
+> только `ROLE_ADMIN`. Push публикуется после коммита и **не** ставит статус `SENT` сам по себе
+> для сообщений (см. ниже).
+
+## Сообщения администратора (`/api/messages`)
+
+Только `ROLE_ADMIN` — канал массовой коммуникации (риск фишинга «от имени администратора»).
+
+| # | Метод | Путь | Назначение |
+|---|---|---|---|
+| MS1 | GET | `/api/messages/recipients` | Подсчёт получателей по цели (`count`, `limit`, `truncated`, `sample[]`) |
+| MS2 | POST | `/api/messages` | Отправить сообщение (по одной durable-команде `SHOW_MESSAGE` на устройство) |
+| MS3 | GET | `/api/messages` | История рассылок со статистикой |
+| MS4 | GET | `/api/messages/{id}/deliveries` | Детализация по устройствам |
+| MS5 | POST | `/api/messages/{id}/cancel` | Отмена **недоставленных** (`PENDING → EXPIRED`) |
+
+- Транспорт — **durable-очередь команд**: офлайн-устройство получает сообщение опросом (≤15 мин);
+  статус `SENT` **не** ставится по факту публикации в MQTT.
+- Статусы: `PENDING → SENT → DELIVERED → COMPLETED`; `EXPIRED` — срок истёк.
+- Цели: `DEVICE`/`GROUP` (узел и поддерево)/`CONFIGURATION`/`ALL`; потолок 20 000 получателей.
+- Аудит `MESSAGE_SEND` · `MESSAGE` — **текст сообщения не пишется**.
+
+## Геозоны и оповещения
+
+| # | Метод | Путь | Доступ | Назначение |
+|---|---|---|---|---|
+| G1 | GET | `/api/geofences` | `device:read` | Список зон |
+| G2 | GET | `/api/geofences/{id}` | `device:read` | Одна зона |
+| G3 | POST | `/api/geofences` | `device:write` | Создание (дубликат имени → `409`) |
+| G4 | PUT | `/api/geofences/{id}` | `device:write` | Обновление |
+| G5 | DELETE | `/api/geofences/{id}` | `device:delete` | Удаление |
+| AL1 | GET | `/api/alerts` | `device:read` | Журнал оповещений (фильтры, пагинация) |
+| AL2 | GET | `/api/alerts/unacknowledged/count` | `device:read` | Число неподтверждённых |
+| AL3 | POST | `/api/alerts/{id}/acknowledge` | `device:write` | Подтвердить одно (идемпотентно) |
+| AL4 | POST | `/api/alerts/acknowledge-all` | `device:write` | Подтвердить **все** неподтверждённые |
+
+- `GeofenceDto`: `kind` (`CIRCLE|POLYGON`), `centerLat/Lon`, `radiusM`, `points[]`, `groupId`,
+  `configurationId`, `enabled`, **`actions[]`** (≤10), **`allowDangerousActions`**.
+- **Действия зоны** (`GeofenceAction`): `ASSIGN_CONFIGURATION`, `SEND_COMMAND`, `LOCK_SCREEN`,
+  `UNLOCK_SCREEN`, `ENABLE_KIOSK`, `DISABLE_KIOSK`, `SEND_PUSH`; `trigger` `ENTER|EXIT`,
+  `delaySeconds`, `enabled`. Опасные действия — только `ROLE_ADMIN` **и** `allowDangerousActions=true`.
+- Переход границы фиксируется после **N = 2** подряд точек на новой стороне (антидребезг);
+  действие дополнительно защищено cooldown 5 минут.
+- `AlertDto`: `type` (`GEOFENCE_ENTER`/`GEOFENCE_EXIT`/`APP_SETTING_CHANGED`/…), `severity`
+  (`INFO|WARNING|CRITICAL`), `geofenceId`, `deviceId`, `message`, `lat`, `lon`, `ts`,
+  `acknowledged`, `acknowledgedAt`, `acknowledgedBy`, `createdAt`.
 
 ## Удалённая поддержка и управление
 
- {/* AR1–AR4, RT1–RT4, SSE /api/events. */} 
+**Артефакты (B3):**
 
-## Прочее
+| # | Метод | Путь | Доступ | Назначение |
+|---|---|---|---|---|
+| AR1 | GET | `/api/devices/{deviceId}/artifacts` | `device:read` | Список артефактов устройства |
+| AR2 | GET | `/api/devices/{deviceId}/file-listings` | `device:read` | Снимки каталогов |
+| AR3 | GET | `/api/artifacts/{id}/content` | `device:read` | Скачивание содержимого (+ аудит `EXPORT`) |
+| AR4 | DELETE | `/api/artifacts/{id}` | `device:write` | Удаление артефакта |
 
- {/* Настройки (S), профили (PR, PC, PT, PE, PI, PS), лицензия (LIC), QR (QR1). */} 
+Запросы снимка/файла/каталога создаются командами `REQUEST_SCREENSHOT` / `PULL_FILE` /
+`LIST_FILES` (D7). Ответ приходит **артефактом** через контур устройств. Раздача AR3:
+`Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Content-Disposition: attachment`;
+в `DeviceArtifactDto` нет `storageKey`/хеша токена.
+
+**Инвентарь приложений устройства (V41):**
+
+| # | Метод | Путь | Доступ | Назначение |
+|---|---|---|---|---|
+| AP1 | GET | `/api/devices/{deviceId}/apps` | `device:read` | Список установленных приложений |
+| AP2 | POST | `/api/devices/{deviceId}/apps/scan` | `device:write` | Создать команду `SCAN_APPS` |
+| AP3 | POST | `/api/devices/{deviceId}/apps/import` | `device:write` | Импортировать выбранные в конфигурацию |
+
+**Сессии удалённого управления (G10):**
+
+| # | Метод | Путь | Доступ | Назначение |
+|---|---|---|---|---|
+| RT1 | POST | `/api/devices/{deviceId}/remote-sessions` | `device:write` + ADMIN/OPERATOR | Начать сессию |
+| RT2 | GET | `/api/devices/{deviceId}/remote-sessions` | `device:read` + ADMIN/OPERATOR | Список сессий |
+| RT3 | DELETE | `/api/remote-sessions/{id}` | `device:write` + ADMIN/OPERATOR | Остановить сессию |
+| RT4 | POST | `/api/remote-sessions/{id}/ticket` | `device:read` + ADMIN/OPERATOR | Одноразовый тикет для `wss` |
+
+Guard'ы: `apiLevel < 30` → `409`; `disableScreenshots = true` → `403`; VIEWER → `403`;
+уже есть живая сессия → `409`; MQTT недоступен → `503`. Инъекция (управление) — только
+`ROLE_ADMIN`; `RemoteSessionDto` секретов (токена/его хеша) не содержит.
+
+## Живое обновление панели (SSE)
+
+| # | Метод | Путь | Доступ | Назначение |
+|---|---|---|---|---|
+| E1 | POST | `/api/events/ticket` | ADMIN/OPERATOR/VIEWER | Одноразовый тикет (TTL 30 000 мс) |
+| E2 | GET | `/api/events/stream?ticket=<ticket>` | ADMIN/OPERATOR/VIEWER + фильтр по роли | Поток событий (`text/event-stream`) |
+
+- **JWT не передаётся в query** — только одноразовый тикет (сжигается при подключении);
+  при наличии заголовка `Authorization` тикет не расходуется.
+- Событие — **сигнал**, а не данные: тело сущности/секреты в поток не попадают.
+- Типы: `device.updated`, `command.status`, `log.created`, `location.created`, `push.created`,
+  `audit.created` (только ADMIN), `alert.created`, `file.listing`, `artifact.created`,
+  `remote.session`. `audit.created` видят только ADMIN, `push.created`/`file.listing`/
+  `artifact.created` — ADMIN и OPERATOR.
+- DoS-защита: лимит соединений на пользователя (`max-connections-per-user`), heartbeat,
+  автозакрытие по `timeout-ms`. Публикация — после коммита транзакции.
+
+## Настройки панели (`/api/settings`)
+
+| # | Методы | Путь | Доступ (запись) | Назначение |
+|---|---|---|---|---|
+| S1/S2 | GET/PUT | `/api/settings/map` | `ROLE_ADMIN` | Источник тайлов карты (`RASTER`/`VECTOR`) |
+| S3/S4 | GET/PUT | `/api/settings/alerts` | `ROLE_ADMIN` | Каналы оповещений (webhook/e-mail, retention) |
+| S5/S6 | GET/PUT | `/api/settings/artifacts` | `ROLE_ADMIN` | Ретеншен артефактов, лимит размера файла |
+| S7/S8 | GET/PUT | `/api/settings/retention` | `ROLE_ADMIN` | Сроки хранения телеметрии и журналов |
+| S9/S10 | GET/PUT | `/api/settings/track-matching` | `ROLE_ADMIN` | Привязка трека к дорогам (OSRM) |
+| S11/S12 | GET/PUT | `/api/settings/locations` | `ROLE_ADMIN` | Геолокация и фильтры трека |
+
+Все GET доступны `ADMIN`/`OPERATOR`/`VIEWER`; PUT — **только `ROLE_ADMIN`** + аудит
+(`UPDATE`/`SETTING`). Секретов в контрактах нет: адреса webhook/SMTP/OSRM задаются только
+переменными окружения, панель видит лишь признаки (`webhookConfigured`, `emailConfigured`,
+`engineConfigured`).
+
+## Сертификаты CA, статистика, метрики
+
+| Метод | Путь | Доступ | Назначение |
+|---|---|---|---|
+| GET | `/api/certificates` | `device:read` | Список публичных CA |
+| GET | `/api/certificates/{id}` | `device:read` | Один CA |
+| POST | `/api/certificates` | **`ROLE_ADMIN`** | Загрузка публичного CA (PEM) |
+| DELETE | `/api/certificates/{id}` | **`ROLE_ADMIN`** | Удаление CA |
+| GET | `/api/stats/dashboard` | `stats:read` | Сводка дашборда |
+| GET | `/api/stats/whoami` | аутентифицированный | Текущий пользователь и его authorities |
+| GET | `/api/stats/timeseries` | `stats:read` | Аналитика таймсерий (`range=24h\|7d\|30d\|90d`) |
+| GET | `/api/stats/mqtt` | `stats:read` | Состояние MQTT-канала публикации |
+| GET | `/api/stats/servers` | `stats:read` | Ресурсы хоста/JVM и health сервисов |
+
+- CA: содержимое с `PRIVATE KEY` сервер **отвергает** (`400`); хеш — от нормализованной
+  PEM-строки (`sha256`). Загрузка/удаление — только ADMIN + аудит `CERTIFICATE`.
+- `/actuator/prometheus` — отдельная цепочка безопасности: HTTP Basic с технической ролью
+  `MONITORING` (fail-closed `401`), не JWT панели; наружу не публикуется.
+
+## Профили устройств (`/api/profiles`)
+
+Профиль — набор переопределений, накладываемый **поверх конфигурации** (приоритет `DEVICE` >
+`GROUP`; глубже узел — сильнее; меньше `priority` — сильнее).
+
+| # | Метод | Путь | Назначение |
+|---|---|---|---|
+| PR1 | GET | `/api/profiles` | Список профилей (`search`) |
+| PR2 | GET | `/api/profiles/fields` | Схема полей формы |
+| PR3 | GET | `/api/profiles/{id}` | Один профиль |
+| PR4 | GET | `/api/profiles/{id}/assignments` | Назначения профиля |
+| PR5 | POST | `/api/profiles` | Создание (дубликат имени → `409`) |
+| PR6 | PUT | `/api/profiles/{id}` | Обновление |
+| PR7 | DELETE | `/api/profiles/{id}` | Удаление (`device:delete`) |
+| PR8/PR9 | GET/PUT | `/api/groups/{id}/profiles` | Назначения профилей узла (порядок = приоритет) |
+| PR10/PR11 | GET/PUT | `/api/devices/{deviceId}/profiles` | Назначения профилей устройства |
+| PR12 | GET | `/api/devices/{deviceId}/effective-settings` | Итоговые значения с источником |
+
+Дополнительно (Phase 2/3):
+
+| # | Метод | Путь | Назначение |
+|---|---|---|---|
+| PC1/PC2 | GET/PUT | `/api/profiles/{id}/collections` | Коллекции профиля (`APPLICATIONS`/`FILES`/`APN`/`ACTIONS`/`APPLICATION_SETTINGS`) |
+| PC3 | GET | `/api/profiles/{id}/collections/catalog` | Элементы для выбора из конфигурации |
+| PT1/PT2 | GET/POST | `/api/profiles/templates`, `/templates/{key}/apply` | Шаблоны профилей |
+| PE1 | GET | `/api/profiles/{id}/export` | Экспорт профиля |
+| PI1 | POST | `/api/profiles/import` | Импорт профиля |
+| PS1 | POST | `/api/profiles/simulate` | Симулятор (ничего не сохраняет) |
+
+- Поля — только из белого списка (`ProfileFieldRegistry`); неразрешённое → `400`.
+- **Опасные** поля (смена сервера, VPN-lockdown, `restrictions`, `adminTotpAllowed`, необратимые
+  команды): только уровень `DEVICE`, роль ADMIN **и** `confirmDangerous=true` (иначе `403`).
+- Коллекция `APN` (содержит пароль точки доступа) — тоже опасный вид.
+- Любая мутация рассылает `configUpdated` затронутым устройствам и пишет аудит `PROFILE`
+  (без значений полей).
+
+## Лицензия (`/api/license`) и QR-генератор
+
+| # | Метод | Путь | Доступ | Назначение |
+|---|---|---|---|---|
+| LIC1 | GET | `/api/license` | `device:read` | Статус лицензии |
+| LIC2 | POST | `/api/license/reload` | **`ROLE_ADMIN`** | Перечитать лицензию из источника |
+| LIC3 | POST | `/api/license` | **`ROLE_ADMIN`** | Загрузить лицензию (multipart) |
+| LIC4 | DELETE | `/api/license` | **`ROLE_ADMIN`** | Сброс к значению из окружения |
+| QR1 | POST | `/api/qr/apk-signature` | `device:read` | Подсчёт подписи APK/APKS/XAPK/APKM для QR |
+
+- Лицензия — **офлайн**: подписанный Ed25519-файл, проверяется локально встроенным публичным
+  ключом. Источник по приоритету: БД (`license.content`, загружено через панель) →
+  `QMDM_LICENSE` (inline) → `QMDM_LICENSE_FILE` (файл).
+- LIC3 проверяет **подпись и отпечаток до сохранения**; при `MALFORMED`/`INVALID_SIGNATURE`/
+  `FINGERPRINT_MISMATCH` → `400` и файл **не сохраняется**.
+- Режим `hard`: при недействительной/истёкшей лицензии панель **read-only** (кроме отчётов и
+  `/api/license`), единственная команда устройству — factory reset; при превышении лимита
+  блокируется только создание новых абонентов.
+- QR1 считает подпись APK **без** сохранения файла (временный файл удаляется) — для заполнения
+  поля `PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM`. Секретов нет.
+
+## См. также
+
+- [Обзор API](/api/overview) — общие правила, форматы ответов, Contract Guard.
+- [Пользователи и роли](/guides/users-roles) · [Группы](/guides/groups) · [Геозоны и оповещения](/guides/geofences-alerts).
+- [Два контура API](/architecture/api-contours) — разделение `/rest` и `/api`.
+
+
+
+
+
+

@@ -172,11 +172,6 @@
     <string name="admin_totp_enabled">Двухфакторная защита включена.</string>
     <string name="admin_totp_disabled">Двухфакторная защита отключена.</string>
     <string name="admin_totp_not_enabled">Двухфакторная защита не включена.</string>
-    <string name="admin_totp_status">Двухфакторная защита: %1$s</string>
-    <string name="admin_totp_status_on">включена (%1$s, %2$s)</string>
-    <string name="admin_totp_status_off">выключена</string>
-    <string name="admin_totp_store_storage">секрет в Keystore устройства</string>
-    <string name="admin_totp_store_blob">секрет зашифрован ключом устройства</string>
     <string name="admin_totp_ok_button">ОК</string>
 
     <!-- UI-ревамп: заголовки секций меню администратора (plan-ui-revamp.md §6). -->

@@ -27,7 +27,8 @@ import {
   SlidersHorizontal,
   MessageSquare,
   QrCode,
-  KeyRound
+  KeyRound,
+  PackagePlus
 } from 'lucide-react';
 import { useAuth } from '../contexts/auth';
 import { useServerEvents } from '../api/events';
@@ -94,6 +95,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
     { name: 'Конфигурации', path: '/configurations', icon: Layers },
     { name: 'Профили', path: '/profiles', icon: SlidersHorizontal },
     { name: 'Приложения', path: '/applications', icon: Package },
+    { name: 'Пакеты приложений', path: '/bundles', icon: PackagePlus },
     { name: 'Геозоны', path: '/geofences', icon: MapPinned },
     { name: 'Оповещения', path: '/alerts', icon: BellRing },
     { name: 'Журнал', path: '/logs', icon: FileText },

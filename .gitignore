@@ -11,6 +11,9 @@
 !.env.example
 secrets.properties
 *-secret*
+# Исключение: документы Memory Bank в имени которых есть слово «secret» (это описания, не секреты).
+!memory-bank/**-secret*.md
+!memory-bank/**-secrets.md
 credentials*
 local.properties
 

@@ -131,12 +131,14 @@
   (URL, ID устройства, флаги конфигурации).
 - При логировании (включая `RemoteLogger` и `android.util.Log`) **никогда**
   не выводить секреты — даже частично, даже в debug-сборке.
-- **Где значения сейчас (факт на 2026-12-23):** `REQUEST_SIGNATURE`/`LIBRARY_API_KEY` берутся из
-  `local.properties` (`QMDM_REQUEST_SIGNATURE`/`QMDM_LIBRARY_API_KEY`, файл в `.gitignore`) —
-  техдолг №1/№2 закрыт 2026-11-12. **Остаточный риск:** compile-time константа попадает в APK
-  (`buildConfigField`) и извлекается из него; Keystore к ней неприменим — закрывается серверной
-  проверкой владения устройством. Новые секреты в `buildConfigField` **не добавлять**; при
-  касании темы — предложить защищённое хранилище и сообщить владельцу (см. `04-security-mdm.md` §4.1).
+- **Где значения сейчас (факт на 2026-12-26, ADR-031):** `LIBRARY_API_KEY` **удалён** (вместе с AIDL
+  `queryPrivilegedConfig`); `REQUEST_SIGNATURE` больше **не основание защиты** — подпись `/rest/**`
+  считается per-device ключом Keystore (ADR-030), а не-подписывающие пути (`X-Request-Signature`,
+  `InstallUtils`, `MigrationHelper`, MQTT-SHA1-fallback) **удалены**. QR-обфускация переведена на
+  отдельный `QMDM_QR_APN_KEY` (`BuildConfig.QR_APN_KEY`) — сознательно оставленная **обфускация**,
+  а не защита (`04 §3b`): ключ физически в APK, до bootstrap канала нет. Новые секреты в
+  `buildConfigField` **не добавлять**; при касании темы — предложить защищённое хранилище и
+  сообщить владельцу (см. `04-security-mdm.md` §4.1).
 
 ---
 
@@ -955,6 +957,27 @@ password quality ≥ 131072/393216) **больше не появляется**: 
     Связано: `pro/KioskCommandPolicy` (решение о режиме), `ProUtils.kioskModeRequired`
     (переопределение от команды сервера имеет приоритет над `kioskMode` конфигурации).
 
+17. **Ориентация экрана — поле конфигурации `orientation`, применяется кодом ТОЛЬКО в режиме
+    лаунчера Qurity MDM (2026-12-28).** Обязательно к соблюдению:
+    - **Единая точка применения — `Utils.setOrientation(Activity, ServerConfig)`**: у `null`/`0`
+      выставляется `SCREEN_ORIENTATION_UNSPECIFIED` (политика **обратима**), у `1`/`2`
+      (`Const.SCREEN_ORIENTATION_PORTRAIT/LANDSCAPE`) — портрет/альбом.
+    - **Применяется только в ветке «режим блокировки Qurity MDM» (`runDefaultLauncher == false`)**
+      в `MainActivity.showContent` (после отрисовки сетки), по временному «замку» `orientationLocked`,
+      который ставится в `updateConfig()` (`lockOrientation()` — фиксирует **текущую** ориентацию
+      на время пересбора конфигурации, чтобы UI не «дёргался»).
+    - **При `runDefaultLauncher == true` (`openDefaultLauncher()`/`finish()` — ранний выход)
+      ориентация НЕ навязывается.** В One UI принудительно выставить альбомную ориентацию в этом
+      режиме нельзя — это штатное поведение, **не дефект**. Политика «Ориентация» относится к
+      экранам **нашего** лаунчера.
+    - **`LockActivity` — всегда портретная:** в `AndroidManifest.xml` у неё
+      `android:screenOrientation="portrait"` — **осознанное решение, а НЕ дефект** (экран блокировки
+      не должен поворачиваться). Из кода ориентацию на ней **не** переключаем.
+    - Отключатель для отладки — `BuildConfig.DISABLE_ORIENTATION_LOCK` (дефолт `false`; в релизе
+      оставлять `false`).
+    - Ориентацию **чужих приложений** политикой задать нельзя (публичного Device Owner API нет) —
+      `setRequestedOrientation` действует только на активности **нашего** процесса.
+
 18. **Инвентарь приложений (V41) — «просканировать телефон».**
     Команда сервера `SCAN_APPS` → push `scanApps` → клиент сканирует установленные приложения
     (`util/InstalledAppsScanner`, `PackageManager.getInstalledPackages`; разрешение
@@ -1626,6 +1649,17 @@ password quality ≥ 131072/393216) **больше не появляется**: 
       наблюдение), право на ввод приходит **от сервера** (`injectionAllowed`) и проверяется
       на клиенте второй раз (`RemoteControlPolicy.shouldPerformInput`), а текст ввода
       **никогда** не логируется. Реализация — `launcher/remote/**` + `RemoteControlService`
+      (`NOTIFICATION_ID = 114`); логика покрыта тестами (политика 15, протокол 12, сессия 13).
+- [ ] Лицензии не нарушены (§1.6): в новом файле — шапка Qurity (Apache-2.0);
+      в чужом файле с чужой лицензией (Paho EPL) — Apache-шапка **не**
+      поставлена, оригинальный copyright сохранён, при наличии правок — строка
+      `Modified by Qurity MDM … (see NOTICE)`; атрибуция в `NOTICE` обновлена.
+      **Упаковка уведомлений Apache/Headwind в APK не требуется** (решение владельца, ADR-012):
+      отсутствие их в сборке дефектом ревью **не считать**; шапки и `NOTICE` в исходниках — сохранять.
+      **Обратная полярность для Paho (ADR-013, §1.6.6):** файлы `assets/licenses/EDL-1.0.txt`,
+      `assets/licenses/paho-about.html`, `assets/licenses/THIRD-PARTY-MQTT.txt` **обязаны**
+      присутствовать в APK — их отсутствие **является** дефектом ревью.
+ Реализация — `launcher/remote/**` + `RemoteControlService`
       (`NOTIFICATION_ID = 114`); логика покрыта тестами (политика 15, протокол 12, сессия 13).
 - [ ] Лицензии не нарушены (§1.6): в новом файле — шапка Qurity (Apache-2.0);
       в чужом файле с чужой лицензией (Paho EPL) — Apache-шапка **не**

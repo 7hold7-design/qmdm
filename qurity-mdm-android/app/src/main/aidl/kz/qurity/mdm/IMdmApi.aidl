@@ -57,12 +57,19 @@ interface IMdmApi {
     int getVersion();
 
     /**
-     * Get the MDM configuration (privileged, including IMEI and serial number)
-     */
-    Bundle queryPrivilegedConfig(String apiKey);
-
-    /**
      * Set a custom field to send it to the server
      */
     void setCustom(int number, String value);
+
+    // QueryPrivilegedConfig(String apiKey) was REMOVED in library version 1.1.4.
+    //
+    // It exposed the device IMEI and serial number to any external app that knew a
+    // compile-time API key baked into the launcher APK. The key could be extracted by
+    // decompiling the APK (R8 does not hide string literals), so the check protected
+    // nothing beyond the two fields themselves.
+    //
+    // IMEI/serial are still reported to the server through the HMAC-signed /rest/**
+    // device channel (per-device key, ADR-030). Local access through AIDL is not
+    // provided. If a real consumer ever needs it, access must be granted by the
+    // caller's UID (PluginApiAccessPolicy), never by a shared secret (ADR-031).
 }

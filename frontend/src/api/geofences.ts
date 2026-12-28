@@ -21,17 +21,6 @@ export const useGeofences = () => {
   });
 };
 
-export const useGeofence = (id?: string) => {
-  return useQuery({
-    queryKey: ['geofences', id],
-    queryFn: async () => {
-      const { data } = await apiClient.get<Geofence>(`/api/geofences/${id}`);
-      return data;
-    },
-    enabled: !!id,
-  });
-};
-
 export const useCreateGeofence = () => {
   const qc = useQueryClient();
   return useMutation({

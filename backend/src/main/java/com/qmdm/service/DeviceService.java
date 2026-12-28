@@ -11,7 +11,6 @@ import com.qmdm.event.DomainEventPublisher;
 import com.qmdm.mapper.ActionMapper;
 import com.qmdm.mapper.ApnSettingsMapper;
 import com.qmdm.mapper.ApplicationSettingMapper;
-import com.qmdm.mapper.CommandRequestMapper;
 import com.qmdm.mapper.RemoteFileMapper;
 import com.qmdm.mapper.ServerConfigMapper;
 import com.qmdm.mqtt.MqttPublisher;
@@ -85,34 +84,6 @@ public class DeviceService {
     /** Per-device ключ подписи контура /rest/** (ADR-030): выдача при enrollment. */
     private final DeviceAuthKeyService deviceAuthKeyService;
 
-    // ==================== Registration / reports ====================
-
-    public Map<String, Object> registerDevice(DeviceRegistrationRequest request) {
-        Device device = deviceRepository.findByDeviceId(request.getDeviceId())
-                .orElse(new Device());
-
-        device.setDeviceId(request.getDeviceId());
-        device.setModel(request.getModel());
-        device.setManufacturer(request.getManufacturer());
-        device.setAndroidVersion(request.getAndroidVersion());
-        device.setApiLevel(request.getApiLevel());
-        device.setLastSeen(LocalDateTime.now());
-
-        if (device.getId() == null) {
-            device.setStatus(Device.DeviceStatus.ACTIVE);
-            device.setEnrolledAt(LocalDateTime.now());
-            device.setEnrollmentToken(UUID.randomUUID().toString());
-        }
-        deviceRepository.save(device);
-
-        return Map.of(
-                "status", "success",
-                "deviceId", device.getDeviceId(),
-                "enrollmentToken", device.getEnrollmentToken(),
-                "serverTime", System.currentTimeMillis()
-        );
-    }
-
     /**
      * Отметить активность устройства: {@code lastSeen} обновляется при <b>любом</b> обращении к
      * серверу (локации, логи, опрос команд, отчёты, артефакты — см. {@code DeviceActivityInterceptor}),
@@ -144,38 +115,11 @@ public class DeviceService {
         return dto;
     }
 
-    public void processDeviceReport(String deviceId, Map<String, Object> report) {
-        deviceRepository.findByDeviceId(deviceId).ifPresent(device -> {
-            device.setLastSeen(LocalDateTime.now());
-            Object props = report.get("properties");
-            if (props instanceof Map<?, ?> rawMap) {
-                for (Map.Entry<?, ?> e : rawMap.entrySet()) {
-                    if (e.getKey() == null) continue;
-                    String key = String.valueOf(e.getKey());
-                    Object value = e.getValue();
-                    device.getProperties().put(key, value == null ? null : String.valueOf(value));
-                }
-            }
-            deviceRepository.save(device);
-        });
-    }
-
     // ==================== Commands ====================
 
     public List<CommandDTO> getPendingCommands(String deviceId) {
         return commandRepository.findByDeviceIdAndStatus(deviceId, Command.CommandStatus.PENDING)
                 .stream().map(CommandDTO::fromEntity).collect(Collectors.toList());
-    }
-
-    public void updateCommandStatus(String commandId, Map<String, Object> result) {
-        commandRepository.findById(commandId).ifPresent(command -> {
-            command.setStatus(Command.CommandStatus.COMPLETED);
-            command.setResult(result);
-            command.setCompletedAt(LocalDateTime.now());
-            commandRepository.save(command);
-        });
-        // G7: факт завершения команды (устройство отчиталось) — для дашборда.
-        metrics.commandStatus(Command.CommandStatus.COMPLETED.name());
     }
 
     /**
@@ -400,11 +344,6 @@ public class DeviceService {
         return tasks;
     }
 
-    public List<DeviceDTO> getAllDevices() {
-        return deviceRepository.findAll().stream().map(DeviceDTO::fromEntity)
-                .collect(Collectors.toList());
-    }
-
     public DeviceDTO getDevice(String deviceId) {
         Device device = deviceRepository.findByDeviceId(deviceId)
                 .orElseThrow(() -> new RuntimeException("Device not found: " + deviceId));
@@ -460,11 +399,6 @@ public class DeviceService {
         }
         // G7: метрика отправки команды (по типу) — общий путь панельных команд.
         metrics.commandSent(commandDTO.getType() == null ? null : commandDTO.getType().name());
-    }
-
-    @Transactional
-    protected void setDeviceLocked(String deviceId, boolean locked) {
-        setDeviceLocked(deviceId, locked, null);
     }
 
     /**
@@ -529,11 +463,6 @@ public class DeviceService {
             commandRepository.save(command);
             eventPublisher.commandStatus(command.getDeviceId(), command.getId());
         });
-    }
-
-    public List<CommandRequest> getHmdmPendingCommands(String deviceId) {
-        return commandRepository.findByDeviceIdAndStatus(deviceId, Command.CommandStatus.PENDING)
-                .stream().map(this::convertToHmdmCommandRequest).collect(Collectors.toList());
     }
 
     public List<CommandDTO> getAllCommands(String deviceId) {
@@ -1124,15 +1053,6 @@ public class DeviceService {
     }
 
     // ==================== Internal ====================
-
-    private CommandRequest convertToCommandRequest(Command command) {
-        // MapStruct (CommandRequestMapper): type→String (null-safe), expiresAt→epoch seconds.
-        return CommandRequestMapper.INSTANCE.toRequest(command);
-    }
-
-    private CommandRequest convertToHmdmCommandRequest(Command command) {
-        return convertToCommandRequest(command);
-    }
 
     private DeviceDetailedInfo toDetailedInfoEntity(String deviceId, DetailedInfo info) {
         DeviceDetailedInfo e = new DeviceDetailedInfo();

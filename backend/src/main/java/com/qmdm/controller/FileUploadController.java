@@ -162,9 +162,40 @@ public class FileUploadController {
             if (meta.archType() != null) response.put("archType", meta.archType());
             if (meta.signatureChecksum() != null) response.put("signatureChecksum", meta.signatureChecksum());
 
+            // Launcher-иконка из APK: сохраняем рядом и отдаём публичный URL. Ошибка иконки
+            // загрузку не роняет — поля просто не будет (см. ApkInspectionService.readIcon).
+            if (meta.iconBytes() != null && meta.iconExt() != null) {
+                String iconUrl = saveIconFile(meta.iconBytes(), meta.iconExt());
+                if (iconUrl != null) {
+                    response.put("iconUrl", iconUrl);
+                }
+            }
+
             return ResponseEntity.ok(response);
         } catch (IOException e) {
             throw new RuntimeException("APK upload failed", e);
+        }
+    }
+
+    /**
+     * Сохраняет извлечённую launcher-иконку в каталог загрузок и возвращает её публичный URL.
+     *
+     * <p>Имя файла строится {@link SafeFileNamePolicy} (UUID + проверенное расширение) — ничего
+     * из ввода клиента в путь не попадает ({@code 04-security-mdm.md} §2). Пишется стримингово
+     * ({@code Files.write}), heap не задействуется лишний раз. При сбое возвращает {@code null}
+     * (иконка — необязательное украшение, загрузка APK важнее).
+     */
+    private String saveIconFile(byte[] bytes, String ext) {
+        try {
+            String fileName = SafeFileNamePolicy.safeFileName("icon." + ext);
+            Path iconDir = Paths.get(uploadDir, "apk").toAbsolutePath().normalize();
+            Files.createDirectories(iconDir);
+            Path iconPath = SafeFileNamePolicy.resolveWithin(iconDir, fileName);
+            Files.write(iconPath, bytes);
+            return baseUrl + "/apk/" + fileName;
+        } catch (IOException e) {
+            log.warn("Failed to save APK icon: {}", e.getMessage());
+            return null;
         }
     }
 

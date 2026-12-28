@@ -227,6 +227,19 @@
   }
 
   /*
+   * Плавающее окно предпросмотра конфигурации: растягивается по вертикали от своей верхней
+   * границы (`--preview-top` задаёт React-компонент) до нижнего края вьюпорта.
+   *
+   * `dvh` (dynamic viewport height) вместо `vh`: когда мобильный браузер показывает/прячет
+   * адресную строку, `100vh` «дёргает» высоту; `vh` оставлен первым — фолбэк для рантаймов
+   * без поддержки динамических единиц (гайд `responsive-design`).
+   */
+  .preview-float-window {
+    height: calc(100vh - var(--preview-top, 96px) - 12px);
+    height: calc(100dvh - var(--preview-top, 96px) - 12px);
+  }
+
+  /*
    * Прокрутка широких таблиц и карточек.
    *
    * Данные (таблицы парка, журналы) требуют двумерной раскладки — по WCAG 1.4.10 они
@@ -389,56 +402,9 @@
     --action-active-bg: var(--action-menu-active-bg);
   }
 
-  /* Карточки */
-  .card {
-    background-color: var(--color-surface);
-    border-radius: 0.75rem;
-    box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
-    border: 1px solid var(--color-border);
-    padding: 1.5rem;
-    transition: all 0.2s ease-in-out;
-  }
-  
-  .card:hover {
-    box-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
-    transform: translateY(-2px);
-  }
-
-  /* Кнопки */
-  .btn-primary {
-    background: linear-gradient(135deg, #2563eb 0%, #1e40af 100%);
-    color: white;
-    padding: 0.5rem 1rem;
-    border-radius: 0.5rem;
-    font-weight: 500;
-    transition: all 0.2s;
-  }
-  
-  .btn-primary:hover:not(:disabled) {
-    box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
-    transform: translateY(-1px);
-  }
-  
-  .btn-primary:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
   /* Градиенты */
   .gradient-primary {
     background: linear-gradient(135deg, #2563eb 0%, #1e40af 100%);
-  }
-
-  .gradient-success {
-    background: linear-gradient(135deg, #22c55e 0%, #15803d 100%);
-  }
-
-  .gradient-warning {
-    background: linear-gradient(135deg, #eab308 0%, #a16207 100%);
-  }
-
-  .gradient-error {
-    background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%);
   }
 }
 
@@ -735,9 +701,10 @@
  *
  * В этом режиме браузер САМ перекрывает цвета системными и УБИРАЕТ `box-shadow` и
  * градиенты. Поэтому то, что в обычной теме разделено тенью или градиентом, здесь
- * сливается: кнопки-градиенты (`.btn-primary`, `.gradient-*`) и «плашки» теряют край.
- * Возвращаем им границу системным цветом. Карточки уже имеют `border` — доводим до
- * системного цвета явно (не полагаясь на замену значения пользовательской переменной).
+ * сливается: кнопка-градиент `.gradient-primary` и «плашки» теряют край.
+ * Возвращаем им границу системным цветом. Карточки (`dialog.modal-dialog.is-card`) уже имеют
+ * `border` — доводим до системного цвета явно (не полагаясь на замену значения
+ * пользовательской переменной).
  *
  * Значение для `outline-color` фокуса — системный `Highlight`: акцент темы в этом режиме
  * не контролируется, и без явного указания кольцо может слиться с фоном.
@@ -746,15 +713,10 @@
  * блок просто не применяется — поведение не меняется.
  */
 @media (forced-colors: active) {
-  .btn-primary,
-  .gradient-primary,
-  .gradient-success,
-  .gradient-warning,
-  .gradient-error {
+  .gradient-primary {
     border: 1px solid ButtonText;
   }
 
-  .card,
   dialog.modal-dialog.is-card {
     border: 1px solid CanvasText;
   }

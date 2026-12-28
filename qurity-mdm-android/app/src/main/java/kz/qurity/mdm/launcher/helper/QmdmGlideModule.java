@@ -41,7 +41,6 @@ import java.util.concurrent.TimeUnit;
 import kz.qurity.mdm.launcher.BuildConfig;
 import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.server.UnsafeOkHttpClient;
-import kz.qurity.mdm.launcher.util.InstallUtils;
 
 import okhttp3.OkHttpClient;
 
@@ -50,12 +49,14 @@ import okhttp3.OkHttpClient;
  *
  * <p>Назначение — сохранить поведение, которое раньше давал {@code Picasso.OkHttp3Downloader}:
  * <ul>
- *   <li>подпись всех запросов к {@code /files/**} заголовком {@code X-Request-Signature}
- *       (тот же {@link InstallUtils#getRequestSignature(String)}, что и раньше);</li>
  *   <li>поддержка {@code BuildConfig.TRUST_ANY_CERTIFICATE} — доверие любому сертификату
  *       для локальной отладки в LAN (в релизе флаг {@code false});</li>
  *   <li>отдельный дисковый кэш изображений (аналог 50 МБ кэша Picasso).</li>
  * </ul>
+ *
+ * <p>Заголовок {@code X-Request-Signature} больше не добавляется: подпись {@code /files/**}
+ * не проверяется сервером, а путь раздачи ({@code permitAll()}) подписи не требует
+ * ({@code memory-bank/adr-031-library-key-and-nonsigning-secrets.md}).
  *
  * <p>Регистрация подключения OkHttp выполняется в {@link #registerComponents(Context, Glide, Registry)},
  * поэтому Glide использует именно наш клиент, а не встроенный {@code HttpUrlConnection}.
@@ -105,14 +106,6 @@ public class QmdmGlideModule extends AppGlideModule {
                 .connectTimeout(Const.CONNECTION_TIMEOUT, TimeUnit.MILLISECONDS)
                 .readTimeout(Const.CONNECTION_TIMEOUT, TimeUnit.MILLISECONDS)
                 .writeTimeout(Const.CONNECTION_TIMEOUT, TimeUnit.MILLISECONDS)
-                .addInterceptor(chain -> {
-                    okhttp3.Request.Builder requestBuilder = chain.request().newBuilder();
-                    String signature = InstallUtils.getRequestSignature(chain.request().url().toString());
-                    if (signature != null) {
-                        requestBuilder.addHeader("X-Request-Signature", signature);
-                    }
-                    return chain.proceed(requestBuilder.build());
-                })
                 .build();
     }
 }

@@ -51,17 +51,6 @@ export const useDeviceLogs = (filter: DeviceLogFilter) => {
   });
 };
 
-export const useDeviceLog = (id: number | null) => {
-  return useQuery({
-    queryKey: ['device-logs', 'one', id],
-    queryFn: async () => {
-      const { data } = await apiClient.get<DeviceLogEntry>(`/api/device-logs/${id}`);
-      return data;
-    },
-    enabled: !!id,
-  });
-};
-
 export const usePurgeDeviceLogs = () => {
   const qc = useQueryClient();
   return useMutation({

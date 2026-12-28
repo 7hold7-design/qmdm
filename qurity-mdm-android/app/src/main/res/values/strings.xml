@@ -189,11 +189,6 @@
     <string name="admin_totp_enabled" translatable="false">Two-factor protection enabled.</string>
     <string name="admin_totp_disabled" translatable="false">Two-factor protection disabled.</string>
     <string name="admin_totp_not_enabled" translatable="false">Two-factor protection is not enabled.</string>
-    <string name="admin_totp_status" translatable="false">Two-factor protection: %1$s</string>
-    <string name="admin_totp_status_on" translatable="false">enabled (%1$s, %2$s)</string>
-    <string name="admin_totp_status_off" translatable="false">disabled</string>
-    <string name="admin_totp_store_storage" translatable="false">secret in device keystore</string>
-    <string name="admin_totp_store_blob" translatable="false">secret encrypted with the device key</string>
     <string name="admin_totp_ok_button" translatable="false">OK</string>
 
 

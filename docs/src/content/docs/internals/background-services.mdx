@@ -3,27 +3,165 @@ title: "Фоновые сервисы"
 description: "Фоновая работа клиента: WorkManager-воркеры, BackgroundRunner, MQTT-канал, foreground-сервисы."
 ---
 
-:::note
-**Черновик.** Заголовок (frontmatter) заполнен; текст страницы — отдельная задача.
-:::
+Клиент выполняет работу в фоне разными инструментами, и выбор между ними — не вкусовщина,
+а часть архитектуры. Ошибочный выбор даёт либо «мёртвые» задачи, либо скрытую работу, которую
+платформа убивает. Ниже — правило выбора, воркеры, `BackgroundRunner`, MQTT-канал и
+долгоживущие сервисы.
 
 ## Выбор инструмента
 
- {/* Правило: отложенная/гарантированная работа → WorkManager; «сейчас же» / Direct Boot → BackgroundRunner. */} 
+| Инструмент | Когда | Почему так |
+|---|---|---|
+| **WorkManager** (`androidx.work.Worker`) | Отложенная/гарантированная фоновая работа: сеть, синхронизация, телеметрия, ретраи, очереди «отправь позже» | Гарантия выполнения после перезапуска; состояние в CE-хранилище |
+| **`BackgroundRunner`** | «Запрос → немедленное продолжение в UI», анонимный фон и **Direct Boot-команды** (locked-режим) | Результат нужен «сейчас же», в текущем объекте; доступен до разблокировки (в отличие от WorkManager) |
+| **Foreground-сервис** | **Видимая** пользователю задача, инициированная явной командой администратора, ограниченная по времени, с уведомлением-индикатором | Единственный корректный инструмент для работы, которая обязана идти «сейчас» и быть видимой |
+
+**Запрещено** для фоновой работы создавать `Service`, `IntentService`, `AlarmManager`-задачи,
+`AsyncTask` или «голые» `Thread`. `AsyncTask` полностью выведен из проекта.
+
+:::caution
+**WorkManager и `NetworkType.CONNECTED` несовместимы с корпоративной APN.**
+WorkManager трактует `CONNECTED` как сеть с признаком `VALIDATED` (проверка доступа в интернет).
+В закрытом контуре сервер доступен, но валидация не проходит (`PARTIAL_CONNECTIVITY`), и задача
+**не запускается вовсе**. Поэтому сетевое ограничение **не задаётся**, а надёжность даёт сам
+воркер: при сбое он возвращает `Result.retry()`. Ограничение по зарядке (`requiresCharging`)
+этому не подвержено.
+:::
+
+### Критерий выбора
+
+```mermaid
+flowchart TD
+    A["Нужна фоновая работа"] --> B{"Работа видима<br/>пользователю и инициирована<br/>командой администратора?"}
+    B -- да --> FGS["Foreground-сервис<br/>+ уведомление-индикатор + TTL"]
+    B -- нет --> C{"Результат нужен<br/>СЕЙЧАС (продолжение в UI)<br/>или работа в Direct Boot?"}
+    C -- да --> BB["BackgroundRunner<br/>(single-thread executor + Handler main)"]
+    C -- нет --> D{"Нужна гарантия выполнения<br/>после перезапуска / в фоне?"}
+    D -- да --> WM["WorkManager<br/>(enqueueUniqueWork / Periodic)"]
+    D -- нет --> BB
+```
+
+Общие правила воркеров: уникальные имена работ (`enqueueUniqueWork` / `enqueueUniquePeriodicWork`
+с явной политикой), тег `Const.WORK_TAG_COMMON`, ошибку сети обрабатывать **возвратом статуса**
+(`Result.retry()` для временных сбоев, `Result.failure()` когда ретрай бессмысленен), а не падением.
 
 ## Воркеры WorkManager
 
- {/* RemoteLogWorker, PushNotificationWorker, SendDeviceInfoWorker, ArtifactUploadWorker,
-     LocationSenderWorker, ScheduledAppUpdateWorker. */} 
+Все воркеры при старте проверяют `StorageHelper.isUserUnlocked(context)`: в locked-режиме CE-хранилище
+(БД, внешнее хранилище) недоступно, поэтому работа откладывается (`Result.success()` или `Result.retry()`).
+
+| Воркер | Что делает | Тип / период | Ограничения и особенности |
+|---|---|---|---|
+| `RemoteLogWorker` | Выгружает очередь логов (`LogTable`) пачками | Разовый (`OneTimeWorkRequest`), `REPLACE`, 1 мин; при сбое — повтор через 15 мин | Пачка ≤ `MAX_UPLOADED_MESSAGES = 10`; сетевое ограничение не задаётся; «очередь → отправка → удаление» |
+| `PushNotificationWorker` | Страховочный опрос очереди команд + контроль MQTT-канала | Периодический, 15 мин (`FIRE_PERIOD_MINS`), `REPLACE` | При MQTT-опциях: проверяет keepalive и «смерть ping», форсит конфигурацию раз в 6 ч (`CONFIG_UPDATE_INTERVAL`); повторяющиеся `configUpdated` схлопываются |
+| `SendDeviceInfoWorker` | Отправляет `DeviceInfo` (heartbeat) | Разовый (`scheduleOnce`) и периодический (`schedulePeriodic`), 15 мин | Запоминает внешний IP (`Const.HEADER_IP_ADDRESS`); при сбое — `Result.retry()` |
+| `ArtifactUploadWorker` | Выгрузка артефакта удалённой поддержки: `declare` → `upload` → `status` | Разовый, уникальное имя `…:<artifactId>`, `REPLACE` | Три шага (бинарное тело идёт по одноразовому токену, вне HMAC-подписи); путь проверяется `FileAccessPolicy`; rate-limit `takeScreenshot` (код 3) — `Result.retry()`, а не `FAILED` |
+| `LocationSenderWorker` | Выгружает очередь геолокации (`LocationTable`) пачками | Разовый, `KEEP` | Пачка ≤ `RECORDS_UPLOAD_LIMIT = 10`, предохранитель `MAX_BATCHES_PER_RUN = 50`; `KEEP` исключает «шторм» задач |
+| `ScheduledAppUpdateWorker` | Форсит обновление конфигурации при входе в окно расписания обновлений приложений | Периодический, 15 мин, `REPLACE` | Сравнивает `lastAppUpdateState` с `ConfigUpdater.checkAppUpdateTimeRestriction`; без заданного окна `appUpdateFrom/To` ничего не делает |
+
+> `PushNotificationMqttWrapper.ReconnectAfterFailureWorker` (вложенный класс, `OneTimeWorkRequest`,
+> `REPLACE`) не является самостоятельным воркером проекта — это часть MQTT-канала для отложенного
+> переподключения (см. ниже).
 
 ## BackgroundRunner
 
- {/* Замена AsyncTask: single-thread executor + Handler(mainLooper). */} 
+`util/BackgroundRunner` — **замена устаревшего `AsyncTask`** для задач вида
+«сетевой запрос → результат в главном потоке». Семантика максимально повторяет `AsyncTask`:
+
+- задачи выполняются **последовательно** одним потоком (`Executors.newSingleThreadExecutor` —
+  аналог `SERIAL_EXECUTOR`), поток-демон `qmdm-background`;
+- `doInBackground(Params...)` — в фоновом потоке, `onPostExecute(Result)` — в главном
+  (`Handler(Looper.getMainLooper())`);
+- при исключении в `doInBackground` `onPostExecute` **не вызывается** (исключение логируется).
+
+Две точки входа:
+
+| Метод | Аналог | Назначение |
+|---|---|---|
+| `execute(Params...)` | `AsyncTask.execute` | Запрос + продолжение в `onPostExecute` (главный поток) |
+| `run(Runnable)` | `AsyncTask.execute(Runnable)` | Fire-and-forget: тот же single-thread executor, callback в главный поток не выполняется |
+
+**Direct Boot.** `ExecutorService` и `Handler` доступны и в locked-режиме (в отличие от WorkManager,
+состояние которого лежит в CE). Поэтому `BackgroundRunner` используется для команд, выполняемых
+**до разблокировки**: `reboot`, `passwordReset`, `wipeData` и др. (`PushNotificationProcessor`).
+
+**Когда WorkManager, а не это:** для отложенной/гарантированной фоновой работы (очереди отправки,
+периодический heartbeat). `BackgroundRunner` — только для «запрос → немедленное продолжение».
 
 ## MQTT-канал
 
- {/* PushNotificationMqttWrapper, Direct Boot, keepalive, защита от дубль-сессий. */} 
+Push-канал реализован классом `util/PushNotificationMqttWrapper` (singleton) на базе vendored-форка
+Eclipse Paho (`org.eclipse.paho.android.service.MqttService`).
+
+**Транспорт — TLS.** Соединение идёт по **`ssl://<host>:<MQTT_TLS_PORT>`**: порт соединения
+вычисляется в одном месте (`BuildConfig.MQTT_TLS_PORT`), сертификат брокера — публичный
+(wildcard `*.qrity.kz`), проверяется системным trust store Android. Кастомный `SSLSocketFactory`
+намеренно не ставится: Paho 1.2.5 по умолчанию использует `SSLSocketFactory.getDefault()` и
+проверяет имя хоста (SAN). Пароль брокера — только из `BuildConfig.MQTT_PASSWORD`.
+
+**Автопереподключение.** `connectOptions.setAutomaticReconnect(true)`; при `connectionLost` Paho
+поднимает соединение сам и переподписывается в `connectComplete()`. Основной и вторичный сервер
+обрабатываются как в REST — паттерн «primary → secondary».
+
+**Guard против дубль-сессий (`util/MqttConnectGuard`).** Решение «подключаться или нет» вынесено
+в чистое правило с JVM-тестами. Повторный `connect()` поверх живого (или уже переподключающегося)
+соединения давал **вторую сессию с тем же `client id`** → брокер перехватывал сессию
+(«session taken over») → шторм переподключений. `decide(...)` возвращает:
+
+| Решение | Условие |
+|---|---|
+| `CONNECT` | канал не поднят, автопереподключения нет |
+| `SKIP_ALREADY_CONNECTED` | уже подключены тем же соединением |
+| `SKIP_AUTOMATIC_RECONNECT` | идёт автоматическое переподключение Paho — не мешаем |
+| `RECONNECT_KEEPALIVE` | изменился keepalive |
+| `RECONNECT_IDENTITY` | изменились адрес/порт/тип push/`deviceId` |
+
+Сравниваются **все** параметры соединения (`isIdentityChanged`), а не только keepalive. Callback'и
+`connectionLost`/`connectComplete` игнорируют события «зомби»-клиента прошлой попытки (`myAttempt != attemptSeq`).
+Предохранитель от цикла (`CONNECTION_LOOP_CRITICAL_COUNT = 15` за минуту) — **самовосстанавливающийся**:
+сбрасывает клиент и повторяет через `MqttConnectGuard.LOOP_RESET_RETRY_SEC` (60 с), а не глушит канал
+до перезапуска.
+
+**Direct Boot: retry-in-process.** В locked-режиме WorkManager недоступен (его состояние в CE),
+поэтому при сбое подключения клиент планирует повтор **в процессе** — отложенный `Runnable` в `Handler`
+главного потока (`scheduleInProcessRetry`). Любая новая попытка подключения или `disconnect()`
+отменяет его. Это устранило дефект, когда после перезагрузки push-канал восстанавливался только
+через ~19 минут. В locked-режиме также принудительно берётся `AlarmPingSender` вместо `WorkerPingSender`.
 
 ## Foreground-сервисы
 
- {/* LocationService, StatusControlService, RemoteControlService (уведомление-индикатор). */} 
+Долгоживущие сервисы остаются сервисами осознанно — они не переводятся на WorkManager «ради правила»
+(у них нет замены: Binder-интерфейс, работа в locked-режиме, сервис доступности).
+
+| Сервис | Роль | Особенности |
+|---|---|---|
+| `LocationService` | Сбор геолокации (GPS + сеть), foreground | Уведомление `NOTIFICATION_ID = 112`, `foregroundServiceType="location"`; подписка сравнивается с `LocationSamplingPolicy` — изменение настроек панели применяется на синхронизации, «пустые» синхронизации провайдеры не дёргают |
+| `StatusControlService` | Контроль состояния устройства (Bluetooth/Wi-Fi/GPS/mobile data) | `directBootAware`; периодический `controlStatus()` каждые ~10 с; `START_STICKY` |
+| `RemoteControlService` | Сессия удалённого управления (G10) | `foregroundServiceType="specialUse"`; см. ниже |
+
+### RemoteControlService — видимая сессия по команде администратора
+
+Это пример **исключения** из запрета фоновых сервисов: интерактивная сессия, инициированная явной
+командой администратора (`START_REMOTE_CONTROL`). У неё есть все обязательные признаки:
+
+- **не самозапуск** — старт только через `RemoteControlStarter.start()`;
+- **видимое уведомление** — `startForeground(NOTIFICATION_ID = 114, notification)` с действием
+  «остановить» (`ACTION_STOP`): пользователь видит, что его экран смотрят, и может остановить сам;
+- **ограниченный срок** — TTL сессии (`claim.getExpiresAtMs()`), проверяется в цикле кадров;
+- **завершение отображается** — сервис отправляет отчёт о закрытии (причина + счётчик кадров);
+- **страховка от «вечной» сессии** — watchdog на сервере (`RemoteSessionWatchdogJob`).
+
+Одна сессия на сервис: повторный старт при живой сессии игнорируется. Сессия поддержана только
+на API ≥ `RemoteControlPolicy.MIN_API_LEVEL = 30` (тихая съёмка `takeScreenshot`); параметры
+(3 fps, кадр q60, `JPEG_QUALITY = 60`) санитайзятся повторно на устройстве. Инъекция жестов —
+только при `injectionAllowed`; текст ввода не логируется никогда.
+
+## Что проверено
+
+Сверено по коду `qurity-mdm-android/app/src/main/java/kz/qurity/mdm/launcher/**`:
+`util/BackgroundRunner`, `worker/RemoteLogWorker`, `worker/PushNotificationWorker`,
+`worker/SendDeviceInfoWorker`, `worker/ArtifactUploadWorker`, `worker/LocationSenderWorker`,
+`worker/ScheduledAppUpdateWorker`, `worker/PushNotificationProcessor`, `util/PushNotificationMqttWrapper`,
+`util/MqttConnectGuard`, `util/StorageHelper`, `service/LocationService`, `service/StatusControlService`,
+`service/RemoteControlService`, `remote/RemoteControlStarter`, `remote/RemoteControlPolicy`,
+`service/ServiceHelper`, `app/build.gradle` (MQTT-константы, minify).

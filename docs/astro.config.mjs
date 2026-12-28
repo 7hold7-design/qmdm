@@ -2,11 +2,21 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import starlightOpenAPI, { openAPISidebarGroups } from 'starlight-openapi';
+import mermaid from 'astro-mermaid';
 
 // https://astro.build/config
 export default defineConfig({
 	site: 'https://qmdm.qrity.kz',
 	integrations: [
+		// ⚠️ mermaid() ОБЯЗАН идти ПЕРЕД starlight() — иначе Starlight
+		// перезапишет markdown.processor и ```mermaid-блоки не отрендерятся.
+		// Рендер — client-side (offline, без внешних запросов), тема —
+		// автоматически по data-theme (<html>/<body>) Starlight.
+		mermaid({
+			theme: 'neutral',
+			autoTheme: true,
+			enableLog: false,
+		}),
 		starlight({
 			title: 'Qurity MDM',
 			description:
@@ -115,6 +125,16 @@ export default defineConfig({
 						...openAPISidebarGroups,
 						{ label: 'Контур устройств (/rest)', slug: 'api/device-api' },
 						{ label: 'Контур панели (/api)', slug: 'api/panel-api' },
+					],
+				},
+				{
+					label: 'Справочные материалы',
+					items: [
+						{ label: 'Развёртывание по QR (Android 10)', slug: 'qr-provisioning-android10' },
+						{ label: 'API плагинов и «Настройки приложений»', slug: 'plugin-api-and-app-settings' },
+						{ label: 'Восстановление доступа в панель (TOTP)', slug: 'panel-access-recovery' },
+						{ label: 'SUPL-релей в закрытой сети', slug: 'supl-relay-runbook' },
+						{ label: 'Bluetooth — подключение (Just Works)', slug: 'bluetooth-pairing-just-works' },
 					],
 				},
 			],

@@ -5,8 +5,6 @@ import com.qmdm.dto.compliance.ComplianceResult;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -338,11 +336,6 @@ public final class ComplianceEvaluator {
 
         String status = violations.isEmpty() ? STATUS_OK : STATUS_VIOLATION;
         return new ComplianceResult(status, violations, now);
-    }
-
-    /** Преобразует {@link OffsetDateTime} в {@link LocalDateTime} UTC (для {@code lastSeen}). */
-    public static LocalDateTime toLocalUtc(OffsetDateTime value) {
-        return value == null ? null : value.withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime();
     }
 }
 

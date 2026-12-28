@@ -58,11 +58,6 @@ public final class ProfileFieldCatalog {
         return false;
     }
 
-    /** Ключи опасных полей (для тестов и подсказок в UI). */
-    public static List<String> dangerousKeys() {
-        return ALL.stream().filter(ProfileFieldSpec::dangerous).map(ProfileFieldSpec::key).toList();
-    }
-
     /** Проверка значения по объединённому списку; неизвестный ключ — отказ. */
     public static String validate(String key, String raw) {
         Optional<ProfileFieldSpec> found = find(key);
@@ -84,11 +79,6 @@ public final class ProfileFieldCatalog {
      */
     public static void apply(ServerConfig target, String key, String value) {
         ProfileFieldRegistry.apply(target, key, value);
-    }
-
-    /** Базовое (из конфигурации) значение поля устройства; {@code null} — не задано/не поле устройства. */
-    public static String readDevice(ServerConfig target, String key) {
-        return ProfileFieldRegistry.currentValue(target, key);
     }
 
     private static List<ProfileFieldSpec> buildAll() {

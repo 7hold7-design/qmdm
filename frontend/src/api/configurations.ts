@@ -43,6 +43,23 @@ export const useCreateConfiguration = () => {
   });
 };
 
+// Клонировать конфигурацию (независимая копия без переноса устройств)
+export const useDuplicateConfiguration = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, name }: { id: string; name?: string }) => {
+      const { data: response } = await apiClient.post<Configuration>(
+        `/api/configurations/${id}/duplicate`,
+        { name: name?.trim() ? name.trim() : null },
+      );
+      return response;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['configurations'] });
+    },
+  });
+};
+
 // Обновить конфигурацию
 export const useUpdateConfiguration = () => {
   const queryClient = useQueryClient();

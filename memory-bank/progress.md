@@ -3,6 +3,279 @@
 > Отвечает на вопрос: «что уже работает, что в процессе, что осталось».
 > Обновляется по мере продвижения. Читается после `activeContext.md`.
 
+**Эмулятор предпросмотра: нижний ряд ярлыков в размер ячейки + читаемая подсказка в тёмной теме — ✅ выкачено и проверено (2026-12-28).**
+Три замечания владельца. (1) При **одном** приложении с «поместить ярлык в нижний ряд» (`bottom`)
+иконка занимала полэкрана: эмулятор строил нижний ряд как `repeat(bottomApps.length, minmax(0,1fr))`,
+тогда как клиент (`MainActivity`: `GridLayoutManager(this, min(bottomAppCount, spanCount))`,
+ячейка `item_app.xml` `app_list_item_size=100dp`) держит **ширину ячейки = ширину ячейки сетки**.
+Фикс: нижний ряд — `repeat(${columns}, minmax(0,1fr))` (как основная сетка) ⇒ один ярлык = одна ячейка.
+(2) «Альбом» — владелец уточнил: **оставить как на реальном Android** (часы/Wi-Fi сверху) — «я ошибся»,
+правкой не закрывается. (3) В **тёмной теме** не были видны описания в подсказке по ярлыку: `AppHint`
+использовал `bg-gray-900/95` (в тёмной теме токен `--color-gray-900` становится `#f8fafc`, «белеет»)
++ `text-white` ⇒ «белым по белому». Фикс: фиксированный тёмный фон `bg-[#0f172a]/95`. Заодно убран тот же
+дефект у макета корпуса/статус-бара/навбара (`border-[#1f2937] bg-[#111827]`, `text-[#1f2937]`,
+`bg-[#374151]/70`): они зависят от темы **Android** в предпросмотре, а не от темы панели.
+Изменения — только frontend (`components/configuration/DevicePreviewEmulator.tsx`); `/rest/**`, backend,
+Android-клиент не затронуты. Валидация: `typecheck:all`(0)+`lint`(exit 0)+`build` ✓. **Выкачено**
+(safety-тег `qmdm-frontend:pre_bottomhint_20261228-152155`, бэкап `bottomhint_fe_backup_20261228-152155`);
+md5 серверного файла совпал с локальным; панель `200`, `/api/**` `401`; в разданном бандле
+`ConfigurationForm-DWEtFU4O.js` — оба grid `repeat(${y}, minmax(0, 1fr))`, `0f172a`=1, `1f2937`=2,
+`374151`=2, старого `bg-gray-900/95`=0.
+
+**Повторное замечание (2026-12-28): ярлыки нижнего ряда залезали под нижнюю панель.** `NavBar`
+нарисован absolute у нижнего края корпуса, а контент под него место не резервировал. Фикс в
+`ScreenBody` (`DevicePreviewEmulator.tsx`): контейнер содержимого — `pb-6` (портрет) / `pr-6`
+(альбом) в «дизайн-px» (≈24, перекрывает полосу навигации ~24 и рельс ~20). Проценты не годятся:
+`padding-%` в CSS считается от **ширины** контейнера. Валидация `typecheck:all`+`lint`(0)+`build` ✓.
+**Выкачено** (safety-тег `qmdm-frontend:pre_liftbottom_20261228-153908`, бэкап
+`liftbottom_fe_backup_20261228-153908`); md5 совпал; панель `200`, `/api/**` `401`; в разданном
+бандле `ConfigurationForm-VjtLGFpr.js` — `pb-6`=1, `pr-6`=1, старого `pr-[3%]`=0.
+
+---
+
+**Эмулятор предпросмотра: поворот панелей, соразмерные иконки, «нижний ряд» ярлыков — ✅ выкачено и проверено (2026-12-28).**
+Три замечания владельца. (1) В «Альбоме» навигационная панель теперь **вертикальный рельс у правого
+края** (иконки развёрнуты, вырез камеры — у левого края), статус-бар — горизонтальный сверху (как на
+реальном Android); контент освобождает место (`pr-[3%]`). (2) Иконки соразмерны телефону: размер
+считается от **ширины grid-ячейки** (`calc(100% * (0.5 * iconScale))`, как клиентские
+`app_icon_size`(50dp)/`app_list_item_size`(100dp)) — при «Большие» иконки не наезжают (живой замер:
+`iconW/cellW = 0.70`, перекрытие −18.2). (3) Приложения с `bottom=true` рендерятся **отдельной
+строкой** у нижнего края (`activity_bottom_layout`). Изменения — только frontend
+(`utils/configPreview.ts` + `components/configuration/DevicePreviewEmulator.tsx`); контур `/rest/**`,
+backend, Android-клиент не затронуты. **Выкачено** (safety-теги `pre_panels_*`/`pre_panels2_*`, бэкапы
+`panels*_fe_backup_*`); провенанс md5 совпал, `qmdm-frontend running`, панель 200, `/api/**` 401.
+**Живой прогон (Chrome+CDP, `temp/verify_panels.mjs`):** поворот панели, соразмерные иконки и нижний
+ряд подтверждены. Валидация: `typecheck:all`(0)+`lint`(0)+`build` ✅.
+
+---
+
+**Ориентация экрана устройства (поле `orientation`) — ложная правка откачена, исходное поведение восстановлено (2026-12-28).**
+Решение владельца: `android:screenOrientation="portrait"` у `LockActivity` — **осознанное, не дефект**
+(экран блокировки всегда портретный); при «Запускать с другим лаунчером» (`runDefaultLauncher=true`)
+в One UI ориентацию навязать нельзя — это **штатное поведение, не дефект**. Откачены три файла
+(`git checkout`): `AndroidManifest.xml` (портрет у `LockActivity` возвращён), `ui/LockActivity.java`
+(удалены `applyConfiguredOrientation()` и импорт `BuildConfig`), `ui/MainActivity.java` (применение
+ориентации — снова **только** в ветке «режим блокировки Qurity MDM» по «замку» `orientationLocked`,
+исключён перенос на все пути). `Utils.setOrientation` (единая точка) сохранён. Правило —
+`.clinerules/01-android-client.md` §2.17 (переписано под фактическое поведение).
+
+---
+
+**Видео-обои (live-wallpaper) — спецификация готова, реализация отложена владельцем (2026-12-28).**
+Задача: заменить видео-обои One UI на свои (видео MP4 из панели). Решение — **A-exec**: собственный
+`WallpaperService` (рендер видео на `Surface` через `MediaPlayer`) → настоящие системные обои; активация
+через `ACTION_CHANGE_LIVE_WALLPAPER` + системный preview, нажатие «Установить» автоматизируется нашим
+`AccessibilityService` (`dispatchGesture`/`performAction(ACTION_CLICK)`); фолбэк — ручное подтверждение.
+Кода нет. Документы: `memory-bank/plan-video-wallpaper.md`, `memory-bank/adr-034-video-wallpaper.md`.
+Миграция при реализации — **V65**; контур `/rest/**` меняется аддитивно (поля `ServerConfig`).
+Первый шаг реализации — **спайк на `RF8N90KMN9J`** (ловит ли accessibility-сервис кнопку «Установить»).
+
+---
+
+**Предпросмотр конфигурации: реальный поворот «Альбом», вписывание иконок, большое окно «Открыть крупно», кнопки-иконки — ✅ выкачено (2026-12-28).**
+«Альбом» раньше менял только соотношение сторон корпуса — разметка внутри оставалась портретной
+(выглядело «урезанием»). Решение: экран рисуется в дизайн-размере (`SCREEN_SIZE`: портрет `200×433`,
+альбом `433×200`) и целиком масштабируется `transform: scale()` (`useFitScale`/`ResizeObserver`);
+в альбоме сетка `grid-cols-6` и меньшие элементы → иконки влезают (`visible 9/9`).
+Диалог «Открыть крупно»: `max-w-5xl w-[92vw]`, тело `h-[85dvh]`; `useFitScale` дозамеряет по
+`requestAnimationFrame` (масштаб у `<dialog>` ранее оставался 1); ориентация общая для панели и диалога.
+Кнопки режима/ориентации — только иконки. Проверено (Chrome+CDP): `ratio 0.48 → 2.09`, `cols 4 → 6`,
+диалог `1024×702` / кадр `992×475`. Валидация: `typecheck:all`+`lint`(0)+`build` ✅; панель 200,
+`/api/**` 401. Разбор — `plan-config-preview-icons-floating.md` §7.3.
+
+
+(1) **Иконка Certex VPN** — реальный дефект: `apk-parser` `getAllIcons()` бросает исключение на
+записи adaptive-icon (`mipmap-anydpi-v21/*.xml`) для APK, у которых **есть** PNG-иконки; прежний
+цикл вызывал `isFile()` внутри общего `try`, исключение обрывало перебор → `null` (иконка не
+извлекалась вовсе). Фикс: проверка каждой записи в своём `try/catch`. Прод: `upload-apk-info` →
+`iconUrl` (.png 15 КБ), каталог обновлён, в эмуляторе иконка видна. (2) Порядок приложений в сетке
+— по «Порядку» (`sortOrder`, дефолт 20). (3) «Альбом» теперь вписывается в окно **замером**
+(`useFitBox`/`ResizeObserver`; CSS `aspect-ratio`+`max-*` выдавал ширину из высоты и вылезал).
+(4) Предпросмотр растянут по вертикали (`.preview-float-window`, `calc(100dvh - var(--preview-top) - 12px)`).
+Валидация: backend `compileJava`+`test` ✅, frontend `typecheck:all`+`lint`(0)+`build` ✅; выкачено
+(`pre_iconfix_be_*`/`pre_iconfix_fe_*`), панель 200, `/api/**` 401. Разбор — `plan-config-preview-icons-floating.md` §7.2.
+
+
+Причина «поплывшей» вёрстки конфигурации: правая колонка 320px (`lg:grid-cols-[minmax(0,1fr)_320px]`)
+сужала форму до 744px (таблица внутри 896px), панель уходила за закреплённый футер. **Backend:**
+`ApkInspectionService.readIcon()` (`apk-parser` `getAllIcons()`, макс. плотность, `isFile()==true`;
+лимит 256 КБ, magic bytes png/jpg/webp) → файл `uploads/apk/<uuid>.<ext>` (`SafeFileNamePolicy`),
+аддитивное поле **`iconUrl`** в ответе `upload-apk-info`; при неудаче `null` (загрузка не падает).
+**Frontend:** `ConfigPreviewPanel` → плавающее схлопываемое окно (`position: fixed`, z-50, drag за
+заголовок, `Esc`, пилюля при сворачивании, `sessionStorage`); `ConfigurationForm` — форма во всю
+ширину + резолв иконки `app.iconUrl || каталог[id]`; `Applications` кладёт `info.iconUrl` в форму.
+Валидация: backend `compileJava`+`test` ✅, frontend `typecheck:all`+`lint`(0)+`build` ✅,
+`api-surface.txt` без диффа. Выкачено (safety-теги `pre_previewicon_be_*`/`pre_previewfloat_fe_*`):
+backend healthy/UP, панель 200, `/api/**` 401. Живой прогон (Chrome+CDP): форма `width=1088`,
+окно `position=fixed z-50`, сворачивание в пилюлю; **E2E иконки** `upload-apk-info` → `200` +
+`iconUrl` (webp 19 552 Б, `<img>` 192×192). Инцидент выкатки: backend-`tar` распаковался не в тот
+каталог (поймано `grep`, исправлено). Спецификация — `memory-bank/plan-config-preview-icons-floating.md`.
+
+
+Клиентская визуализация конфигурации: `mapConfigToPreviewState` (`utils/configPreview.ts`) → `DevicePreviewEmulator`
+(корпус 9:19.5, статус-бар, режимы «Рабочий стол / Блокировка / Шторка», подсказка по приложению, баннер киоска)
++ `ConfigPreviewPanel` (тема Android, «открыть крупно» в нативном `<dialog>`) + сплит-экран в `ConfigurationForm.tsx`
+(`lg:grid-cols-[minmax(0,1fr)_320px]`, панель `lg:sticky lg:top-24`). В этой задаче закрыт пропущенный пункт
+`решение.txt` §4 — **ориентация**: в `ConfigPreviewState` добавлено `orientation: 'PORTRAIT'|'LANDSCAPE'`,
+в эмуляторе — `OrientationToggle` (`aria-pressed`) и `FRAME_SIZE` (портрет 300×9/19.5, альбом 620×19.5/9);
+старт из `state.orientation` + синхронизация при смене в форме (визуально, конфигурацию не меняет).
+Сверка «никаких догадок»: `lockScreenInfo`/`DISALLOW_CAMERA` в проекте нет (используются `description`/
+`organizationName` и CSV `restrictions`); пакеты приложений (V64) как сущность в форме не видны — не рисуются.
+Валидация: `tsc` app — 0 ошибок, `eslint` — чисто, `vite build` — ✓ built. Backend/контракты/Android не менялись.
+Документ — `memory-bank/plan-config-preview.md`. **✅ ВЫКАЧЕНО на прод и проверено на контуре** (safety-тег
+`qmdm-frontend:pre_preview_20261227-181217`; новый чанк `ConfigurationForm-CQ3Iq2tv.js`; через Chrome+CDP
+на порту 9222: рамка портрет `ratio=0.46` → после клика «Альбом» `ratio=2.17`, `aria-pressed` переключился;
+скриншоты `temp/preview_verify/ui_{portrait,landscape,quicksettings}.png`).
+
+
+**UI «Редактирование приложения»: кнопки в строке файла + ДВЕ КОЛОНКИ полей + тумблер «Системное приложение» у правого края (без прокрутки) — ✅ выкачено (2026-12-27).**
+Нижний ряд кнопок удалён; «Отмена»/«Сохранить» — в строке файла (`flex items-center gap-3`, `ms-auto`), статус/URL
+файла — отдельной строкой ниже (длинный «Текущий URL: …» раньше выталкивал кнопки на вторую линию). Короткие поля —
+в 2 колонки (`grid grid-cols-1 sm:grid-cols-2 gap-3`) + мелкое сжатие. Тумблер «Системное приложение» прижат к правому
+краю панели (`Toggle` и его ячейка получили `w-full`; было `flex items-center` — тумблер стоял сразу после подписи).
+Проверено на контуре (Chrome+CDP, `temp/appdlg_probe.mjs`, `temp/toggle_probe.mjs`): высота диалога **738 → 483 px**,
+`canScroll=false` и при окне 720 px с длинным URL; тумблер `gapToRightEdgePx=0`. Валидация: `typecheck:all`/`lint`/`build`.
+Safety-тег `qmdm-frontend:pre_toggleright_20261227-122233`; чанк `Applications-CD83IkXl.js`; панель `200`,
+`/api/**` анонимно `401`. Файл: `frontend/src/pages/Applications.tsx`.
+
+**UI «Редактирование приложения»: кнопки «Отмена»/«Сохранить» перенесены в строку «Выбрать файл» — ✅ выкачено (2026-12-27).**
+Нижний ряд кнопок удалён; «Отмена»/«Сохранить» стоят в строке файла (`flex flex-wrap items-center gap-3`:
+файл → статус `min-w-0 truncate` → кнопки `ms-auto`). Окно стало ниже и помещается без прокрутки.
+Валидация: `typecheck:all`/`lint`/`build`. Safety-тег `qmdm-frontend:pre_appbtn_20261227-113633`;
+чанк `Applications-BucQun1v.js` содержит фикс; панель `200`, `/api/**` анонимно `401`.
+Файл: `frontend/src/pages/Applications.tsx`.
+
+**Дефект «Правка пакета приложений не сохраняется (400 / duplicate key)» — ✅ исправлено, выкачено и проверено на контуре (2026-12-27).**
+`PUT /api/bundles/{id}` падал: `duplicate key value violates unique constraint "ux_app_bundle_items_app"`
+(замена состава через `clear()`+`addAll()` при `orphanRemoval` — INSERT новых строк обгонял DELETE старых).
+**Backend:** в `AppBundleService.update` после `clear()` добавлен `bundleRepository.flush()` (удаления до вставки);
+тест `AppBundleServiceTest.updateFlushesBeforeAddingItems`. **Frontend:** `AppBundles.tsx` при правке сохраняет
+поля `sortOrder/keycode/bottom/longtap/iconText/iconUrl` (раньше молча обнулялись). Выкачено (backend
+`pre_bundlefix_20261227-110308`, frontend `pre_bundlefix_20261227-110616`); на контуре `PUT` тем же составом
+→ `200 SAVED_OK items=4` (было `400`), состав пакета восстановлен. Файлы: `backend/.../bundle/AppBundleService.java`,
+`frontend/src/pages/AppBundles.tsx`.
+
+**Дефект «Состав пакета (0)» при редактировании пакета приложений — ✅ исправлено и выкачено на прод (2026-12-27).**
+Причина: список `GET /api/bundles` отдаёт пакеты без состава (только `itemCount`), а форма редактора
+заполняла состав из этого же объекта. Исправление — фронтенд догружает полный пакет через
+`GET /api/bundles/{id}` (`useBundle`) и монтирует форму после загрузки (`BundleEditorLoader`).
+Бэкенд не менялся. Safety-тег `qmdm-frontend:pre_bundleitems_20261227-100819`; чанк `AppBundles-BrwwReOa.js`
+на проде содержит фикс; панель `200`, `/api/**` анонимно `401`. Файл: `frontend/src/pages/AppBundles.tsx`.
+
+**Клонирование конфигурации (Clone / Duplicate Configuration) — ✅ реализовано, выкачено на прод, пост-проверки пройдены (2026-12-27).**
+Создание независимой копии конфигурации: переносятся все настройки, политики, приложения и
+пакеты приложений, **привязанные устройства НЕ переносятся**. Решение — **серверный deep-copy**
+в одной транзакции (`ConfigurationService.duplicateConfiguration`), чтобы ни одно поле не терялось.
+Маршрут `POST /api/configurations/{id}/duplicate` (C6, `.clinerules/03-api-contracts.md` §4.3);
+аудит `CREATE`/`CONFIGURATION` (`{name, sourceId}`, без секретов). Frontend: кнопка «Клонировать»
++ модальное окно `DuplicateConfigurationDialog` (нативный `<dialog>`). **Миграций нет**, контур
+`/rest/**` и Android-клиент не меняются. Тесты `ConfigurationServiceDuplicateTest` (5/5), backend
+`test` → BUILD SUCCESSFUL, frontend `typecheck`/`lint`/`build` без ошибок, `api-surface.txt` +1 маршрут.
+Выкатка: safety-теги `pre_clonecfg_be_20261227_025540`/`pre_clonecfg_fe_20261227-025817`, бэкапы;
+backend `Up (healthy)`, `/api/configurations`→401, `/`→200, новый маршрут→401, чанк с `duplicate` в образе.
+Документы: `memory-bank/plan-config-duplicate.md`.
+
+**Пакеты приложений (Application Bundles) — ✅ реализовано, выкачено, серверная проверка пройдена (2026-12-26).**
+Именованные наборы приложений каталога, применяемые к конфигурациям одним действием (ADD/REPLACE).
+Миграция **V64** (`app_bundles`, `app_bundle_items`); API `/api/bundles` (AB1–AB7); страница панели
+`/bundles`. Контур устройства `/rest/**` **не менялся**. Тесты backend зелёные (`AppBundleServiceTest`,
+`AppBundlesSchemaTest`, `ApiSurfaceSnapshotTest`), frontend `typecheck`/`lint`/`build` без ошибок.
+Выкачено на прод (`pre_appbundles_20261227_002307`): Flyway v64, backend healthy, `/api/bundles`→401,
+панель→200. Приёмочный прогон на устройстве и живой UI-прогон — за владельцем (см. `activeContext.md`).
+Документы: `memory-bank/plan-app-bundles.md`, `memory-bank/adr-033-app-bundles.md`, `.clinerules/03-api-contracts.md` §4.16.
+
+**Документация Astro Starlight: недостающие страницы + рендер mermaid (2026-12-26).**
+
+Диагноз: `mermaid`-блоки **не рендерились** (была зависимость `mermaid`, но не интеграция Starlight);
+10 страниц-разделов были заглушками. Решено: подключён **`astro-mermaid@2.2.2` + `mermaid@^12.4.0`**
+(прежний `^13` — вне peer-диапазона, ломал резолв), интеграция `mermaid()` в `astro.config.mjs`
+**перед `starlight()`**; заполнены 10 страниц по реальному коду (`index`, `architecture/{overview,
+components,data-model}`, `api/{overview,device-api,panel-api}`, `internals/{agent-architecture,
+background-services}`); в sidebar добавлена группа «Справочные материалы» (5 standalone-`.md`).
+Побочно: `plugin-api-and-app-settings.md` приведён в соответствие ADR-031. `npm run build` →
+**243 страницы, Complete!, 0 ошибок**, 21× `<pre class="mermaid">` в `dist/`. Код приложения не менялся.
+
+---
+
+
+**ADR-032: mTLS — оценка и план перехода (2026-12-26, предложено, НЕ реализуется).**
+Документ — `memory-bank/adr-032-mtls-evaluation.md`. Проверено по коду: mTLS **отсутствует** на всех
+трёх слоях (backend `application.yml` — нет `server.ssl.client-auth`; nginx `nginx.conf`/`nginx.prod.conf` —
+нет `ssl_verify_client`/`ssl_client_certificate`; Android — нет клиентского TLS-cert, `AndroidKeyStore`
+используется только как локальное хранилище ключей HMAC/TOTP). Доверие сервер→устройство держится на
+**per-device HMAC** (ADR-030). ADR-032 фиксирует: mTLS не внедряем без триггера (§4), кандидатная модель —
+«mTLS **поверх** HMAC», приватный ключ только в Keystore/StrongBox, сервер хранит лишь отпечаток;
+приведён план перехода из 5 этапов (приём «необязательно» → выдача → проверка → строгий режим → ротация/отзыв)
+и список запретов. **Изменений в коде нет.** ADR-030 §5 п.4 дополнен ссылкой на ADR-032.
+
+**Аудит мёртвого кода + поэтапная чистка (2026-12-26).**
+Документ — `memory-bank/audit-dead-code-2026-12-26.md` (детальные отчёты по слоям — `temp/audit/*-report.md`).
+Проведён параллельными агентами (Android / backend / frontend) с обязательной проверкой «невидимого
+использования». **Вывод: крупных пластов мёртвого кода нет.** Разбито на **8 этапов (Э0–Э7)**.
+**Выполнено и валидировано (2026-12-26):**
+- **Э0–Э3 (frontend):** удалены 4 неиспользуемые зависимости (`zod`, `react-hook-form`,
+  `@hookform/resolvers`, `@tanstack/react-query-devtools`) −39 пакетов, 2 файла-хука, PNG, 10 мёртвых
+  API-хуков, 6 утилит, 5 CSS-правил (+ `forced-colors`-селекторы), `tailwind.config.js`;
+  `typecheck:all`/`lint`/`build` — чисто (`✓ built`).
+- **Э4 (Android):** удалены 2 drawable, 5 строк ×2 локализации, 5 `Const`, `BuildConfig.CHECK_SIGNATURE`;
+  `:app:assembleMasterRelease`+`testMasterReleaseUnitTest` — **BUILD SUCCESSFUL** (9m29s), **398 тестов/0 сбоев**,
+  lintVital пройден, APK **3 164 766 Б**.
+- **Э5 (backend):** удалены 6 мёртвых файлов (4 DTO + `CommandRequest` + `CommandRequestMapper`), 13 методов
+  (HMDM-legacy в `DeviceService` + util-«хвосты»), 5 групп yml-свойств (`qmdm.mqtt.qos`, `qmdm.device.*`,
+  `qmdm.remote.*`, `qmdm.security.per-device-key.*`, `qmdm.hmdm.project-name`) в `application.yml`
+  и `application-docker.yml`; `.\gradlew.bat test` — **BUILD SUCCESSFUL**, **851 тест/0 сбоев**.
+- **Э6 (`spring.cloud.stream.*` + rabbit) ✅ сделано и ВЫКАЧЕНО (2026-12-26).** Удалён неиспользуемый
+  RabbitMQ/Spring-Cloud-Stream: `spring-cloud-starter-stream-rabbit` + BOM в `build.gradle`, блоки
+  `spring.rabbitmq.*`/`spring.cloud.stream.*` в `application.yml`/`application-docker.yml`, `qmdm.mqtt.qos`;
+  добавлены явные `commons-codec`/`org.json` (приходили транзитивно). Доведено до конца:
+  из `docker-compose.yml` удалён сервис `rabbitmq` (+ bind-mount/healthcheck), env `RABBITMQ_*`,
+  запись из `backend.depends_on`; из `.env` — `RABBITMQ_USER/PASSWORD`; контейнер `qmdm-rabbitmq` удалён.
+  `docker compose config` ✅; backend `compileJava`+`test` **851/0** ✅. **ВЫКАЧЕНО** на контур
+  (safety-тег `qmdm-backend:pre_e6_20261226_135127`, бэкап `/home/qmdm/e6_be_backup_20261226_135127/`):
+  backend `Up (healthy)`, `Started QmdmApplication`, health `UP` **без компонента `rabbit`**, MQTT жив,
+  панель `200`, `/api/**` анонимно `401`; контурная лицензия сохранена (не затёрта).
+  Найден и записан урок выкатки: после пересоздания `backend` nginx отдаёт `502` (кэш старого IP) —
+  лечится `docker compose restart frontend` (в `.clinerules/workflows/deploy.md` §2.5).
+  **Дополнительно (зона ADR-031):** контурный compose не прокидывал `QMDM_QR_APN_KEY` → QR-APN уходил
+  открытым JSON; добавлено прокидывание `QMDM_AUTH_KEY_ENC_KEY`/`QMDM_QR_APN_KEY` в репозиторный и
+  контурный `docker-compose.yml`, проверено `qr_apn_key_set=yes`.
+- **Э7 (frontend C-типы, 11) ✅ сделано и ВЫКАЧЕНО (2026-12-26).** Из `frontend/src/types/index.ts`
+  удалены 11 неиспользуемых типов (0 ссылок; зеркала Java-DTO): `CompliancePolicy`, `ApplicationInfo`,
+  `ConfigurationAction`, `ConfigurationApplicationSettingRequest`, `ConfigurationFileRequest`,
+  `ConfigurationActionRequest`, `GroupMoveRequest`, `PanelRole`, `TotpChallengeResponse`,
+  `ProfileCollectionsRequest`, `ProfileAssignOrderRequest`; сохранены живые `AuthChallengeStatus`/
+  `ProfileCollectionItem`. Валидация `typecheck:all`/`lint`/`build` ✅. ВЫКАЧЕНО (safety-тег
+  `qmdm-frontend:pre_e7types_20261226-143015`): панель `200`, `/api/**` `401`, served-chunk md5 == локальной.
+  Инцидент (порча `types/index.ts` → `TS1490`) пойман и устранён (подробно — `audit-dead-code-2026-12-26.md` §8).
+- **Э7 (Android A7–A13) — не трогались** (по решению владельца). Подтверждено фактами: A10 `commons-io`
+  (импорт `org.apache.commons.io.FileUtils` в `ConfigUpdater`/`MainActivity`) и A13 `values-night/bools.xml`
+  (`qmdm_light_system_bars` переопределяется) — **живые**; A7 (5 разрешений манифеста) и A11 (4 `-dontwarn`
+  JAXB) — кандидаты, но требуют прогона на устройстве/R8-сборки (отдельное решение).
+> **Инцидент (пойман/устранён):** редакторский инструмент повредил `DeviceService.java` (мусор в конце) и
+> `application.yml` (нарушена UTF-8 → `MalformedInputException` в тестах). Исправлено `git checkout` +
+> повторные правки / построчное удаление в UTF-8. Урок — `audit-dead-code-2026-12-26.md` §8.
+> **ВЫКАЧЕНО (2026-12-26):** backend (Э5+Э6) на контур — safety-тег `pre_e6_20261226_135127`,
+> `Up (healthy)`, панель `200`, `/api/**` `401`; frontend (Э0–Э3) выкатывается вместе.
+
+
+---
+
+**ADR-031: AIDL `LIBRARY_API_KEY` удалён + не-подписывающие `REQUEST_SIGNATURE` развязаны/удалены (2026-12-26).**
+Закрыт остаток ADR-030 §5 (два «секрета в APK» вне подписи `/rest/**`). Решение — `memory-bank/adr-031-library-key-and-nonsigning-secrets.md`,
+план — `plan-library-key-and-qr-secret.md`. **Выкачено на контур и проверено на `RF8N90KMN9J`.**
+- **Android:** удалён AIDL `queryPrivilegedConfig(String apiKey)` (обе копии) + `LIBRARY_API_KEY`; IMEI/serial
+  через AIDL не отдаются; `lib/**` очищен (`setApiKey/getImei/getSerial/queryConfig(apiKey)/ERROR_KEY_NOT_MATCH`);
+  QR-APN — отдельный `QR_APN_KEY`; удалён legacy `X-Request-Signature` и MQTT SHA-1-fallback.
+- **Backend:** `QMDM_QR_APN_KEY` в `QrProvisioningService`/`application.yml`; мёртвые `@RequestHeader` убраны из `HmdmPublicApiController`.
+- **Валидация:** Android compile/unit/lint(0 err)/R8(APK 3 167 585 Б)/lib-AAR — ✅; backend compile/test(853) — ✅;
+  docs `npm run build` — ✅; `api-surface.txt` перегенерирован (дифф — удаление мёртвого header у 4 маршрутов).
+- **Выкатка:** safety-тег `qmdm-backend:pre_adr031_20261225_235444`, бэкап `/home/qmdm/adr031_be_backup_20261225_235444/`;
+  `Up (healthy)`, `Started QmdmApplication`, панель `200`, анонимно `401`; APK на `RF8N90KMN9J`, Device Owner сохранён,
+  `Configuration updated`, логи выгружены, `Serial number: RF8N90KMN9J`, 0 FATAL, backend `Signature validated via device key v1 …`.
+
+---
+
+
 **Панель: подменю «Администрирование» не сворачивается при выборе «Сообщения» (2026-12-26).**
 Симптом: в подменю «Администрирование» выбор пункта «Сообщения» сворачивал подменю. Причина —
 `MainLayout` был в **каждом** `element` маршрута (`App.tsx`), поэтому на каждой навигации монтировался
@@ -81,6 +354,19 @@ starlight-openapi 0.27.3). Sidebar перенесён из `docs.json` в `astro
 сконвертированы (import компонентов Starlight, `:::note/:::caution`, `<TabItem>`, Steps→список,
 `<Aside>` внутри JSX, экранирование `<placeholder>`, frontmatter title+description). `npm run build`
 → **243 страницы, Complete, 0 ошибок** (dist 30.9 MB). Код приложения не менялся.
+
+**Документация: главная страница («Введение») заполнена (2026-12-26).**
+`docs/src/content/docs/index.mdx` заменён с «черновика» на полноценную страницу: что такое Qurity
+MDM, для кого (3 роли, `<CardGrid>`), карта разделов (5 ссылок), состав системы (4 карточки +
+mermaid), основные возможности (таблица 13 строк). Факты сверены с `projectbrief.md`/
+`productContext.md`/`architecture/overview.mdx`; все 5 целевых страниц существуют и есть в sidebar.
+Также устранён **прежний дефект зависимостей docs**: `astro-mermaid` не был установлен +
+конфликт peer (`mermaid@^13` vs `astro-mermaid@2.2.2`) → установлен
+`astro-mermaid@^2.2.2` (`--legacy-peer-deps`, добавлен в `docs/package.json`).
+`npm run build` → **243 страницы, Complete, exit 0**; в `dist/index.html` 12 карточек, mermaid-блок,
+`<Aside>`, таблица и все ссылки присутствуют. Код приложения не менялся.
+
+---
 
 **MQTT TLS — Шаг 7 выполнен: plaintext снят, второй телефон обновлён (2026-12-25).**
 Оба тестовых устройства на TLS-APK: `RF8NA0A7SPB` обновлён (`adb install -r`, md5 `e05c9a72…` → `D9B3184E…`),

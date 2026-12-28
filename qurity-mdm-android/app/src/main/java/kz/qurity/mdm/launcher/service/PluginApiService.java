@@ -31,12 +31,10 @@ import android.util.Log;
 import androidx.annotation.Nullable;
 
 import kz.qurity.mdm.IMdmApi;
-import kz.qurity.mdm.launcher.BuildConfig;
 import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.RemoteLogItem;
 import kz.qurity.mdm.launcher.pro.ProUtils;
-import kz.qurity.mdm.launcher.util.DeviceInfoProvider;
 import kz.qurity.mdm.launcher.util.PluginApiAccessPolicy;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
 import kz.qurity.mdm.launcher.util.Utils;
@@ -51,11 +49,8 @@ public class PluginApiService extends Service {
     public static final String KEY_CUSTOM_1 = "CUSTOM_1";
     public static final String KEY_CUSTOM_2 = "CUSTOM_2";
     public static final String KEY_CUSTOM_3 = "CUSTOM_3";
-    public static final String KEY_IMEI = "IMEI";
-    public static final String KEY_SERIAL = "SERIAL";
     public static final String KEY_IS_MANAGED = "IS_MANAGED";
     public static final String KEY_IS_KIOSK = "IS_KIOSK";
-    public static final String KEY_ERROR = "ERROR";
 
     @Override
     public void onCreate() {
@@ -108,22 +103,28 @@ public class PluginApiService extends Service {
          *
          * <p>Закрыт для сторонних приложений: метод отдавал URL сервера, device ID
          * и флаги киоска/менеджмента кому угодно. Теперь — только нашему процессу
-         * (в т.ч. приложениям с тем же {@code sharedUserId} и подписью), а внешним
-         * потребителям остаётся аутентифицированный {@link #queryPrivilegedConfig(String)}.
+         * (в т.ч. приложениям с тем же {@code sharedUserId} и подписью).
+         *
+         * <p>Привилегированных полей (IMEI/serial) здесь нет: доступ к ним через AIDL
+         * снят (ADR-031, {@code queryPrivilegedConfig} удалён). Значения уходят на
+         * сервер в {@code DeviceInfo} по подписанному контуру {@code /rest/**}.
          */
         @Override
         public Bundle queryConfig() {
             final int callingUid = Binder.getCallingUid();
             if (!PluginApiAccessPolicy.canCallQueryConfig(callingUid, Process.myUid())) {
                 Log.w(Const.LOG_TAG, "PluginApiService.queryConfig rejected: caller uid "
-                        + callingUid + " must use queryPrivilegedConfig(apiKey)");
+                        + callingUid + " is not the launcher process");
                 return null;
             }
-            return queryPrivilegedConfig(null);
+            return buildConfigBundle();
         }
 
-        @Override
-        public Bundle queryPrivilegedConfig(String apiKey) {
+        /**
+         * Собирает bundle конфигурации для легитимного потребителя.
+         * Привилегированных полей (IMEI/serial) не содержит — см. {@link #queryConfig()}.
+         */
+        private Bundle buildConfigBundle() {
             SettingsHelper settingsHelper = SettingsHelper.getInstance(PluginApiService.this);
             if ( settingsHelper.getConfig() == null ) {
                 // This shouldn't happen!
@@ -144,15 +145,6 @@ public class PluginApiService extends Service {
                 }
                 if (settingsHelper.getConfig().getCustom3() != null) {
                     bundle.putString(KEY_CUSTOM_3, settingsHelper.getConfig().getCustom3());
-                }
-                if (apiKey != null) {
-                    if (apiKey.equals(BuildConfig.LIBRARY_API_KEY)) {
-                        // IMEI and serial are set only to authorized requests
-                        bundle.putString(KEY_IMEI, DeviceInfoProvider.getImei(PluginApiService.this));
-                        bundle.putString(KEY_SERIAL, DeviceInfoProvider.getSerialNumber());
-                    } else {
-                        bundle.putString(KEY_ERROR, "KEY_NOT_MATCH");
-                    }
                 }
 
                 return bundle;

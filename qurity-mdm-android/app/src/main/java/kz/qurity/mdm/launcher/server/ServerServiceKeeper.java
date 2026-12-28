@@ -127,8 +127,8 @@ public class ServerServiceKeeper {
         }
 
         // Подпись запросов (X-Signature/X-Timestamp) для контура /rest/** — независимо от
-        // политики TLS. Раньше подписывался только запрос конфигурации (X-Request-Signature),
-        // остальные эндпоинты уходили незащищёнными.
+        // политики TLS. Подпись — per-device ключ (ADR-030); прежний общий секрет
+        // (X-Request-Signature) и SHA-1 не используются (ADR-031).
         clientBuilder.addInterceptor(new SignatureInterceptor(signatureContext));
 
         return clientBuilder.build();

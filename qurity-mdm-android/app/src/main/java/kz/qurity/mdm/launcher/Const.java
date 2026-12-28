@@ -190,13 +190,7 @@ public class Const {
     public static final int LOG_DEBUG = 4;
     public static final int LOG_VERBOSE = 5;
 
-    public static final String PASSWORD_QUALITY_PRESENT = "present";
-    public static final String PASSWORD_QUALITY_EASY = "easy";
-    public static final String PASSWORD_QUALITY_MODERATE = "moderate";
-    public static final String PASSWORD_QUALITY_STRONG = "strong";
-
     public static final String HEADER_IP_ADDRESS = "X-IP-Address";
-    public static final String HEADER_RESPONSE_SIGNATURE = "X-Response-Signature";
 
     public static final int SCREEN_ORIENTATION_PORTRAIT = 1;
     public static final int SCREEN_ORIENTATION_LANDSCAPE = 2;

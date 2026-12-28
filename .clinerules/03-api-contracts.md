@@ -676,6 +676,7 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | C3 | POST | `/api/configurations` | `ConfigurationRequest` (`@Valid`) | `ConfigurationResponse` | POST + `device:write` |
 | C4 | PUT | `/api/configurations/{id}` | `ConfigurationRequest` (`@Valid`) | `ConfigurationResponse` | PUT + `device:write` |
 | C5 | DELETE | `/api/configurations/{id}` | — | `204` | DELETE + `device:delete` (**роль ADMIN** по `SecurityConfig`) |
+| C6 | POST | `/api/configurations/{id}/duplicate` | `DuplicateConfigurationRequest` (`name`, опц.) | `ConfigurationResponse` | POST + `device:write` | **Клонирование конфигурации** (создание независимой копии). Сервер **deep-copy** всех «плоских» настроек/политик и всех коллекций (приложения, настройки приложений, файлы, действия, правила логирования, APN, привязки CA) в одной транзакции — панель не собирает полную `ConfigurationRequest`, поэтому ни одно поле не теряется. **Привязанные устройства НЕ переносятся:** копия создаётся «пустой» (`devices.configuration_id` остаётся у источника); push `configUpdated` **не публикуется**. Имя: из запроса (нормализуется, ≤255) либо «&lt;имя источника&gt; (копия)». Миграций нет, контур `/rest/**` не меняется. Аудит `CREATE`/`CONFIGURATION` (`details = {name, sourceId}`), секреты (пароли/хеши) в аудит не попадают. `{id}` — не найден → `404`. Форма маршрутов меняется **добавлением** |
 
 `ConfigurationRequest` и `ConfigurationResponse` содержат **одинаковый** набор полей;
 `ConfigurationResponse` дополнительно: `id`, `createdAt`, `updatedAt`, а также
@@ -1123,7 +1124,7 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 |---|---|---|---|---|
 | POST | `/api/files/upload` | multipart `file` | `FileUploadResponse` (`url`, `checksum`) | POST + `device:write` |
 | POST | `/api/files/upload-apk` | multipart `file` | `FileUploadResponse` | POST + `device:write` |
-| POST | `/api/files/upload-apk-info` | multipart `file` | `{url, checksum, fileSize, bundle, splitCount, signatureChecksum?, packageName?, name?, version?, versionCode?, archType?}` | POST + `device:write` (**`@PreAuthorize` добавлен 2026-11-29**) |
+| POST | `/api/files/upload-apk-info` | multipart `file` | `{url, checksum, fileSize, bundle, splitCount, signatureChecksum?, packageName?, name?, version?, versionCode?, archType?, iconUrl?}` | POST + `device:write` (**`@PreAuthorize` добавлен 2026-11-29**) |
 | DELETE | `/api/files/delete` | `DeleteFileRequest` (`url`) | `200` (пусто) | DELETE + `device:write` (**`@PreAuthorize` добавлен 2026-11-29**) |
 
 > **Split-пакеты приложений (APKS / XAPK / APKM), 2026-12-10.** `upload-apk-info` принимает и одиночный
@@ -1137,6 +1138,24 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 > `com.qmdm.util.SplitApkBundle` + `service/ApkInspectionService`; клиент ставит такой пакет
 > одной сессией `PackageInstaller` (`.clinerules/01-android-client.md` §2.27). Форма маршрута
 > **не менялась** — `api-surface.txt` без диффа.
+
+> **Launcher-иконка из APK (2026-12-27).** При загрузке APK через `/api/files/upload-apk-info`
+> сервер извлекает **launcher-иконку** (`apk-parser` `getAllIcons()`: выбирается запись с
+> максимальной плотностью, `isFile()==true`; adaptive-icon XML пропускается) и возвращает её
+> публичный URL в поле ответа **`iconUrl`** (файл `*.png|jpg|webp` в `uploads/apk/`). Ограничения
+> недоверенного APK: размер иконки ≤ 256 КБ, тип подтверждается **magic bytes**; при неудаче —
+> `iconUrl` отсутствует, **загрузка APK не падает**. Панель сохраняет `iconUrl` в каталог
+> (`Application.iconUrl`, R5) — он применяется ко **всем** конфигурациям и питает «живой
+> предпросмотр экрана». Форма маршрута **не менялась** — `api-surface.txt` без диффа (только
+> аддитивное поле ответа). Разбор — `memory-bank/plan-config-preview-icons-floating.md`.
+>
+> ⚠️ **Обязательно к соблюдению (дефект 2026-12-28).** У APK с **adaptive-icon**
+> (`res/mipmap-anydpi-v21/ic_launcher.xml`) `getAllIcons()` возвращает и PNG-записи, **и XML-запись**,
+> причём обращение к XML-записи (`isFile()`/`getData()`) **бросает исключение**. Поэтому обход
+> списка обязан проверять **каждую** запись в **своём** `try/catch`: общий `try` вокруг цикла
+> приводит к тому, что одна сбойная запись обнуляет извлечение иконки целиком (иконки нет, хотя
+> PNG в APK есть — так и было с `kz.gamma.certexvpn`). Эталон — `ApkInspectionService.readIcon()`.
+
 
 > **Checksum файлов — SHA-256 (2026-11-29).** `FileUploadResponse.checksum` и
 > `ConfigurationFileRequest.checksum` содержат **SHA-256** (64 hex, нижний регистр); ранее — MD5
@@ -2409,6 +2428,60 @@ MDM выключен, а политика «запрет приложений в
 
 ---
 
+### 4.16. Пакеты приложений — `AppBundleController` (`/api/bundles`), 2026-12-26
+
+Именованные наборы приложений каталога, применяемые к конфигурациям одним действием.
+**Миграция V64** (`app_bundles`, `app_bundle_items`). Доступ: URL-правила `SecurityConfig`
+(`/api/bundles/**`) + `@PreAuthorize` (authority `device:read`/`device:write`/`device:delete`).
+
+| # | Метод | Путь | Запрос | Ответ | Коды |
+|---|---|---|---|---|---|
+| AB1 | GET | `/api/bundles` | query `search` (опц.) | `List<AppBundleDto>` | `200` |
+| AB2 | GET | `/api/bundles/{id}` | — | `AppBundleDto` | `200`; нет → `404` |
+| AB3 | POST | `/api/bundles` | `AppBundleRequest` (`@Valid`) | `AppBundleDto` | `200`; дубликат имени → `409`; невалидно → `400` |
+| AB4 | PUT | `/api/bundles/{id}` | `AppBundleRequest` (`@Valid`) | `AppBundleDto` | `200`; нет → `404`; дубликат → `409` |
+| AB5 | DELETE | `/api/bundles/{id}` | — | `204` | нет → `404` |
+| AB6 | POST | `/api/bundles/{id}/apply` | `ApplyBundleRequest` (`@Valid`) | `ApplyBundleResult` | `200`; нет пакета/конфигурации → `404`; пустой пакет → `400` |
+| AB7 | POST | `/api/bundles/from-configuration/{configurationId}` | `AppBundleFromConfigurationRequest` (`@Valid`) | `AppBundleDto` | `200`; нет конфигурации → `404`; дубликат → `409` |
+
+**Семантика.** Пакет — **шаблон состава**, а не профиль-переопределение: при применении сервер
+разворачивает его элементы в строки `configuration_applications`. Контур устройства (`/rest/**`)
+**не меняется** — клиент получает приложения как раньше. Применение обновляет `updatedAt`
+затронутых конфигураций и (после коммита) рассылает их устройствам `configUpdated` — как обычное
+сохранение конфигурации.
+
+**Стратегия применения (`ApplyBundleRequest.strategy`):** `ADD` (по умолчанию) — элементы пакета
+добавляются/переопределяются по `applicationId`, прочие приложения конфигурации не трогаются;
+`REPLACE` — текущий состав конфигурации полностью заменяется составом пакета.
+
+**`AppBundleDto`**: `id`, `name`, `description`, `createdBy`, `createdAt`, `updatedAt`,
+`itemCount`, `items: List<AppBundleItemDto>`.
+**`AppBundleItemDto`**: `applicationId`, `packageName`, `appName`, `versionId` (`null` = авто),
+`versionLabel`, `remove`, `showIcon`, `sortOrder`, `keycode`, `bottom`, `longtap`, `hidden`,
+`iconText`, `iconUrl`.
+**`AppBundleRequest`**: `name` (`@NotBlank`, ≤255), `description` (≤1000),
+`items: List<AppBundleItemRequest>` (≤ `MAX_ITEMS` = 200).
+**`AppBundleItemRequest`**: `applicationId` (`@NotBlank`, ≤255), `versionId` (опц.), флаги
+(`remove`/`showIcon`/`hidden`), `sortOrder`/`keycode`/`bottom`/`longtap`, `iconText` (≤255),
+`iconUrl` (≤1024).
+**`ApplyBundleRequest`**: `configurationIds` (`@NotEmpty`, ≤200), `strategy` (`ADD|REPLACE`).
+**`ApplyBundleResult`**: `bundleId`, `bundleName`, `strategy`, `configurations`, `added`,
+`removed`, `skipped`, `configurationNames`.
+
+**Безопасность (недоверенный ввод, `04-security-mdm.md` §2, §7):** `applicationId` обязан
+существовать в каталоге, `versionId` — принадлежать приложению (иначе `400`); `name` нормализуется
+(без управляющих символов, обрезка), лимит элементов — 200; аудит `CREATE|UPDATE|DELETE` ·
+`ENTITY_BUNDLE = "BUNDLE"` (в `details` — имя и счётчики, **без состава**), применение дополнительно
+пишет `UPDATE`/`CONFIGURATION`. Удаление пакета конфигурации **не меняет**. Секретов в контракте нет.
+
+**Contract Guard:** форма маршрутов расширена **только добавлением** (`api-surface.txt`
+перегенерирован; дифф — 7 новых путей `/api/bundles/**`, удалений/переименований нет).
+
+> **Связь с профилями (ADR-022).** Пакеты и профили **не пересекаются**: профиль меняет отдельные
+> поля поверх конфигурации, пакет наполняет её состав приложений. От идеи расширить профиль до
+> «наборов приложений» отказались (см. `memory-bank/adr-033-app-bundles.md`).
+
+---
 
 ## 6. Чек-лист при изменении API
 

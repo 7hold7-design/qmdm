@@ -29,12 +29,3 @@ export const formatRelativeTime = (date: string | Date): string => {
   if (diffHours < 24) return `${diffHours} ч. назад`
   return `${diffDays} дн. назад`
 }
-
-export const formatNumber = (num: number): string => {
-  return new Intl.NumberFormat('ru-RU').format(num)
-}
-
-export const formatPercent = (value: number, total: number): string => {
-  if (total === 0) return '0%'
-  return `${Math.round((value / total) * 100)}%`
-}

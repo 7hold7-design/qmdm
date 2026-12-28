@@ -24,6 +24,7 @@ const DeviceDetail = lazy(() => import('./pages/DeviceDetail'));
 const Configurations = lazy(() => import('./pages/Configurations'));
 const ConfigurationForm = lazy(() => import('./pages/ConfigurationForm'));
 const Applications = lazy(() => import('./pages/Applications'));
+const AppBundles = lazy(() => import('./pages/AppBundles'));
 const DeviceLogs = lazy(() => import('./pages/DeviceLogs'));
 const PushMessages = lazy(() => import('./pages/PushMessages'));
 const Messages = lazy(() => import('./pages/Messages'));
@@ -108,6 +109,7 @@ function AppRoutes() {
         <Route path="/profiles/new" element={<DeviceProfileForm />} />
         <Route path="/profiles/:id" element={<DeviceProfileForm />} />
         <Route path="/applications" element={<Applications />} />
+        <Route path="/bundles" element={<AppBundles />} />
         <Route path="/logs" element={<DeviceLogs />} />
         <Route path="/admin/push" element={<PushMessages />} />
         <Route path="/messages" element={<Messages />} />

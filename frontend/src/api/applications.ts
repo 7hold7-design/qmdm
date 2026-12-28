@@ -32,17 +32,6 @@ export const useApplications = () => {
   });
 };
 
-export const useApplication = (id: string) => {
-  return useQuery({
-    queryKey: ['applications', id],
-    queryFn: async () => {
-      const { data } = await apiClient.get<Application>(`/api/applications/${id}`);
-      return data;
-    },
-    enabled: !!id,
-  });
-};
-
 export const useCreateApplication = () => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -78,20 +67,6 @@ export const useDeleteApplication = () => {
   });
 };
 
-export const useAttachToConfigurations = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ appId, configurationIds }: { appId: string; configurationIds: string[] }) => {
-      await apiClient.post(`/api/applications/${appId}/attach-to-configurations`, configurationIds);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['applications'] });
-    },
-  });
-};
-
-// ==================== Versions ====================
-
 export const useApplicationVersions = (appId: string) =>
   useQuery({
     queryKey: ['applications', appId, 'versions'],
@@ -116,31 +91,6 @@ export const useCreateApplicationVersion = () => {
     }) => {
       const { data } = await apiClient.post<ApplicationVersion>(
         `/api/applications/${appId}/versions`,
-        payload
-      );
-      return data;
-    },
-    onSuccess: (_, v) => {
-      qc.invalidateQueries({ queryKey: ['applications', v.appId, 'versions'] });
-      qc.invalidateQueries({ queryKey: ['applications'] });
-    },
-  });
-};
-
-export const useUpdateApplicationVersion = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({
-      appId,
-      versionId,
-      payload,
-    }: {
-      appId: string;
-      versionId: number;
-      payload: Partial<ApplicationVersion>;
-    }) => {
-      const { data } = await apiClient.put<ApplicationVersion>(
-        `/api/applications/${appId}/versions/${versionId}`,
         payload
       );
       return data;

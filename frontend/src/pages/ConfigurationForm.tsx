@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useQueries } from '@tanstack/react-query';
 import { useConfiguration, useCreateConfiguration, useUpdateConfiguration } from '../api/configurations';
@@ -20,6 +20,8 @@ import { KNOWN_APP_SETTINGS } from '../types';
 import { RestrictionSelector } from '../components/configuration/RestrictionSelector';
 import { KeyguardFeatureSelector } from '../components/configuration/KeyguardFeatureSelector';
 import { BluetoothAllowlistEditor } from '../components/configuration/BluetoothAllowlistEditor';
+import ConfigPreviewPanel from '../components/configuration/ConfigPreviewPanel';
+import { mapConfigToPreviewState } from '../utils/configPreview';
 import { CertificateSelector } from '../components/configuration/CertificateSelector';
 import AppIconDialog from '../components/configuration/AppIconDialog';
 import ApplicationPickerModal from '../components/configuration/ApplicationPickerModal';
@@ -275,9 +277,10 @@ function ConfigurationFormInner({ id }: { id?: string }) {
 
   const { data: applicationsRaw, isLoading: applicationsLoading } = useApplications();
 
-  const allApplications: Application[] = Array.isArray(applicationsRaw)
-    ? applicationsRaw
-    : [];
+  const allApplications: Application[] = useMemo(
+    () => (Array.isArray(applicationsRaw) ? applicationsRaw : []),
+    [applicationsRaw],
+  );
 
   const pkgOf  = (a: Application): string => a.packageName ?? '';
   const nameOf = (a: Application): string => a.name ?? '';
@@ -285,6 +288,19 @@ function ConfigurationFormInner({ id }: { id?: string }) {
   const appOptions = allApplications
     .map(a => ({ id: a.id, name: nameOf(a), pkg: pkgOf(a) }))
     .filter(o => o.pkg);
+
+  /**
+   * Реальные иконки приложений из каталога по `id` (сервер извлекает launcher-иконку из APK
+   * при загрузке — см. `memory-bank/plan-config-preview-icons-floating.md`). Нужны, чтобы в
+   * «живом предпросмотре» на рабочем столе показывались настоящие иконки, а не буквы.
+   */
+  const catalogIconById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const a of allApplications) {
+      if (a.iconUrl) map.set(a.id, a.iconUrl);
+    }
+    return map;
+  }, [allApplications]);
 
   const [activeTab, setActiveTab] = useState<ConfigTabId>('general');
   // Живой поиск по приложениям конфигурации (по названию или пакету).
@@ -586,6 +602,89 @@ function ConfigurationFormInner({ id }: { id?: string }) {
 
   const handleChange = (field: string, value: unknown) =>
     setFormData(prev => ({ ...prev, [field]: value } as typeof prev));
+
+  /**
+   * Визуальное состояние предпросмотра (Live Device Preview). Пересчитывается только
+   * при изменении полей, влияющих на внешний вид устройства — не на каждый рендер формы
+   * (зависимости перечислены явно, а не `formData` целиком).
+   *
+   * <p>Расчёт полностью клиентский (`mapConfigToPreviewState` — чистый хелпер), сетевых
+   * запросов нет: `versionsMap` и `allApplications` уже загружены. Источник состояния
+   * един — `formData` (`решение.txt` §5).
+   */
+  const previewState = useMemo(
+    () =>
+      mapConfigToPreviewState({
+        name: formData.name,
+        description: formData.description,
+        organizationName: formData.organizationName,
+        title: formData.title,
+        kioskMode: formData.kioskMode,
+        mainApp: formData.mainApp,
+        runDefaultLauncher: formData.runDefaultLauncher,
+        kioskNotifications: formData.kioskNotifications,
+        kioskSystemInfo: formData.kioskSystemInfo,
+        kioskKeyguard: formData.kioskKeyguard,
+        kioskHome: formData.kioskHome,
+        wallpaperChangeMode: formData.wallpaperChangeMode,
+        useDefaultDesign: formData.useDefaultDesign,
+        backgroundColor: formData.backgroundColor,
+        textColor: formData.textColor,
+        backgroundImageUrl: formData.backgroundImageUrl,
+        lockScreenImageUrl: formData.lockScreenImageUrl,
+        iconSize: formData.iconSize,
+        orientation: formData.orientation,
+        restrictions: formData.restrictions,
+        keyguardDisabledFeatures: formData.keyguardDisabledFeatures,
+        disableScreenshots: formData.disableScreenshots,
+        blockUnlistedApps: formData.blockUnlistedApps,
+        lockStatusBar: formData.lockStatusBar,
+        showWifi: formData.showWifi,
+        wifi: formData.wifi,
+        bluetooth: formData.bluetooth,
+        mobileData: formData.mobileData,
+        gps: formData.gps,
+        applications: formData.applications.map((app) => ({
+          ...app,
+          // Реальная иконка: сначала своя (per-config, V51), затем каталог приложения
+          // (сервер извлекает иконку из APK при загрузке — R1–R5). Пусто → буква.
+          iconUrl: app.iconUrl || catalogIconById.get(app.id) || '',
+        })),
+      }),
+    [
+      formData.name,
+      formData.description,
+      formData.organizationName,
+      formData.title,
+      formData.kioskMode,
+      formData.mainApp,
+      formData.runDefaultLauncher,
+      formData.kioskNotifications,
+      formData.kioskSystemInfo,
+      formData.kioskKeyguard,
+      formData.kioskHome,
+      formData.wallpaperChangeMode,
+      formData.useDefaultDesign,
+      formData.backgroundColor,
+      formData.textColor,
+      formData.backgroundImageUrl,
+      formData.lockScreenImageUrl,
+      formData.iconSize,
+      formData.orientation,
+      formData.restrictions,
+      formData.keyguardDisabledFeatures,
+      formData.disableScreenshots,
+      formData.blockUnlistedApps,
+      formData.lockStatusBar,
+      formData.showWifi,
+      formData.wifi,
+      formData.bluetooth,
+      formData.mobileData,
+      formData.gps,
+      formData.applications,
+      catalogIconById,
+    ],
+  );
 
   // ---------- APN (V39) ----------
 
@@ -1044,7 +1143,9 @@ function ConfigurationFormInner({ id }: { id?: string }) {
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-24">
       <div className="mb-8">
         <h1 id={titleId} className="text-3xl font-bold text-gray-900">
-          {isEdit ? 'Редактирование конфигурации' : 'Новая конфигурация'}
+          {isEdit
+            ? `Редактирование конфигурации${formData.name ? ` (${formData.name})` : ''}`
+            : 'Новая конфигурация'}
         </h1>
         <p className="mt-2 text-sm text-gray-600">Заполните параметры профиля устройства</p>
       </div>
@@ -1070,6 +1171,10 @@ function ConfigurationFormInner({ id }: { id?: string }) {
         ))}
       </nav>
 
+      {/* «Живой» предпросмотр экрана устройства — ПЛАВАЮЩЕЕ схлопываемое окно поверх
+          содержимого (см. `ConfigPreviewPanel`), а не колонка формы: раньше правая колонка
+          320px сужала форму и «роняла» таблицы/карточки (`plan-config-preview-icons-floating.md`
+          §2, факт F9). Форма занимает всю ширину. */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -2468,7 +2573,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                 checked={formData.suspendHiddenApps}
                 onChange={(v: boolean) => handleChange('suspendHiddenApps', v)}
                 label="Отключать скрытые приложения"
-                hint="Приложения с отметкой «Скрыть» будут дополнительно приостановлены: их фоновые процессы остановятся (меньше расход батареи и трафика). Данные приложения сохраняются, установка не снимается; снятие флага возвращает приложения в прежнее состояние. Требуется клиент сборки от 2026-12-20 и новее — на более старых APK приложения будут только скрыты."
+                hint="Приложения с отметкой «Скрыть» будут дополнительно приостановлены: их фоновые процессы остановятся (меньше расход батареи и трафика). Данные приложения сохраняются, установка не снимается; снятие флага возвращает приложения в прежнее состояние."
               />
 
               {formData.applications.length === 0 ? (
@@ -2959,6 +3064,10 @@ function ConfigurationFormInner({ id }: { id?: string }) {
           </div>
         </div>
       </form>
+
+      {/* Плавающий предпросмотр: рендерится поверх содержимого (position: fixed внутри),
+          состояние — из `previewState`; сворачивается в кнопку (см. ConfigPreviewPanel). */}
+      <ConfigPreviewPanel state={previewState} />
 
       {/* Диалог выбора приложений из каталога сервера («загруженные») — нативный <dialog>. */}
       {appPickerOpen && (

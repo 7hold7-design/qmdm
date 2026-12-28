@@ -1,14 +1,9 @@
 package com.qmdm.mapper;
 
-import com.qmdm.dto.hmdm.CommandRequest;
 import com.qmdm.dto.hmdm.ServerConfig;
-import com.qmdm.model.Command;
 import com.qmdm.model.Configuration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-
-import java.time.LocalDateTime;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -110,42 +105,6 @@ class DeviceMappersTest {
         assertTrue(sc.getApplicationSettings().isEmpty());
         assertTrue(sc.getFiles().isEmpty());
         assertTrue(sc.getActions().isEmpty());
-    }
-
-    // ==================== CommandRequestMapper ====================
-
-    @Test
-    @DisplayName("CommandRequestMapper: type -> String, expiresAt -> epoch seconds")
-    void commandRequestMapsTypeAndExpiry() {
-        Command command = new Command();
-        command.setId("cmd-1");
-        command.setDeviceId("dev-1");
-        command.setType(Command.CommandType.REBOOT);
-        command.setParameters(Map.of("k", "v"));
-        LocalDateTime expiry = LocalDateTime.of(2030, 1, 1, 0, 0, 0);
-        command.setExpiresAt(expiry);
-
-        CommandRequest request = CommandRequestMapper.INSTANCE.toRequest(command);
-
-        assertEquals("cmd-1", request.getId());
-        assertEquals("REBOOT", request.getType());
-        assertEquals(Map.of("k", "v"), request.getParameters());
-        assertEquals(expiry.toEpochSecond(java.time.ZoneOffset.UTC), request.getExpiresAt());
-    }
-
-    @Test
-    @DisplayName("CommandRequestMapper: null-тип и null-expiresAt не роняют маппер")
-    void commandRequestNullSafe() {
-        Command command = new Command();
-        command.setId("cmd-2");
-        command.setType(null);
-        command.setExpiresAt(null);
-
-        CommandRequest request = CommandRequestMapper.INSTANCE.toRequest(command);
-
-        assertEquals("cmd-2", request.getId());
-        assertNull(request.getType());
-        assertNull(request.getExpiresAt());
     }
 
     // ============ Дочерние мапперы контура устройства ============

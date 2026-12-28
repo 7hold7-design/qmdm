@@ -181,31 +181,34 @@ API-ключ (`LIBRARY_API_KEY`) для чтения настроек **не т�
 | `setAppPreference(packageId, attr, value)` | записать настройку | своему пакету | `false`, если настройка `readOnly` |
 | `commitAppPreferences(packageId)` | объявляет настройки пакета актуальными и запускает **немедленный** отчёт устройства | своему пакету | значения попадают в `devices.info` → видны в панели («Информация об устройстве»); обновляет `lastUpdate` |
 | `log(timestamp, level, packageId, message)` | запись в журнал устройства (виден в панели) | своему пакету | уровень `1..5` (ERROR…VERBOSE) |
-| `queryConfig()` | конфигурация без ключа | **только своему процессу** | внешним — `null` + WARN (техдолг №33): используйте `queryPrivilegedConfig(apiKey)` |
-| `queryPrivilegedConfig(apiKey)` | URL сервера (primary/secondary), project path, deviceId, isManaged, isKiosk, custom1–3 | всем | IMEI/serial — **только** при верном `apiKey`, иначе поле `ERROR = KEY_NOT_MATCH` |
+| `queryConfig()` | конфигурация (URL сервера, deviceId, флаги) | **только своему процессу** | внешним — `null` + WARN (техдолг №33); привилегированного пути через AIDL **больше нет** (ADR-031) |
 | `setCustom(1..3, value)` | записать custom-поле в текущую конфигурацию (в памяти) | всем | на сервер не уходит; перезапишется при синхронизации |
 
 **Коды ошибок SDK** (`lib/MDMError.java`): `1 ERROR_NO_MDM` (MDM не установлен), `2 ERROR_INTERNAL`,
 `3 ERROR_GENERAL`, `4 ERROR_DISCONNECTED`, `5 ERROR_INVALID_PARAMETER`,
-`6 ERROR_VERSION` (лаунчер старее требуемого), `7 ERROR_KEY_NOT_MATCH`.
+`6 ERROR_VERSION` (лаунчер старее требуемого).
 
 ```java
 try {
-    Bundle cfg = MDMService.getInstance().queryConfig(apiKey);
+    Bundle cfg = MDMService.getInstance().queryConfig();
     String serverHost = cfg.getString(MDMService.KEY_SERVER_HOST);
     String deviceId   = cfg.getString(MDMService.KEY_DEVICE_ID);
 } catch (MDMException e) {
-    // e.mdmError.code: MDMError.ERROR_DISCONNECTED / ERROR_VERSION / ERROR_KEY_NOT_MATCH / ERROR_INTERNAL
+    // e.mdmError.code: MDMError.ERROR_DISCONNECTED / ERROR_VERSION / ERROR_INTERNAL
     // (геттера нет — поле mdmError/code публичное)
 }
 ```
 
-> **Ключ — секрет контура.** Значение `LIBRARY_API_KEY` в репозитории захардкожено в
-> `app/build.gradle` (известный техдолг, `04-security-mdm.md` §4.1), поэтому ключ выдаётся интегратору
-> отдельно: его нельзя печатать в логи, класть в клиентский код или передавать в открытом виде.
+> **Привилегированный доступ снят (ADR-031, 2026-12-26).** Метод `queryPrivilegedConfig(apiKey)`
+> и общий ключ `LIBRARY_API_KEY` **удалены**: ключ был compile-time константой в APK (извлекается
+> разбором — обфускация строки не скрывает), а отдавал он только IMEI/serial. Значения остаются
+> доступны серверу: устройство отправляет их в `DeviceInfo` по подписанному контуру `/rest/**`
+> (per-device ключ, ADR-030). Если потребителю действительно нужен IMEI локально — доступ должен
+> выдаваться **по UID вызывающего** (`PluginApiAccessPolicy`), но не по общему секрету.
 
 > **Совместимость AIDL:** новые методы добавляются **только в конец** `IMdmApi.aidl` — иначе у уже
-> собранных потребителей ломаются Binder-транзакции.
+> собранных потребителей ломаются Binder-транзакции. Удаление метода безопасно **только** при
+> отсутствии собранных AAR (проверено для `queryPrivilegedConfig`, ADR-031).
 
 ---
 

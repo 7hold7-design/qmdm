@@ -165,6 +165,12 @@ docker compose up -d --no-deps backend frontend
   (роль = значение `POSTGRES_USER`, вход по unix-socket без пароля; **пароль в контейнер не читать**).
 - **Mitigation «пустой health из-за опционального канала»:** e-mail/webhook не должны ронять
   `/actuator/health` — `MANAGEMENT_HEALTH_MAIL_ENABLED=false` (см. `docker-compose.yml`).
+- **После пересоздания `backend` перезапустить `frontend` (nginx кэширует IP upstream).** Найдено
+  при выкатке Э6 (2026-12-26): после `up -d --no-deps backend` контейнер получил **новый** IP, а
+  nginx продолжал стучаться на старый (`connect() failed (113: Host is unreachable) … upstream
+  http://172.18.0.6:8080`) → панель `200` (статика), но `/api/**` = **502**. Лечится
+  `docker compose restart frontend`; после — `/api/**` анонимно `401`. **Не путать с дефектом
+  backend:** прямой `docker exec qmdm-backend wget -qO- http://localhost:8080/api/devices` даёт `401`.
 
 ---
 
@@ -328,8 +334,10 @@ docker image ls --format '{{.Repository}}:{{.Tag}}' | grep '^qmdm-.*:pre_' | gre
 docker image prune -f                             # dangling
 # удалять старые файловые бэкапы выкаток в /home/qmdm (*_backup_*/*_bak_*), держать последний
 ```
-**НЕ удалять:** `postgres_qmdm/`, `uploads/`, `artifacts/`, `redis/`, `rabbitmq/`, `.env`,
+**НЕ удалять:** `postgres_qmdm/`, `uploads/`, `artifacts/`, `redis/`, `.env`,
 `license.json`, `.totp_enc_key`, `QMDM/`.
+> Каталог `rabbitmq/` (bind-mount) выведен вместе с сервисом (Э6, 2026-12-26): брокер
+> `qmdm-rabbitmq` удалён из compose, RabbitMQ не используется (push идёт через MQTT/mosquitto).
 
 ---
 

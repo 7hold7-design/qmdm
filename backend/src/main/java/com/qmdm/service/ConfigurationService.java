@@ -169,6 +169,349 @@ public class ConfigurationService {
         return toResponse(config);
     }
 
+    // ========== DUPLICATE (клонирование) ==========
+
+    /**
+     * Создаёт независимую копию конфигурации.
+     *
+     * <p><b>Что переносится.</b> Все «плоские» настройки и политики, а также все дочерние
+     * коллекции: приложения (с версиями, ярлыками, скрытием, per-config опциями), настройки
+     * приложений, файлы, действия, правила логирования, точки доступа APN и привязки
+     * CA-сертификатов. Копирование идёт <b>на сервере в одной транзакции</b> — панель не
+     * собирает полную {@link ConfigurationRequest} вручную, поэтому ни одно поле не теряется.
+     *
+     * <p><b>Что НЕ переносится.</b> Идентификатор (новый UUID), {@code createdAt/updatedAt}
+     * (пересоздаются) и <b>привязанные устройства</b> — копия создаётся «пустой» и не
+     * назначается ни на одно устройство ({@code devices.configuration_id} остаётся у источника).
+     * Push {@code configUpdated} не публикуется: будить парк нечем.
+     *
+     * <p><b>Секреты.</b> Хеш киоск-пароля, пароль Wi-Fi и пароль APN переносятся как часть
+     * конфигурации, но в лог/аудит не попадают ({@code 04-security-mdm.md} §1.2).
+     *
+     * @param sourceId идентификатор конфигурации-источника
+     * @param request  необязательное название копии (если пусто — «&lt;имя&gt; (копия)»)
+     * @return созданная копия в виде ответа панели
+     * @throws org.springframework.web.server.ResponseStatusException 404, если источник не найден
+     */
+    public ConfigurationResponse duplicateConfiguration(String sourceId,
+                                                       DuplicateConfigurationRequest request) {
+        Configuration source = configurationRepository.findById(sourceId)
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.NOT_FOUND,
+                        "Конфигурация не найдена: " + sourceId));
+
+        Configuration copy = new Configuration();
+        copyScalarFields(source, copy);
+        copy.setName(resolveCopyName(source.getName(),
+                request != null ? request.getName() : null));
+        copy = configurationRepository.save(copy);
+
+        copyChildCollections(source, copy);
+
+        log.info("Configuration duplicated: source={} copy={} name={}",
+                sourceId, copy.getId(), copy.getName());
+        return toResponse(copy);
+    }
+
+    /**
+     * Имя копии: явно заданное (обрезанное) либо «&lt;имя источника&gt; (копия)».
+     * Недоверенный ввод: управляющие символы удаляются, длина ограничена 255.
+     */
+    private String resolveCopyName(String sourceName, String requestedName) {
+        String cleaned = requestedName == null ? null
+                : requestedName.replaceAll("\\p{Cntrl}", "").trim();
+        if (cleaned != null && !cleaned.isEmpty()) {
+            return cleaned.length() > 255 ? cleaned.substring(0, 255) : cleaned;
+        }
+        String base = sourceName == null ? "" : sourceName.trim();
+        String fallback = base.isEmpty() ? "Копия конфигурации" : base + " (копия)";
+        return fallback.length() > 255 ? fallback.substring(0, 255) : fallback;
+    }
+
+    /**
+     * Копирует все «плоские» (скалярные) поля конфигурации из источника в приёмник.
+     *
+     * <p>Перечень намеренно повторяет {@link #updateConfigurationFromRequest} — при добавлении
+     * нового поля конфигурации его нужно добавить и здесь (иначе копия потеряет настройку).
+     * Технические поля {@code id}/{@code createdAt}/{@code updatedAt} не копируются.
+     */
+    private void copyScalarFields(Configuration src, Configuration dst) {
+        dst.setDescription(src.getDescription());
+        dst.setBackgroundColor(src.getBackgroundColor());
+        dst.setTextColor(src.getTextColor());
+        dst.setBackgroundImageUrl(src.getBackgroundImageUrl());
+        dst.setLockScreenImageUrl(src.getLockScreenImageUrl());
+        dst.setWallpaperChangeMode(src.getWallpaperChangeMode());
+        // Хеш киоск-пароля переносится как есть — это уже хеш, не открытый секрет.
+        dst.setPassword(src.getPassword());
+        dst.setPhone(src.getPhone());
+        dst.setImei(src.getImei());
+        dst.setIconSize(src.getIconSize());
+        dst.setUsedefaultdesign(src.getUsedefaultdesign());
+        dst.setTitle(src.getTitle());
+        dst.setDisplayStatus(src.getDisplayStatus());
+        dst.setBlockstatusbar(src.getBlockstatusbar());
+        dst.setGps(src.getGps());
+        dst.setBluetooth(src.getBluetooth());
+        dst.setWifi(src.getWifi());
+        dst.setMobileData(src.getMobileData());
+        dst.setKioskMode(src.getKioskMode());
+        dst.setMainApp(src.getMainApp());
+        dst.setSystemUpdateType(src.getSystemUpdateType());
+        dst.setSystemUpdateFrom(src.getSystemUpdateFrom());
+        dst.setSystemUpdateTo(src.getSystemUpdateTo());
+        dst.setScheduleAppUpdate(src.getScheduleAppUpdate());
+        dst.setAppUpdateFrom(src.getAppUpdateFrom());
+        dst.setAppUpdateTo(src.getAppUpdateTo());
+        dst.setDownloadUpdates(src.getDownloadUpdates());
+        dst.setFactoryReset(src.getFactoryReset());
+        dst.setReboot(src.getReboot());
+        dst.setLock(src.getLock());
+        dst.setLockMessage(src.getLockMessage());
+        dst.setPasswordReset(src.getPasswordReset());
+        dst.setPushOptions(src.getPushOptions());
+        dst.setKeepaliveTime(src.getKeepaliveTime());
+        dst.setRequestUpdates(src.getRequestUpdates());
+        dst.setDisableLocation(src.getDisableLocation());
+        dst.setAppPermissions(src.getAppPermissions());
+        dst.setAutoBrightness(src.getAutoBrightness());
+        dst.setBrightness(src.getBrightness());
+        dst.setManageTimeout(src.getManageTimeout());
+        dst.setTimeout(src.getTimeout());
+        dst.setLockVolume(src.getLockVolume());
+        dst.setManageVolume(src.getManageVolume());
+        dst.setVolume(src.getVolume());
+        dst.setPasswordMode(src.getPasswordMode());
+        dst.setTimeZone(src.getTimeZone());
+        dst.setAllowedClasses(src.getAllowedClasses());
+        dst.setOrientation(src.getOrientation());
+        dst.setKioskHome(src.getKioskHome());
+        dst.setKioskRecents(src.getKioskRecents());
+        dst.setKioskNotifications(src.getKioskNotifications());
+        dst.setKioskSystemInfo(src.getKioskSystemInfo());
+        dst.setKioskKeyguard(src.getKioskKeyguard());
+        dst.setKioskLockButtons(src.getKioskLockButtons());
+        dst.setKioskScreenOn(src.getKioskScreenOn());
+        dst.setRestrictions(src.getRestrictions());
+        dst.setKeyguardDisabledFeatures(src.getKeyguardDisabledFeatures());
+        dst.setUsbStorage(src.getUsbStorage());
+        dst.setBluetoothAllowedDevices(src.getBluetoothAllowedDevices());
+        dst.setBluetoothEnforceAllowlist(src.getBluetoothEnforceAllowlist());
+        dst.setCustom1(src.getCustom1());
+        dst.setCustom2(src.getCustom2());
+        dst.setCustom3(src.getCustom3());
+        dst.setRunDefaultLauncher(src.getRunDefaultLauncher());
+        dst.setNewServerUrl(src.getNewServerUrl());
+        dst.setLockSafeSettings(src.getLockSafeSettings());
+        dst.setPermissive(src.getPermissive());
+        dst.setBlockUnlistedApps(src.getBlockUnlistedApps());
+        dst.setSuspendHiddenApps(src.getSuspendHiddenApps());
+        dst.setAdminTotpAllowed(src.getAdminTotpAllowed());
+        dst.setKioskExit(src.getKioskExit());
+        dst.setDisableScreenshots(src.getDisableScreenshots());
+        dst.setAutostartForeground(src.getAutostartForeground());
+        dst.setAppName(src.getAppName());
+        dst.setVendor(src.getVendor());
+        dst.setOrganizationName(src.getOrganizationName());
+        dst.setWifiSsid(src.getWifiSsid());
+        dst.setWifiPassword(src.getWifiPassword());
+        dst.setWifiSecurity(src.getWifiSecurity());
+        dst.setShowWifi(src.getShowWifi());
+        dst.setDetailedInfoEnabled(src.getDetailedInfoEnabled());
+        dst.setDetailedInfoIntervalMins(src.getDetailedInfoIntervalMins());
+        dst.setDetailedInfoRetentionDays(src.getDetailedInfoRetentionDays());
+        dst.setLogRetentionDays(src.getLogRetentionDays());
+        dst.setApnOverrideEnabled(src.getApnOverrideEnabled());
+        dst.setAllowDataRoaming(src.getAllowDataRoaming());
+        dst.setTurnOffWifiWithApn(src.getTurnOffWifiWithApn());
+        copyComplianceAndSecurity(src, dst);
+    }
+
+    /** Перенос Compliance-политик (B1.1) и политик безопасности (G9) — часть {@link #copyScalarFields}. */
+    private void copyComplianceAndSecurity(Configuration src, Configuration dst) {
+        dst.setComplianceEnabled(src.getComplianceEnabled());
+        dst.setComplianceMinApiLevel(src.getComplianceMinApiLevel());
+        dst.setComplianceRequireGps(src.getComplianceRequireGps());
+        dst.setComplianceRequireWifi(src.getComplianceRequireWifi());
+        dst.setComplianceForbidBluetooth(src.getComplianceForbidBluetooth());
+        dst.setComplianceForbidUsbStorage(src.getComplianceForbidUsbStorage());
+        dst.setComplianceMinBatteryLevel(src.getComplianceMinBatteryLevel());
+        dst.setComplianceMaxStaleHours(src.getComplianceMaxStaleHours());
+        dst.setRequireEncryption(src.getRequireEncryption());
+        dst.setPasswordMinLength(src.getPasswordMinLength());
+        dst.setPasswordExpirationDays(src.getPasswordExpirationDays());
+        dst.setKeyguardTimeoutSecs(src.getKeyguardTimeoutSecs());
+        dst.setVpnEnabled(src.getVpnEnabled());
+        dst.setVpnPackage(src.getVpnPackage());
+        dst.setVpnAlwaysOn(src.getVpnAlwaysOn());
+        dst.setVpnLockdown(src.getVpnLockdown());
+    }
+
+
+    /**
+     * Пересоздаёт дочерние коллекции источника в приёмнике.
+     *
+     * <p>Строки <b>не переиспользуются</b>: каждая создаётся заново и привязывается к копии
+     * (у источника строки принадлежат ему; {@code orphanRemoval} не должен «увести» их). Состав
+     * полей повторяет то, что сохраняет {@link #updateRelations}.
+     */
+    private void copyChildCollections(Configuration src, Configuration dst) {
+        copyApplications(src, dst);
+        copyApplicationSettings(src, dst);
+        copyFiles(src, dst);
+        copyLoggingRules(src, dst);
+        copyActions(src, dst);
+        copyApns(src, dst);
+        copyCertificates(src, dst);
+    }
+
+    /** Копия приложений конфигурации (таблица configuration_applications, per-config настройки). */
+    private void copyApplications(Configuration src, Configuration dst) {
+        for (ConfigurationApplication ca : configurationApplicationRepository.findByConfigurationId(src.getId())) {
+            ConfigurationApplication copy = new ConfigurationApplication();
+            copy.setConfiguration(dst);
+            copy.setApplication(ca.getApplication());
+            copy.setApplicationVersion(ca.getApplicationVersion());
+            copy.setRemove(ca.getRemove());
+            copy.setShowIcon(ca.getShowIcon());
+            copy.setSortOrder(ca.getSortOrder());
+            copy.setKeycode(ca.getKeycode());
+            copy.setBottom(ca.getBottom());
+            copy.setLongtap(ca.getLongtap());
+            copy.setHidden(ca.getHidden());
+            copy.setRunAfterInstall(ca.getRunAfterInstall());
+            copy.setRunAtBoot(ca.getRunAtBoot());
+            copy.setIconText(ca.getIconText());
+            copy.setIconUrl(ca.getIconUrl());
+            configurationApplicationRepository.save(copy);
+        }
+    }
+
+    /** Копия настроек приложений (applicationSettings). */
+    private void copyApplicationSettings(Configuration src, Configuration dst) {
+        List<ConfigurationApplicationSetting> settings = new ArrayList<>();
+        for (ConfigurationApplicationSetting s : configurationApplicationSettingRepository.findByConfigurationId(src.getId())) {
+            ConfigurationApplicationSetting copy = new ConfigurationApplicationSetting();
+            copy.setConfiguration(dst);
+            copy.setPackageId(s.getPackageId());
+            copy.setName(s.getName());
+            copy.setType(s.getType());
+            copy.setValue(s.getValue());
+            copy.setReadonly(s.getReadonly());
+            copy.setLastUpdate(s.getLastUpdate());
+            settings.add(copy);
+        }
+        if (!settings.isEmpty()) {
+            configurationApplicationSettingRepository.saveAll(settings);
+        }
+    }
+
+    /** Копия файлов конфигурации. */
+    private void copyFiles(Configuration src, Configuration dst) {
+        List<ConfigurationFile> files = new ArrayList<>();
+        for (ConfigurationFile f : configurationFileRepository.findByConfigurationId(src.getId())) {
+            ConfigurationFile copy = new ConfigurationFile();
+            copy.setConfiguration(dst);
+            copy.setDevicePath(f.getDevicePath());
+            copy.setFilePath(f.getFilePath());
+            copy.setExternalUrl(f.getExternalUrl());
+            copy.setRemove(f.getRemove());
+            copy.setChecksum(f.getChecksum());
+            copy.setLastUpdate(f.getLastUpdate());
+            files.add(copy);
+        }
+        if (!files.isEmpty()) {
+            configurationFileRepository.saveAll(files);
+        }
+    }
+
+
+    /** Копия правил логирования. */
+    private void copyLoggingRules(Configuration src, Configuration dst) {
+        List<LoggingRule> rules = new ArrayList<>();
+        for (LoggingRule r : loggingRuleRepository.findByConfigurationId(src.getId())) {
+            LoggingRule copy = new LoggingRule();
+            copy.setConfiguration(dst);
+            copy.setName(r.getName());
+            copy.setActive(r.getActive());
+            copy.setLogLevel(r.getLogLevel());
+            copy.setFilter(r.getFilter());
+            copy.setPackageId(r.getPackageId());
+            rules.add(copy);
+        }
+        if (!rules.isEmpty()) {
+            loggingRuleRepository.saveAll(rules);
+        }
+    }
+
+    /** Копия действий (actions). */
+    private void copyActions(Configuration src, Configuration dst) {
+        List<ConfigurationAction> actions = new ArrayList<>();
+        for (ConfigurationAction a : configurationActionRepository.findByConfigurationId(src.getId())) {
+            ConfigurationAction copy = new ConfigurationAction();
+            copy.setConfiguration(dst);
+            copy.setAction(a.getAction());
+            copy.setCategories(a.getCategories());
+            copy.setPackageId(a.getPackageId());
+            copy.setActivity(a.getActivity());
+            copy.setSchemes(a.getSchemes());
+            copy.setHosts(a.getHosts());
+            copy.setMimeTypes(a.getMimeTypes());
+            actions.add(copy);
+        }
+        if (!actions.isEmpty()) {
+            configurationActionRepository.saveAll(actions);
+        }
+    }
+
+    /** Копия точек доступа APN (пароль APN продолжает храниться в конфигурации). */
+    private void copyApns(Configuration src, Configuration dst) {
+        List<ConfigurationApn> apns = new ArrayList<>();
+        for (ConfigurationApn apn : configurationApnRepository.findByConfigurationId(src.getId())) {
+            ConfigurationApn copy = new ConfigurationApn();
+            copy.setConfiguration(dst);
+            copy.setEntryName(apn.getEntryName());
+            copy.setApn(apn.getApn());
+            copy.setMcc(apn.getMcc());
+            copy.setMnc(apn.getMnc());
+            copy.setAuthType(apn.getAuthType());
+            copy.setUser(apn.getUser());
+            copy.setPassword(apn.getPassword());
+            copy.setProxyHost(apn.getProxyHost());
+            copy.setProxyPort(apn.getProxyPort());
+            copy.setMmsc(apn.getMmsc());
+            copy.setMmsProxyHost(apn.getMmsProxyHost());
+            copy.setMmsProxyPort(apn.getMmsProxyPort());
+            copy.setApnTypes(apn.getApnTypes());
+            copy.setProtocol(apn.getProtocol());
+            copy.setRoamingProtocol(apn.getRoamingProtocol());
+            copy.setNetworkTypeBitmask(apn.getNetworkTypeBitmask());
+            copy.setCarrierEnabled(apn.getCarrierEnabled());
+            copy.setMtuV4(apn.getMtuV4());
+            copy.setMtuV6(apn.getMtuV6());
+            copy.setLastUpdate(apn.getLastUpdate());
+            apns.add(copy);
+        }
+        if (!apns.isEmpty()) {
+            configurationApnRepository.saveAll(apns);
+        }
+    }
+
+    /** Копия привязок CA-сертификатов (G9) — по id, сами сертификаты не дублируются. */
+    private void copyCertificates(Configuration src, Configuration dst) {
+        List<ConfigurationCertificate> links = new ArrayList<>();
+        for (ConfigurationCertificate link : configurationCertificateRepository.findByConfigurationId(src.getId())) {
+            ConfigurationCertificate copy = new ConfigurationCertificate();
+            copy.setConfigurationId(dst.getId());
+            copy.setCertificateId(link.getCertificateId());
+            links.add(copy);
+        }
+        if (!links.isEmpty()) {
+            configurationCertificateRepository.saveAll(links);
+        }
+    }
+
+
     // ========== DELETE ==========
 
     public void deleteConfiguration(String id) {

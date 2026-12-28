@@ -38,7 +38,6 @@ import kz.qurity.mdm.launcher.BuildConfig;
 import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.db.DatabaseHelper;
 import kz.qurity.mdm.launcher.db.RemoteFileTable;
-import kz.qurity.mdm.launcher.helper.CryptoHelper;
 import kz.qurity.mdm.launcher.json.Application;
 import kz.qurity.mdm.launcher.json.RemoteFile;
 
@@ -308,10 +307,6 @@ public class InstallUtils {
             connection.setRequestProperty("Accept-Encoding", "identity");
             connection.setConnectTimeout((int) Const.CONNECTION_TIMEOUT);
             connection.setReadTimeout((int) Const.CONNECTION_TIMEOUT);
-            String signature = getRequestSignature(strUrl);
-            if (signature != null) {
-                connection.setRequestProperty("X-Request-Signature", signature);
-            }
             connection.connect();
 
             if (connection.getResponseCode() != 200) {
@@ -348,22 +343,6 @@ public class InstallUtils {
         }
 
         return tempFile;
-    }
-
-    public static String getRequestSignature(String strUrl) {
-        int index = strUrl.indexOf("/files/", 0);
-        if (index == -1) {
-            // Seems to be an external resource, do not add signature
-            return null;
-        }
-        index += "/files/".length();
-        String filepath = strUrl.substring(index);
-
-        try {
-            return CryptoHelper.getSHA1String(BuildConfig.REQUEST_SIGNATURE + filepath);
-        } catch (Exception e) {
-        }
-        return null;
     }
 
     private static String getFileName(String strUrl) {

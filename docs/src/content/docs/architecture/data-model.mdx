@@ -3,18 +3,227 @@ title: "Модель данных"
 description: "Хранение данных: PostgreSQL + Flyway на сервере и SQLite-очереди на устройстве."
 ---
 
-:::note
-**Черновик.** Заголовок (frontmatter) заполнен; текст страницы — отдельная задача.
-:::
+import { Aside } from '@astrojs/starlight/components';
 
 ## Серверное хранилище
 
- {/* PostgreSQL 16 + Flyway; ddl-auto: validate (схему меняет только Flyway). */} 
+Основное хранилище сервера — **PostgreSQL 16** (`postgres:16-alpine`). Схема управляется
+**исключительно Flyway-миграциями** (`backend/src/main/resources/db/migration/V<N>__*.sql`);
+Hibernate настроен на `ddl-auto: validate` (`application.yml`), то есть лишь **проверяет** соответствие
+моделей схеме — таблицы и колонки он не создаёт и не меняет.
+
+<Aside type="caution">
+**Схему меняет только Flyway.** Применённую миграцию нельзя удалять или править (это ломает
+`flyway_schema_history` и старт приложения) — изменения вносятся новой миграцией. Так как локальной
+БД у проекта нет, `validate` проверяется только на живом запуске, поэтому имя каждой колонки
+задаётся явным `@Column(name = "...")` (Hibernate по умолчанию получает колонки вроде `mtuv4`).
+</Aside>
+
+Актуальное число миграций — **V63** (`V63__device_auth_key.sql`). Вторичное хранилище — **Redis**
+(кэш) и файловые каталоги `./uploads` (раздача `/files/**`) и `./artifacts` (артефакты удалённой
+поддержки, только под JWT).
 
 ## Ключевые сущности
 
- {/* Device, Configuration, Application/ApplicationVersion, Command, Group,
-     DeviceLogEntry, LoggingRule, PushHistory, User/Role/Permission. */} 
+Имена таблиц — из аннотаций `@Table` в `backend/src/main/java/com/qmdm/model/**`:
+
+| Сущность (класс) | Таблица | Роль |
+|---|---|---|
+| `Device` | `devices` | Устройство: `deviceId` (уникальный, номер), `status` (`PENDING/ACTIVE/SUSPENDED/RETIRED`), `groupId`, `info` (JSONB), `lastSeen`, `enrolledAt`, привязка ICCID |
+| `Configuration` | `configurations` | Конфигурация-политики + дочерние коллекции (приложения, файлы, действия, APN, правила логирования, сертификаты, настройки приложений) |
+| `Application` | `applications` | Приложение каталога: `pkg`, `name`, `version`, `apkUrl`, `latestVersion` (FK на версию), `signatureChecksum` |
+| `ApplicationVersion` | `application_versions` | Версия APK: `version`, `versionCode`, `url`, `archType`, `checksum`, `fileSize`, `deprecated` |
+| `Command` | `commands` | Команда устройству: `deviceId`, `type` (`CommandType`), `parameters`/`result` (JSONB), `status` (`PENDING/SENT/DELIVERED/COMPLETED/FAILED/EXPIRED`) |
+| `Group` | `device_groups` | Узел дерева: `parentId` (FK на себя, `null` — корень), `defaultConfigurationId`; имя уникально **в пределах родителя** (индекс `ux_device_groups_parent_name`, V37) |
+| `DeviceLogEntry` | `device_log` | Запись лога устройства: `deviceNumber`, `timestamp` (epoch ms), `logLevel`, `packageId`, `message`, `receivedAt` |
+| `LoggingRule` | `logging_rules` | Правило логирования конфигурации: `name`, `active`, `logLevel`, `filter`, `packageId` |
+| `PushHistory` | `push_history` | История push-сообщений: `deviceId`, `pushType`, `payload`, `status` (`PENDING/SENT/FAILED`), `createdAt`, `sentAt` |
+| `User` | `users` | Учётная запись панели (`username`, `email`, BCrypt-пароль, `roles`, поля TOTP) |
+| `Role` | `roles` | Роль (`ROLE_ADMIN`/`ROLE_OPERATOR`/`ROLE_VIEWER`) |
+| `Permission` | `permissions` | Authority-право (`device:read`, `device:write`, `command:send`, …) |
+| `Geofence` | `geofences` | Геозона: `kind` (`CIRCLE`/`POLYGON`), центр/радиус/точки (JSONB), `groupId`/`configurationId`, `actions` (JSONB), `allowDangerousActions` |
+| `Alert` | `alerts` | Оповещение: `type` (`GEOFENCE_ENTER`/`GEOFENCE_EXIT`/…), `severity`, `deviceId`, `lat`/`lon`, `ts`, `acknowledged` |
+
+> **Связи.** `User ↔ Role` и `Role ↔ Permission` — многие-ко-многим через `@JoinTable`
+> (`user_roles`, `role_permissions`). `Configuration → Application` — многие-ко-многим
+> (`configuration_applications`), а приложения/файлы/APN/действия — `@OneToMany` с
+> `cascade = ALL, orphanRemoval = true`. Иерархия групп — плоская (`Group.parentId`), без ленивых
+> коллекций: дерево строится серверной `GroupTreePolicy`.
+
+### ER-диаграмма ключевых сущностей
+
+```mermaid
+erDiagram
+    DEVICE ||--o{ COMMAND : "получает"
+    DEVICE ||--o{ DEVICE_LOG_ENTRY : "пишет"
+    DEVICE ||--o{ PUSH_HISTORY : "получает push"
+    DEVICE ||--o{ GEOFENCE_DEVICE_STATE : "имеет состояние"
+    GROUP ||--o{ DEVICE : "объединяет"
+    GROUP ||--o{ GROUP : "parent_id (дерево)"
+    GROUP ||--o{ GEOFENCE : "действует на"
+    CONFIGURATION ||--o{ DEVICE : "назначается"
+    CONFIGURATION ||--o{ LOGGING_RULE : "содержит"
+    CONFIGURATION }o--o{ APPLICATION : "configuration_applications"
+    APPLICATION ||--o{ APPLICATION_VERSION : "версии"
+    GEOFENCE ||--o{ ALERT : "порождает"
+    DEVICE ||--o{ ALERT : "о устройстве"
+    USER }o--o{ ROLE : "user_roles"
+    ROLE }o--o{ PERMISSION : "role_permissions"
+
+    DEVICE {
+        string id PK
+        string deviceId UK
+        string status
+        string groupId FK
+        jsonb info
+        timestamp lastSeen
+    }
+    CONFIGURATION {
+        string id PK
+        string name
+        boolean kioskMode
+        string mainApp
+        string restrictions
+        boolean blockUnlistedApps
+    }
+    APPLICATION {
+        string id PK
+        string pkg UK
+        string name
+        string apkUrl
+    }
+    APPLICATION_VERSION {
+        long id PK
+        string version
+        string url
+        string archType
+        string checksum
+    }
+    COMMAND {
+        string id PK
+        string deviceId FK
+        string type
+        string status
+        jsonb parameters
+    }
+    GROUP {
+        string id PK
+        string name
+        string parentId FK
+        string defaultConfigurationId
+    }
+    DEVICE_LOG_ENTRY {
+        long id PK
+        string deviceNumber
+        long timestamp
+        int logLevel
+        string message
+    }
+    LOGGING_RULE {
+        long id PK
+        string name
+        boolean active
+        int logLevel
+    }
+    PUSH_HISTORY {
+        long id PK
+        string deviceId
+        string pushType
+        string status
+    }
+    GEOFENCE {
+        string id PK
+        string name
+        string kind
+        jsonb actions
+    }
+    GEOFENCE_DEVICE_STATE {
+        string geofenceId PK
+        string deviceId PK
+        boolean inside
+        int pendingInsideCount
+    }
+    ALERT {
+        long id PK
+        string type
+        string severity
+        string deviceId
+        boolean acknowledged
+    }
+    USER {
+        string id PK
+        string username UK
+        string password
+        boolean enabled
+    }
+    ROLE {
+        string id PK
+        string name
+    }
+    PERMISSION {
+        string id PK
+        string name
+    }
+```
+
+## Устройство: SQLite-очереди
+
+Android-агент хранит данные, которые должны пережить перезагрузку и обрыв сети, в **локальной
+SQLite-БД** (`db/DatabaseHelper`, `DATABASE_NAME = "qurity.mdm.launcher.sqlite"`,
+`DATABASE_VERSION = 9`). БД лежит в **device-protected storage** — доступна сразу после загрузки,
+до разблокировки (команды в Direct Boot).
+
+Схема приводится **декларативно и идемпотентно** (единый `applySchema()` вызывается и из `onCreate`,
+и из `onUpgrade`; колонки добавляются через `ensureColumn` с проверкой `PRAGMA table_info`) —
+это устраняет «дрейф» между созданием и апгрейдом. Таблицы (класс-таблица → SQL):
+
+| Класс | Таблица | Назначение |
+|---|---|---|
+| `LogTable` | `logs` | Очередь логов на отправку |
+| `LocationTable` | `locations` | Очередь точек геолокации (`accuracy`/`speed`/`bearing` — метаданные фикса, v8) |
+| `InfoHistoryTable` | `info_history` | История подробной информации (`deviceMemoryTotal`/`deviceMemoryAvailable`) |
+| `LogConfigTable` | `log_rules` | Локальные правила логирования |
+| `RemoteFileTable` | `files` | Отслеживаемые файлы |
+| `MessageTable` | `messages` | Очередь сообщений администратора (v9; дедуп по `messageId`) |
+
+<Aside type="note">
+**Паттерн «очередь → отправка → удаление».** Запись попадает в таблицу-очередь со статусом
+«не отправлено», воркер выбирает пачку с `LIMIT`, отправляет на сервер и удаляет записи
+**только при успешном ответе**. При ошибке данные остаются в БД и уйдут позже — поэтому
+сетевые сбои и офлайн не приводят к потере телеметрии.
+</Aside>
+
+## Инвариант единой часовой зоны
+
+Backend, СУБД и панель работают в **одной** зоне (`TZ=Asia/Almaty`, задаётся в `.env`; дефолт —
+в `docker-compose.yml` у сервисов `backend` и `postgres`). Для JVM это определяет, **что именно**
+попадает в БД, поэтому смена `TZ` меняет смысл уже записанных строк — это смена контракта, а не
+«настройка отображения».
+
+| Java-тип | Что означает | Колонки | JSON |
+|---|---|---|---|
+| `LocalDateTime` | «стенное» локальное время сервера, **без зоны** | `TIMESTAMP WITHOUT TIME ZONE` | `2026-11-20T19:25:23` (без `Z`/офсета) |
+| `OffsetDateTime` | Абсолютный момент **с офсетом** | `TIMESTAMPTZ` | `...+05:00` |
+
+- **`LocalDateTime`:** `Device.lastSeen/enrolledAt/createdAt`, `Command.*`, `PushHistory.*`,
+  `Alert.createdAt/acknowledgedAt`, `DeviceLogEntry.receivedAt`, `RemoteSession.*`, `Application.*`,
+  `Configuration.*`, `LoggingRule.*`, `Geofence.*`, `User.*`.
+- **`OffsetDateTime`:** `AuditLog.createdAt`, `DeviceLocation.receivedAt`.
+
+<Aside type="caution">
+Панель трактует строки **без зоны** как локальные (`parseServerDate` не добавляет `Z`), поэтому
+браузеры администраторов должны быть **в зоне сервера** — иначе статус «Онлайн» и «N минут назад»
+посчитаются со сдвигом. Единственное исключение — трек геолокации
+(`GET /api/devices/{id}/locations/track`): там параметры `from`/`to` принимаются как `OffsetDateTime`,
+и `toISOString()` на клиенте **корректен**.
+</Aside>
+
+## См. также
+
+- [Компоненты и топология](/architecture/components) — сервисы и их роль.
+- [Логи и телеметрия](/guides/logs) — приём и хранение телеметрии.
+- [Геозоны и оповещения](/guides/geofences-alerts) — сущности `Geofence`/`Alert`.
+
 
 ## Устройство: SQLite-очереди
 

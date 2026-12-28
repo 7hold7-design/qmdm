@@ -56,7 +56,7 @@ interface InputFieldProps {
 
 const InputField = ({ label, type = 'text', value, onChange, placeholder, required, disabled, title }: InputFieldProps) => (
   <div>
-    <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
+    <label className="block text-sm font-medium text-gray-700 mb-0.5">{label}</label>
     <input
       type={type}
       value={value}
@@ -65,7 +65,7 @@ const InputField = ({ label, type = 'text', value, onChange, placeholder, requir
       required={required}
       disabled={disabled}
       title={title}
-      className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2.5 transition-all disabled:bg-gray-100"
+      className="block w-full rounded-lg border-border-strong shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm border px-4 py-2 transition-all disabled:bg-gray-100"
     />
   </div>
 );
@@ -78,7 +78,7 @@ interface ToggleProps {
 }
 
 const Toggle = ({ checked, onChange, label, title }: ToggleProps) => (
-  <label className="flex items-center justify-between py-2 cursor-pointer group" title={title}>
+  <label className="flex w-full items-center justify-between py-1 cursor-pointer group" title={title}>
     <span className="text-sm font-medium text-gray-700 group-hover:text-gray-900 transition-colors">
       {label}
     </span>
@@ -194,6 +194,8 @@ export default function Applications() {
         version: info.version || prev.version,
         versionCode: info.versionCode || prev.versionCode,
         signatureChecksum: info.signatureChecksum || prev.signatureChecksum,
+        // Launcher-иконка, извлечённая сервером из APK (для «живого предпросмотра» и каталога).
+        iconUrl: info.iconUrl || prev.iconUrl,
         // split-пакеты: сервер угадывает архитип по именам split-ов (best-effort)
         archType: isArchType(info.archType) ? info.archType : prev.archType,
       }));
@@ -414,38 +416,45 @@ export default function Applications() {
           aria-labelledby={appFormTitleId}
           closedby="any"
         >
-          <div className="bg-surface rounded-xl p-6 max-h-[90vh] overflow-auto">
-            <h2 id={appFormTitleId} className="text-xl font-bold mb-4">{editingApp ? 'Редактирование приложения' : 'Новое приложение'}</h2>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <InputField label="ID пакета *" value={formData.packageName} onChange={(v: string) => setFormData({...formData, packageName: v})} required placeholder="Например, com.android.camera" title="ID пакета определяется автоматически при загрузке файла. Указывайте ID пакета вручную только для системных приложений." />
-              <InputField label="Название *" value={formData.name} onChange={(v: string) => setFormData({...formData, name: v})} required placeholder="Например, Камера (Android)" title="Под этим названием вы будете видеть приложение в списке." />
-              <InputField label="Версия" value={formData.version} onChange={(v: string) => setFormData({...formData, version: v})} placeholder="0 для системных" />
-              <InputField label="Код версии" type="number" value={formData.versionCode} onChange={(v: string) => setFormData({...formData, versionCode: parseInt(v) || 0})} />
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Нативный код (для самой первой версии)</label>
-                <select value={formData.archType} onChange={(e) => setFormData({...formData, archType: e.target.value as ApplicationArchType})} className="block w-full rounded-lg border border-border-strong bg-surface shadow-sm focus:border-indigo-500 px-4 py-2.5">
-                  <option value="universal">Универсальный APK</option>
-                  <option value="arm64">ARM64 (arm64-v8a)</option>
-                  <option value="armeabi">ARM (armeabi-v7a)</option>
-                  <option value="x86">x86</option>
-                  <option value="x86_64">x86_64</option>
-                </select>
-              </div>
-              <div>
-                <Toggle checked={formData.systemApp} onChange={(v: boolean) => setFormData({...formData, systemApp: v})} label="Системное приложение" title="Системные приложения уже установлены на устройстве и не требуют файла." />
-                {/* «Запуск после установки», «Запуск при загрузке» и «Показать ярлык» перенесены
-                    в раздел «Приложения и файлы» конфигурации: у одного и того же APK разные
-                    парки ведут себя по-разному, поэтому настройка принадлежит конфигурации
-                    (миграция V51, adr-020-app-shortcut-per-config.md). Значения этой карточки
-                    остаются только значением по умолчанию для конфигураций, где настройка
-                    не задана, и в интерфейсе больше не редактируются. */}
+          <div className="bg-surface rounded-xl p-5 max-h-[90vh] overflow-auto">
+            <h2 id={appFormTitleId} className="text-xl font-bold mb-3">{editingApp ? 'Редактирование приложения' : 'Новое приложение'}</h2>
+            <form onSubmit={handleSubmit} className="space-y-3">
+              {/* Короткие поля — в две колонки на широком экране: окно помещается без прокрутки
+                  (высота вдвое меньше), на узком экране колонки складываются в одну. */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <InputField label="ID пакета *" value={formData.packageName} onChange={(v: string) => setFormData({...formData, packageName: v})} required placeholder="Например, com.android.camera" title="ID пакета определяется автоматически при загрузке файла. Указывайте ID пакета вручную только для системных приложений." />
+                <InputField label="Название *" value={formData.name} onChange={(v: string) => setFormData({...formData, name: v})} required placeholder="Например, Камера (Android)" title="Под этим названием вы будете видеть приложение в списке." />
+                <InputField label="Версия" value={formData.version} onChange={(v: string) => setFormData({...formData, version: v})} placeholder="0 для системных" />
+                <InputField label="Код версии" type="number" value={formData.versionCode} onChange={(v: string) => setFormData({...formData, versionCode: parseInt(v) || 0})} />
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-0.5">Нативный код (для самой первой версии)</label>
+                  <select value={formData.archType} onChange={(e) => setFormData({...formData, archType: e.target.value as ApplicationArchType})} className="block w-full rounded-lg border border-border-strong bg-surface shadow-sm focus:border-indigo-500 px-4 py-2">
+                    <option value="universal">Универсальный APK</option>
+                    <option value="arm64">ARM64 (arm64-v8a)</option>
+                    <option value="armeabi">ARM (armeabi-v7a)</option>
+                    <option value="x86">x86</option>
+                    <option value="x86_64">x86_64</option>
+                  </select>
+                </div>
+                <div className="w-full">
+                  <Toggle checked={formData.systemApp} onChange={(v: boolean) => setFormData({...formData, systemApp: v})} label="Системное приложение" title="Системные приложения уже установлены на устройстве и не требуют файла." />
+                  {/* «Запуск после установки», «Запуск при загрузке» и «Показать ярлык» перенесены
+                      в раздел «Приложения и файлы» конфигурации: у одного и того же APK разные
+                      парки ведут себя по-разному, поэтому настройка принадлежит конфигурации
+                      (миграция V51, adr-020-app-shortcut-per-config.md). Значения этой карточки
+                      остаются только значением по умолчанию для конфигураций, где настройка
+                      не задана, и в интерфейсе больше не редактируются. */}
+                </div>
               </div>
               <InputField label="URL APK" value={formData.apkUrl} onChange={(v: string) => setFormData({...formData, apkUrl: v})} placeholder="https://... или file:///" title="URL нужно указывать, только если приложение размещено на внешнем ресурсе." />
               <p className="text-xs text-gray-500">Используйте file:///storage/emulated/0/... для ссылок на локальные файлы</p>
 
               {/* ====== Файл приложения: APK или split-пакет APKS/XAPK/APKM ====== */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Файл приложения (APK / APKS / XAPK / APKM)</label>
+                <label className="block text-sm font-medium text-gray-700 mb-0.5">Файл приложения (APK / APKS / XAPK / APKM)</label>
+                {/* Кнопки «Выбрать файл», «Отмена», «Сохранить» — в один ряд, чтобы окно
+                    помещалось без прокрутки. Статус/URL файла вынесены ОТДЕЛЬНОЙ строкой ниже,
+                    чтобы длинный «Текущий URL: …» не выталкивал кнопки на вторую линию. */}
                 <div className="flex items-center gap-3">
                   <label
                     htmlFor={apkInputId}
@@ -472,22 +481,21 @@ export default function Applications() {
                     />
                   </label>
 
-                  <div className="flex items-center gap-2">
-                    {formData.apkUrl ? (
-                      <p className="text-xs text-gray-500 truncate max-w-xs">
-                        Текущий URL: {formData.apkUrl}
-                      </p>
-                    ) : (
-                      <span className="text-xs text-gray-400">
-                        {uploading.apk
-                          ? (uploading.apkProgress >= 100
-                              ? 'Файл передан, идёт разбор метаданных...'
-                              : `Передано ${uploading.apkProgress}%`)
-                          : 'Файл не выбран'}
-                      </span>
-                    )}
+                  <div className="ms-auto flex items-center gap-2">
+                    <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 border rounded-lg">Отмена</button>
+                    <button type="submit" className="px-4 py-2 bg-indigo-600 text-white rounded-lg">Сохранить</button>
                   </div>
                 </div>
+
+                <p className="mt-1.5 text-xs text-gray-500 truncate">
+                  {formData.apkUrl
+                    ? `Текущий URL: ${formData.apkUrl}`
+                    : uploading.apk
+                      ? (uploading.apkProgress >= 100
+                          ? 'Файл передан, идёт разбор метаданных...'
+                          : `Передано ${uploading.apkProgress}%`)
+                      : 'Файл не выбран'}
+                </p>
 
                 {uploading.apk && (
                   <div className="mt-2 w-full h-2 bg-gray-200 rounded-full overflow-hidden">
@@ -497,11 +505,6 @@ export default function Applications() {
                     />
                   </div>
                 )}
-              </div>
-
-              <div className="flex justify-end space-x-2 pt-4">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 border rounded-lg">Отмена</button>
-                <button type="submit" className="px-4 py-2 bg-indigo-600 text-white rounded-lg">Сохранить</button>
               </div>
             </form>
           </div>

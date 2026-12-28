@@ -64,30 +64,6 @@ spring:
           timeout: 10000
           writetimeout: 10000
 
-  rabbitmq:
-    host: ${RABBITMQ_HOST:localhost}
-    port: ${RABBITMQ_PORT:5672}
-    username: ${RABBITMQ_USER:guest}
-    password: ${RABBITMQ_PASSWORD:guest}
-    virtual-host: ${RABBITMQ_VHOST:/}
-
-  cloud:
-    stream:
-      bindings:
-        deviceCommand-out-0:
-          destination: device.commands
-          content-type: application/json
-        deviceEvent-in-0:
-          destination: device.events
-          content-type: application/json
-          group: qmdm-processor
-      rabbit:
-        bindings:
-          deviceCommand-out-0:
-            producer:
-              routing-key-expression: headers['deviceId']
-              required-groups: deviceCommands
-  
 #  security:
 #    oauth2:
 #      resourceserver:
@@ -177,7 +153,6 @@ qmdm:
     # Пароль брокера — только из окружения (см. .env / docker-compose.yml).
     password: ${MQTT_PASSWORD:dev-only-insecure-mqtt-password}
     topic-prefix: qmdm/
-    qos: 1
   
   # G7 — метрики Prometheus (/actuator/prometheus) для Grafana.
   #
@@ -214,11 +189,6 @@ qmdm:
     # Максимальный размер файла лицензии при загрузке через панель (байты).
     # Путь на сборке (QMDM_LICENSE_FILE) больше не обязателен: лицензию можно загрузить в панели.
     max-upload-bytes: ${QMDM_LICENSE_MAX_UPLOAD_BYTES:262144}
-
-  device:
-    heartbeat-interval: 60
-    command-timeout: 30
-    max-retries: 3
 
   # Живое обновление панели (SSE, GET /api/events/stream).
   events:
@@ -271,9 +241,6 @@ qmdm:
     # ОБЯЗАТЕЛЕН на боевом контуре: без него ключи устройству не выдаются (fail-closed).
     # НЕ хранить в репозитории: только переменная окружения (.env).
     auth-key-enc-key: ${QMDM_AUTH_KEY_ENC_KEY:}
-    per-device-key:
-      # Включатель выдачи per-device ключей при enrollment (по умолчанию включён).
-      enabled: ${QMDM_PER_DEVICE_KEY_ENABLED:true}
     # Пути, для которых подпись не проверяется (CSV; поддерживается шаблон /**
     # /rest/artifacts/upload/** — приём содержимого артефактов удалённой поддержки (B3):
     # тело бинарное (PNG), а подпись строится по телу как UTF-8-строке. Авторизация там —
@@ -281,7 +248,6 @@ qmdm:
     signature-exempt-paths: ${QMDM_SIGNATURE_EXEMPT_PATHS:/actuator/health/**,/rest/public/sync/configuration/**,/rest/artifacts/upload/**}
   hmdm:
     server-url: ${SERVER_URL:https://qmdm.qrity.kz} # URL, который пропишется в QR-коде
-    project-name: qmdm
     provisioning:
       # Параметры DPC-приложения для QR-кода развертывания (Android Enterprise).
       dpc-package: ${PROVISIONING_DPC_PACKAGE:kz.qurity.mdm.launcher}
@@ -315,23 +281,6 @@ qmdm:
     # Ретеншен: снимки каталогов «протухают» сами (в них нет чувствительных данных),
     # поэтому удаляются раньше артефактов. 0 — не удалять автоматически.
     listing-retention-days: ${QMDM_ARTIFACTS_LISTING_RETENTION_DAYS:1}
-
-  # Удалённое управление экрана (G10): интерактивная сессия «смотрю и управляю».
-  #
-  # ВАЖНО: параметры НЕ «пожелания», а границы, которые задаёт сервер. Значения по умолчанию
-  # обоснованы замером на живом устройстве (RF8N90KMN9J, API 31) — см. adr-004 §«Спайк G10.0».
-  remote:
-    # Максимальная длительность сессии (секунды). Страховка от «вечной» сессии:
-    # сервер обязан закрыть её сам, даже если устройство и админ «забыли».
-    ttl-seconds: ${QMDM_REMOTE_TTL_SECONDS:600}
-    # Частота кадров. Ограничение снизу задано платформой: takeScreenshot отклоняет
-    # слишком частые вызовы (без паузы проходит 1 кадр из 10, при 300 мс — 10 из 10).
-    fps: ${QMDM_REMOTE_FPS:3}
-    # Максимальная ширина кадра (px). 854 ≈ 480p: ~25–37 КБ на кадр, ~0.6–0.9 Мбит/с при 3 fps.
-    max-width: ${QMDM_REMOTE_MAX_WIDTH:854}
-    # Срок хранения записей о сессиях (дни). Это журнал доступа к экрану — хранить долго;
-    # 0 — не удалять автоматически.
-    retention-days: ${QMDM_REMOTE_RETENTION_DAYS:30}
 
   # Привязка трека к дорогам (map matching) через СВОЙ движок OSRM.
   #

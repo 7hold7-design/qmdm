@@ -98,16 +98,6 @@ export function getTrackSpreadMeters(points: readonly DeviceLocation[]): number 
   return Math.sqrt(dLat * dLat + dLon * dLon);
 }
 
-/** Длина трека в метрах — сумма расстояний между соседними точками (формула гаверсинуса). */
-export function getTrackLengthMeters(points: readonly DeviceLocation[]): number {
-  const sorted = sortTrackPoints(points);
-  let total = 0;
-  for (let i = 1; i < sorted.length; i += 1) {
-    total += haversineMeters(sorted[i - 1], sorted[i]);
-  }
-  return total;
-}
-
 /** Расстояние между двумя точками в метрах (гаверсинус). */
 export function haversineMeters(a: DeviceLocation, b: DeviceLocation): number {
   const R = 6_371_000;
@@ -256,15 +246,6 @@ export const SPEED_BANDS: readonly SpeedBand[] = [
 
 /** Цвет участка без данных/с недостоверным переходом (не «скорость»). */
 export const GAP_COLOR = '#64748b';
-
-/** Цвет сегмента по скорости (км/ч) — для легенды и подсказок. */
-export function speedBandColor(speedKmh: number): string {
-  let color = SPEED_BANDS[0].color;
-  for (const band of SPEED_BANDS) {
-    if (speedKmh >= band.minKmh) color = band.color;
-  }
-  return color;
-}
 
 function resolveOptions(options?: TrackProcessingOptions): Required<TrackProcessingOptions> {
   return { ...DEFAULT_TRACK_OPTIONS, ...(options ?? {}) };
@@ -824,22 +805,6 @@ export function trackStopFeatures(stops: readonly TrackStop[]): FeatureCollectio
 }
 
 /**
- * Только разрывы — отдельным источником.
- *
- * <p>Почему отдельный источник, а не фильтр: когда включена привязка к дорогам, «сплошная»
- * линия приходит от движка, а штриховые участки — из исходного трека. Два источника не
- * конфликтуют и обновляются независимо (линия не «мигает» при смене набора разрывов).
- */
-export function trackGapFeatures(
-  segments: readonly TrackSegment[],
-): FeatureCollection<LineString> {
-  return {
-    type: 'FeatureCollection',
-    features: segments.filter((segment) => segment.gap).map(segmentFeature),
-  };
-}
-
-/**
  * Привязанные к дорогам участки как линии со средней скоростью участка.
  *
  * <p>Скорость здесь — один атрибут на участок (её считает движок по аннотациям рёбер):
@@ -865,3 +830,4 @@ export function snappedRunFeatures(
   }
   return { type: 'FeatureCollection', features };
 }
+

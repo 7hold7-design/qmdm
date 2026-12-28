@@ -1,16 +1,38 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { useConfigurations, useDeleteConfiguration } from '../api/configurations';
-import { Plus, Edit, Trash2, Settings, Package, Search, X } from 'lucide-react';
+import { useConfigurations, useDeleteConfiguration, useDuplicateConfiguration } from '../api/configurations';
+import { Plus, Edit, Trash2, Settings, Package, Search, X, Copy } from 'lucide-react';
+import { DuplicateConfigurationDialog } from '../components/configuration/DuplicateConfigurationDialog';
 import toast from 'react-hot-toast';
 
 export default function Configurations() {
   const navigate = useNavigate();
   const { data: configurations, isLoading, error } = useConfigurations();
   const deleteMutation = useDeleteConfiguration();
+  const duplicateMutation = useDuplicateConfiguration();
 
   /** Строка поиска по названию/описанию конфигурации. */
   const [search, setSearch] = useState('');
+
+  /** Клонирование: источник, выбранный для копирования (`null` — окно закрыто). */
+  const [duplicateFrom, setDuplicateFrom] = useState<{ id: string; name: string } | null>(null);
+  const [duplicating, setDuplicating] = useState(false);
+
+  const handleDuplicateSubmit = async (name: string) => {
+    if (!duplicateFrom || duplicating) return;
+    setDuplicating(true);
+    try {
+      const created = await duplicateMutation.mutateAsync({ id: duplicateFrom.id, name });
+      toast.success(`Создана копия: ${created.name}`);
+      setDuplicateFrom(null);
+      navigate(`/configurations/${created.id}`);
+    } catch {
+      toast.error('Не удалось клонировать конфигурацию');
+    } finally {
+      setDuplicating(false);
+    }
+  };
+
   const query = search.trim().toLowerCase();
   const filtered = useMemo(
     () =>
@@ -201,6 +223,14 @@ export default function Configurations() {
                           <Edit className="w-4 h-4" />
                         </button>
                         <button
+                          onClick={() => setDuplicateFrom({ id: config.id, name: config.name })}
+                          title="Клонировать"
+                          aria-label={`Клонировать ${config.name}`}
+                          className="row-action row-action-edit touch-target"
+                        >
+                          <Copy className="w-4 h-4" />
+                        </button>
+                        <button
                           onClick={() => handleDelete(config.id)}
                           title="Удалить"
                           aria-label={`Удалить ${config.name}`}
@@ -218,6 +248,18 @@ export default function Configurations() {
           </div>
         )}
       </div>
+
+      {/* Клонирование конфигурации: независимая копия без переноса устройств.
+          `key` по id источника пересоздаёт окно (и сбрасывает имя копии) для каждой конфигурации. */}
+      {duplicateFrom && (
+        <DuplicateConfigurationDialog
+          key={duplicateFrom.id}
+          sourceName={duplicateFrom.name}
+          submitting={duplicating}
+          onCancel={() => { if (!duplicating) setDuplicateFrom(null); }}
+          onConfirm={handleDuplicateSubmit}
+        />
+      )}
     </div>
   );
 }

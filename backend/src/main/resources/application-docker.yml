@@ -18,29 +18,6 @@ spring:
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:redispass}
   
-  rabbitmq:
-    host: ${RABBITMQ_HOST:rabbitmq}
-    port: ${RABBITMQ_PORT:5672}
-    username: ${RABBITMQ_USER:qmdm}
-    password: ${RABBITMQ_PASSWORD:qmdm123}
-    virtual-host: ${RABBITMQ_VHOST:/}
-  
-  cloud:
-    stream:
-      bindings:
-        deviceCommand-out-0:
-          destination: device.commands
-          content-type: application/json
-        deviceEvent-in-0:
-          destination: device.events
-          content-type: application/json
-          group: qmdm-processor
-      rabbit:
-        bindings:
-          deviceCommand-out-0:
-            producer:
-              routing-key-expression: headers['deviceId']
-              required-groups: deviceCommands
 
 qmdm:
   mqtt:
@@ -49,4 +26,3 @@ qmdm:
     password: ${MQTT_PASSWORD:qmdm123}
     client-id: qmdm-server
     topic-prefix: qmdm/
-    qos: 1

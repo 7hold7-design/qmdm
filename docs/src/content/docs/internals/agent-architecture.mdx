@@ -1,29 +1,224 @@
 ---
 title: "Устройство Android-агента"
-description: "Структура Android-клиента: MainActivity-лаунчер, ConfigUpdater, SQLite-очереди, Direct Boot, модуль lib."
+description: "Структура Android-клиента: MainActivity-лаунчер, ConfigUpdater, SQLite-очереди, Direct Boot, модуль lib и минификация R8."
 ---
 
-:::note
-**Черновик.** Заголовок (frontmatter) заполнен; текст страницы — отдельная задача.
-:::
+Android-агент (`kz.qurity.mdm.launcher`) — это **лаунчер и Device Owner**: он одновременно является
+рабочим столом киоска и привилегированным MDM-клиентом. Ниже — его структура, жизненный цикл,
+работа в Direct Boot, публичный модуль `lib` и минификация release-сборки.
 
 ## Структура приложения
 
- {/* ui/MainActivity (лаунчер), helper/ConfigUpdater (ядро применения), SettingsHelper,
-     server/ServerService (Retrofit), db/*Table (SQLite), task/*, worker/*, pro/*. */} 
+Код лежит в `qurity-mdm-android/app/src/main/java/kz/qurity/mdm/launcher/` и разделён по слоям.
+
+| Пакет | Назначение | Ключевые классы |
+|---|---|---|
+| `ui/` | Активности лаунчера и панели администратора | `MainActivity` (HOME-лаунчер), `InitialSetupActivity`, `LockActivity`, `AdminActivity`, `MdmChoiceSetupActivity`, `MessageDialogHelper` |
+| `helper/` | Ядро применения конфигурации и политик | `ConfigUpdater` (ядро), `SettingsHelper` (настройки устройства), `SecurityPolicyManager`, `AdminPasswordManager`, `AdminTotpManager`, `ApnPolicyManager`, `DialogStyleHelper` |
+| `server/` | Сетевой слой (Retrofit) | `ServerService` (интерфейс API), `ServerServiceKeeper` (primary + secondary), `SignatureInterceptor`, `UnsafeOkHttpClient` |
+| `json/` | DTO контура `/rest/**` (Jackson) | `ServerConfig`, `PushMessage`, `DeviceInfo`, `Artifact*`, `CaCertificate`, `DeviceSecurityReport` |
+| `db/` | Локальные очереди (SQLite) | `DatabaseHelper`, `LogTable`, `LocationTable`, `InfoHistoryTable`, `RemoteFileTable`, `MessageTable`, `LogConfigTable` |
+| `task/` | Одноразовые задачи подтверждения | `GetServerConfigTask`, `GetRemoteLogConfigTask`, `ConfirmRebootTask`, `ConfirmDeviceResetTask`, `ConfirmPasswordResetTask` |
+| `worker/` | Воркеры WorkManager | `RemoteLogWorker`, `PushNotificationWorker`, `SendDeviceInfoWorker`, `ArtifactUploadWorker`, `LocationSenderWorker`, `ScheduledAppUpdateWorker`, `PushNotificationProcessor` |
+| `service/` | Долгоживущие сервисы | `LocationService`, `StatusControlService`, `RemoteControlService`, `PluginApiService`, `ServiceHelper` |
+| `receiver/` | Системные ресиверы | `BootReceiver`, `UserUnlockedReceiver`, `SimChangedReceiver`, `BluetoothPairingReceiver`, `ShutdownReceiver` |
+| `remote/` | Сессия удалённого управления (G10) | `RemoteControlSession`, `RemoteControlPolicy`, `AccessibilityFrameSource`, `OkHttpTransportChannel`, `RemoteControlStarter` |
+| `util/` | Чистые правила и утилиты | `BackgroundRunner`, `MqttConnectGuard`, `PushNotificationMqttWrapper`, `StorageHelper`, `RemoteLogger`, `AppLaunchPolicy`, `PluginApiAccessPolicy` |
+| `pro/` | Расширения и вспомогательные сервисы | `ProUtils` (киоск/экран блокировки), `CheckForegroundAppAccessibilityService`, `ScreenshotCapture`, `LocationSender` |
+
+### Точки входа
+
+- **`MainActivity`** — HOME-приложение (объявлено `android:exported="true"`, `singleInstance`,
+  `directBootAware="true"`) с HOME-алиасом `.ui.LauncherAlias`. Это экран киоска; в `onCreate`/`onResume`
+  вызывается `startServices()`, а роль лаунчера по умолчанию выставляется `Utils.setDefaultLauncher()`.
+- **`App`** (`Application implements Configuration.Provider`) — задаёт конфигурацию WorkManager и
+  выполняет идемпотентную миграцию CE → DE (`migrateToDeviceProtectedStorageIfNeeded`).
+- **`helper/ConfigUpdater`** — ядро применения конфигурации. `updateConfig(context, uiNotifier, userInteraction)`
+  тянет конфигурацию через `GetServerConfigTask`, затем применяет её по секциям (`updatePolicies()`,
+  установка/удаление приложений, раздача файлов, настройка push). Точка входа без UI — `forceConfigUpdate(context)`.
+- **`SettingsHelper`** — хранилище несекретных настроек устройства (URL сервера, `deviceId`, push-опции,
+  метки времени). Чувствительные значения — только через защищённое хранилище (Keystore).
+
+### Сеть и БД
+
+- **Сеть** — только через `ServerService` (Retrofit). Экземпляр берётся из `ServerServiceKeeper`
+  (`getServerServiceInstance` + `getSecondaryServerServiceInstance`) — паттерн «primary → secondary»
+  обязателен для любого сетевого кода. Подпись запросов считает `SignatureInterceptor`.
+- **БД** — `SQLiteOpenHelper` (`DatabaseHelper`, `DATABASE_VERSION = 9`) с классом-таблицей на каждом
+  наборе данных. Очереди (`logs`, `locations`, `info_history`, `messages`) работают по паттерну
+  **«очередь → отправка → удаление»**: запись удаляется только при успешном ответе сервера.
+
+```mermaid
+flowchart TB
+    subgraph Entry["Точки входа"]
+        MA["MainActivity<br/>(HOME-лаунчер)"]
+        IS["InitialSetupActivity"]
+        BR["BootReceiver / UserUnlockedReceiver"]
+    end
+    subgraph Core["Ядро (helper)"]
+        CU["ConfigUpdater"]
+        SH["SettingsHelper"]
+    end
+    subgraph Net["Сеть (server)"]
+        SS["ServerService (Retrofit)"]
+        SI["SignatureInterceptor"]
+    end
+    subgraph Data["Локальные очереди (db)"]
+        DB["DatabaseHelper (SQLite)"]
+    end
+    subgraph BG["Фон (worker / util)"]
+        WK["WorkManager-воркеры"]
+        MQ["PushNotificationMqttWrapper"]
+        BGR["BackgroundRunner"]
+    end
+    MA --> CU
+    IS --> CU
+    BR --> CU
+    CU --> SH
+    CU --> SS
+    CU --> BG
+    SS --> SI
+    WK --> DB
+    WK --> SS
+    MQ -->|"push-триггер"| CU
+    BGR --> SS
+```
 
 ## Жизненный цикл
 
- {/* InitialSetupActivity → enrollment → применение конфигурации → киоск. */} 
+```mermaid
+flowchart LR
+    A["Развёртывание (QR / dpm)"] --> B["InitialSetupActivity"]
+    B --> C["Enrollment:<br/>POST /rest/public/sync/configuration/{number}"]
+    C --> D["Применение ServerConfig<br/>(ConfigUpdater)"]
+    D --> E["Киоск:<br/>setDefaultLauncher + lock task"]
+    E --> F["Регулярная синхронизация<br/>(push + polling)"]
+```
+
+1. **Развёртывание.** Устройство разворачивается как Device Owner (QR-мастер настройки или
+   `adb shell dpm set-device-owner`). В `InitialSetupActivity.onCreate` ставится сертификат из `assets`,
+   затем `ConfigUpdater` в режиме `setLoadOnly(true)` запрашивает конфигурацию (**enrollment**).
+2. **Применение конфигурации.** В `onConfigLoaded()` лаунчер выставляется приложением по умолчанию
+   (`Utils.setDefaultLauncher`, в фоне через `BackgroundRunner`), выдаются разрешения
+   (`autoGrantRequestedPermissions`), запускаются сервисы (`ServiceHelper.startServices`), применяются
+   «ранние» политики (`Utils.applyEarlyNonInteractivePolicies`).
+3. **Киоск.** Режим COSU задаёт `ProUtils` (учёт `kioskModeRequired`; переопределение от команды сервера
+   имеет приоритет над `kioskMode` конфигурации); `MainActivity.applyKioskMode(...)` входит в lock task.
+   Если `mainApp` пуст при `kioskMode=true`, киоск не запускается.
+4. **Регулярная синхронизация.** MQTT-push (`configUpdated`) вызывает `ConfigUpdater.forceConfigUpdate()`;
+   параллельно работает периодический опрос (`PushNotificationWorker`, 15 мин). Подробнее — раздел
+   [Синхронизация конфигурации](/internals/configuration-sync).
 
 ## Direct Boot
 
- {/* DE-хранилище, LOCKED_BOOT_COMPLETED, UserUnlockedReceiver, доступные в locked-режиме команды. */} 
+Enrollment и повседневная работа идут в **Direct Boot** (Android 7.0 / API 24+). Хранилище разделено на:
+
+- **DE (device-protected)** — доступно сразу после загрузки, до ввода PIN. Сюда переносятся настройки
+  и локальная БД (`StorageHelper.storageContext()` → `createDeviceProtectedStorageContext()`), поэтому
+  лаунчер живёт в locked-режиме.
+- **CE (credential-protected)** — обычное хранилище; до разблокировки недоступно.
+
+**Правило:** любой direct-boot-aware компонент перед обращением к CE вызывает
+`StorageHelper.isUserUnlocked(context)`. Обращение к CE в locked-режиме — крах.
+
+| Компонент | Роль |
+|---|---|
+| `BootReceiver` (`directBootAware`) | В locked-режиме пишет DE-маркер `markLockedBoot` **и сразу поднимает push-канал** (`ServiceHelper.startServices`), чтобы команды (в первую очередь `reboot`) доходили до разблокировки |
+| `UserUnlockedReceiver` | «Второй этап»: после `ACTION_USER_UNLOCKED` / `BOOT_COMPLETED` повторяет миграцию CE → DE и запускает тяжёлые CE-операции (WorkManager, установка APK) |
+
+**Команды, доступные в locked-режиме** (проверяются `PushNotificationProcessor.isLockedBootSupported`):
+`reboot`, `passwordReset`, `wipeData`, `permissiveMode`. Они выполняются через `BackgroundRunner`
+(фон без CE) и `DevicePolicyManager`, а не через WorkManager.
+
+```mermaid
+sequenceDiagram
+    participant SYS as "Система"
+    participant BR as "BootReceiver"
+    participant SVC as "ServiceHelper / MQTT"
+    participant UU as "UserUnlockedReceiver"
+    participant CU as "ConfigUpdater"
+    SYS->>BR: BOOT_COMPLETED (locked)
+    BR->>BR: markLockedBoot (DE)
+    BR->>SVC: startServices (push-канал)
+    Note over SVC: locked: доступны reboot / wipeData / passwordReset
+    SYS->>UU: ACTION_USER_UNLOCKED
+    UU->>UU: миграция CE → DE
+    UU->>CU: startServices + forceConfigUpdate
+```
 
 ## Модуль lib (AAR)
 
- {/* Публичный MDM API для сторонних приложений; AIDL, consumer-правила R8. */} 
+`qurity-mdm-android/lib/**` — **публичный MDM API для сторонних приложений** (плагинов). Пакет
+`kz.qurity.mdm`, `namespace 'kz.qurity.mdm'`.
+
+| Артефакт | Назначение |
+|---|---|
+| `aidl/kz/qurity/mdm/IMdmApi.aidl` | AIDL-контракт Binder, реализуется в лаунчере (`service/PluginApiService`) |
+| `QurityMDM`, `MDMService`, `MDMPushHandler` | Публичный API: подключение, «Настройки приложений», логи, push-обработчик |
+| `MDMPushMessage`, `MDMError`, `MDMException` | DTO-подобные типы контракта |
+| `Const` | Строковые константы протокола (actions broadcast, ключи Bundle) |
+
+`IMdmApi` (добавлять методы можно **только в конец файла**): `queryConfig()`, `log(...)`,
+`queryAppPreference(...)`, `setAppPreference(...)`, `commitAppPreferences(...)`, `getVersion()`,
+`setCustom(...)`.
+
+**Доступ к API.** Сервис `PluginApiService` объявлен `android:exported="true"` (так задумано SDK —
+плагины подключаются неявным интентом `kz.qurity.mdm.action.Connect`), но каждый метод защищён
+проверкой владельца через `util/PluginApiAccessPolicy`:
+
+- `canActForPackage(callingUid, ownUid, packageId, ...)` — метод действует «от имени» пакета только
+  если этот пакет принадлежит UID вызывающего (`Binder.getCallingUid()` + `getPackagesForUid`). Иначе
+  любое приложение могло бы писать настройки за другое.
+- `canCallQueryConfig(callingUid, ownUid)` — чтение конфигурации без ключа разрешено **только своему
+  процессу**.
+- Метод `queryPrivilegedConfig(String apiKey)` **удалён** из AIDL (версия библиотеки 1.1.4): API-ключ
+  в APK не защищал ничего (R8 не скрывает строковые литералы). IMEI/serial уходят на сервер только
+  по HMAC-подписанному каналу `/rest/**`.
+
+**Consumer-правила R8.** `lib/consumer-rules.pro` подключается через `consumerProguardFiles` и
+упаковывается в AAR как `proguard.txt`. Сам `:lib` не минифицируется (`minifyEnabled false`) —
+минификацию выполняет приложение-потребитель, и без этих правил его сборка сломает Binder-совместимость
+с уже развёрнутым лаунчером. Правила фиксируют `IMdmApi` (+ `Stub`/`Proxy`/`_Parcel`), публичный API
+(`QurityMDM*`, `MDMService*`, `MDMPushHandler`), типы данных (`MDMPushMessage`/`MDMError`/`MDMException`)
+и строковые константы протокола (`Const`).
 
 ## Минификация (R8)
 
- {/* minify+shrinkResources+optimize; keep-правила; mapping.txt. */} 
+Release-сборка минифицируется (вариант `masterRelease`):
+
+```groovy
+// app/build.gradle, buildTypes.release
+minifyEnabled true
+shrinkResources true
+proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+```
+
+`proguard-android-optimize.txt` (не `proguard-android.txt`) включает настоящие оптимизации R8
+(`-optimizationpasses 5`, `-allowaccessmodification`). Артефакт `mapping.txt` сохраняется рядом с
+релизом — по нему разбирают обфусцированные стектрейсы (`retrace mapping.txt …`).
+
+**Keep-правила, без которых клиент молча ломается** (`app/proguard-rules.pro`):
+
+| Правило | Что защищает | Что произойдёт без него |
+|---|---|---|
+| `-keep class kz.qurity.mdm.launcher.json.** { *; }` | JSON-DTO контура `/rest/**` (Jackson сериализует по именам полей/геттеров) | сервер получит пустые поля |
+| `-keep class org.eclipse.paho.client.mqttv3.logging.** { *; }` | Paho загружает логгер **рефлексией** по строке | `ExceptionInInitializerError` → MQTT не поднимается |
+| `-keep interface kz.qurity.mdm.launcher.server.ServerService { *; }` + full-mode-правила Retrofit | generic-подпись `Call<T>` (`getGenericReturnType()`) | `Unable to create call adapter` → все HTTP-вызовы падают |
+| `-keepattributes Signature` / `SourceFile,LineNumberTable` | Reflection, читаемые стектрейсы | нечитаемые логи с устройства |
+| `-keep` для `IMdmApi` / публичного `lib`-API | Binder-протокол с чужими процессами | плагины перестают подключаться |
+
+:::note
+Дефекты конфигурации (Paho и Retrofit) были видны **только на живом устройстве** — статическая
+проверка их не ловит. Поэтому изменение keep-правил и файла правил — отдельный шаг с обязательным
+прогоном на устройстве, а не «мимоходом» вместе с другими правками.
+:::
+
+## Что проверено
+
+Сверено по коду `qurity-mdm-android`:
+`App`, `AndroidManifest.xml` (MainActivity/alias/directBootAware-компоненты, WorkManager on-demand),
+`ui/InitialSetupActivity`, `ui/MainActivity`, `helper/ConfigUpdater`, `server/*`, `db/DatabaseHelper`,
+`receiver/BootReceiver`, `receiver/UserUnlockedReceiver`, `util/StorageHelper`, `util/PluginApiAccessPolicy`,
+`service/PluginApiService`, `worker/PushNotificationProcessor`, `remote/RemoteControlPolicy`,
+`lib/src/main/aidl/kz/qurity/mdm/IMdmApi.aidl`, `lib/build.gradle`, `lib/consumer-rules.pro`,
+`app/proguard-rules.pro`, `app/build.gradle`.

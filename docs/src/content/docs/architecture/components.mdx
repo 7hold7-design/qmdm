@@ -3,19 +3,132 @@ title: "Компоненты и топология"
 description: "Docker-сервисы Qurity MDM, их назначение, порты и связи между собой."
 ---
 
-:::note
-**Черновик.** Заголовок (frontmatter) заполнен; текст страницы — отдельная задача.
-:::
+import { Aside } from '@astrojs/starlight/components';
+
+Контур разворачивается через **Docker Compose** (`docker-compose.yml`, Compose v2). Все сервисы
+работают в одной bridge-сети **`qmdm-network`**, поэтому обращаются друг к другу по именам
+контейнеров (`backend:8080`, `postgres:5432`, `mosquitto:1883`). Наружу публикуются только
+nginx (SPA + API) и MQTT-TLS.
 
 ## Сервисы контура
 
- {/* Таблица: qmdm-frontend, qmdm-backend, qmdm-postgres, qmdm-redis,
-     qmdm-rabbitmq, qmdm-mosquitto — технология, порт, роль. */} 
+| Compose-сервис | Контейнер | Образ / сборка | Порты (host → container) | Роль |
+|---|---|---|---|---|
+| `frontend` | `qmdm-frontend` | сборка `./frontend/Dockerfile`, runtime — `nginx:alpine` | `3000:80`, `443:443` | Edge: раздача React SPA + проксирование `/api/**`, `/rest/**`, `/files/**` на backend |
+| `backend` | `qmdm-backend` | сборка `./backend/Dockerfile`, runtime — `eclipse-temurin:21-jre-alpine` | `8080:8080` | Spring Boot API: контуры `/rest/**` (устройства) и `/api/**` (панель) |
+| `postgres` | `qmdm-postgres` | `postgres:16-alpine` | `5432:5432` | Основная СУБД (схема — только Flyway) |
+| `redis` | `qmdm-redis` | `redis:7-alpine` | `6379:6379` | Кэш (`--appendonly yes`, пароль из `REDIS_PASSWORD`) |
+| `mosquitto` | `qmdm-mosquitto` | `eclipse-mosquitto:2` | `${MQTT_TLS_HOST_PORT:-31002}:8883` (TLS), `9001:9001` (WebSockets) | MQTT-брокер: доставка push-команд устройству |
+
+<Aside type="caution">
+**RabbitMQ в контуре отсутствует.** В отдельных (устаревших) описаниях упоминался сервис
+`qmdm-rabbitmq`, но в текущем `docker-compose.yml` его нет — `docker compose config --services`
+возвращает ровно пять сервисов основного контура: `mosquitto`, `postgres`, `redis`, `backend`,
+`frontend`. Внутренняя шина событий собрана на MQTT (Mosquitto) и spring-событиях.
+</Aside>
+
+**Особенности контура:**
+
+- **Plaintext-MQTT (порт `1883`) наружу не публикуется.** Единственный внешний MQTT-порт —
+  **TLS `31002 → 8883`** (клиент подключается по `ssl://`, сертификат `*.qrity.kz`). Внутренний
+  листенер `1883` остаётся: на нём работает backend (`tcp://mosquitto:1883`, доверенная сеть) и
+  healthcheck.
+- **nginx внутри `frontend`** (`qmdm_routes.conf`) — единственная точка входа: SPA, `/api/**`,
+  `/rest/**`, `/files/**` и отдельный `location = /api/events/stream` со `proxy_buffering off`
+  (иначе SSE-события «залипают»).
+- **Healthchecks** заданы у `postgres`, `redis`, `mosquitto`; `backend` поднимается после их
+  готовности (`depends_on: condition: service_healthy`), `frontend` зависит от `backend`.
+- **Данные — в bind-mount каталогах** проекта (`./postgres_qmdm`, `./redis`, `./uploads`,
+  `./artifacts`), а не в именованных томах: бэкап/переезд = копирование каталога.
 
 ## Сетевая топология
 
- {/* nginx как edge: /rest/**, /api/**, /files/** → backend; раздача SPA. */} 
+```mermaid
+flowchart LR
+    subgraph Clients["Клиенты"]
+        AG["Android-агент"]
+        BR["Браузер администратора"]
+    end
+
+    subgraph Edge["frontend (nginx)"]
+        NG["nginx<br/>SPA + прокси"]
+    end
+
+    subgraph Net["qmdm-network (bridge)"]
+        BE["backend :8080"]
+        PG[("postgres :5432")]
+        RD[("redis :6379")]
+        MQ["mosquitto<br/>:1883 (внутр., plain) / :8883 (TLS)"]
+    end
+
+    BR -->|"HTTPS :443 / :3000"| NG
+    AG -->|"HTTPS /rest/**"| NG
+    NG -->|"/api/** · /rest/** · /files/**"| BE
+    BE --> PG
+    BE --> RD
+    BE <-->|"tcp://mosquitto:1883"| MQ
+    AG <-->|"ssl://host:31002 (TLS 8883)"| MQ
+```
+
+### Маршрутизация nginx (edge)
+
+nginx собран из `frontend/nginx.conf` + включаемого `frontend/qmdm_routes.conf`:
+
+| Location | Куда | Назначение |
+|---|---|---|
+| `location /api/` | `backend:8080` | Контур панели, с CORS-заголовками |
+| `location = /api/events/stream` | `backend` | SSE-поток; `proxy_buffering off`, `proxy_read_timeout 3600s` |
+| `location /rest/` | `backend` | Контур устройств |
+| `location ^~ /rest/artifacts/upload/` | `backend` | Приём содержимого артефактов B3: `proxy_request_buffering off`, `client_max_body_size 50M` |
+| `location ^~ /files/` | `backend` | Раздача загруженных файлов (APK/иконки) |
+| `location /` | локально | Раздача SPA (`try_files $uri $uri/ /index.html`); `index.html` не кэшируется |
+
+<Aside type="note">
+`location = /api/events/stream` и `location ^~ /rest/artifacts/upload/` имеют **точный** матч и
+приоритет над префиксными `/api/` и `/rest/` — иначе SSE буферизовался бы, а бинарная выгрузка
+артефакта шла бы через буфер nginx.
+</Aside>
 
 ## Внешние и опциональные сервисы
 
- {/* osrm (map matching), monitoring (prometheus/grafana), supl-relay. */} 
+Опциональные компоненты поднимаются **отдельными compose-профилями** и обычным `docker compose up -d`
+не запускаются.
+
+### `matching` — привязка трека к дорогам (OSRM)
+
+| Сервис | Профиль | Порты | Роль |
+|---|---|---|---|
+| `osrm-car` | `matching` | — (только внутри сети) | Map matching для авто-профиля (MLD, `--max-matching-size 500`) |
+| `osrm-foot` | `matching` | — | Map matching для пешеходного профиля |
+| `osrm-prepare` | `matching-prepare` | — (разовый) | Подготовка датасета (extract → partition → customize) |
+
+Собственный OSRM выбран потому, что координаты устройств — перемещения сотрудников: отправка их
+третьей стороне означала бы вынос персональных данных за периметр. Backend адресует движки по
+`QMDM_OSRM_CAR_URL` / `QMDM_OSRM_FOOT_URL` (`http://osrm-car:5000` / `http://osrm-foot:5000`).
+Порядок запуска — сначала `matching-prepare`, затем `matching`; включатель/профиль/радиус привязки
+меняются из панели (раздел «Настройки»).
+
+### `monitoring` — Prometheus + Grafana
+
+| Сервис | Профиль | Порты | Роль |
+|---|---|---|---|
+| `prometheus` | `monitoring` | — (не публикуется) | Сбор метрик backend (ретеншен 15 дней) |
+| `grafana` | `monitoring` | `127.0.0.1:3001:3000` | Дашборды (доступ через SSH-туннель) |
+
+Метрики backend отдаёт `/actuator/prometheus`, защищённый **HTTP Basic** (техническая роль
+`MONITORING`). Prometheus читает их изнутри сети; Grafana слушает **только localhost**, анонимный
+вход и регистрация выключены — метрики и дашборд раскрывают внутреннее устройство контура.
+
+### SUPL-релей
+
+Для киосков в закрытой сети без интернета предусмотрен внешний **SUPL-релей** (A-GPS без доступа
+в интернет): в конфигурации задаются `suplEnabled`, `suplHost`, `suplPort`, и клиент прописывает
+`Settings.Global.supl_host`/`supl_port`. Это **не сервис в `docker-compose.yml`** — релей
+разворачивается отдельно (см. [SUPL-релей: runbook](/supl-relay-runbook)).
+
+## См. также
+
+- [Инфраструктура (Docker)](/deployment/docker) — тома, профили, пересборка сервисов.
+- [Два контура API](/architecture/api-contours) — что именно проксирует nginx.
+- [Переменные окружения](/deployment/environment) — все `.env`-переменные контура.
+

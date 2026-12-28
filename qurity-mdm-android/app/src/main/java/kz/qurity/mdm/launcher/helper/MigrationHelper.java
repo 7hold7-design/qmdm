@@ -22,7 +22,6 @@ package kz.qurity.mdm.launcher.helper;
 import android.content.Context;
 import android.os.Build;
 
-import kz.qurity.mdm.launcher.BuildConfig;
 import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.json.ServerConfigResponse;
 import kz.qurity.mdm.launcher.server.ServerService;
@@ -77,14 +76,9 @@ public class MigrationHelper {
                 SettingsHelper settingsHelper = SettingsHelper.getInstance(context);
 
                 String deviceId = settingsHelper.getDeviceId();
-                String signature = "";
-                try {
-                    signature = CryptoHelper.getSHA1String(BuildConfig.REQUEST_SIGNATURE + deviceId);
-                } catch (Exception e) {
-                }
 
                 try {
-                    response = newServer.getServerConfig(serverUrl.serverProject, deviceId, signature, Build.CPU_ABI).execute();
+                    response = newServer.getServerConfig(serverUrl.serverProject, deviceId, Build.CPU_ABI).execute();
                 } catch (Exception e) {
                     e.printStackTrace();
                 }

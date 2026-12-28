@@ -102,9 +102,10 @@ public final class PluginApiAccessPolicy {
      * {@code android:sharedUserId} и подписанное нашим ключом, попадает в тот же UID —
      * для него доступ сохраняется (это и есть «семейный» доступ).
      *
-     * <p><b>Аутентифицированный путь остался один:</b> {@code queryPrivilegedConfig(apiKey)} —
-     * те же поля плюс IMEI/serial при верном ключе. Потребителям SDK нужно задать ключ
-     * ({@code QurityMDM.setApiKey}).
+     * <p><b>Привилегированного пути больше нет</b> (ADR-031): метод
+     * {@code queryPrivilegedConfig(apiKey)} удалён вместе с общим ключом
+     * {@code LIBRARY_API_KEY}, а IMEI/serial через AIDL не отдаются. Значения уходят
+     * на сервер в {@code DeviceInfo} по подписанному контуру {@code /rest/**}.
      */
     public static boolean canCallQueryConfig(int callingUid, int ownUid) {
         return callingUid == ownUid;

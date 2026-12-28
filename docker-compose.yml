@@ -55,27 +55,6 @@ services:
       timeout: 5s
       retries: 5
 
-  rabbitmq:
-    image: rabbitmq:3.12-management-alpine
-    container_name: qmdm-rabbitmq
-    logging: *default-logging
-    environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-qmdm}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-qmdm123}
-      RABBITMQ_DEFAULT_VHOST: /
-    ports:
-      - "5672:5672"
-      - "15672:15672"
-    volumes:
-      - ./rabbitmq:/var/lib/rabbitmq
-    networks:
-      - qmdm-network
-    healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "ping"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-
   mosquitto:
     image: eclipse-mosquitto:2
     container_name: qmdm-mosquitto
@@ -142,13 +121,6 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-redispass}
-      # RabbitMQ: те же креды, что у сервиса rabbitmq (иначе ACCESS_REFUSED при старте,
-      # т.к. application-docker.yml подставлял дефолт qmdm/qmdm123, а брокер имел пароль из .env).
-      RABBITMQ_HOST: rabbitmq
-      RABBITMQ_PORT: 5672
-      RABBITMQ_USER: ${RABBITMQ_USER:-qmdm}
-      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-qmdm123}
-      RABBITMQ_VHOST: /
       MQTT_BROKER_URL: tcp://mosquitto:1883
       MQTT_USERNAME: ${MQTT_USERNAME:-qmdm}
       MQTT_PASSWORD: ${MQTT_PASSWORD:-qmdm123}
@@ -178,6 +150,12 @@ services:
       QMDM_SHARED_SECRET: ${QMDM_SHARED_SECRET:-dev-only-insecure-shared-secret-change-me}
       # true — отклонять неподписанные запросы (401). Включать после проверки на устройстве.
       QMDM_REQUIRE_SIGNATURE: ${QMDM_REQUIRE_SIGNATURE:-false}
+      # Ключ шифрования per-device HMAC-ключей подписи /rest/** (AES-256-GCM, Base64 32 байта).
+      # ADR-030. ОБЯЗАТЕЛЕН на боевом контуре: без него ключи устройству не выдаются (fail-closed).
+      QMDM_AUTH_KEY_ENC_KEY: ${QMDM_AUTH_KEY_ENC_KEY:-}
+      # Ключ обфускации APN в QR-коде развёртывания (ADR-031) — парный к
+      # клиентскому BuildConfig.QR_APN_KEY. Пусто → APN в QR уходит открытым JSON (фолбэк).
+      QMDM_QR_APN_KEY: ${QMDM_QR_APN_KEY:-}
       # Разрешённые origin панели (CSV).
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://frontend:3000}
       SPRING_PROFILES_ACTIVE: docker
@@ -235,8 +213,6 @@ services:
       postgres:
         condition: service_healthy
       redis:
-        condition: service_healthy
-      rabbitmq:
         condition: service_healthy
       mosquitto:
         condition: service_healthy
@@ -422,7 +398,7 @@ networks:
     driver: bridge
 
 volumes:
-  # Data-тома (postgres/redis/rabbitmq/uploads/artifacts) переведены в bind-mount внутри папки
+  # Data-тома (postgres/redis/uploads/artifacts) переведены в bind-mount внутри папки
   # проекта (см. volumes у сервисов). Здесь остаются только тома мониторинга (профиль monitoring).
   # G7: данные мониторинга (профиль monitoring). Метрики/дашборды — НЕ критичные данные,
   # но том нужен, чтобы история метрик и логины Grafana пережили перезапуск.

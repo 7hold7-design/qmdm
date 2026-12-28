@@ -874,8 +874,10 @@ Backend читает параметры из `application.yml` с подстан
 
 **Клиент** (`qurity-mdm-android/app/build.gradle`, `buildConfigField`):
 `BASE_URL`, `SECONDARY_BASE_URL`, `SERVER_PROJECT`, `DEVICE_ID_CHOICE`, `ENABLE_PUSH`, `MQTT_PORT`,
-`SYSTEM_PRIVILEGES`, `TRUST_ANY_CERTIFICATE`, `REQUEST_SIGNATURE`, `LIBRARY_API_KEY`,
+`SYSTEM_PRIVILEGES`, `TRUST_ANY_CERTIFICATE`, `REQUEST_SIGNATURE` (совместимость; больше не основание
+защиты — см. ADR-030/031), `QR_APN_KEY` (обфускация QR, ADR-031),
 `CHECK_SIGNATURE`, `MQTT_SERVICE_FOREGROUND`, `SET_DEFAULT_LAUNCHER_EARLY` и др.
+(`LIBRARY_API_KEY` **удалён** в ADR-031.)
 
 ## 5. Безопасность (критично для MDM)
 
@@ -898,12 +900,13 @@ Backend читает параметры из `application.yml` с подстан
 
 Обнаружено в коде; нельзя «забыть», но и нельзя молча менять без согласования:
 
-1. ✅ **Секреты клиента вынесены из репозитория (2026-11-12):** `REQUEST_SIGNATURE` и
-   `LIBRARY_API_KEY` берутся из `local.properties` (`QMDM_REQUEST_SIGNATURE`/`QMDM_LIBRARY_API_KEY`,
-   файл в `.gitignore`; техдолг №1/№2 закрыт). **Остаточный риск:** значения попадают в APK как
-   compile-time константы (`buildConfigField`) → подпись запросов не защищает от целевого
-   злоумышленника; полностью закрывается серверной проверкой владения устройством (Keystore
-   к compile-time константе неприменим).
+1. ✅ **Секреты клиента вынесены из репозитория и как основание защиты закрыты (2026-11-12 → 2026-12-26):**
+   `REQUEST_SIGNATURE` и `LIBRARY_API_KEY` брались из `local.properties` (техдолг №1/№2).
+   **Далее (ADR-030 + ADR-031):** подпись `/rest/**` — **per-device ключ** (Android Keystore);
+   `LIBRARY_API_KEY` и AIDL `queryPrivilegedConfig` **удалены**; не-подписывающие пути
+   (`X-Request-Signature`, `InstallUtils`, `MigrationHelper`, MQTT-SHA1-fallback) **удалены**;
+   QR-обфускация — отдельный `QMDM_QR_APN_KEY` (сознательная обфускация, не защита от разбора APK).
+   `REQUEST_SIGNATURE` в `build.gradle` остаётся только для совместимости сборки.
 2. ✅ **Shared-secret сервера — только env (2026-11-12):** `qmdm.security.shared-secret` =
    `${QMDM_SHARED_SECRET}` (техдолг №3 закрыт); в `application.yml` остаётся dev-заглушка-дефолт,
    боевое значение задаётся в `.env` контура.

@@ -16,17 +16,6 @@ export const useGroups = (search?: string) => {
   });
 };
 
-export const useGroup = (id?: string) => {
-  return useQuery({
-    queryKey: ['groups', id],
-    queryFn: async () => {
-      const { data } = await apiClient.get<Group>(`/api/groups/${id}`);
-      return data;
-    },
-    enabled: !!id,
-  });
-};
-
 export const useCreateGroup = () => {
   const qc = useQueryClient();
   return useMutation({

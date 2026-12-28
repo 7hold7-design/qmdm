@@ -39,25 +39,3 @@ export function isDangerousAction(
   if (type === 'ASSIGN_CONFIGURATION') return targetHasNewServerUrl;
   return false;
 }
-
-/** Человекочитаемое описание действия (для списка зон). */
-export function describeGeofenceAction(action: GeofenceAction): string {
-  switch (action.actionType) {
-    case 'ASSIGN_CONFIGURATION':
-      return 'Назначить конфигурацию';
-    case 'SEND_COMMAND':
-      return `Команда: ${action.commandType ?? '—'}`;
-    case 'LOCK_SCREEN':
-      return 'Блокировка экрана';
-    case 'UNLOCK_SCREEN':
-      return 'Разблокировка экрана';
-    case 'ENABLE_KIOSK':
-      return 'Включить киоск';
-    case 'DISABLE_KIOSK':
-      return 'Выключить киоск';
-    case 'SEND_PUSH':
-      return `Push: ${action.messageType ?? '—'}`;
-    default:
-      return action.actionType;
-  }
-}

@@ -45,6 +45,28 @@ public class ConfigurationController {
         return ResponseEntity.ok(response);
     }
 
+    /**
+     * Клонирование конфигурации: независимая копия всех настроек, политик, приложений и
+     * пакетов приложений. Привязанные устройства НЕ переносятся — копия создаётся «пустой».
+     *
+     * <p>Права — как у создания: {@code device:write} (URL-правило {@code POST /api/configurations/**}
+     * в {@code SecurityConfig} уже это даёт). Событие пишется в аудит ({@code CREATE}/{@code CONFIGURATION})
+     * с указанием источника; секреты (пароли/хеши) в аудит не попадают ({@code 04-security-mdm.md} §7).
+     */
+    @PostMapping("/{id}/duplicate")
+    @PreAuthorize("hasAuthority('device:write')")
+    public ResponseEntity<ConfigurationResponse> duplicate(
+            @PathVariable String id,
+            @Valid @RequestBody(required = false) com.qmdm.dto.DuplicateConfigurationRequest request) {
+        ConfigurationResponse response = configurationService.duplicateConfiguration(id, request);
+        auditService.record(com.qmdm.service.AuditService.ACTION_CREATE,
+                com.qmdm.service.AuditService.ENTITY_CONFIGURATION, response.getId(),
+                java.util.Map.of(
+                        "name", response.getName() != null ? response.getName() : "",
+                        "sourceId", id));
+        return ResponseEntity.ok(response);
+    }
+
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('device:write')")
     public ResponseEntity<ConfigurationResponse> update(@PathVariable String id,

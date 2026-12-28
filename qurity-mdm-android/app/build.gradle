@@ -140,12 +140,11 @@ android {
         // Set this parameter to true if you'd like to trust every certificate, for example, self-signed
         // Not recommended for security purposes!
         buildConfigField("Boolean", "TRUST_ANY_CERTIFICATE", "false")
-        // A shared secret to sign server config requests and MQTT (Push) messages.
+        // Общий контурный секрет. С ADR-030 для подписи /rest/** НЕ используется
+        // (подпись — per-device ключ, DeviceAuthKeyStore). Остаток назначения — обфускация
+        // QR (ныне отдельным ключом QR_APN_KEY); значение сохранено для совместимости.
         // Значение — из local.properties (ключ QMDM_REQUEST_SIGNATURE), не в репозитории.
         buildConfigField("String", "REQUEST_SIGNATURE", "\"${secretOrDefault('QMDM_REQUEST_SIGNATURE', 'dev-only-change-me')}\"")
-        // Set this parameter to true if the server signature should be checked
-        // (additional protection against Man-In-The-Middle attacks)
-        buildConfigField("Boolean", "CHECK_SIGNATURE", "false")
         // Отправлять ли HMAC-подпись запросов (X-Signature/X-Timestamp).
         // ВКЛЮЧАТЬ ТОЛЬКО ПОСЛЕ того, как backend с HmacSHA256 выкатан на сервер:
         // прежний сервер проверял подпись алгоритмом SHA-1 и отклонял новые значения.
@@ -169,9 +168,15 @@ android {
         buildConfigField("Boolean", "SELECTED_ITEM_BY_CLICK", "false")
         // Adjust application selection on TV boxes
         buildConfigField("Boolean", "DISABLE_ORIENTATION_LOCK", "false")
-        // API key for the authorization of privileged library requests.
-        // Значение — из local.properties (ключ QMDM_LIBRARY_API_KEY), не в репозитории.
-        buildConfigField("String", "LIBRARY_API_KEY", "\"${secretOrDefault('QMDM_LIBRARY_API_KEY', 'dev-only-change-me')}\"")
+        // Drawable/QR resource obfuscation key for the APN payload embedded in the
+        // deployment QR code (see ApnBootstrapManager / QrApnCrypto on the client and
+        // ApnQrCipher / QrProvisioningService on the server). MUST equal QMDM_QR_APN_KEY
+        // on the server. This is OBFUSCATION of the QR (the APN password is not readable
+        // by any scanner), not a secret-against-APK-decompilation measure: the key lives
+        // inside the APK, and there is no channel to deliver it before the first sync.
+        // Empty ⇒ the server sends plaintext APN JSON and the client reads it as-is.
+        // Значение — из local.properties (ключ QMDM_QR_APN_KEY), не в репозитории.
+        buildConfigField("String", "QR_APN_KEY", "\"${secretOrDefault('QMDM_QR_APN_KEY', '')}\"")
     }
     // Release-подпись. Ключ — ВЫДЕЛЕННЫЙ release-keystore (RSA-4096, SHA256withRSA), а не
     // vendor/platform testkey: у testkey сертификат подписан MD5 и он публично известен

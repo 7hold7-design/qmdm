@@ -107,7 +107,8 @@ public class PluginApiAccessPolicyTest {
 
     @Test
     public void queryConfigRejectedForForeignProcess() {
-        // Внешнее приложение обязано использовать queryPrivilegedConfig(apiKey).
+        // Внешний процесс конфигурацию не получает: привилегированного AIDL-пути
+        // больше нет (ADR-031), конфигурация доступна только процессу лаунчера.
         assertFalse(PluginApiAccessPolicy.canCallQueryConfig(CALLER_UID, OWN_UID));
         assertFalse(PluginApiAccessPolicy.canCallQueryConfig(0, OWN_UID));   // system uid
         assertFalse(PluginApiAccessPolicy.canCallQueryConfig(1000, OWN_UID)); // system

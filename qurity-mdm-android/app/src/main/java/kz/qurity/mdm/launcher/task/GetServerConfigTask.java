@@ -25,11 +25,9 @@ import android.os.Build;
 import android.provider.Settings;
 import android.util.Log;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import kz.qurity.mdm.launcher.BuildConfig;
 import kz.qurity.mdm.launcher.Const;
 import kz.qurity.mdm.launcher.helper.ApnBootstrapManager;
-import kz.qurity.mdm.launcher.helper.CryptoHelper;
 import kz.qurity.mdm.launcher.helper.DeviceAuthKeyStore;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.DeviceCreateOptions;
@@ -43,7 +41,6 @@ import kz.qurity.mdm.launcher.util.PushNotificationMqttWrapper;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
 import kz.qurity.mdm.launcher.util.ResponseUtils;
 
-import okhttp3.ResponseBody;
 import retrofit2.Response;
 
 public class GetServerConfigTask extends BackgroundRunner< Void, Integer, Integer > {
@@ -104,23 +101,17 @@ public class GetServerConfigTask extends BackgroundRunner< Void, Integer, Intege
         }
 
         String deviceId = settingsHelper.getDeviceId();
-        String signature = "";
-        try {
-            signature = CryptoHelper.getSHA1String(BuildConfig.REQUEST_SIGNATURE + deviceId);
-        } catch (Exception e) {
-        }
+        // Подпись X-Request-Signature не формируется: сервер её не проверяет (ADR-031 §2 п.8).
+        // Собственно подпись контура /rest/** — per-device ключ (SignatureInterceptor, ADR-030)
+        // и работает поверх OkHttp независимо от этого пути.
 
         isDeviceNotFound = false;
         try {
             ServerConfig serverConfig = null;
             if (createOptions == null) {
-                serverConfig = BuildConfig.CHECK_SIGNATURE ?
-                        getServerConfigSecure(deviceId, signature) :
-                        getServerConfigPlain(deviceId, signature);
+                serverConfig = getServerConfigPlain(deviceId);
             } else {
-                serverConfig = BuildConfig.CHECK_SIGNATURE ?
-                        createAndGetServerConfigSecure(deviceId, createOptions, signature) :
-                        createAndGetServerConfigPlain(deviceId, createOptions, signature);
+                serverConfig = createAndGetServerConfigPlain(deviceId, createOptions);
             }
 
             if (serverConfig != null) {
@@ -165,12 +156,12 @@ public class GetServerConfigTask extends BackgroundRunner< Void, Integer, Intege
         return Const.TASK_NETWORK_ERROR;
     }
 
-    private ServerConfig getServerConfigPlain(String deviceId, String signature) throws Exception {
+    private ServerConfig getServerConfigPlain(String deviceId) throws Exception {
         Response<ServerConfigResponse> response = null;
         try {
             serverHost = settingsHelper.getBaseUrl();
             response = serverService.getServerConfig(settingsHelper.getServerProject(),
-                    deviceId, signature, Build.CPU_ABI).execute();
+                    deviceId, Build.CPU_ABI).execute();
         } catch (Exception e) {
             e.printStackTrace();
         }
@@ -178,7 +169,7 @@ public class GetServerConfigTask extends BackgroundRunner< Void, Integer, Intege
         if (response == null) {
             serverHost = settingsHelper.getSecondaryBaseUrl();
             response = secondaryServerService.getServerConfig(settingsHelper.getServerProject(),
-                    deviceId, signature, Build.CPU_ABI).execute();
+                    deviceId, Build.CPU_ABI).execute();
         }
 
         ServerConfigResponse body = ResponseUtils.body(response);
@@ -196,90 +187,13 @@ public class GetServerConfigTask extends BackgroundRunner< Void, Integer, Intege
         return null;
     }
 
-    // Check server signature before accepting server response
-    // This is an additional protection against Man-In-The-Middle attacks
-    private ServerConfig getServerConfigSecure(String deviceId, String signature) throws Exception {
-        Response<ResponseBody> response = null;
-
-        try {
-            serverHost = settingsHelper.getBaseUrl();
-            response = serverService.getRawServerConfig(settingsHelper.getServerProject(),
-                    deviceId, signature, Build.CPU_ABI).execute();
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-
-        if (response == null) {
-            serverHost = settingsHelper.getSecondaryBaseUrl();
-            response = secondaryServerService.getRawServerConfig(settingsHelper.getServerProject(),
-                    deviceId, signature, Build.CPU_ABI).execute();
-        }
-
-        if (ResponseUtils.isOkBody(response)) {
-            String serverResponse = response.body().string();
-
-            ServerConfigResponse serverConfigResponse;
-            try {
-                serverConfigResponse = new ObjectMapper().readValue(serverResponse, ServerConfigResponse.class);
-            } catch (Exception e) {
-                errorText = "Failed to parse JSON";
-                Log.e(Const.LOG_TAG, errorText);
-                buildTaskErrorTextSecure(response, serverResponse);
-                return null;
-            }
-
-            // Check for application errors before checking the signature
-            // Because the errors are not signed
-            if (!Const.STATUS_OK.equals(serverConfigResponse.getStatus())) {
-                isDeviceNotFound = notFoundError.equals(serverConfigResponse.getMessage());
-                buildTaskErrorTextSecure(response, serverResponse);
-                return null;
-            }
-
-            // Check response signature
-            String serverSignature = response.headers().get(Const.HEADER_RESPONSE_SIGNATURE);
-            if (serverSignature == null) {
-                errorText = "Missing " + Const.HEADER_RESPONSE_SIGNATURE + " flag, dropping response";
-                Log.e(Const.LOG_TAG, errorText);
-                buildTaskErrorTextSecure(response, serverResponse);
-                return null;
-            }
-
-            // We need to extract data from the response body
-            // Here we assume the specific form of response body: {"status":"OK","message":null,"data":{...}}
-            final String dataMarker = "\"data\":";
-            int pos = serverResponse.indexOf(dataMarker);
-            if (pos == -1) {
-                errorText = "Wrong server response, missing data";
-                Log.e(Const.LOG_TAG, errorText + ": " + serverResponse);
-                buildTaskErrorTextSecure(response, serverResponse);
-                return null;
-            }
-            String serverData = serverResponse.substring(pos + dataMarker.length(), serverResponse.length() - 1);
-            String calculatedSignature = CryptoHelper.getSHA1String(BuildConfig.REQUEST_SIGNATURE + serverData.replaceAll("\\s", ""));
-            if (!calculatedSignature.equalsIgnoreCase(serverSignature)) {
-                errorText = "Server signature " + serverSignature + " doesn't match calculated signature " + calculatedSignature + ", dropping response";
-                Log.e(Const.LOG_TAG, errorText);
-                buildTaskErrorTextSecure(response, serverResponse);
-                return null;
-            }
-            applyAuthKey(serverConfigResponse);
-
-            return new ObjectMapper().readValue(serverData, ServerConfig.class);
-        } else {
-            buildTaskErrorTextSecure(response, null);
-        }
-        return null;
-    }
-
     // Apply extra device creation options (need to be used only at first start when config=null!)
-    private ServerConfig createAndGetServerConfigPlain(String deviceId, DeviceCreateOptions createOptions,
-                                                       String signature) throws Exception {
+    private ServerConfig createAndGetServerConfigPlain(String deviceId, DeviceCreateOptions createOptions) throws Exception {
         Response<ServerConfigResponse> response = null;
         try {
             serverHost = settingsHelper.getBaseUrl();
             response = serverService.createAndGetServerConfig(settingsHelper.getServerProject(),
-                    deviceId, signature, Build.CPU_ABI, createOptions).execute();
+                    deviceId, Build.CPU_ABI, createOptions).execute();
         } catch (Exception e) {
             e.printStackTrace();
         }
@@ -287,7 +201,7 @@ public class GetServerConfigTask extends BackgroundRunner< Void, Integer, Intege
         if (response == null) {
             serverHost = settingsHelper.getSecondaryBaseUrl();
             response = secondaryServerService.createAndGetServerConfig(settingsHelper.getServerProject(),
-                    deviceId, signature, Build.CPU_ABI, createOptions).execute();
+                    deviceId, Build.CPU_ABI, createOptions).execute();
         }
 
         ServerConfigResponse body = ResponseUtils.body(response);
@@ -300,86 +214,6 @@ public class GetServerConfigTask extends BackgroundRunner< Void, Integer, Intege
         } else {
             isDeviceNotFound = body != null && notFoundError.equals(body.getMessage());
             buildTaskErrorText(response);
-        }
-        return null;
-    }
-
-    // Check server signature before accepting server response
-    // This is an additional protection against Man-In-The-Middle attacks
-    // Apply extra device creation options (need to be used only at first start when config=null!)
-    private ServerConfig createAndGetServerConfigSecure(String deviceId,
-                                                        DeviceCreateOptions createOptions,
-                                                        String signature) throws Exception {
-        Response<ResponseBody> response = null;
-
-        try {
-            serverHost = settingsHelper.getBaseUrl();
-            response = serverService.
-                    createAndGetRawServerConfig(settingsHelper.getServerProject(),
-                            deviceId, signature, Build.CPU_ABI, createOptions).execute();
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-
-        if (response == null) {
-            serverHost = settingsHelper.getSecondaryBaseUrl();
-            response = secondaryServerService.
-                    createAndGetRawServerConfig(settingsHelper.getServerProject(),
-                            deviceId, signature, Build.CPU_ABI, createOptions).execute();
-        }
-
-        if (ResponseUtils.isOkBody(response)) {
-            String serverResponse = response.body().string();
-
-            ServerConfigResponse serverConfigResponse;
-            try {
-                serverConfigResponse = new ObjectMapper().readValue(serverResponse, ServerConfigResponse.class);
-            } catch (Exception e) {
-                errorText = "Failed to parse JSON";
-                Log.e(Const.LOG_TAG, errorText);
-                buildTaskErrorTextSecure(response, serverResponse);
-                return null;
-            }
-
-            // Check for application errors before checking the signature
-            // Because the errors are not signed
-            if (!Const.STATUS_OK.equals(serverConfigResponse.getStatus())) {
-                isDeviceNotFound = notFoundError.equals(serverConfigResponse.getMessage());
-                buildTaskErrorTextSecure(response, serverResponse);
-                return null;
-            }
-
-            // Check response signature
-            String serverSignature = response.headers().get(Const.HEADER_RESPONSE_SIGNATURE);
-            if (serverSignature == null) {
-                errorText = "Missing " + Const.HEADER_RESPONSE_SIGNATURE + " flag, dropping response";
-                Log.e(Const.LOG_TAG, errorText);
-                buildTaskErrorTextSecure(response, serverResponse);
-            }
-
-            // We need to extract data from the response body
-            // Here we assume the specific form of response body: {"status":"OK","message":null,"data":{...}}
-            final String dataMarker = "\"data\":";
-            int pos = serverResponse.indexOf(dataMarker);
-            if (pos == -1) {
-                errorText = "Wrong server response, missing data";
-                Log.e(Const.LOG_TAG, errorText + ": " + serverResponse);
-                buildTaskErrorTextSecure(response, serverResponse);
-                return null;
-            }
-            String serverData = serverResponse.substring(pos + dataMarker.length(), serverResponse.length() - 1);
-            String calculatedSignature = CryptoHelper.getSHA1String(BuildConfig.REQUEST_SIGNATURE + serverData.replaceAll("\\s", ""));
-            if (!calculatedSignature.equalsIgnoreCase(serverSignature)) {
-                errorText = "Server signature " + serverSignature + " doesn't match calculated signature " + calculatedSignature + ", dropping response";
-                Log.e(Const.LOG_TAG, errorText);
-                buildTaskErrorTextSecure(response, serverResponse);
-                return null;
-            }
-            applyAuthKey(serverConfigResponse);
-
-            return new ObjectMapper().readValue(serverData, ServerConfig.class);
-        } else {
-            buildTaskErrorTextSecure(response, null);
         }
         return null;
     }
@@ -415,19 +249,6 @@ public class GetServerConfigTask extends BackgroundRunner< Void, Integer, Intege
                     "JSON message: " + body.getMessage();
         }
         buildNetworkErrorText(message);
-    }
-
-    private void buildTaskErrorTextSecure(Response<ResponseBody> response, String body) {
-        String reason = errorText;
-        String message = "HTTP status: " + ResponseUtils.code(response);
-        if (ResponseUtils.isSuccessful(response)) {
-            message += "\n" +
-                    "Body: " + body;
-        }
-        buildNetworkErrorText(message);
-        if (reason != null && !reason.equals("")) {
-            errorText = reason + "\n\n" + errorText;
-        }
     }
 
     private void buildNetworkErrorText(String message) {

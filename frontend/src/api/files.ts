@@ -14,6 +14,11 @@ export interface ApkUploadInfoResponse extends FileUploadResponse {
   fileSize?: number;
   /** Base64url-no-padding SHA-256 подписи APK (для QR-кода развертывания). */
   signatureChecksum?: string;
+  /**
+   * Публичный URL launcher-иконки, извлечённой сервером из APK (PNG/JPEG/WebP).
+   * `undefined` — извлечь не удалось (adaptive-icon/нет иконки) — не ошибка загрузки.
+   */
+  iconUrl?: string;
   /** `true` — загружен контейнер split-пакета (APKS / XAPK / APKM). */
   bundle?: boolean;
   /** Число APK-частей в контейнере (для одиночного APK — 1). */
@@ -50,21 +55,6 @@ export const uploadFile = async (
   const formData = new FormData();
   formData.append('file', file);
   const { data } = await apiClient.post<FileUploadResponse>('/api/files/upload', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-    timeout: 0,
-    onUploadProgress: buildProgressHandler(onProgress),
-  });
-  return data;
-};
-
-/** Только загрузка APK без парсинга (apk/). */
-export const uploadApk = async (
-  file: File,
-  onProgress?: UploadProgressCallback,
-): Promise<FileUploadResponse> => {
-  const formData = new FormData();
-  formData.append('file', file);
-  const { data } = await apiClient.post<FileUploadResponse>('/api/files/upload-apk', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
     timeout: 0,
     onUploadProgress: buildProgressHandler(onProgress),

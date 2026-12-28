@@ -45,9 +45,6 @@ repositories {
     maven { url 'https://maven.google.com' }
 }
 
-ext {
-    set('springCloudVersion', "2023.0.5")
-}
 
 dependencies {
     // Spring Boot Starters
@@ -68,8 +65,6 @@ implementation 'org.springframework.boot:spring-boot-starter-websocket'
     // OAuth2 Resource Server
     implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
     
-    // Spring Cloud Stream for RabbitMQ
-    implementation 'org.springframework.cloud:spring-cloud-starter-stream-rabbit'
     
     // Database
     implementation 'org.postgresql:postgresql:42.7.3'
@@ -77,6 +72,10 @@ implementation 'org.springframework.boot:spring-boot-starter-websocket'
     implementation 'org.flywaydb:flyway-database-postgresql'
     
     // Utils
+    // Явные зависимости (ранее приходили транзитивно через spring-cloud-stream-rabbit,
+    // который удалён как неиспользуемый — ADR/аудит мёртвого кода 2026-12-26).
+    implementation 'commons-codec:commons-codec'
+    implementation 'org.json:json:20240303'
     implementation 'org.mapstruct:mapstruct:1.5.5.Final'
     annotationProcessor 'org.mapstruct:mapstruct-processor:1.5.5.Final'
     
@@ -120,11 +119,6 @@ implementation 'org.springframework.boot:spring-boot-starter-websocket'
    implementation 'com.android.tools.build:apksig:8.13.2'
 }
 
-dependencyManagement {
-    imports {
-        mavenBom "org.springframework.cloud:spring-cloud-dependencies:${springCloudVersion}"
-    }
-}
 
 tasks.named('test') {
     useJUnitPlatform()

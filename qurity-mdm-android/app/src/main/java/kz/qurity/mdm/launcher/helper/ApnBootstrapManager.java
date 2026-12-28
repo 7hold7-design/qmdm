@@ -65,7 +65,7 @@ public final class ApnBootstrapManager {
             apnRequested = true;
             // Данные APN приходят зашифрованными (enc:v1:, AES-GCM) — пароль не читается сканером.
             // Не расшифровалось (чужой/испорченный QR) — APN не применяем, провижининг не ломаем.
-            String plainJson = QrApnCrypto.decryptIfEncrypted(json, BuildConfig.REQUEST_SIGNATURE);
+            String plainJson = QrApnCrypto.decryptIfEncrypted(json, BuildConfig.QR_APN_KEY);
             if (plainJson == null) {
                 RemoteLogger.log(context, Const.LOG_WARN, "APN (QR): cannot decrypt payload, skipping");
             } else {

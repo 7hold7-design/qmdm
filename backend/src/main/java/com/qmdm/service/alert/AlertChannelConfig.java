@@ -43,11 +43,6 @@ public class AlertChannelConfig {
     /** Срок хранения оповещений, дни ({@code 0} — не удалять автоматически). */
     private int retentionDays = 90;
 
-    /** Активен ли какой-либо внешний канал (webhook/e-mail) — влияет на логи. */
-    public boolean anyExternalChannel() {
-        return (webhookEnabled && webhookConfigured) || (emailEnabled && emailConfigured);
-    }
-
     /** Есть ли получатели для e-mail. */
     public boolean hasEmailRecipients() {
         return emailRecipients != null && !emailRecipients.isEmpty();

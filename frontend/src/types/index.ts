@@ -127,18 +127,6 @@ export interface CertificateUploadRequest {
   pem: string;
 }
 
-/** Политика соответствия в конфигурации (B1.1); соответствует Java CompliancePolicyDto. */
-export interface CompliancePolicy {
-  enabled?: boolean;
-  minApiLevel?: number | null;
-  requireGps?: boolean;
-  requireWifi?: boolean;
-  forbidBluetooth?: boolean;
-  forbidUsbStorage?: boolean;
-  minBatteryLevel?: number | null;
-  maxStaleHours?: number | null;
-}
-
 export type PushMessageType =
   | 'configUpdated'
   | 'runApp'
@@ -411,6 +399,96 @@ export interface ApplicationVersion {
 }
 
 /**
+ * Пакеты приложений (Application Bundles) — именованные наборы приложений каталога,
+ * применяемые к конфигурациям одним действием.
+ *
+ * <p>Зеркало Java DTO `com.qmdm.dto.bundle.**` слово в слово (`03-api-contracts.md` §5).
+ */
+export type ApplyBundleStrategy = 'ADD' | 'REPLACE';
+
+export interface AppBundleItem {
+  applicationId: string;
+  packageName: string;
+  appName: string;
+  versionId?: number | null;
+  versionLabel?: string | null;
+  remove: boolean;
+  showIcon: boolean;
+  sortOrder: number;
+  keycode: number;
+  bottom: boolean;
+  longtap: boolean;
+  hidden: boolean;
+  iconText?: string | null;
+  iconUrl?: string | null;
+}
+
+export interface AppBundle {
+  id: string;
+  name: string;
+  description?: string | null;
+  createdBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  itemCount: number;
+  items: AppBundleItem[];
+}
+
+export interface AppBundleItemRequest {
+  applicationId: string;
+  versionId?: number | null;
+  remove?: boolean;
+  showIcon?: boolean;
+  sortOrder?: number;
+  keycode?: number;
+  bottom?: boolean;
+  longtap?: boolean;
+  hidden?: boolean;
+  iconText?: string | null;
+  iconUrl?: string | null;
+}
+
+export interface AppBundleRequest {
+  name: string;
+  description?: string | null;
+  items: AppBundleItemRequest[];
+}
+
+export interface ApplyBundleRequest {
+  configurationIds: string[];
+  strategy: ApplyBundleStrategy;
+}
+
+export interface ApplyBundleResult {
+  bundleId: string;
+  bundleName: string;
+  strategy: ApplyBundleStrategy;
+  configurations: number;
+  added: number;
+  removed: number;
+  skipped: number;
+  configurationNames: string[];
+}
+
+export interface AppBundleFromConfigurationRequest {
+  name: string;
+  description?: string | null;
+}
+
+/**
+ * Запрос клонирования конфигурации (`POST /api/configurations/{id}/duplicate`).
+ *
+ * Настройки, политики, приложения и пакеты переносятся на сервере (deep-copy). Привязанные
+ * устройства НЕ переносятся. Поле `name` необязательно: если пусто — сервер формирует
+ * «&lt;имя источника&gt; (копия)».
+ */
+export interface DuplicateConfigurationRequest {
+  name?: string | null;
+}
+
+
+
+/**
  * «Разрешения для других приложений» — словарь панели (контур `/api/**`).
  *
  * Backend переводит его в словарь Android-клиента (`/rest/**`: `asklocation`/`denylocation`/
@@ -605,12 +683,6 @@ export interface ConfigurationApplicationRequest {
   versionId?: number | null;
 }
 
-export interface ApplicationInfo {
-  id: string;
-  name: string;
-  pkg: string;
-}
-
 /**
  * Настройка приложения (ConfigurationApplicationSetting).
  *
@@ -667,17 +739,6 @@ export interface ConfigurationFileResponse {
   lastUpdate?: number;
 }
 
-export interface ConfigurationAction {
-  id: number;
-  action: string;
-  categories: string;
-  packageId: string;
-  activity: string;
-  schemes: string;
-  hosts: string;
-  mimeTypes: string;
-}
-
 /**
  * Точка доступа (APN) конфигурации — миграция V39.
  * Поля соответствуют Java DTO `ConfigurationApnRequest` / `ConfigurationApnResponse`
@@ -724,14 +785,6 @@ export interface ConfigurationApn {
 export interface ConfigurationRequest extends Omit<Configuration, 'id' | 'applications'> {
   applications?: ConfigurationApplicationRequest[];
 }
-export interface ConfigurationApplicationSettingRequest {
-  packageId: string;
-  settingName: string;
-  settingType: number;
-  settingValue: string;
-  readOnly?: boolean;
-  lastUpdate?: number;
-}
 
 /**
  * Запрос «применить значение, сообщённое устройством, в конфигурацию» (D17, техдолг №45.2).
@@ -740,25 +793,6 @@ export interface ConfigurationApplicationSettingRequest {
 export interface ApplyReportedSettingRequest {
   packageId: string;
   name: string;
-}
-
-export interface ConfigurationFileRequest {
-  devicePath: string;
-  filePath?: string;
-  externalUrl?: string;
-  remove?: boolean;
-  checksum?: string;
-  lastUpdate?: number;
-}
-
-export interface ConfigurationActionRequest {
-  action: string;
-  categories?: string;
-  packageId?: string;
-  activity?: string;
-  schemes?: string;
-  hosts?: string;
-  mimeTypes?: string;
 }
 
 /** Файл, установленный на устройстве (соответствует RemoteFile в Java-клиенте). */
@@ -960,12 +994,6 @@ export interface GroupRequest {
   parentName?: string | null;
   /** Конфигурация по умолчанию для устройств узла. */
   defaultConfigurationId?: string | null;
-}
-
-/** Перемещение узла дерева (`POST /api/groups/{id}/move`). */
-export interface GroupMoveRequest {
-  /** Новый родитель; `null` — перенос в корень. */
-  parentId: string | null;
 }
 
 /**
@@ -1235,9 +1263,6 @@ export interface AuditLogFilter {
 // ==================== Отчёты ====================
 
 // ==================== Пользователи панели (admin/users) ====================
-
-/** Роли панели (Java {@code ROLE_*}). */
-export type PanelRole = 'ROLE_ADMIN' | 'ROLE_OPERATOR' | 'ROLE_VIEWER';
 
 /**
  * Учётная запись панели. Соответствует Java UserDto.
@@ -1811,14 +1836,6 @@ export interface LocationSettings {
  */
 export type AuthChallengeStatus = 'TOTP_REQUIRED' | 'TOTP_SETUP_REQUIRED';
 
-/** Ответ `POST /api/auth/login`, когда требуется второй фактор (вместо токенов). */
-export interface TotpChallengeResponse {
-  status: AuthChallengeStatus;
-  challengeId?: string;
-  setupToken?: string;
-  expiresAt: number;
-}
-
 /** Ответ `POST /api/auth/login` при обычном входе (аддитивно; у challenge-ответа `status`). */
 export interface LoginResponse {
   token?: string;
@@ -1967,12 +1984,6 @@ export interface ProfileCollectionCatalogItem {
   payload: Record<string, unknown>;
 }
 
-/** Замена коллекций профиля (отдельный запрос PC2). */
-export interface ProfileCollectionsRequest {
-  items: ProfileCollectionItem[];
-  confirmDangerous?: boolean;
-}
-
 /** Готовый шаблон профиля. */
 export interface ProfileTemplate {
   key: string;
@@ -2029,11 +2040,6 @@ export interface ProfileAssignment {
   dangerous?: boolean | null;
 }
 
-/** Новый порядок профилей на цели (от сильнейшего к слабейшему). */
-export interface ProfileAssignOrderRequest {
-  profileIds: string[];
-}
-
 /** Эффективное значение поля на устройстве + источник («откуда взято»). */
 export interface EffectiveSetting {
   key: string;
@@ -2067,5 +2073,3 @@ export interface EffectiveSettings {
   /** Ключи, которые профиль задаёт, но применить нельзя (опасное поле на группе). */
   blockedFields: string[];
 }
-
-

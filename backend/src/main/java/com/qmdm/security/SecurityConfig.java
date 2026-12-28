@@ -203,6 +203,18 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.PUT, "/api/applications/**").hasAnyRole("ADMIN", "OPERATOR")
                 .requestMatchers(HttpMethod.DELETE, "/api/applications/**").hasRole("ADMIN")
 
+                // Пакеты приложений (Application Bundles): чтение — все роли,
+                // создание/изменение/применение — ADMIN/OPERATOR, удаление — ADMIN
+                // (дублирует @PreAuthorize контроллера).
+                .requestMatchers(HttpMethod.GET, "/api/bundles", "/api/bundles/**")
+                        .hasAnyRole("ADMIN", "OPERATOR", "VIEWER")
+                .requestMatchers(HttpMethod.POST, "/api/bundles", "/api/bundles/**")
+                        .hasAnyRole("ADMIN", "OPERATOR")
+                .requestMatchers(HttpMethod.PUT, "/api/bundles", "/api/bundles/**")
+                        .hasAnyRole("ADMIN", "OPERATOR")
+                .requestMatchers(HttpMethod.DELETE, "/api/bundles", "/api/bundles/**")
+                        .hasRole("ADMIN")
+
                 // CA-сертификаты (G9): просмотр — все роли; загрузка/удаление — только ADMIN.
                 // Подмена корневого CA подменяет доверие всего парка (04-security-mdm.md §6.3).
                 .requestMatchers(HttpMethod.GET, "/api/certificates", "/api/certificates/**")
@@ -276,7 +288,6 @@ public class SecurityConfig {
                 "X-Requested-With",
                 "X-Signature",
                 "X-Timestamp",
-                "X-Request-Signature",
                 "X-CPU-Arch"
         ));
 

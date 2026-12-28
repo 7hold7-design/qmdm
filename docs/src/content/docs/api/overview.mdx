@@ -1,28 +1,201 @@
 ---
 title: "Обзор API"
-description: "Общие правила API Qurity MDM: два контура, форматы ответов, ошибки, Contract Guard, версия артефакта."
+description: "Общие правила API Qurity MDM: два контура (/rest/** и /api/**), форматы ответов, коды ошибок, аутентификация, Contract Guard и версия развёрнутого артефакта."
 ---
 
-:::note
-**Черновик.** Заголовок (frontmatter) заполнен; текст страницы — отдельная задача.
+Сервер предоставляет **два независимых контура** REST API, разделённых по префиксу пути.
+Разные потребители, разные модели аутентификации, разные циклы обновления — при этом один
+и тот же смысл в двух контурах может иметь **разные DTO** (это норма, а не дублирование).
+
+```mermaid
+flowchart LR
+    subgraph Devices["Android-устройства"]
+        A["Клиент Qurity MDM"]
+    end
+    subgraph Panel["Веб-панель"]
+        B["SPA администратора"]
+    end
+    subgraph Backend["Backend (Spring Boot)"]
+        R["/rest/**<br/>Контур устройств"]
+        P["/api/**<br/>Контур панели"]
+    end
+    A -->|"HMAC per-device (X-Signature/X-Timestamp)"| R
+    B -->|"Bearer JWT + refresh"| P
+```
+
+## Контуры
+
+| Критерий | `/rest/**` (устройства) | `/api/**` (панель) |
+|---|---|---|
+| Потребитель | тысячи устройств без пользователя | администратор в браузере |
+| Доступ | публичный (`permitAll`) — защита подписью | требует JWT |
+| Аутентификация | HMAC-SHA256, **per-device** ключ | JWT + refresh-токен |
+| Контракты | `dto/hmdm/**` (HMDM-совместимые) | `dto/**` |
+| Обёртка | `ServerResponse` | «плоские» тела ошибок |
+| Изменения | **только аддитивные** | с обновлением TS-типов |
+
+- **Контур устройств** (`/rest/**`) — Android-агент обращается из любой сети, включая закрытую
+  APN. Контур открыт, значит **любой запрос недоверенный**: подпись + строгая валидация данных.
+  Реестр маршрутов — [Контур устройств](/api/device-api).
+- **Контур панели** (`/api/**`) — React SPA. Аутентификация по JWT, авторизация — роли **и**
+  authority-права. Реестр — [Контур панели](/api/panel-api).
+
+## Форматы ответов
+
+### Контур устройств: `ServerResponse`
+
+```json
+{ "status": "OK", "message": null, "data": { } }
+```
+
+- `status`: `"OK"` | `"ERROR"`;
+- `message`: `null` при успехе, текст причины при `"ERROR"`;
+- `data`: полезная нагрузка (есть не у всех ответов).
+
+Клиент проверяет `Const.STATUS_OK.equals(body.getStatus()) && body.getData() != null`.
+
+Фактические реализации в `dto/hmdm/`:
+
+| Класс | Поле `data` |
+|---|---|
+| `ServerConfigResponse` | `ServerConfig` + верхнеуровневое поле `authKey` (per-device ключ, выдаётся один раз) |
+| `DetailedInfoConfigResponse` | `DetailedInfoConfig` |
+| `PushResponse` | **не** наследует `ServerResponse`: самостоятельный `status` + `List<PushMessage> data` |
+| `RemoteLogConfigResponse` | **не** наследует: `status = "OK"`, `message`, `List<RemoteLogRule> data` |
+
+Базовый класс `ServerResponse` содержит **только** поле `status`; `data` добавляют наследники.
+
+### Контур панели: «плоские» тела ошибок
+
+Обработчик `exception/GlobalExceptionHandler` (`@ControllerAdvice`) отдаёт **плоские**
+тела (`Map<String,String>`) — без `timestamp`/`path`, без стектрейсов и внутренних деталей:
+
+| Случай | HTTP | Тело |
+|---|---|---|
+| `RuntimeException` (`Device not found`, …) | `400` | `{"message":"…","status":"error"}` |
+| Валидация (`@Valid`) | `400` | `{"message":"<поле: сообщение; …>","status":"error"}` |
+| Нет/просрочен/невалиден токен | `401` | `{"message":"Требуется авторизация / Сессия истекла… / Сессия недействительна…","status":"error"}` |
+| Валидный токен, но нет прав | `403` | `{"message":"Недостаточно прав для выполнения операции","status":"error"}` |
+| `ResponseStatusException` | код из исключения (`404`/`409`/`403`) | `{"message":"…","status":"error"}` |
+| Ошибка enrollment (локальный `@ExceptionHandler` в `HmdmPublicApiController`) | код из исключения (обычно `403`) | `{"status":"ERROR","message":"…"}` |
+
+:::caution[Различие 401 и 403 — часть контракта (с 2026-11-25)]
+Раньше анонимный запрос к `/api/**` давал **`403`**, а **просроченный** токен — **`500`**
+(исключение из фильтра уходило в `/error`); панель реагировала на `401`, поэтому сессия
+«тихо» ломалась. Теперь `401` (нет/просрочен/невалиден токен, + `WWW-Authenticate: Bearer`,
+`Cache-Control: no-store`) и `403` (нет прав) **различаются**, тела единообразны
+(`security/JsonAuthenticationEntryPoint`, `security/JsonAccessDeniedHandler`).
+Проверки, ожидавшие `403` для анонима, должны ждать `401`.
 :::
 
-## Два контура
+## Коды ошибок
 
- {/* /rest/** (устройства, HMAC) и /api/** (панель, JWT + роли). */} 
-
-## Формат ответа и ошибки
-
- {/* ServerResponse ((status,message,data)) и (message,status); коды 400/401/403/404/409/413/500. */} 
+| Код | Когда |
+|---|---|
+| `400` | невалидные данные запроса, `RuntimeException` панели |
+| `401` | нет/невалиден/истёк токен (панель) либо подпись (устройства, строгий режим) |
+| `403` | нет прав; устройство не зарегистрировано при enrollment; запрет политики/лицензии |
+| `404` | объект не найден |
+| `409` | конфликт (дубликат, конфликт состояния: занята сессия, имя занято) |
+| `413` | превышен размер загрузки |
+| `500` | внутренняя ошибка (без деталей наружу) |
 
 ## Аутентификация
 
- {/* Контур устройств: HMAC-подпись. Контур панели: Bearer JWT + refresh. */} 
+### Контур устройств — HMAC per-device ключ
+
+- Каноническая строка: `METHOD\nURI\nTIMESTAMP\nBODY` (`URI` — путь **без query**, `BODY` — тело как есть);
+- алгоритм **HMAC-SHA256** → **Base64**; заголовки `X-Signature`, `X-Timestamp` (epoch ms);
+- окно допустимого расхождения времени — **60 000 мс**; сравнение — **constant-time**
+  (`MessageDigest.isEqual`);
+- **ключ — per-device** (ADR-030): сервер генерирует уникальный ключ при enrollment, устройство
+  хранит его в Android Keystore и подписывает **только им**; сервер выбирает ключ по `{number}`
+  из пути. Общий секрет `QMDM_SHARED_SECRET` для подписи `/rest/**` больше **не** используется.
+
+Режим задаёт `qmdm.security.require-signature`: `false` (по умолчанию) — несошедшаяся подпись
+только логируется («наблюдение»); `true` — запрос отклоняется (`401`). Боевой контур работает
+в строгом режиме.
+
+**Исключения** (`qmdm.security.signature-exempt-paths`): `/actuator/health/**`,
+`/rest/public/sync/configuration/**` (первый enrollment), `/rest/artifacts/upload/**` (тело
+бинарное — подпись строится по телу как UTF-8-строке). Отдельно **не** проверяется
+WebSocket-рукопожатие (`Upgrade: websocket`): браузер не может передать подпись, а
+аутентификация там — свой одноразовый токен/тикет.
+
+### Контур панели — Bearer JWT + refresh
+
+- `Authorization: Bearer <JWT>` (access-токен **15 минут**, HS256); claims: `userId`, `email`,
+  `roles`, `permissions`;
+- **refresh-токен** (30 дней) — опаковый секрет; продление через `POST /api/auth/refresh`
+  с **ротацией**; в БД хранится только SHA-256 хеша; повторное предъявление отозванного токена
+  трактуется как инцидент (вся цепочка отзывается, событие `AUTH_TOKEN_REUSE` в аудите);
+- **авторизация:** роли `ADMIN`/`OPERATOR`/`VIEWER` (проверяет `SecurityConfig` по URL) **и**
+  authority-права `resource:action` (`device:read`, `device:write`, `command:send`, `stats:read`,
+  …) через `@PreAuthorize`. Итоговое право — **пересечение** обоих уровней.
 
 ## Contract Guard
 
- {/* Снимок backend/api/api-surface.txt; изменение формы маршрутов — осознанное. */} 
+Форма маршрутов зафиксирована **снимком** `backend/api/api-surface.txt` и проверяется тестом
+`ApiSurfaceSnapshotTest` (входит в общий шаг `./gradlew test` в CI). Тест собирает канонический
+отсортированный список маршрутов рефлексией по классам `com/qmdm/controller/**` —
+без Spring-контекста, БД и брокеров.
 
-## Версия артефакта
+Формат записи:
 
- {/* GET /actuator/info (build-info). */} 
+```text
+<метод> <путь> [<параметры>] -> <возвращаемый тип> [<@PreAuthorize>]
+```
+
+Пример:
+
+```text
+DELETE /api/devices/{id} [path:id] -> ResponseEntity<Void> [hasAuthority('device:delete')]
+POST /rest/plugins/devicelog/log/list/{number} [body:List<RemoteLogItem>,path:number] -> ResponseEntity<Void> [public]
+```
+
+**Ломается (CI краснеет) при:** удалении эндпоинта, переименовании пути, смене HTTP-метода
+или `@PathVariable`/`@RequestParam`/`@RequestHeader`, смене возвращаемого типа, изменении
+`@PreAuthorize`.
+
+:::note[`[public]` в снимке — это «нет `@PreAuthorize` на методе»]
+Не то же самое, что `permitAll()` в `SecurityConfig`. Правила по URL в снимок не входят:
+итоговую доступность определяет **пересечение** снимка и `SecurityConfig`.
+:::
+
+**Осознанное изменение контракта:** сначала правка `.clinerules/03-api-contracts.md` (источник
+истины), затем перегенерация снимка и приложение диффа к ревью:
+
+```powershell
+cd backend
+.\gradlew.bat updateApiSnapshot
+```
+
+Правило эволюции: `/rest/**` — **только аддитивные** изменения, `/api/**` — аддитивные свободно,
+ломающие — с новым путём и параллельной поддержкой старого ≥ 2 релиза. Путь `/v1` сейчас
+не вводится (панель и backend деплоятся вместе).
+
+## Версия развёрнутого артефакта
+
+`GET /actuator/info` отвечает на вопрос «какой именно артефакт запущен на контуре» — без чтения
+`Dockerfile` и доверия к меткам образа.
+
+- `META-INF/build-info.properties` (`build.version`/`artifact`/`group`/`name`/`time`) генерирует
+  Gradle-задача `bootBuildInfo` (включена `springBoot { buildInfo() }`), упаковывает `bootJar`;
+- отдаётся **только** build-info: `management.info.defaults.enabled: false` +
+  `management.info.build.enabled: true` (без `env`/`git`/`java`/`os`);
+- секретов в ответе нет — только несекретные координаты сборки;
+- доступ: путь **не** в `permitAll()` (только `health/**`), nginx `/actuator/**` не проксирует —
+  показ только изнутри сети. Снаружи путь обрабатывается SPA-fallback и отдаёт `index.html`
+  (`200`, `text/html`) — это **не** утечка данных actuator.
+
+Регрессию «незаметного откатa» закрывает `BuildInfoContractTest` (ресурс присутствует, версия
+совпадает с `build.gradle`, ключи без секретоподобных имён, сняты `env`/`git`/`java`/`os`).
+
+## См. также
+
+- [Два контура API](/architecture/api-contours) — почему `/rest` и `/api` разделены.
+- [Криптография и секреты](/internals/security-crypto) — HMAC, JWT, TLS, Keystore.
+- [Контур устройств — /rest](/api/device-api) · [Контур панели — /api](/api/panel-api).
+
+
+

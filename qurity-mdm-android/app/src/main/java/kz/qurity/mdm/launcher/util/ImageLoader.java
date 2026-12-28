@@ -30,9 +30,8 @@ import com.bumptech.glide.request.FutureTarget;
  * Обёртка над Glide для случаев, когда нужен именно {@link Bitmap}
  * (например, установка обоев через {@code WallpaperManager.setBitmap}).
  *
- * <p>Все сетевые запросы идут через {@code QmdmGlideModule}, поэтому к запросам
- * автоматически добавляется подпись {@code X-Request-Signature} для {@code /files/**}
- * (и учитывается {@code BuildConfig.TRUST_ANY_CERTIFICATE}).
+ * <p>Все сетевые запросы идут через {@code QmdmGlideModule}, поэтому учитывается
+ * {@code BuildConfig.TRUST_ANY_CERTIFICATE}.
  *
  * <p><b>Все методы этого класса блокирующие</b> — вызывать только из фонового потока
  * (например, из {@code AsyncTask.doInBackground} или {@code Worker}).

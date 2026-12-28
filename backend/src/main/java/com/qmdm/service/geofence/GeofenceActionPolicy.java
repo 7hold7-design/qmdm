@@ -161,10 +161,4 @@ public final class GeofenceActionPolicy {
             GeofenceAction.TYPE_DISABLE_KIOSK,
             GeofenceAction.TYPE_SEND_PUSH
     );
-
-    /** Типы команд, требующие ADMIN + флаг зоны (для UI/справки). */
-    public static Set<String> dangerousCommandNames() {
-        return DANGEROUS_COMMANDS.stream().map(Enum::name)
-                .collect(java.util.stream.Collectors.toUnmodifiableSet());
-    }
 }

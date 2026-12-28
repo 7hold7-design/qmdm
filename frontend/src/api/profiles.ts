@@ -7,7 +7,6 @@ import type {
   EffectiveSettings,
   ProfileAssignment,
   ProfileCollectionCatalogItem,
-  ProfileCollectionItem,
   ProfileCollectionKind,
   ProfileExport,
   ProfileImportRequest,
@@ -63,18 +62,6 @@ export const useProfileFields = () => {
     },
     // Схема меняется только с релизом сервера — держим дольше обычного.
     staleTime: 30 * 60_000,
-  });
-};
-
-// Где профиль назначен (узлы и устройства) — для карточки профиля.
-export const useProfileAssignments = (id: string) => {
-  return useQuery({
-    queryKey: ['profiles', id, 'assignments'],
-    queryFn: async () => {
-      const { data } = await apiClient.get<ProfileAssignment[]>(`/api/profiles/${id}/assignments`);
-      return data;
-    },
-    enabled: !!id,
   });
 };
 
@@ -204,20 +191,6 @@ export const useEffectiveSettings = (deviceId: string) => {
 
 // ==================== Коллекции профиля (Phase 3) ====================
 
-/** Текущие элементы коллекций профиля. */
-export const useProfileCollections = (id: string) => {
-  return useQuery({
-    queryKey: ['profile-collections', id],
-    queryFn: async () => {
-      const { data } = await apiClient.get<ProfileCollectionItem[]>(
-        `/api/profiles/${id}/collections`,
-      );
-      return data;
-    },
-    enabled: !!id,
-  });
-};
-
 /**
  * Кандидаты из конфигурации для выбора в профиль (PC3).
  * Профиль не заводит свои формы: APK, файлы и точки доступа создаются штатными разделами панели.
@@ -237,33 +210,6 @@ export const useProfileCollectionCatalog = (
       return data;
     },
     enabled: !!id && !!configurationId && !!kind,
-  });
-};
-
-/** Полная замена коллекций профиля (сервер сам рассылает устройствам `configUpdated`). */
-export const useSetProfileCollections = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({
-      id,
-      items,
-      confirmDangerous,
-    }: {
-      id: string;
-      items: ProfileCollectionItem[];
-      confirmDangerous?: boolean;
-    }) => {
-      const { data } = await apiClient.put<ProfileCollectionItem[]>(
-        `/api/profiles/${id}/collections`,
-        { items, confirmDangerous },
-      );
-      return data;
-    },
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['profile-collections', variables.id] });
-      queryClient.invalidateQueries({ queryKey: ['profiles', variables.id] });
-      queryClient.invalidateQueries({ queryKey: ['effective-settings'] });
-    },
   });
 };
 
