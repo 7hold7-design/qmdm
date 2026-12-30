@@ -366,6 +366,9 @@ function ConfigurationFormInner({ id }: { id?: string }) {
     disableScreenshots: false,
     blockUnlistedApps: false,
     suspendHiddenApps: false,
+    // V65: удаление приложений вне списка (при смене конфигурации и при ручной установке).
+    // По умолчанию выключено: удаление необратимо.
+    uninstallUnlistedApps: false,
     // V46: разрешение второго фактора (TOTP) админ-доступа; панель может только снять его.
     adminTotpAllowed: true,
     autostartForeground: false,
@@ -536,6 +539,7 @@ function ConfigurationFormInner({ id }: { id?: string }) {
       disableScreenshots: existingConfig.disableScreenshots ?? false,
       blockUnlistedApps: existingConfig.blockUnlistedApps ?? false,
       suspendHiddenApps: existingConfig.suspendHiddenApps ?? false,
+      uninstallUnlistedApps: existingConfig.uninstallUnlistedApps ?? false,
       adminTotpAllowed: existingConfig.adminTotpAllowed ?? true,
       autostartForeground: existingConfig.autostartForeground ?? false,
       useDefaultDesign: existingConfig.useDefaultDesign ?? true,
@@ -1433,6 +1437,12 @@ function ConfigurationFormInner({ id }: { id?: string }) {
                     onChange={(v: boolean) => handleChange('blockUnlistedApps', v)}
                     label="Запретить запуск приложений вне списка"
                     hint="Устройство будет возвращать на лаунчер при открытии приложения, которого нет в «Приложениях» конфигурации. Работает вне режима киоска (в киоске список уже ограничен). Использует accessibility-сервис MDM — он включается автоматически."
+                  />
+                  <Toggle
+                    checked={formData.uninstallUnlistedApps}
+                    onChange={(v: boolean) => handleChange('uninstallUnlistedApps', v)}
+                    label="Удалять приложения вне списка"
+                    hint="Приложения, которых нет в «Приложениях» конфигурации, будут удалены с устройства: при назначении другой конфигурации (приложения прежней) и при синхронизации — сторонние приложения, установленные вручную. Системные и критичные приложения (лаунчер, клавиатура, «Настройки») не удаляются. Операция необратима — включайте осознанно."
                   />
                 </div>
               </FormCard>

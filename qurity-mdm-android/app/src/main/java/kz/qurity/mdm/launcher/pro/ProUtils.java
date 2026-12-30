@@ -169,12 +169,13 @@ public class ProUtils {
             BlockingBar blockingBar = new BlockingBar(activity);
             try {
                 windowManager.addView(blockingBar, layoutParams);
-                // Всегда возвращаем view: вызывающий код снимает его сам
-                // (removeBlockingBar), поэтому «null при успехе» было ошибкой.
                 return blockingBar;
             } catch (Exception e) {
+                // Оверлей НЕ добавлен: возврат view ввёл бы вызывающего в заблуждение
+                // (он полагал бы, что заглушка на месте). Соседний createKioskUnlockButton
+                // в такой же ситуации возвращает null — приводим поведение к одному виду.
                 e.printStackTrace();
-                return blockingBar;
+                return null;
             }
 
     }
@@ -196,11 +197,12 @@ public class ProUtils {
         BlockingBar blockingBar = new BlockingBar(activity);
         try {
             windowManager.addView(blockingBar, layoutParams);
-            // Всегда возвращаем view — вызывающий снимает его через removeBlockingBar.
+            // Оверлей добавлен — вызывающий снимет его через removeBlockingBar.
             return blockingBar;
         } catch (Exception e) {
+            // Оверлей не добавлен: возврат view вводил бы в заблуждение (см. preventStatusBarExpansion).
             e.printStackTrace();
-            return blockingBar;
+            return null;
         }
     }
 
@@ -237,11 +239,17 @@ public class ProUtils {
     public static boolean isKioskModeRunning(Context context) {
         // Stub
        // return false;
-        ActivityManager activityManager = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
         if (!Utils.isDeviceOwner(context)) {
             return false;
         }
-        return activityManager.getLockTaskModeState() == 1;
+        ActivityManager activityManager = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+        if (activityManager == null) {
+            return false;
+        }
+        // Раньше здесь стояло «== 1» (магическое число). Значение состояния lock task —
+        // ActivityManager.LOCK_TASK_MODE_LOCKED; именованная константа читается однозначно
+        // и не «сломается» молча при опечатке.
+        return activityManager.getLockTaskModeState() == ActivityManager.LOCK_TASK_MODE_LOCKED;
     }
 
     public static Intent getKioskAppIntent(String kioskApp, Activity activity) {
@@ -258,26 +266,29 @@ public class ProUtils {
         return null;
 
     }
-    public static String[] getAllowedApps(String str, Activity activity, boolean z) {
-        HashSet hashSet = new HashSet();
+    public static String[] getAllowedApps(String kioskApp, Activity activity, boolean enableSettings) {
+        HashSet<String> hashSet = new HashSet<>();
         SettingsHelper instance = SettingsHelper.getInstance(activity);
-        boolean z2 = false;
+        boolean settingsAlreadyConfigured = false;
         if (instance.getConfig() != null) {
             for (Application next : instance.getConfig().getApplications()) {
                 if (!next.isRemove()) {
                     hashSet.add(next.getPkg());
-                    if (z && next.getPkg().equals(Const.SETTINGS_PACKAGE_NAME)) {
-                        z2 = true;
+                    if (enableSettings && next.getPkg().equals(Const.SETTINGS_PACKAGE_NAME)) {
+                        settingsAlreadyConfigured = true;
                     }
                 }
             }
         }
-        if (z && !z2) {
+        // Настройки добавляются только когда явно разрешены (аварийный сценарий «Включить Wi-Fi»).
+        if (enableSettings && !settingsAlreadyConfigured) {
             hashSet.add(Const.SETTINGS_PACKAGE_NAME);
         }
-        hashSet.add(str);
+        // Основное приложение киоска и наш собственный пакет (если kioskApp == наш пакет,
+        // HashSet схлопнёт дубликат — это нормальный сценарий «киоск на самом лаунчере»).
+        hashSet.add(kioskApp);
         hashSet.add(activity.getPackageName());
-        return (String[]) hashSet.toArray(new String[hashSet.size()]);
+        return hashSet.toArray(new String[hashSet.size()]);
     }
     // Start COSU kiosk mode
     public static boolean startCosuKioskMode(String kioskApp, Activity activity, boolean enableSettings) {
@@ -292,22 +303,9 @@ public class ProUtils {
         try {
             if (Build.VERSION.SDK_INT >= 28 && instance.getConfig() != null) {
                 try {
-                    // LOCK_TASK_FEATURES: маска РАЗРЕШЁННЫХ возможностей (Android 9+).
-                    // Константы DevicePolicyManager:
-                    //   LOCK_TASK_FEATURE_NONE          = 0
-                    //   LOCK_TASK_FEATURE_SYSTEM_INFO   = 1
-                    //   LOCK_TASK_FEATURE_NOTIFICATIONS = 2
-                    //   LOCK_TASK_FEATURE_HOME          = 4
-                    //   LOCK_TASK_FEATURE_OVERVIEW      = 8   (кнопка «Недавние»)
-                    //   LOCK_TASK_FEATURE_GLOBAL_ACTIONS= 16  (диалог питания)
-                    //   LOCK_TASK_FEATURE_KEYGUARD      = 32
-                    //
-                    // Логика: начинаем с «все выключено», затем включаем только разрешённое.
-                    // Раньше здесь использовалось значение 16 (GLOBAL_ACTIONS) как «база», а для
-                    // Recents применялось `8|4` — это принудительно включало и кнопку Home,
-                    // из-за чего кнопка «Недавние» оставалась доступной.
-                    // Маску считает единая чистая функция (см. kioskFeatures): та же логика
-                    // нужна экрану блокировки, чтобы корректно восстановить возможности.
+                    // Маску считает единая чистая функция (см. {@link #kioskFeatures} /
+                    // {@link KioskFeaturePolicy}) — та же логика нужна экрану блокировки,
+                    // чтобы корректно восстановить возможности при разблокировке.
                     int features = kioskFeatures(instance.getConfig());
                     Log.i(Const.LOG_TAG, "Kiosk lock task features: " + features);
                     devicePolicyManager.setLockTaskFeatures(adminComponentName, features);
@@ -320,13 +318,15 @@ public class ProUtils {
                 try {
                     activity.startLockTask();
                 } catch (IllegalArgumentException unused) {
-                    Intent intent = new Intent("android.intent.action.MAIN");
-                    intent.addCategory("android.intent.category.HOME");
-                    intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    activity.startActivity(intent);
-                    return true;
+                    // startLockTask() отвергнут (активность не в белом списке / не может войти):
+                    // киоск НЕ запущен. Раньше здесь возвращалось true, из-за чего вызывающий
+                    // прерывал отрисовку контента и показывал пустой экран. Возвращаем false —
+                    // лаунчер должен отрисовать рабочий стол.
+                    Log.e(Const.LOG_TAG, "startLockTask rejected (IllegalArgumentException), kiosk not started");
+                    return false;
                 } catch (Exception e2) {
                     e2.printStackTrace();
+                    return false;
                 }
             }
             activity.startActivity(kioskAppIntent);
@@ -344,21 +344,49 @@ public class ProUtils {
     }
 
     // Update app list in the kiosk mode
-    public static void updateKioskAllowedApps(String kioskApp, Activity activity, boolean enableSettings) {
+    public static boolean updateKioskAllowedApps(String kioskApp, Activity activity, boolean enableSettings) {
         // Stub
         String[] allowedApps = getAllowedApps(kioskApp, activity, enableSettings);
         ComponentName adminComponentName = LegacyUtils.getAdminComponentName(activity);
         DevicePolicyManager devicePolicyManager = (DevicePolicyManager) activity.getSystemService(Context.DEVICE_POLICY_SERVICE);
-        devicePolicyManager.setLockTaskPackages(adminComponentName, allowedApps);
+        try {
+            devicePolicyManager.setLockTaskPackages(adminComponentName, allowedApps);
+            return true;
+        } catch (Exception e) {
+            // Не Device Owner / политика недоступна: не роняем вызывающий код
+            // (ресивер ACTION_KIOSK_MODE обязан быть «неубиваемым»).
+            Log.w(Const.LOG_TAG, "Failed to update lock task packages: " + e.getMessage());
+            return false;
+        }
     }
+
+    /**
+     * Выходит из lock task и очищает белый список пакетов.
+     *
+     * <p>Перегрузка с {@link Context} нужна, когда активной {@code Activity} под рукой нет
+     * (выключение киоска командой из {@code PushNotificationProcessor}). Ранее та же логика
+     * дублировалась там тремя строками — теперь точка одна.
+     */
+    public static void unlockKiosk(Context context) {
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
+            ComponentName admin = LegacyUtils.getAdminComponentName(context);
+            if (dpm != null && admin != null) {
+                dpm.setLockTaskPackages(admin, new String[0]);
+            }
+        } catch (Exception e) {
+            Log.w(Const.LOG_TAG, "Failed to clear lock task packages: " + e.getMessage());
+        }
+    }
+
     public static void unlockKiosk(Activity activity) {
         // Stub
             try {
                 activity.stopLockTask();
-                ((DevicePolicyManager) activity.getSystemService(Context.DEVICE_POLICY_SERVICE)).setLockTaskPackages(LegacyUtils.getAdminComponentName(activity), new String[0]);
             } catch (Exception e) {
                 e.printStackTrace();
             }
+            unlockKiosk((Context) activity);
     }
     /**
      * Маска разрешённых системных возможностей lock task для киоска (Android 9+, API 28).

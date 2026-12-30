@@ -1,7 +1,317 @@
 # Active Context — Текущий фокус работ
 
 > Живой документ. **Обновляется при каждой смене задачи.**
+> Живой документ. **Обновляется при каждой смене задачи.**
+> Живой документ. **Обновляется при каждой смене задачи.**
 > Отвечает на вопросы: что делаем прямо сейчас, какие решения приняты, что дальше.
+
+**Релиз 5.28.1 — собран, выкачен на прод, APK раздан, закоммичен и помечен тегом (2026-12-30).**
+
+- **Состав (PATCH, обратно совместимые исправления):** ревизия ядра киоска (COSU) `ProUtils`
+  (3 дефекта + упрощения, см. запись ниже), фикс самоперезапуска лаунчера в киоске
+  (`AppLaunchPolicy.shouldOpenDefaultLauncher`, дефект 2026-12-29), возврат удалённых приложений
+  конфигурации в пределах 15-мин цикла (`AppInstallDriftPolicy`, 2026-12-29), MQTT-предохранитель
+  `MqttConnectGuard`, а также функции V65 (`uninstallUnlistedApps`) и push `configUpdated` при
+  назначении конфигурации — они лежали в рабочей копии незакоммиченными с прошлых сессий.
+- **Версия:** `5.28.0 → 5.28.1` (`tools/bump-version.ps1 -Part patch`; `versionCode 5028001`;
+  корень + зеркала `backend/`/`frontend/`). CHANGELOG: раздел `[5.28.1] - 2026-12-30`.
+- **Валидация:** backend `test` — BUILD SUCCESSFUL; frontend `typecheck:all` + `lint` + `build` — ✓;
+  Android `:app:testMasterReleaseUnitTest` (423 теста/0 сбоев) + `:app:lintMasterRelease` +
+  `:app:assembleMasterRelease` (R8) — BUILD SUCCESSFUL; APK **3 166 502 Б** (`5.28.1`/`5028001`).
+- **✅ Прогон на устройстве `RF8N90KMN9J`:** `adb install -r` → Success; `versionName=5.28.1`;
+  Device Owner сохранён; `mLockTaskModeState=LOCKED` (киоск жив); `Serial number: RF8N90KMN9J`;
+  `MqttConnection connect success!` + `subscribe({[test3]})` (новый `MqttConnectGuard`);
+  `Logs are uploaded`, `SendDeviceInfo HTTP 200`; **0 FATAL**, crash-буфер пуст.
+- **✅ ВЫКАЧЕНО на прод `qmdm.qrity.kz`:** бэкап `rel5281_be_backup_20261230_120932` +
+  safety-тег `qmdm-frontend:pre_rel5281_20261230_120932` (образ backend-а тег не создался —
+  известная находка «образ потерян», откат backend — пересборкой); скопированы зеркала
+  `version.properties` (5.28.1), `docker compose build backend` + `up -d --no-deps backend`,
+  `up -d --build frontend`. Пост-проверки: backend **Up (healthy)** + `Started QmdmApplication`;
+  frontend **Up**, в разданном бандле **`index-CORyDIPY.js` содержит `5.28.1`**; панель **200**,
+  `/api/**` анонимно **401**; контурный `docker-compose.yml` **не перезаписан** (`QMDM_LICENSE` = 4).
+- **APK-обновление через панель:** следующий шаг — загрузить APK v5.28.1 в каталог
+  (`POST /api/files/upload-apk-info` + версия приложения), иначе автообновление на устройстве
+  не раздаётся (устройство пока стоит 5.28.1 вручную по `adb`).
+
+---
+
+**Ревизия ядра киоска (COSU) `ProUtils` — упрочнение и упрощение, ПРОВЕРЕНО НА УСТРОЙСТВЕ (2026-12-30).**
+
+- **Задача владельца:** «посмотри реализацию COSU — нужно ли что-то улучшить/упростить» → полный объём правок.
+- **Новый файл для изменений не создавался.** Все правки — в существующих файлах; новый публичной
+  сущности нет, поэтому спецификация `tech-spec-writer` не требовалась (§3.6 `00-project-rules.md`:
+  правка «в одном-двух файлах» скилла не требует).
+- **Что исправлено (реальные дефекты, найденные ревизией кода):**
+  1. **`ProUtils.startCosuKioskMode` — ветка `IllegalArgumentException` от `startLockTask()`
+     возвращала `true`, хотя киоск НЕ запущен.** Вызывающий (`MainActivity.applyKioskMode` →
+     `showContent`) прерывал отрисовку контента и показывал пустой экран. Теперь возвращается
+     `false` (лаунчер отрисует рабочий стол). Ветка `catch (Exception e2)` — тоже `false`.
+  2. **`ProUtils.updateKioskAllowedApps` вызывал `setLockTaskPackages` без `try/catch`** —
+     `SecurityException` (не Device Owner) уходила наверх и роняла ресивер `ACTION_KIOSK_MODE`
+     (он обязан быть «неубиваемым»). Теперь обёрнут в `try/catch`, возвращает `boolean`.
+  3. **`ProUtils.isKioskModeRunning` — «магическое» `== 1`** вместо
+     `ActivityManager.LOCK_TASK_MODE_LOCKED`; добавлена проверка `getSystemService() == null`.
+- **Упрощения:**
+  4. **Выход из lock task — единая точка `ProUtils.unlockKiosk`** (перегрузки `Activity` и `Context`).
+     `PushNotificationProcessor.setKioskMode` теперь вызывает общий метод вместо дублирования
+     3 строк; удалены ставшие неиспользуемыми импорты `DevicePolicyManager`/`LegacyUtils`.
+  5. **`preventStatusBarExpansion`/`preventApplicationsList`** возвращают `null`, если `addView`
+     не удался (раньше возвращали «несмонтированный» view — вводило в заблуждение; соседний
+     `createKioskUnlockButton` уже так делал).
+  6. **`getAllowedApps`**: параметр `z` → `enableSettings`, `z2` → `settingsAlreadyConfigured`,
+     типизированный `HashSet<String>`, комментарий про схлопывание `kioskApp == own` (`HashSet`).
+  7. Из `startCosuKioskMode` убрано 12-строчное дублирующее описание маски фич (уже в
+     `KioskFeaturePolicy`) — оставлена ссылка на политику.
+- **Файлы:** `pro/ProUtils.java`, `worker/PushNotificationProcessor.java`,
+  `.clinerules/01-android-client.md` (§2.16 — инварианты ядра киоска). **Backend/контракты/схема БД
+  НЕ затронуты** (чисто клиентская правка).
+- **Валидация (статика):** `:app:testMasterReleaseUnitTest` — **423 теста / 0 сбоев**
+  (вкл. `KioskCommandPolicyTest` 7, `KioskFeaturePolicyTest` 8);
+  `:app:lintMasterRelease` — без ошибок; `:app:assembleMasterRelease` (R8) — **BUILD SUCCESSFUL**;
+  APK **3 166 502 Б**; в `configuration.txt` активного `-dontoptimize` нет (оптимизации включены).
+- **✅ ПРОГОН НА УСТРОЙСТВЕ `RF8N90KMN9J`:** `adb install -r` → **Success**; Device Owner сохранён
+  (`admin=ComponentInfo{kz.qurity.mdm.launcher/kz.qurity.mdm.launcher.AdminReceiver}`, `organizationName=Qurity`);
+  реальный рестарт процесса (`kill -9` + `am start`): новый pid, `mLockTaskModeState=LOCKED` (киоск жив),
+  `Serial number: RF8N90KMN9J` (reflection к SystemProperties работает — оптимизации R8 не сломали),
+  `MqttConnection connect success!` + `subscribe({[test3]})`, `Logs are uploaded` (unsent 1 → 0),
+  `SendDeviceInfo: … HTTP 200`; **0 FATAL**, ни одного `ExceptionInInitializerError`/`NoSuchMethodError`/
+  `VerifyError`/`IncompatibleClassChangeError`.
+
+---
+
+**Дефект: удалённое на телефоне приложение из конфигурации не возвращалось часами — ИСПРАВЛЕНО, ПРОВЕРЕНО НА УСТРОЙСТВЕ (2026-12-29).**
+
+- **Жалоба владельца:** на `RF8NA0A7SPB` (Android 10) «не отрабатывает обновление
+  конфигурации `test_deeploy`: удалил приложения с телефона, ждал больше часа — не
+  возвращаются».
+- **Диагноз (по факту, не догадки).** Проверено на контуре и устройстве:
+  - устройство **привязано** к `test_deeploy` (`69d1dd87…`), `last_seen` свежий;
+  - MQTT-канал **жив**: брокер видит `CONNACK`+`SUBACK` и `PINGREQ` каждые 5 мин;
+  - конфигурация `test_deeploy` (6 приложений: chrome, ping, element, ntfy, certexvpn,
+    unicom) сохранена на сервере **09:15**; устройство перечитало её в **15:22**
+    (6-часовой страховочный таймер) — то есть конфигурация на устройстве есть;
+  - **причина не в этом:** удаление приложения происходит **на устройстве**, сервер о нём
+    не знает. Клиент перечитывает конфигурацию **только** по push `configUpdated` (приходит
+    лишь когда конфигурацию **сохранили** в панели) либо по **6-часовому** таймеру
+    (`PushNotificationWorker.CONFIG_UPDATE_INTERVAL`). `ScheduledAppUpdateWorker` (15 мин)
+    не помогает: при отсутствии окна `appUpdateFrom/To` выходит сразу (строка 84).
+    Итог: удалённый `io.heckel.ntfy` не возвращался до следующего 6-часового цикла.
+- **Фикс (клиент, один слой).** В `PushNotificationWorker.doWork()` добавлена сверка состава
+  приложений: перед обычной работой вызывается `reconcileMissingApps()` — если приложение
+  конфигурации отсутствует на устройстве, форсится `ConfigUpdater.forceConfigUpdate`.
+  Решение о расхождении — чистая `util/AppInstallDriftPolicy.missingConfigApp(apps, checker)`
+  (JVM-тесты, паттерн `UninstallPolicy`): учитываются только тип `app`, непустой `url`,
+  `!remove` (тот же критерий установки, что в `InstallUtils.generateApplicationsForInstallList`).
+  Проверка дешёвая (несколько `getPackageInfo`), лишнего трафика нет — обновление только при
+  реальном расхождении, не чаще одного раза на 15-минутный цикл.
+- **Файлы:** `util/AppInstallDriftPolicy.java` (новый), `worker/PushNotificationWorker.java`
+  (импорт + вызов + метод `reconcileMissingApps`), `test/.../AppInstallDriftPolicyTest.java`
+  (+8 тестов). Backend/контракты/schema **не затронуты**.
+- **Валидация (статика):** `:app:testMasterReleaseUnitTest` — **BUILD SUCCESSFUL** (вкл.
+  `AppInstallDriftPolicyTest`); `:app:assembleMasterRelease` (R8) — **BUILD SUCCESSFUL**,
+  APK **3.02 MB**.
+- **✅ ПРОГОН НА УСТРОЙСТВЕ `RF8NA0A7SPB` (решающий):**
+  - APK установлен (`adb install -r` → Success, `lastUpdateTime` 17:09:33); Device Owner
+    сохранён; на install-рестарте вернулся ранее удалённый `io.heckel.ntfy`
+    (`pm list packages` → присутствует) — это подтвердило, что **путь переустановки рабочий**;
+  - **проверка именно фикса:** 17:11:23 удалил `com.ulfdittmer.android.ping`
+    (`pm uninstall --user 0`) → на **ближайшем** 15-минутном цикле, **17:22:30**, в логе
+    `Configured application missing on device, forcing configuration update` →
+    `checkAndUpdateApplications(): marking app com.ulfdittmer.android.ping to install`
+    (`list size=1`) → **`Installation session committed`**; в 17:22:5x `pm list packages`
+    показывает `com.ulfdittmer.android.ping` **снова установлен**.
+  - Задержка — **≈11 минут** (в пределах ≤15 мин), а не «часы». Фикс подтверждён.
+- **Правило:** `.clinerules/01-android-client.md` §2.41.
+- **Замечание по релизу:** версию продукта **не бампил** — APK остаётся `5.28.0`, поэтому
+  автообновление через каталог панели его не раздаёт (каталог тоже `5.28.0`). Для раздачи
+  фикса на парк/через панель — обычный релиз по `adr-028` (bump + загрузка APK в каталог);
+  на тестовом устройстве фикс установлен вручную по `adb`.
+
+---
+
+> Живой документ. **Обновляется при каждой смене задачи.**
+
+- **Жалоба владельца:** конфигурация «test», киоск, включено «Запретить запуск приложений вне списка» —
+  при открытии «Галереи» лаунчер зависает и не отвечает.
+- **Диагноз (по коду).** В киоске лаунчер по умолчанию = **сам Qurity MDM**. Цепочка блокировки:
+  `CheckForegroundAppAccessibilityService.restoreLauncher` → `startActivity(MainActivity, EXTRA_BLOCKED_PACKAGE)`
+  + `pressHome()` → `MainActivity.showBlockedApp` ставит `blockToastHandled=true` и постит
+  `hideBlockOverlayRunnable` → `hideApplicationNotAllowed()` → **`openDefaultLauncher()`** шлёт
+  `ACTION_MAIN/CATEGORY_HOME` — а HOME **= сам QMDM** → система перезапускает `MainActivity`, `onResume`
+  снова вызывает `hideBlockedAppToast()` → `openDefaultLauncher()` + `finish()` → **бесконечный цикл
+  «HOME → launch → finish → HOME»** → лаунчер зависает. Флаг `blockToastHandled` не сбрасывался (кроме
+  админ-входа), extra `EXTRA_BLOCKED_PACKAGE` не снимался (только при `!blockToastHandled`).
+- **Решение (запрос владельца: тост + остаться на рабочем столе QMDM, без окна и перезапуска).**
+  - чистое `AppLaunchPolicy.shouldOpenDefaultLauncher(qmdmIsHome)` (JVM-тесты) — возврат на «лаунчер по
+    умолчанию» разрешён **только если QMDM не является HOME**;
+  - `MainActivity.hideApplicationNotAllowed()`: при `qmdmIsHome=true` `openDefaultLauncher()` **не
+    вызывается**; сбрасывает `blockToastHandled=false` и снимает `EXTRA_BLOCKED_PACKAGE` (разрыв петли);
+  - чужое приложение уже свёрнуто системным `pressHome()` (accessibility-сервис) — доп. возврата не нужно.
+- **Файлы:** `util/AppLaunchPolicy.java` (новый `shouldOpenDefaultLauncher`), `ui/MainActivity.java`
+  (`hideApplicationNotAllowed`), `test/.../AppLaunchPolicyTest.java` (+2 теста). Backend/контракты не затронуты.
+- **Валидация (статика):** `testMasterReleaseUnitTest` — **BUILD SUCCESSFUL** (`AppLaunchPolicyTest`
+  **16/0/0**); `assembleMasterRelease` + `lintMasterRelease` (R8) — **BUILD SUCCESSFUL**, APK **3.02 MB**,
+  lint **0 errors**.
+- **Прогон на устройстве `RF8N90KMN9J` (2026-12-29, частично):**
+  - APK установлен (`adb install -r`, `lastUpdateTime` 2026-12-29 14:20), Device Owner сохранён,
+    kiosk активен (`mLockTaskModeState=LOCKED`, HOME = `kz.qurity.mdm.launcher/.ui.LauncherAlias`).
+  - Прямой запуск «Галереи» из adb **блокирует сама ОС** (`Attempted Lock Task Mode violation`) —
+    `com.sec.android.gallery3d` нет в lock-task allowlist (9 пакетов, галереи нет).
+  - Реальный путь к блокировке — через allowlist-приложение (напр. «Мои файлы» → «Изображения» →
+    резолвер → «Галерея»). Галерея открылась **без блокировки**: на текущем конфиге QMDM
+    `blockUnlistedApps=false` и `lock` не выставлен → блокировка не срабатывает (лог
+    `Utils: HomePackage : kz.qurity.mdm.launcher, resumePackageName : com.sec.android.gallery3d`,
+    без `Blocked package`).
+  - Симуляция интента блокировки (`am start … --es kz.qurity.mdm.BLOCKED_PACKAGE …`) — **цикла НЕТ**:
+    pid QMDM стабилен (21045) все попытки, в home-задаче **одна** `MainActivity`, поверхность 60fps,
+    нет шторма `START`/`finish`. Но на этом конфиге `showBlockedApp` уходит в **киоск-ветку
+    early-return** (`ProUtils.kioskModeRequired && isKioskAppInstalled`, mainApp = `ru.protei.unicom.android`),
+    поэтому багованный путь `hideApplicationNotAllowed → openDefaultLauncher` **не достигается**.
+  - **РЕШАЮЩИЙ ПРОГОН ПРОЙДЕН (14:48:14, после включения владельцем `blockUnlistedApps=true`):**
+    «Мои файлы → Изображения → фото → резолвер → Галерея» → в логе ОДНОЙ секундой без цикла:
+    `START … gallery3d/.app.GalleryActivity` → `Blocked package by accessibility: com.sec.android.gallery3d`
+    → `package … blocked` → `Blocked package minimized, returned to default launcher: … home=true`
+    → `Logs are uploaded`. **pid QMDM 21045 стабилен (перезапуска НЕТ)**, focus вернулся на QMDM
+    `LauncherAlias`, **шторма `START`/`finish` НЕТ** (одна запись START, далее тишина до MQTT ping +19 с),
+    0 FATAL. **Зависание устранено — подтверждено на устройстве.**
+  - Нюанс: строка `Blocked package: shown toast` (из `showBlockedApp`) **не появилась** — на текущем
+    конфиге `showBlockedApp` уходит в киоск-ветку early-return (`mainApp=ru.protei.unicom.android`),
+    сообщение показывает киоск-приложение, а багованный путь `hideApplicationNotAllowed → openDefaultLauncher`
+    **не достигается вовсе** — то есть фикс исключает самоперезапуск и на этом пути.
+    Для проверки именно toast-ветки нужен конфиг без отдельного kiosk-mainApp (при необходимости).
+- **Документация:** правило добавлено в `.clinerules/01-android-client.md` §2.19 («В киоске возврат не вызывать»).
+
+
+> Отвечает на вопросы: что делаем прямо сейчас, какие решения приняты, что дальше.
+
+**Удаление приложений вне списка конфигурации (`uninstallUnlistedApps`, V65) — реализовано (2026-12-29).**
+
+- **Задача владельца:** (1) при назначении **новой** конфигурации приложения **старой** должны
+  удаляться; (2) сторонние программы **вне списка** (установленные вручную) — тоже удаляться;
+  (3) функция **отключаема в панели**.
+- **Что было:** смена конфигурации только меняла `configurationId` (приложения прежней оставались);
+  `blockUnlistedApps` (V40) лишь **блокировал запуск**, не удалял; флага «удалять» не было.
+- **Решение — один флаг `uninstallUnlistedApps`** (по умолчанию **выключен**), управляющий обоими
+  механизмами:
+  - **А (сервер):** `DeviceService.assignConfiguration` → `collectStaleAppUninstalls` — при назначении
+    другой конфигурации ставит `UNINSTALL_APP` (TTL 30 мин) приложениям **старой**, которых нет в новой
+    (кроме системных); публикация — **после коммита** (`runAfterCommit`, §6a.4).
+  - **Б (клиент):** `ConfigUpdater.updatePolicies()` → `applyUninstallUnlistedPolicy` →
+    `helper/AppUninstallManager` (сканирует `getInstalledPackages`, решение — чистая
+    `util/UninstallPolicy`, удаление — `InstallUtils.silentUninstallApplication`). Применяется на
+    каждой синхронизации — удаляется и то, что поставили руками «потом».
+- **Инварианты безопасности:** флаг выкл ⇒ не удалять; список приложений пуст ⇒ не удалять («кирпич»);
+  системные (`FLAG_SYSTEM`) и критичные (свой, HOME-лаунчеры, клавиатура, SystemUI, GSF, «Настройки»,
+  установщик, permission controller) не удаляются никогда; только под Device Owner; каждый пакет — в
+  своём `try/catch`.
+- **Слои:** БД — миграция **V65** + страж `ConfigurationUninstallUnlistedAppsSchemaTest`; backend —
+  `Configuration.uninstallUnlistedApps`, DTO `ConfigurationRequest/Response` + `dto/hmdm/ServerConfig`,
+  `ServerConfigMapper`, `ConfigurationService` (сохранение/клон), `DeviceService` (механизм А);
+  Android — `json/ServerConfig`, `util/UninstallPolicy` (+12 JVM-тестов `UninstallPolicyTest`),
+  `helper/AppUninstallManager`, `ConfigUpdater`; frontend — `types/index.ts`, `ConfigurationForm.tsx`
+  (тумблер «Удалять приложения вне списка» в «Защите устройства и доступ»).
+- **Контракт аддитивный:** форма маршрутов не менялась (`api-surface.txt` без диффа).
+- **Спецификация:** `memory-bank/plan-uninstall-unlisted-apps.md`. Правило — `.clinerules`
+  `01-android-client.md` §2.40, `03-api-contracts.md` §3.1/§4.3.
+- **Статус валидации (финал, 2026-12-29):** backend `compileJava` + `test` (вкл. Contract Guard +
+  страж `ConfigurationUninstallUnlistedAppsSchemaTest` 2/2) — **BUILD SUCCESSFUL**; Android
+  `:app:testMasterReleaseUnitTest` (вкл. `UninstallPolicyTest` **12/0/0**) + `:app:assembleMasterRelease`
+  (R8) — **BUILD SUCCESSFUL**; frontend `typecheck:all` + `lint` — **без ошибок**. Полная трассируемость
+  всех слоёв подтверждена по коду (БД/backend/Android/frontend).
+- **✅ ВЫКАЧЕНО (2026-12-29):**
+  - **Backend+frontend на `qmdm.qrity.kz`:** safety-теги `qmdm-backend:pre_v65uninstall_*`,
+    `qmdm-frontend:pre_v65uninstall_*` (TS `20261229-145913`) + бэкап исходников; `docker compose up -d --build`
+    (`backend`/`frontend`). **Flyway применила V65** (`now at version v65`), `QmdmApplication` стартовал без
+    ошибок; backend `Up (healthy)` (health UP), frontend `Up`. Панель `https://qmdm.qrity.kz/` → **200**,
+    анонимный `/api/**` → **401**. В отданном чанке `ConfigurationForm-DJndjRdG.js` присутствует
+    `uninstallUnlistedApps` (5 вхождений: дефолт `!1`, инициализация из конфигурации, тумблер, onChange) —
+    фича живёт на проде. Колонка БД `configurations.uninstall_unlisted_apps | boolean`, `flyway` → `65 | success=true`.
+  - **APK (v5.28.0) на обоих устройствах:** `adb install -r` → **Success** на `RF8N90KMN9J` (Android 12,
+    Device Owner сохранён: `DeviceOwner,Affiliated`) и `RF8NA0A7SPB` (Android 10). APK **3.02 MB** (master
+    release, R8). Прогон: `RF8N90KMN9J` — `Serial number: RF8N90KMN9J`, `StatusControlService: service started`,
+    `Remote logger: unsent items: 0`, **0 FATAL**; `RF8NA0A7SPB` — `MQTT Sending Ping` → `Ping success`
+    (push-канал жив), **0 FATAL**.
+- **⏳ Осталось (по решению владельца — деструктивно):** функциональный E2E-прогон «включение флага»
+  (назначить конфигурацию с флагом → удаление приложений прежней; ручная установка стороннего APK →
+  удаление при синхронизации; снять флаг → не удалять). Флаг **по умолчанию выключен**, ни одна
+  конфигурация на проде не имеет `uninstallUnlistedApps=true` — деструктивных действий не выполнено
+  (§3 `04-security-mdm.md`: удаление приложений = необратимая операция, требует явного решения владельца).
+
+---
+
+**Чистка `temp/` — выполнена, `temp/` уменьшилась с 3.18 ГБ до ~347 МБ (−2.83 ГБ, −89 %) (2026-12-29).**
+
+- **Повод:** владелец — «папка temp сильно выросла, почистить, нужные скрипты оставить».
+- **Решения владельца:** `chrome-cdp` (профиль панели) — **оставить**; canonical-скрипты —
+  **оставить на текущих путях** (правила не переносить); `apkchk`/`apuppet-android`/`apuppet-server`/
+  `sigcmp`/`bundles`/`tts` — **удалять как мусор**.
+- **Удалено:** отладочные Chrome-профили (`ux-verify-*/profile*`, `chrome-shot*`, `chrome-cdp-dd`),
+  `npm-cache`, `platform-tools`, крупные лог-дампы (`v6_out.txt`, `cls_out.txt`, `mqtt_live.txt`,
+  `dev_live.txt`, `logcat_*`, `all.txt`), архивы выкаток (`*.tar/*.tgz/*.gz`), однократные
+  скрап-файлы (`_dash_*`, `ws_*`, `*.err`, `*.out`), папки `apkchk`/`apuppet-*`/`sigcmp`/`bundles`/`tts`,
+  старые per-run каталоги (a390…, c390, s1/h1/cp390… — Chrome user-data-dir'ы).
+- **Сохрано (toolbox, не тронуто):** `temp/agent-device/**`, `temp/debloat/**` (все скрипты
+  `*.ps1/.mjs/.sh`, дампы `*.txt` вычищены → 0.5 МБ), `temp/p0deploy/**`, `temp/panelcheck/profile_ui.mjs`,
+  каталоги `temp/*deploy/` с bash-скриптами выкатки, `temp/ux-verify-*-2026/` (скрипты проб),
+  `temp/chrome-cdp` (профиль панели).
+- **⚠️ Инцидент и его устранение (честно).** При удалении архивов ошибка в PowerShell
+  (`Get-ChildItem -File` + `-Include *.tar,*.tgz,*.gz` без `-Recurse` матчит **все** файлы)
+  удалила **все файлы верхнего уровня** `temp/`, включая ~20 canonical-скриптов. Поскольку `temp/`
+  **вне git** и `Remove-Item -Force` обходит Корзину — восстановление из git/Корзины невозможно.
+  **Устранено:** повторно созданы (с проверкой синтаксиса) референсимые правила-файлы —
+  `temp/uidump.py` (маскирование секретов в UI-дампе, `01 §1.7`), `temp/rt_codemod.mjs` +
+  `temp/rt_targets.json` (`06 §6b`), `temp/mqtt_race_test.ps1` (`01 §2.30`), `temp/cdp_probe.ps1`,
+  `temp/cdp_token.mjs` (снять JWT из localStorage без печати значения; ранее тоже отсутствовал),
+  `temp/решение-адаптация.md` (`01 §2.13`, `04 §8`), `temp/решение.txt` (указатель на
+  `plan-config-preview.md`). Обновлён `.clinerules/workflows/deploy.md` §2.3 — ссылки на удалённые
+  `temp/deploy_*`/`prune_*` заменены примечанием (канонические команды — в самом регламенте §2.2/§2.3, §6).
+- **Что НЕ восстановлено и не требуется:** разовые скрипты конкретных выкаток
+  (`deploy_samsung_terms.ps1`, `ver526_deploy.sh`, `deploy_be.sh`, `deploy_verify.sh`,
+  `prune_prod_docker.sh`, `prune_pre_repos.sh`) и e2e-обёртки (`p23_e2e.ps1`, `collections_e2e.ps1`,
+  `apps_e2e2.ps1`, `verify_panels.mjs`, `menu_check.mjs`) — это одноразовые артефакты прошлых сессий;
+  их содержание зафиксировано в `workflows/deploy.md` и `memory-bank/*`. Историю ссылок на них в
+  memory-bank не правим (это журнал прошлых сессий, нормально, что скрап подчищен).
+- **Валидация рекреированных скриптов:** `python -m py_compile uidump.py` OK; `node --check`
+  для `rt_codemod.mjs`/`cdp_token.mjs` OK; `rt_targets.json` — валидный JSON; PowerShell-парсер —
+  `mqtt_race_test.ps1`/`cdp_probe.ps1` OK. `temp/` подтверждённо `git status` чисто (папка в `.gitignore`).
+
+
+> Отвечает на вопросы: что делаем прямо сейчас, какие решения приняты, что дальше.
+
+**Дефект: назначение конфигурации из карточки устройства не доходило до телефона — ИСПРАВЛЕНО, выкачено и проверено сквозняком (2026-12-28).**
+
+- **Жалоба владельца:** на `RF8NA0A7SPB` (Android 10) назначил конфигурацию через блок
+  **«Назначения»** в карточке устройства («Применить конфигурацию» → `test_deeploy`) — «прошло
+  15 минут, не применилась».
+- **Диагноз (по коду, не догадки).** Кнопка панели → `useAssignConfiguration` →
+  `PATCH /api/devices/{deviceId}/configuration`. Обработчик `DeviceController.assignConfiguration`
+  сохранял `configurationId` в БД и вызывал `eventPublisher.deviceUpdated(...)` — но это **SSE-событие
+  для панели**, а **не** push устройству. Client-side (`PushNotificationWorker`): периодический
+  15-минутный воркер забирает только **очередь команд** (`queryPushNotifications`), конфигурацию
+  он **не перечитывает**; конфигурация перечитывается лишь по MQTT-push `configUpdated`, который
+  в `doMqttWork` форсится **раз в 6 часов** (`CONFIG_UPDATE_INTERVAL = 6 * 3600000`). Итог:
+  назначение на сервере есть, а устройство о нём не знает. Корректный push есть у
+  `ConfigurationService`/`ApplicationService`/`AppBundleService`/`DeviceProfileService` и у
+  geofence-действия `ASSIGN_CONFIGURATION` — не было **только** у прямой привязки из панели.
+- **Факт из БД:** устройство было **действительно** привязано к `test_deeploy`
+  (`69d1dd87-…`) — то есть назначение сохранилось, просто не применялось.
+- **Фикс (§02 §1 — вся логика в сервисе):** `DeviceService.assignConfiguration` теперь после
+  сохранения вызывает `publishConfigUpdatedAfterCommit(deviceId)` → публикует `PushMessage
+  TYPE_CONFIG_UPDATED` через `mqttPublisher` **после коммита** (`TransactionSynchronization.afterCommit`;
+  если транзакции нет — сразу). Контроллер **делегирует** в сервис (убрано дублирование логики).
+- **Сквозная проверка (через действие владельца в панели, `RF8NA0A7SPB`, 2026-12-28 20:26:48):**
+  лог backend — `configUpdated push after configuration assignment: device=RF8NA0A7SPB, sent=true`;
+  лог устройства — `Got Push Message, type configUpdated` → `updateConfig(): set configInitializing=true`
+  → `Configuration updated` (задержка **секунды**, не 15 мин и не 6 ч); в БД — `test_geozone`.
+- **Выкатка прод `qmdm.qrity.kz`:** бэкап исходников (`assigncfg_be_backup_20261228-201515`,
+  `DeviceService.java` + `DeviceController.java`); safety-тег образа backend **не создался**
+  (`No such image: sha256:549e453…` — известная находка, откат — пересборкой); `docker compose build
+  backend` + `up -d --no-deps backend`; `qmdm-backend` **Up (healthy)**, `Started QmdmApplication`,
+  health `UP`, панель `200`, `/api/**` `401`; контурный `docker-compose.yml` **не перезаписан**
+  (`QMDM_LICENSE` = 4). Backend-тесты (полный `test`, вкл. `ApiSurfaceSnapshotTest`) — BUILD SUCCESSFUL.
+  Миграций нет (правка кода), форма API не менялась (`api-surface.txt` без диффа).
+
+---
 
 **Релиз продукта 5.28.0 — закоммичен, собран, выкачен, проверен, помечен тегом (2026-12-28).**
 

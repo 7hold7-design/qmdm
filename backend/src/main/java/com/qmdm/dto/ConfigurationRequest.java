@@ -101,6 +101,11 @@ public class ConfigurationRequest {
     private Boolean blockUnlistedApps;
     /** Отключение скрытых приложений (V59): true — приостанавливать приложения с отметкой «скрыть». */
     private Boolean suspendHiddenApps;
+    /**
+     * Удаление приложений вне списка (V65): true — удалять приложения, которых нет в конфигурации
+     * (при смене конфигурации и при ручной установке сторонних приложений). По умолчанию выключено.
+     */
+    private Boolean uninstallUnlistedApps;
     /** Разрешить второй фактор (TOTP) админ-доступа клиента (V46); по умолчанию разрешено. */
     private Boolean adminTotpAllowed;
     private Boolean kioskExit;

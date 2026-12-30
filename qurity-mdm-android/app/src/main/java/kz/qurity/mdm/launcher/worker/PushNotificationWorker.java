@@ -21,6 +21,8 @@
 package kz.qurity.mdm.launcher.worker;
 
 import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 
 import androidx.annotation.NonNull;
 import androidx.work.ExistingPeriodicWorkPolicy;
@@ -36,8 +38,10 @@ import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.PushMessage;
 import kz.qurity.mdm.launcher.json.PushResponse;
 import kz.qurity.mdm.launcher.json.ServerConfig;
+import kz.qurity.mdm.launcher.json.Application;
 import kz.qurity.mdm.launcher.server.ServerService;
 import kz.qurity.mdm.launcher.server.ServerServiceKeeper;
+import kz.qurity.mdm.launcher.util.AppInstallDriftPolicy;
 import kz.qurity.mdm.launcher.util.PushNotificationMqttWrapper;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
 import kz.qurity.mdm.launcher.util.ResponseUtils;
@@ -90,6 +94,16 @@ public class PushNotificationWorker extends Worker {
         if (settingsHelper == null || settingsHelper.getConfig() == null) {
             return Result.failure();
         }
+
+        // Сверка состава приложений (дефект 2026-12-29, RF8NA0A7SPB): администратор удалил
+        // приложение на телефоне и ждал, что конфигурация его вернёт. Конфигурация ничего
+        // не знает об удалении (событие происходит на устройстве), поэтому единственный
+        // способ вернуть приложение — перечитать и применить конфигурацию. До этой правки
+        // клиент делал это только по push configUpdated (приходит лишь при СОХРАНЕНИИ
+        // конфигурации в панели) либо по 6-часовому таймеру — «пропавшее» приложение не
+        // возвращалось часами. Теперь каждые 15 минут воркер проверяет, нет ли на устройстве
+        // приложения из конфигурации, и при расхождении форсит обновление.
+        reconcileMissingApps();
 
         String pushOptions = settingsHelper.getConfig().getPushOptions();
 
@@ -186,6 +200,17 @@ public class PushNotificationWorker extends Worker {
             return true;
         }
 
+        // СТРАХОВКА КАНАЛА (дефект 2026-12-29, RF8NA0A7SPB): если MQTT-клиент не подключён и Paho
+        // НЕ переподключается сам, канал мёртв и сам не поднимется — checkPingDeath() ниже в этом
+        // случае возвращает false (он срабатывает только у подключённого клиента). Тогда push
+        // «configUpdated» не доходит, а REST-опрос несёт только команды, и конфигурация «застревает»
+        // до перезапуска приложения / 6-часового обновления. Поднимаем канал прямо здесь.
+        if (PushNotificationMqttWrapper.getInstance().needsWorkerReconnect()) {
+            RemoteLogger.log(context, Const.LOG_INFO, "MQTT channel down, reconnecting from periodic worker");
+            mqttReconnect();
+            return true;
+        }
+
         if (PushNotificationMqttWrapper.getInstance().checkPingDeath()) {
             RemoteLogger.log(context, Const.LOG_INFO, "MQTT ping death detected, reconnecting!");
             mqttReconnect();
@@ -224,6 +249,46 @@ public class PushNotificationWorker extends Worker {
         } catch (Exception e) {
             RemoteLogger.log(context, Const.LOG_DEBUG, "Reconnection failure: " + e.getMessage());
             e.printStackTrace();
+        }
+    }
+
+    /**
+     * Форсит обновление конфигурации, если на устройстве отсутствует приложение из конфигурации.
+     *
+     * <p>Решение принимает чистая {@link AppInstallDriftPolicy} (JVM-тесты). Проверка дешёвая
+     * ({@code getPackageInfo} по числу приложений конфигурации, обычно единицы), поэтому её
+     * можно выполнять каждые 15 минут. Обновление запускается только при реальном расхождении —
+     * лишнего трафика и нагрузки на сервер нет.
+     *
+     * <p>Работает независимо от {@code scheduleAppUpdate}: {@code ConfigUpdater} сам решит,
+     * разрешено ли устанавливать приложения в текущий момент (для конфигурации без окна —
+     * разрешено всегда).
+     */
+    private void reconcileMissingApps() {
+        try {
+            ServerConfig config = settingsHelper.getConfig();
+            if (config == null || config.getApplications() == null) {
+                return;
+            }
+            final PackageManager pm = context.getPackageManager();
+            boolean missing = AppInstallDriftPolicy.missingConfigApp(config.getApplications(),
+                    pkg -> {
+                        try {
+                            PackageInfo info = pm.getPackageInfo(pkg, 0);
+                            return info != null;
+                        } catch (PackageManager.NameNotFoundException e) {
+                            return false;
+                        }
+                    });
+            if (missing) {
+                RemoteLogger.log(context, Const.LOG_INFO,
+                        "Configured application missing on device, forcing configuration update");
+                settingsHelper.setConfigUpdateTimestamp(System.currentTimeMillis());
+                ConfigUpdater.forceConfigUpdate(context);
+            }
+        } catch (Exception e) {
+            // Сверка — вспомогательная задача: её сбой не должен ронять периодический воркер.
+            RemoteLogger.log(context, Const.LOG_WARN, "App drift check failed: " + e.getMessage());
         }
     }
 }

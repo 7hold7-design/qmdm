@@ -385,14 +385,10 @@ public class DeviceController {
     public ResponseEntity<Void> assignConfiguration(
             @PathVariable String deviceId,
             @RequestParam String configurationId) {
-        Device device = deviceRepository.findByDeviceId(deviceId)
-                .orElseThrow(() -> new RuntimeException("Device not found: " + deviceId));
-        if (!configurationRepository.existsById(configurationId)) {
-            throw new RuntimeException("Configuration not found: " + configurationId);
-        }
-        device.setConfigurationId(configurationId);
-        deviceRepository.save(device);
-        eventPublisher.deviceUpdated(deviceId);
+        // Вся логика — в сервисе (§02 §1): там же сохраняется конфигурация, переоценивается
+        // compliance и публикуется push `configUpdated`, чтобы устройство применяло назначение
+        // сразу, а не ждало 6-часового таймера (дефект RF8NA0A7SPB, 2026-12-28).
+        deviceService.assignConfiguration(deviceId, configurationId);
         return ResponseEntity.ok().build();
     }
 

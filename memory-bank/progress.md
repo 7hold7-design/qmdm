@@ -3,6 +3,119 @@
 > Отвечает на вопрос: «что уже работает, что в процессе, что осталось».
 > Обновляется по мере продвижения. Читается после `activeContext.md`.
 
+**Ревизия ядра киоска (COSU) `ProUtils` — ✅ исправлено и ПОДТВЕРЖДЕНО НА УСТРОЙСТВЕ (2026-12-30, RF8N90KMN9J).**
+Аудит реализации COSU выявил и закрыл **3 дефекта**: (1) `startCosuKioskMode` при
+`IllegalArgumentException` от `startLockTask()` **возвращал `true`**, хотя киоск не запущен — вызывающий
+прерывал отрисовку рабочего стола (теперь `false`); (2) `updateKioskAllowedApps` вызывал
+`setLockTaskPackages` **без `try/catch`** — `SecurityException` роняла ресивер `ACTION_KIOSK_MODE`
+(теперь обёрнут, возвращает `boolean`); (3) `isKioskModeRunning` использовал «магическое» `== 1`
+(теперь `ActivityManager.LOCK_TASK_MODE_LOCKED`). **Упрощения:** единая точка выхода из lock task
+`ProUtils.unlockKiosk` (перегрузки `Activity`/`Context` — переиспользуется в `PushNotificationProcessor`,
+удалено дублирование и мёртвые импорты); `preventStatusBarExpansion`/`preventApplicationsList`
+возвращают `null` при провале `addView`; `getAllowedApps` — читаемые имена и типизированный
+`HashSet<String>`; убрано дублирующее описание маски фич. Файлы: `pro/ProUtils.java`,
+`worker/PushNotificationProcessor.java`, `.clinerules/01-android-client.md` §2.16. **Backend/контракты/БД
+не затронуты.** Валидация: 423 unit-теста/0 сбоев, lint без ошибок, R8 — BUILD SUCCESSFUL, APK 3 166 502 Б.
+Прогон на `RF8N90KMN9J`: Device Owner сохранён, `mLockTaskModeState=LOCKED`, MQTT/push/логи живы, 0 FATAL.
+**Версия не бампана** (APK `5.28.0`) — установлено вручную по `adb`; для раздачи через каталог нужен релиз.
+
+---
+
+**Дефект «удалённое на телефоне приложение из конфигурации не возвращается» — ✅ исправлено и ПОДТВЕРЖДЕНО НА УСТРОЙСТВЕ (2026-12-29, RF8NA0A7SPB).**
+Причина: удаление происходит на **устройстве**, сервер о нём не знает; клиент перечитывает конфигурацию только по push
+`configUpdated` (приходит лишь при **сохранении** конфигурации в панели) либо по **6-часовому** таймеру
+(`PushNotificationWorker.CONFIG_UPDATE_INTERVAL`); `ScheduledAppUpdateWorker` (15 мин) при отсутствии окна
+`appUpdateFrom/To` выходит сразу. Итог: удалённое приложение не возвращалось до 6-часового цикла.
+Фикс (клиент): `PushNotificationWorker.doWork()` → `reconcileMissingApps()` — при отсутствии приложения конфигурации
+на устройстве форсит `ConfigUpdater.forceConfigUpdate`; решение — чистая `util/AppInstallDriftPolicy.missingConfigApp`
+(JVM-тесты, +8), учитываются только `type=app`, непустой `url`, `!remove`. Диагностика контура: MQTT-канал был жив
+(брокер: `CONNACK`+`SUBACK`, `PINGREQ`/5 мин), устройство привязано к `test_deeploy`, конфигурация перечитана в 15:22.
+Прогон `RF8NA0A7SPB`: удалил `com.ulfdittmer.android.ping` в 17:11:23 → в **17:22:30** (ближайший цикл) лог
+`Configured application missing on device, forcing configuration update` → `marking app … to install` →
+`Installation session committed` → `pm list packages` показывает приложение **снова установлено** (≈11 мин, не «часы»).
+APK 3.02 MB (`testMasterReleaseUnitTest` + `assembleMasterRelease`/R8 — BUILD SUCCESSFUL), установлен на
+`RF8NA0A7SPB` и `RF8N90KMN9J`. Правило — `.clinerules/01-android-client.md` §2.41. **Версия не бампана** (APK `5.28.0`):
+для раздачи через каталог панели нужен релиз по `adr-028`.
+
+---
+
+**Дефект «киоск + `blockUnlistedApps`: открытие Галереи вешает лаунчер» — ✅ исправлено и ПОДТВЕРЖДЕНО НА УСТРОЙСТВЕ (2026-12-29).**
+Причина: в киоске QMDM сам = HOME, а `hideApplicationNotAllowed()` безусловно вызывал `openDefaultLauncher()`
+(`ACTION_MAIN`/`CATEGORY_HOME`) → самоперезапуск HOME → цикл «HOME → launch → finish → HOME» → зависание.
+Фикс: чистое `AppLaunchPolicy.shouldOpenDefaultLauncher(qmdmIsHome)` — возврат только когда QMDM **не** HOME;
+`hideApplicationNotAllowed()` сбрасывает `blockToastHandled` и снимает `EXTRA_BLOCKED_PACKAGE` (разрыв петли);
+в киоске остаёмся на рабочем столе QMDM с тостом (чужое приложение уже свёрнуто `pressHome()`). Файлы:
+`util/AppLaunchPolicy.java`, `ui/MainActivity.java`, `AppLaunchPolicyTest.java` (+2 теста → 16). Валидация:
+`test`/`assembleMasterRelease`/`lintMasterRelease` (R8) — BUILD SUCCESSFUL, APK 3.02 MB, lint 0 errors.
+**Прогон на устройстве — ПРОЙДЕН (2026-12-29):** новый APK (`adb install -r`) на `RF8N90KMN9J`,
+Device Owner сохранён, kiosk (`mLockTaskModeState=LOCKED`). «Мои файлы → Изображения → фото →
+резолвер → Галерея» → `Blocked package by accessibility: com.sec.android.gallery3d` →
+`… home=true`; **pid стабилен, шторма/цикла нет, 0 FATAL**. Правило — `01-android-client.md` §2.19.
+**Осталось:** выкатка (APK уже стоит на `RF8N90KMN9J`; `RF8NA0A7SPB` — при необходимости).
+
+---
+**Удаление приложений вне списка конфигурации (`uninstallUnlistedApps`, V65) — ✅ реализовано, провалидировано статикой И выкачено (2026-12-29).**
+**Валидация (финал):** backend `compileJava` + `test` (вкл. Contract Guard + страж `ConfigurationUninstallUnlistedAppsSchemaTest` 2/2)
+— BUILD SUCCESSFUL; Android `:app:testMasterReleaseUnitTest` (вкл. `UninstallPolicyTest` **12/0/0**) +
+`:app:assembleMasterRelease` (R8) — BUILD SUCCESSFUL; frontend `typecheck:all` + `lint` — без ошибок.
+**✅ ВЫКАЧКА ВЫПОЛНЕНА (2026-12-29):** backend+frontend на `qmdm.qrity.kz` (safety-теги `pre_v65uninstall_*`,
+бэкап исходников; **Flyway применила V65** `success=true`, backend `Up (healthy)`, панель `200`, anon API `401`,
+чанк `ConfigurationForm-*.js` содержит `uninstallUnlistedApps`); **APK v5.28.0** (3.02 MB, R8) на
+`RF8N90KMN9J` (Android 12, Device Owner сохранён; 0 FATAL) и `RF8NA0A7SPB` (Android 10, MQTT ping success; 0 FATAL).
+**⏳ Осталось — только по явному решению владельца (деструктивно):** E2E-включение флага на устройстве
+(флаг default OFF, ни одна прод-конфигурация его не включает; удаление приложений — необратимая операция, §3 `04-security-mdm.md`).
+
+**Удаление приложений вне списка конфигурации (`uninstallUnlistedApps`, V65) — ✅ реализовано (2026-12-29).**
+Один флаг конфигурации (по умолчанию выключен) управляет **двумя** механизмами удаления приложений,
+которых нет в `applications`: (А) при **назначении другой конфигурации** сервер ставит `UNINSTALL_APP`
+(push `uninstallApp`, TTL 30 мин) приложениям прежней, отсутствующим в новой —
+`DeviceService.assignConfiguration` → `collectStaleAppUninstalls`, публикация после коммита
+(`runAfterCommit`); (Б) при **синхронизации** клиент удаляет **сторонние** (не-системные) приложения,
+установленные вручную — `ConfigUpdater.applyUninstallUnlistedPolicy` → `helper/AppUninstallManager` →
+чистая `util/UninstallPolicy` (+12 JVM-тестов `UninstallPolicyTest`). Отличие от `blockUnlistedApps`
+(V40): тот блокирует запуск, этот удаляет. **Инварианты безопасности:** флаг выкл / список приложений
+пуст ⇒ не удалять; системные (`FLAG_SYSTEM`) и критичные (свой, HOME-лаунчеры, клавиатура, SystemUI,
+GSF, «Настройки», установщик, permission controller) не удаляются никогда; только под Device Owner.
+Слои: миграция **V65** + страж `ConfigurationUninstallUnlistedAppsSchemaTest`; backend (`Configuration`,
+DTO `ConfigurationRequest/Response`/`dto/hmdm/ServerConfig`, `ServerConfigMapper`, `ConfigurationService`,
+`DeviceService`); Android (`json/ServerConfig`, `util/UninstallPolicy`, `helper/AppUninstallManager`,
+`ConfigUpdater`); frontend (`types/index.ts`, `ConfigurationForm.tsx` — тумблер «Удалять приложения вне
+списка»). Контракт аддитивный (`api-surface.txt` без диффа). Спецификация —
+`memory-bank/plan-uninstall-unlisted-apps.md`. **Валидация:** backend `compileJava` + `test` ✅ (вкл.
+Contract Guard + страж), Android `:app:compileMasterReleaseJavaWithJavac` ✅ (см. детали ниже).
+
+---
+
+
+> Обновляется по мере продвижения. Читается после `activeContext.md`.
+
+**Обслуживание репозитория: чистка `temp/` (−2.83 ГБ, −89 %) — ✅ (2026-12-29).**
+Папка `temp/` (вне git) уменьшена **3.18 ГБ → ~347 МБ**. Удалены отладочные Chrome-профили, кэши
+(npm/platform-tools), крупные лог-дампы, архивы выкаток, скрап-файлы и папки `apkchk`/`apuppet-*`/
+`sigcmp`/`bundles`/`tts` (решение владельца). Сохранён toolbox: `agent-device`, `debloat` (скрипты),
+`p0deploy`, `panelcheck/profile_ui.mjs`, `*deploy/`-каталоги, `ux-verify-*-2026` (скрипты), `chrome-cdp`.
+⚠️ **Инцидент:** ошибка `Get-ChildItem -File -Include` без `-Recurse` удалила все файлы верхнего уровня,
+включая ~20 canonical-скриптов (папка вне git, не восстановимы). Устранено повторным созданием
+референсимых правилами файлов (`uidump.py`, `rt_codemod.mjs`+`rt_targets.json`, `mqtt_race_test.ps1`,
+`cdp_probe.ps1`, `cdp_token.mjs`, `решение-адаптация.md`, `решение.txt`-указатель) с проверкой синтаксиса;
+`.clinerules/workflows/deploy.md` §2.3 поправлен. Разовsые deploy/e2e-скрипты не восстанавливались намеренно
+(их команды — в регламенте выкатки). Детали — `activeContext.md` (запись 2026-12-29).
+
+---
+
+
+
+**Дефект «назначение конфигурации из карточки устройства не применяется» — ✅ исправлено, выкачено, проверено сквозняком (2026-12-28).**
+`DeviceService.assignConfiguration` теперь публикует `configUpdated` через MQTT **после коммита**
+(`publishConfigUpdatedAfterCommit`); `DeviceController.assignConfiguration` делегирует в сервис
+(устранено дублирование — §02 §1). Причина: прямая привязка из панели сохраняла конфигурацию на сервере,
+но **не отправляла push** устройству, а периодический 15-мин воркер клиента конфигурацию не перечитывает
+(только очередь команд) — подхват был лишь по 6-часовому таймеру. Проверка на `RF8NA0A7SPB`:
+backend `configUpdated push … sent=true`; устройство `Got Push Message, type configUpdated` → `Configuration updated`.
+Backend `test` (вкл. Contract Guard) — BUILD SUCCESSFUL; выкачено на прод (`qmdm-backend` Up healthy). Миграций нет.
+
+---
+
 **Релиз 5.28.0: закоммичен, собран, выкачен, проверен на устройстве, помечен тегом — ✅ (2026-12-28).**
 Версия `5.27.0 → 5.28.0` (MINOR; `versionCode 5028000`) через `tools/bump-version.ps1 -Part minor`
 (корень + зеркала). CHANGELOG: раздел `[5.28.0]` (пакеты приложений V64, клонирование конфигурации, живой

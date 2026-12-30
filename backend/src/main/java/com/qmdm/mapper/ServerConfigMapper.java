@@ -82,6 +82,8 @@ public interface ServerConfigMapper {
             expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getBlockUnlistedApps()))")
     @Mapping(target = "suspendHiddenApps",
             expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getSuspendHiddenApps()))")
+    @Mapping(target = "uninstallUnlistedApps",
+            expression = "java(com.qmdm.mapper.MapperSupport.boolOrFalse(config.getUninstallUnlistedApps()))")
     @Mapping(target = "adminTotpAllowed",
             expression = "java(com.qmdm.mapper.MapperSupport.boolOrTrue(config.getAdminTotpAllowed()))")
     @Mapping(target = "kioskExit",

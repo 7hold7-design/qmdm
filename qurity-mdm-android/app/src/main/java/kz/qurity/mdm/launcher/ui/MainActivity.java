@@ -1759,11 +1759,14 @@ public class MainActivity
     }
 
     /**
-     * Завершить показ блокировки и вернуть пользователя на лаунчер по умолчанию.
+     * Завершить показ блокировки и — если лаунчером по умолчанию является не сам Qurity MDM —
+     * вернуть пользователя на рабочий стол.
      *
      * <p>Окно «Доступ запрещён» больше не используется (запрос владельца, 2026-12-24) — метод
-     * оставлен как единая точка возврата: убирает (если создан) устаревший оверлей и выполняет
-     * системный возврат {@link #openDefaultLauncher()}.
+     * оставлен как единая точка возврата: убирает (если создан) устаревший оверлей, сбрасывает
+     * флаг показа (иначе повторный {@code onResume} повторил бы возврат) и выполняет системный
+     * возврат {@link #openDefaultLauncher()} <b>только когда Qurity MDM сам не является HOME</b>
+     * (дефект 2026-12-29: в киоске возврат «на лаунчер по умолчанию» был самоперезапуском → цикл).
      */
     private void hideApplicationNotAllowed() {
         handler.removeCallbacks( hideBlockOverlayRunnable );
@@ -1771,8 +1774,22 @@ public class MainActivity
             applicationNotAllowed.setVisibility( View.GONE );
         }
         pendingBlockedPackage = null;
-        // Возврат на лаунчер по умолчанию — независимо от режима (окно убрано).
-        openDefaultLauncher();
+        // Возврат на «лаунчер по умолчанию» — ТОЛЬКО если это не мы сами (дефект 2026-12-29).
+        // В киоске лаунчер по умолчанию = Qurity MDM: безусловный openDefaultLauncher() запускал
+        // HOME самим собой → цикл «HOME → launch → finish → HOME», и лаунчер вешался. В этом
+        // случае возврат не нужен: чужое приложение уже свёрнуто системным GLOBAL_ACTION_HOME
+        // (accessibility-сервис), мы просто остаёмся на рабочем столе Qurity MDM.
+        boolean qmdmIsHome = getPackageName().equals(Utils.getDefaultLauncher(this));
+        // Снимаем флаг возврата ДО возможного пересоздания активити: иначе повторный onResume
+        // снова вызовет hideBlockedAppToast() и возврат повторится (та же петля, дефект 2026-12-29).
+        blockToastHandled = false;
+        Intent intent = getIntent();
+        if (intent != null) {
+            intent.removeExtra(Const.EXTRA_BLOCKED_PACKAGE);
+        }
+        if (AppLaunchPolicy.shouldOpenDefaultLauncher(qmdmIsHome)) {
+            openDefaultLauncher();
+        }
     }
 
     /**

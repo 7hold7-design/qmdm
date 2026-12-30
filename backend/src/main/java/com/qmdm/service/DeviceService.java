@@ -958,14 +958,130 @@ public class DeviceService {
     public void assignConfiguration(String deviceId, String configurationId) {
         Device device = deviceRepository.findByDeviceId(deviceId)
                 .orElseThrow(() -> new RuntimeException("Device not found: " + deviceId));
-        if (!configurationRepository.existsById(configurationId)) {
-            throw new RuntimeException("Configuration not found: " + configurationId);
-        }
+        Configuration targetConfig = configurationRepository.findById(configurationId)
+                .orElseThrow(() -> new RuntimeException("Configuration not found: " + configurationId));
+        String previousConfigId = device.getConfigurationId();
+        // V65: если у НОВОЙ конфигурации включено «удалять приложения вне списка», вычисляем
+        // приложения СТАРОЙ конфигурации, которых нет в новой (кроме системных) — им будет
+        // поставлена команда UNINSTALL_APP. Записи делаются В ТЕКУЩЕЙ транзакции (откат
+        // назначения откатит и команды); публикация — после коммита, см. ниже.
+        List<AppUninstallTask> uninstallTasks = collectStaleAppUninstalls(
+                deviceId, previousConfigId, configurationId,
+                Boolean.TRUE.equals(targetConfig.getUninstallUnlistedApps()));
         device.setConfigurationId(configurationId);
         deviceRepository.save(device);
         // Смена конфигурации = смена политики соответствия: переоцениваем сразу (B1.1).
         complianceService.evaluateAndSave(device);
         eventPublisher.deviceUpdated(deviceId);
+        // Устройство должно узнать о НОВОЙ конфигурации сразу, а не «когда-нибудь».
+        // Без push оно подхватило бы назначение только на 6-часовом таймере
+        // (PushNotificationWorker.CONFIG_UPDATE_INTERVAL): периодический 15-минутный опрос
+        // забирает лишь очередь команд (PENDING), а конфигурацию не перечитывает.
+        // Было: назначение в панели сохранялось на сервере, а на устройстве не применялось
+        // (дефект RF8NA0A7SPB, 2026-12-28). Пуш шлём после коммита транзакции
+        // (@Transactional на классе), тем же каналом, что и ConfigurationService.
+        publishConfigUpdatedAfterCommit(deviceId);
+        // Команды удаления старых приложений — только после коммита назначения (ADR-007, §6a.4).
+        if (!uninstallTasks.isEmpty()) {
+            runAfterCommit(() -> {
+                for (AppUninstallTask task : uninstallTasks) {
+                    publishPreparedCommand(task.deviceId(), Command.CommandType.UNINSTALL_APP, task.command());
+                }
+            });
+        }
+    }
+
+    /**
+     * Вычисляет приложения, которые нужно удалить с устройства при смене конфигурации (V65).
+     *
+     * <p>Берёт приложения <b>старой</b> конфигурации, которых <b>нет в новой</b>, исключает
+     * системные (их удалять нельзя) и ставит по каждому команду {@code UNINSTALL_APP} (одну на
+     * пакет) — но <b>только</b> когда у новой конфигурации включён флаг
+     * {@code uninstallUnlistedApps}. Это исполнение требования «при назначении новой конфигурации
+     * приложения старой должны удаляться».
+     *
+     * <p>Записи идут в транзакции вызывающего; публикация — вызывающим после коммита.
+     */
+    private List<AppUninstallTask> collectStaleAppUninstalls(String deviceId, String previousConfigId,
+                                                             String targetConfigId, boolean enabled) {
+        if (!enabled || previousConfigId == null || previousConfigId.equals(targetConfigId)) {
+            return List.of();
+        }
+        Set<String> newPackages = new HashSet<>();
+        for (ConfigurationApplication ca : configurationApplicationRepository.findByConfigurationId(targetConfigId)) {
+            com.qmdm.model.Application app = ca.getApplication();
+            if (app != null && app.getPkg() != null && !app.getPkg().isBlank()) {
+                newPackages.add(app.getPkg());
+            }
+        }
+        List<AppUninstallTask> tasks = new ArrayList<>();
+        for (ConfigurationApplication ca : configurationApplicationRepository.findByConfigurationId(previousConfigId)) {
+            com.qmdm.model.Application app = ca.getApplication();
+            if (app == null || Boolean.TRUE.equals(app.getSystemApp())) {
+                // Системные приложения не удаляем (как и при удалении из конфигурации, ADR-023).
+                continue;
+            }
+            String pkg = app.getPkg();
+            if (pkg == null || pkg.isBlank() || newPackages.contains(pkg)) {
+                continue;
+            }
+            try {
+                PreparedCommand prepared = prepareCommandToDevice(
+                        deviceId, Command.CommandType.UNINSTALL_APP,
+                        Map.of("pkg", pkg), APP_UNINSTALL_TTL_MINUTES);
+                if (prepared.pushSupported()) {
+                    tasks.add(new AppUninstallTask(deviceId, prepared));
+                }
+            } catch (ResponseStatusException e) {
+                log.warn("App uninstall on config reassignment for {} skipped (device {}): {}",
+                        pkg, deviceId, e.getReason());
+            }
+        }
+        if (!tasks.isEmpty()) {
+            log.info("Configuration reassignment: {} stale app(s) -> UNINSTALL_APP for device {}",
+                    tasks.size(), deviceId);
+        }
+        return tasks;
+    }
+
+    /**
+     * {@code configUpdated} устройству через MQTT — после коммита текущей транзакции.
+     * Если транзакции нет (вызов вне Spring-прокси), push публикуется сразу. Ошибка MQTT
+     * не роняет операцию: команда/конфигурация уже сохранена, а доставку обеспечит
+     * штатный опрос либо повторная синхронизация.
+     */
+    private void publishConfigUpdatedAfterCommit(String deviceId) {
+        runAfterCommit(() -> {
+            try {
+                PushMessage push = new PushMessage();
+                push.setMessageType(PushMessage.TYPE_CONFIG_UPDATED);
+                push.setPayload(null);
+                boolean ok = mqttPublisher.publishPushMessage(deviceId, push);
+                log.info("configUpdated push after configuration assignment: device={}, sent={}",
+                        deviceId, ok);
+            } catch (Exception e) {
+                log.warn("Failed to publish configUpdated push for device {}: {}", deviceId, e.getMessage());
+            }
+        });
+    }
+
+    /**
+     * Выполняет действие <b>после коммита</b> текущей транзакции (побочные эффекты: MQTT/SSE,
+     * но не запись в БД — см. {@code 02-server-backend.md} §6a.4). Если транзакции нет (вызов вне
+     * Spring-прокси), действие выполняется сразу.
+     */
+    private void runAfterCommit(Runnable action) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            action.run();
+                        }
+                    });
+        } else {
+            action.run();
+        }
     }
 
     @Transactional

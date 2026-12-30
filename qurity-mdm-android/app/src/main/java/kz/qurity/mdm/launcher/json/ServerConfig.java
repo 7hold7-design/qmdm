@@ -138,6 +138,8 @@ public class ServerConfig {
     /** Запрет запуска приложений вне списка конфигурации (V40). По умолчанию false. */
     private boolean adminTotpAllowed = true;
     private boolean blockUnlistedApps;
+    /** Удаление приложений вне списка (V65). По умолчанию false — не удалять. */
+    private boolean uninstallUnlistedApps;
     private boolean kioskExit;
     private boolean disableScreenshots;
     private boolean autostartForeground;
@@ -926,6 +928,16 @@ public class ServerConfig {
 
     public void setBlockUnlistedApps(boolean blockUnlistedApps) {
         this.blockUnlistedApps = blockUnlistedApps;
+    }
+
+    /** Удалять ли приложения вне списка конфигурации (V65): при смене конфигурации и при
+     *  синхронизации (сторонние, установленные вручную). По умолчанию false — не удалять. */
+    public boolean isUninstallUnlistedApps() {
+        return uninstallUnlistedApps;
+    }
+
+    public void setUninstallUnlistedApps(boolean uninstallUnlistedApps) {
+        this.uninstallUnlistedApps = uninstallUnlistedApps;
     }
 
     /**

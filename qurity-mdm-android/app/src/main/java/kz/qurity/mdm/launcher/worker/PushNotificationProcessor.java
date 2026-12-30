@@ -20,7 +20,6 @@
 
 package kz.qurity.mdm.launcher.worker;
 
-import android.app.admin.DevicePolicyManager;
 import android.content.Context;
 import android.content.Intent;
 import android.database.sqlite.SQLiteDatabase;
@@ -41,6 +40,7 @@ import kz.qurity.mdm.launcher.json.FileListingRequest;
 import kz.qurity.mdm.launcher.json.LocalMessage;
 import kz.qurity.mdm.launcher.json.MessageAckRequest;
 import kz.qurity.mdm.launcher.json.PushMessage;
+import kz.qurity.mdm.launcher.pro.ProUtils;
 import kz.qurity.mdm.launcher.remote.RemoteControlStarter;
 import kz.qurity.mdm.launcher.server.ServerService;
 import kz.qurity.mdm.launcher.server.ServerServiceKeeper;
@@ -50,7 +50,6 @@ import kz.qurity.mdm.launcher.util.BackgroundRunner;
 import kz.qurity.mdm.launcher.util.FileAccessPolicy;
 import kz.qurity.mdm.launcher.util.InstallUtils;
 import kz.qurity.mdm.launcher.util.InstalledAppsScanner;
-import kz.qurity.mdm.launcher.util.LegacyUtils;
 import kz.qurity.mdm.launcher.util.MessageAckSender;
 import kz.qurity.mdm.launcher.util.MessageDisplayPolicy;
 import kz.qurity.mdm.launcher.util.MessageNotifier;
@@ -203,11 +202,9 @@ public class PushNotificationProcessor {
         try {
             SettingsHelper.getInstance(context).setKioskOverride(enabled);
             if (!enabled && Utils.isDeviceOwner(context)) {
-                DevicePolicyManager dpm =
-                        (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
-                if (dpm != null) {
-                    dpm.setLockTaskPackages(LegacyUtils.getAdminComponentName(context), new String[0]);
-                }
+                // Единая точка выхода из lock task (та же, что из Activity) — здесь
+                // активной Activity нет, поэтому перегрузка с Context.
+                ProUtils.unlockKiosk(context);
             }
             LocalBroadcastManager.getInstance(context).sendBroadcast(
                     new Intent(Const.ACTION_KIOSK_MODE).putExtra(Const.KIOSK_MODE_ENABLED, enabled));

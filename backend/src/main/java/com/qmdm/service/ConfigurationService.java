@@ -306,6 +306,7 @@ public class ConfigurationService {
         dst.setPermissive(src.getPermissive());
         dst.setBlockUnlistedApps(src.getBlockUnlistedApps());
         dst.setSuspendHiddenApps(src.getSuspendHiddenApps());
+        dst.setUninstallUnlistedApps(src.getUninstallUnlistedApps());
         dst.setAdminTotpAllowed(src.getAdminTotpAllowed());
         dst.setKioskExit(src.getKioskExit());
         dst.setDisableScreenshots(src.getDisableScreenshots());
@@ -613,6 +614,9 @@ public class ConfigurationService {
         // V59: приостанов скрытых приложений (setPackagesSuspended) — флаг конфигурации.
         // NULL трактуется как «выключено» (поведение прежних конфигураций не меняется).
         config.setSuspendHiddenApps(Boolean.TRUE.equals(request.getSuspendHiddenApps()));
+        // V65: удаление приложений вне списка — флаг конфигурации. NULL трактуется как «выключено»:
+        // удаление приложения необратимо, поэтому включается только явным выбором администратора.
+        config.setUninstallUnlistedApps(Boolean.TRUE.equals(request.getUninstallUnlistedApps()));
         // Второй фактор (TOTP) админ-доступа клиента (V46). null трактуем как TRUE («не мешать»):
         // панель может только СНЯТЬ второй фактор (утеря телефона администратора), включить его
         // из панели нельзя — секрет создаётся только на устройстве.

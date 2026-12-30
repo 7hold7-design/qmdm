@@ -137,9 +137,16 @@ Remote 'curl -s -o /dev/null -w "api_anon=%{http_code}\n" https://qmdm.qrity.kz/
 Remote 'docker exec qmdm-frontend sh -c "md5sum /usr/share/nginx/html/assets/<Chunk>-*.js"'
 ```
 
-> Готовые рабочие шаблоны (копировать и подправить `<slug>`/пути):
-> `temp/deploy_samsung_terms.ps1` (frontend, PS), `temp/ver526_deploy.sh` (backend+frontend, bash),
-> `temp/deploy_be.sh`, `temp/deploy_verify.sh`.
+> Готовые рабочие образцы выкатки (не хранятся как отдельные «шаблоны» — см. примечание ниже):
+> команды выше в §2.2/§2.3 самодостаточны; примеры скриптов — в каталогах `temp/*deploy/`
+> (напр. `temp/g10deploy/`, `temp/b3deploy/`, `temp/g9deploy/` — bash-скрипты выкатки backend/frontend).
+
+> ⚠️ **Прежние пути `temp/deploy_samsung_terms.ps1`, `temp/ver526_deploy.sh`, `temp/deploy_be.sh`,
+> `temp/deploy_verify.sh` удалены** при плановой чистке `temp/` (2026-12-29): это были разовые
+> команды конкретных выкаток, уже зафиксированные здесь как канонический регламент. Для новой
+> выкатки копировать команды из §2.2/§2.3; пример структуры — любой `temp/*deploy/*.sh`.
+> Скрипты обслуживания диска (§6) — это команды `docker`/`bash`, приведённые в §6 (отдельные
+> `temp/prune_*.sh` не требуются).
 
 ### 2.4. Откат (обе службы)
 

@@ -957,6 +957,27 @@ password quality ≥ 131072/393216) **больше не появляется**: 
     Связано: `pro/KioskCommandPolicy` (решение о режиме), `ProUtils.kioskModeRequired`
     (переопределение от команды сервера имеет приоритет над `kioskMode` конфигурации).
 
+    **Инварианты ядра киоска (`ProUtils`, ревизия 2026-12-30).** Обязательны к сохранению:
+    - **`startCosuKioskMode` при `IllegalArgumentException` из `startLockTask()` возвращает
+      `false`** (киоск НЕ запущен — активность не в белом списке). Возврат `true` в этой ветке
+      раньше заставлял вызывающего прервать отрисовку контента и показать пустой экран
+      (дефект найден ревизией). Ветка `SecurityException` (не Device Owner) сохраняет прежнее
+      поведение (запуск приложения без lock task).
+    - **`updateKioskAllowedApps` обёрнут в `try/catch` и возвращает `boolean`** — `SecurityException`
+      (не Device Owner) иначе уходила наверх и роняла ресивер `ACTION_KIOSK_MODE`, который обязан
+      быть «неубиваемым».
+    - **Выход из lock task — единая точка `ProUtils.unlockKiosk`:** перегрузка с `Activity`
+      (дополнительно `stopLockTask()` + очистка белого списка) и перегрузка с `Context`
+      (только очистка списка — для `PushNotificationProcessor`, где активной Activity нет).
+      Дублирования логики в воркере быть не должно.
+    - **`isKioskModeRunning` использует `ActivityManager.LOCK_TASK_MODE_LOCKED`**, не «магическое» `1`.
+    - **`preventStatusBarExpansion`/`preventApplicationsList` возвращают `null`, если `addView`
+      не удался** (оверлей не добавлен) — вызывающий не должен считать, что заглушка на месте.
+    - **`getAllowedApps` — параметр `enableSettings`** (не `z`): «Настройки» попадают в белый список
+      только для аварийного сценария «Включить Wi-Fi» (`networkErrorWifiClicked`).
+    - Маска возможностей — только через `kioskFeatures()`/`KioskFeaturePolicy` (JVM-тесты);
+      в `startCosuKioskMode` дублирующего описания маски нет (ссылка на политику).
+
 17. **Ориентация экрана — поле конфигурации `orientation`, применяется кодом ТОЛЬКО в режиме
     лаунчера Qurity MDM (2026-12-28).** Обязательно к соблюдению:
     - **Единая точка применения — `Utils.setOrientation(Activity, ServerConfig)`**: у `null`/`0`
@@ -1020,6 +1041,19 @@ password quality ≥ 131072/393216) **больше не появляется**: 
       (системный интент `ACTION_MAIN`/`CATEGORY_HOME`, метод `MainActivity.openDefaultLauncher()`).
       Решение «куда возвращать» инкапсулировано: accessibility-сервис вызывает
       `pressHome()` (`GLOBAL_ACTION_HOME`) — система сворачивает приложение.
+      **⚠️ В киоске возврат «на лаунчер по умолчанию» НЕ вызывать — это самоперезапуск (дефект
+      2026-12-29).** В режиме киоска лаунчером по умолчанию является **сам Qurity MDM**; тогда
+      `openDefaultLauncher()` запускал HOME самим собой → система перезапускала `MainActivity`,
+      повторный `onResume` снова уходил на возврат, активити закрывалась (`finish()`) и создавалась
+      заново — **бесконечный цикл «HOME → launch → finish → HOME»**, лаунчер переставал отвечать
+      (проявилось на конфигурации `test`: `blockUnlistedApps=true` + киоск + открытие «Галереи»).
+      Правило: возврат выполняется **только если Qurity MDM не является текущим HOME**
+      (чистое решение `AppLaunchPolicy.shouldOpenDefaultLauncher(qmdmIsHome)`, JVM-тесты);
+      при `qmdmIsHome == true` блокировка завершается **тостом «Доступ запрещён» и пребыванием
+      на рабочем столе Qurity MDM** — чужое приложение уже свёрнуто `pressHome()`. Дополнительно
+      `hideApplicationNotAllowed()` **сбрасывает** `blockToastHandled` и снимает
+      `EXTRA_BLOCKED_PACKAGE`, чтобы повторный `onResume`/пересоздание активити не повторили
+      возврат (разрыв петли). Проверка — обязательный прогон на устройстве в киоске.
     - **Окно «Доступ запрещён» заменено на БРЕНДОВЫЙ ТОСТ (2026-12-24).** Полноэкранный
       оверлей `applicationNotAllowed` больше **не показывается**: блокировка приложения
       сопровождается коротким тостом и возвратом на лаунчер по умолчанию. Единая точка оформления —
@@ -1592,6 +1626,53 @@ password quality ≥ 131072/393216) **больше не появляется**: 
       `SecurityException` от записи ловить отдельно, сообщение платформы (без значения) — в `WARN`;
     - проверка на устройстве: `dumpsys device_policy` → `organizationName=<имя>`.
     Реализация — `Utils.applyOrganizationName`; разбор — `memory-bank/plan-organization-name.md` §11.
+
+40. **Удаление приложений вне списка конфигурации — `uninstallUnlistedApps` (V65, 2026-12-29).**
+    Флаг конфигурации (по умолчанию **выключен**) включает удаление приложений, которых нет в
+    `applications`: (1) при **назначении другой конфигурации** команды `UNINSTALL_APP` приложениям
+    прежней ставит **сервер** (`DeviceService.assignConfiguration`); (2) при **синхронизации**
+    клиент сам удаляет сторонние (не-системные) приложения, установленные вручную.
+    Обязательно к соблюдению:
+    - решение о наборе к удалению — только через **чистую** `util/UninstallPolicy.undesiredInstalled`
+      (JVM-тесты, паттерн `AppLaunchPolicy`/`AppHidePolicy`); Android-часть — `helper/AppUninstallManager`,
+      вызов из `ConfigUpdater.updatePolicies()` → `applyUninstallUnlistedPolicy()`;
+    - **безопасная деградация обязательна:** флаг выключен **или** список приложений конфигурации пуст
+      ⇒ **не удалять ничего** (иначе «кирпич»); удаление — **только под Device Owner**;
+    - **системные** приложения (`FLAG_SYSTEM`/`FLAG_UPDATED_SYSTEM_APP`) не удаляются никогда; критические
+      пакеты — свой, HOME-лаунчеры, клавиатура, SystemUI, GSF, «Настройки», установщик, permission
+      controller — тоже (`AppLaunchPolicy.isAlwaysAllowed` переиспользуется);
+    - каждый пакет — в своём `try/catch` (сбой одного не срывает остальные); в лог — только
+      факт/пакет (`04-security-mdm.md` §1.2);
+    - политика **не хранит состояние** и не «залипает»: набор вычисляется заново из фактически
+      установленного на каждой синхронизации;
+    - **отличие от `blockUnlistedApps` (V40):** тот блокирует запуск (возврат на лаунчер), этот удаляет.
+    Реализация — `util/UninstallPolicy`, `helper/AppUninstallManager`; спецификация —
+    `memory-bank/plan-uninstall-unlisted-apps.md`.
+
+41. **Сверка состава приложений конфигурации при периодическом воркере — `AppInstallDriftPolicy`
+    (`PushNotificationWorker`), 2026-12-29.** Дефект (устройство `RF8NA0A7SPB`, Android 10):
+    администратор **удалил приложение на телефоне** и ждал, что конфигурация его вернёт — не
+    возвращалось часами. Причина: удаление происходит **на устройстве**, сервер о нём не знает;
+    конфигурацию клиент перечитывает только по push `configUpdated` (приходит лишь при
+    **сохранении** конфигурации в панели) либо по **6-часовому** таймеру
+    (`PushNotificationWorker.CONFIG_UPDATE_INTERVAL`). Периодический `ScheduledAppUpdateWorker`
+    в этом не помогает: при отсутствии окна `appUpdateFrom/To` он выходит сразу.
+    Обязательно к соблюдению:
+    - решение «приложение из конфигурации отсутствует на устройстве» — только через **чистую**
+      `util/AppInstallDriftPolicy.missingConfigApp(...)` (JVM-тесты, паттерн `UninstallPolicy`),
+      а не «свою» проверку в воркере; проверка «установлен ли пакет» передаётся как
+      `PackageChecker` (Android-часть отделена);
+    - проверяется **только** приложение типа `app` с непустым `url` и **не** помеченное `remove`
+      (иначе системное/неустанавливаемое/удаляемое приложение дало бы ложное расхождение —
+      тот же критерий установки, что в `InstallUtils.generateApplicationsForInstallList`);
+    - при расхождении воркер форсит `ConfigUpdater.forceConfigUpdate(context)` (не чаще одного
+      раза на цикл воркера — 15 минут); установку разрешает сам `ConfigUpdater`
+      (`isGoodTimeForAppUpdate`), поэтому окно расписания соблюдается;
+    - сбой сверки **не должен** ронять периодический воркер (`try/catch` + `WARN`);
+    - проверка — прогон на `RF8NA0A7SPB`: удалить приложение из конфигурации на устройстве
+      (`pm uninstall`) → в течение ≤ 15 минут в логе `Configured application missing on device,
+      forcing configuration update` и приложение возвращается (`checkAndUpdateApplications():
+      marking app … to install`).
 
 ---
 

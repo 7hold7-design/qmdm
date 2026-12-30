@@ -760,6 +760,30 @@ public class PushNotificationMqttWrapper {
     public int getCurrentKeepalive() {
         return currentKeepaliveTime;
     }
+
+    /**
+     * Поднят ли канал: клиент подключён <b>или</b> Paho уже переподключается сам.
+     *
+     * <p>Важно: {@code automaticReconnectInFlight} в приоритете — пока Paho сам переподключается,
+     * повторный {@code connect()} запрещён (иначе дубль сессии с тем же client id, техдолг №50).
+     */
+    public boolean isConnectedOrReconnecting() {
+        boolean connected = client != null && client.isConnected();
+        return connected || automaticReconnectInFlight;
+    }
+
+    /**
+     * Нужно ли воркеру принудительно поднять канал (страховка от «мёртвого» MQTT).
+     *
+     * <p>Дефект 2026-12-29 ({@code RF8NA0A7SPB}): 15-минутный {@code PushNotificationWorker}
+     * не восстанавливал канал, если клиент не подключён и Paho не переподключается сам —
+     * {@code checkPingDeath()} в этом случае возвращает {@code false}. Решение вынесено в чистую
+     * {@link MqttConnectGuard#workerReconnectNeeded(boolean, boolean)} (JVM-тесты).
+     */
+    public boolean needsWorkerReconnect() {
+        boolean connected = client != null && client.isConnected();
+        return MqttConnectGuard.workerReconnectNeeded(connected, automaticReconnectInFlight);
+    }
     public boolean checkPingDeath() {
         // If not connected, ping is not working so we return false
         return client != null && client.isConnected() && PingDeathDetector.getInstance().detectPingDeath();

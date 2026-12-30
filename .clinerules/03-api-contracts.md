@@ -262,7 +262,7 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | Обновления | `systemUpdateType`, `systemUpdateFrom`, `systemUpdateTo`, `scheduleAppUpdate`, `appUpdateFrom`, `appUpdateTo`, `downloadUpdates`, `requestUpdates` |
 | Киоск | `kioskMode`, `mainApp`, `kioskHome`, `kioskRecents`, `kioskNotifications`, `kioskSystemInfo`, `kioskKeyguard`, `kioskLockButtons`, `kioskScreenOn`, `kioskExit`, `runDefaultLauncher`, `restrictions`, **`keyguardDisabledFeatures`** (V60) |
 | Действия/сброс | `factoryReset`, `reboot`, `lock`, `lockMessage`, `passwordReset` |
-| Прочее | `pushOptions`, `keepaliveTime`, `newServerUrl`, `custom1`–`custom3`, **`apnOverrideEnabled`**, **`blockUnlistedApps`**, **`suspendHiddenApps`** (V59), **`maxLocationAccuracyM`**, **`locationIntervalSec`**, **`locationMinDistanceM`**, **`gpsOnly`**, **`locationFreezeWhenStill`**, **`locationStillnessSeconds`**, **`suplEnabled`**, **`suplHost`**, **`suplPort`**, **`allowedIccid`** |
+| Прочее | `pushOptions`, `keepaliveTime`, `newServerUrl`, `custom1`–`custom3`, **`apnOverrideEnabled`**, **`blockUnlistedApps`**, **`suspendHiddenApps`** (V59), **`uninstallUnlistedApps`** (V65), **`maxLocationAccuracyM`**, **`locationIntervalSec`**, **`locationMinDistanceM`**, **`gpsOnly`**, **`locationFreezeWhenStill`**, **`locationStillnessSeconds`**, **`suplEnabled`**, **`suplHost`**, **`suplPort`**, **`allowedIccid`** |
 | Коллекции | `applications: List<Application>`, `applicationSettings: List<ApplicationSetting>`, `files: List<RemoteFile>`, `actions: List<Action>`, **`apnSettings: List<ApnSettings>`** |
 
 > **Мобильная сеть (APN, миграция V39).** `apnOverrideEnabled` включает применение точек
@@ -837,6 +837,20 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 > и клиент с поддержкой флага (APK от 2026-12-20): на более старых сборках приложения будут **только скрыты**
 > (панель об этом предупреждает). Контракт **аддитивный**: одно поле DTO, `api-surface.txt` **не меняется**,
 > форма маршрутов не затрагивается. Спецификация — `memory-bank/plan-suspend-hidden-apps.md`.
+
+> **Удаление приложений вне списка конфигурации (V65, миграция `V65__configuration_uninstall_unlisted_apps.sql`).**
+> Флаг `uninstallUnlistedApps` (nullable `BOOLEAN`, `NULL`/`false` — «не удалять», по умолчанию выключен)
+> включает удаление приложений, которых нет в `applications` конфигурации. Два механизма:
+> (1) **при назначении другой конфигурации** устройству сервер ставит команду `UNINSTALL_APP`
+> (push `uninstallApp`, §3.1, TTL 30 мин) для приложений **старой** конфигурации, отсутствующих в новой;
+> (2) **при синхронизации** клиент сам удаляет **сторонние** (не-системные) приложения, установленные
+> вручную вне списка. Отличие от `blockUnlistedApps` (V40): тот **блокирует запуск** (возврат на лаунчер),
+> а этот **удаляет** приложение. Системные и критичные пакеты (свой пакет, HOME-лаунчеры, клавиатура,
+> SystemUI, GSF, «Настройки», установщик, permission controller) не удаляются никогда — инвариант
+> обеспечивается на клиенте (`util/UninstallPolicy`, JVM-тесты) и на сервере, а не схемой БД. Требуется
+> Device Owner. Операция **необратима** (`04-security-mdm.md` §3.1) — включается только явным выбором
+> администратора. Контракт **аддитивный**: одно поле DTO, `api-surface.txt` **не меняется**, форма
+> маршрутов не затрагивается. Спецификация — `memory-bank/plan-uninstall-unlisted-apps.md`.
 
 > **Настройка APN (V39, миграция `V39__configuration_apn_settings.sql`).** Список точек
 > доступа хранится в дочерней таблице `configuration_apns` и сохраняется **полной заменой**
@@ -2628,4 +2642,6 @@ POST /rest/plugins/devicelog/log/list/{number} [body:List<RemoteLogItem>,path:nu
 > поэтому при **инкрементальной** сборке после удаления `buildInfo()` старый файл может
 > замаскировать откат. В CI (чистый checkout) проверка честная; локально — удалить
 > `build/resources` перед прогоном.
+
+es` перед прогоном.
 

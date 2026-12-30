@@ -88,6 +88,26 @@ public final class MqttConnectGuard {
                 || !equalsSafe(deviceId, currentDeviceId);
     }
 
+    /**
+     * Нужен ли принудительный переподключ из периодического воркера (страховка канала).
+     *
+     * <p><b>Дефект 2026-12-29 (устройство {@code RF8NA0A7SPB}, Android 10).</b> Если MQTT-клиент
+     * оказался <b>не подключён</b> и при этом Paho <b>не</b> переподключается сам ({@code client}
+     * равен {@code null} или {@code isConnected()==false} без {@code connectionLost}), то
+     * 15-минутный {@code PushNotificationWorker} <b>не восстанавливал</b> канал:
+     * {@code checkPingDeath()} возвращает {@code false}, когда клиент не подключён, поэтому
+     * переподключения не происходило вообще. Push {@code configUpdated} до устройства не доходил,
+     * а REST-опрос несёт только <i>команды</i> (не обновление конфигурации) — конфигурация
+     * «застревала» до перезапуска приложения или 6-часового принудительного обновления.
+     *
+     * @param connected                  клиент считает себя подключённым ({@code isConnected()})
+     * @param automaticReconnectInFlight Paho получил {@code connectionLost} и уже переподключается
+     * @return {@code true} — канал мёртв и его нужно поднять воркером
+     */
+    public static boolean workerReconnectNeeded(boolean connected, boolean automaticReconnectInFlight) {
+        return !connected && !automaticReconnectInFlight;
+    }
+
     /** Сработал ли предохранитель от цикла переподключений. */
     public static boolean isConnectionLoop(int connectionsInWindow, int criticalCount) {
         return connectionsInWindow > criticalCount;

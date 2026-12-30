@@ -521,6 +521,10 @@ public class ConfigUpdater {
         applyAppHiddenPolicy();
         // V59: отключение (приостанов) скрытых приложений — флаг конфигурации suspendHiddenApps.
         applyAppSuspendPolicy();
+        // V65: удаление приложений вне списка конфигурации (сторонние, установленные вручную) —
+        // флаг uninstallUnlistedApps. Применяется на каждой синхронизации, поэтому удаляется и то,
+        // что поставили руками после прошлой проверки.
+        applyUninstallUnlistedPolicy();
         // V42: «запрет безопасного режима» — управляемое ограничение каталога (было безусловным
         // на клиенте). Идемпотентно: при снятой политике ограничение явно снимается (важно для
         // уже развёрнутых устройств, где оно «залипло»).
@@ -612,6 +616,21 @@ public class ConfigUpdater {
             return;
         }
         AppSuspendManager.apply(context.getApplicationContext(), config);
+    }
+
+    /**
+     * Удаление приложений вне списка конфигурации ({@code uninstallUnlistedApps}, V65).
+     *
+     * <p>Решение принимает чистая {@link kz.qurity.mdm.launcher.util.UninstallPolicy}, исполняет
+     * {@link AppUninstallManager}. Действует только при включённом флаге; критичные и системные
+     * пакеты не удаляются никогда; удаление — только под Device Owner.
+     */
+    private void applyUninstallUnlistedPolicy() {
+        ServerConfig config = settingsHelper.getConfig();
+        if (config == null) {
+            return;
+        }
+        AppUninstallManager.apply(context.getApplicationContext(), config);
     }
 
     /**

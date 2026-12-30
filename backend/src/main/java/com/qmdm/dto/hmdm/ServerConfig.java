@@ -91,6 +91,11 @@ public class ServerConfig {
     private Boolean blockUnlistedApps;
     /** Отключение скрытых приложений (V59): true — приложения с отметкой «скрыть» приостанавливаются. */
     private Boolean suspendHiddenApps;
+    /**
+     * Удаление приложений вне списка (V65): true — клиент удаляет установленные вручную сторонние
+     * приложения, которых нет в {@code applications} конфигурации. По умолчанию выключено.
+     */
+    private Boolean uninstallUnlistedApps;
     private Boolean kioskExit;
     private Boolean disableScreenshots;
     private Boolean autostartForeground;

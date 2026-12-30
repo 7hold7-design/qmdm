@@ -13,6 +13,33 @@
 
 ## [Unreleased]
 
+## [5.28.1] - 2026-12-30
+
+### Fixed
+- **Киоск (COSU): `startCosuKioskMode` возвращал `true` при отказе `startLockTask()`** — киоск
+  фактически не запускался, а вызывающий прерывал отрисовку и показывал **пустой экран**.
+  Теперь возвращается `false` (лаунчер отрисовывает рабочий стол).
+- **Киоск (COSU): `updateKioskAllowedApps` вызывал `setLockTaskPackages` без `try/catch`** —
+  `SecurityException` (не Device Owner) уходила наверх и роняла ресивер `ACTION_KIOSK_MODE`,
+  который обязан быть «неубиваемым». Теперь обёрнут в `try/catch` (возвращает `boolean`).
+- **Киоск (COSU): `isKioskModeRunning` — «магическое» `== 1`** заменено на
+  `ActivityManager.LOCK_TASK_MODE_LOCKED`; добавлена проверка отсутствия `ActivityManager`.
+- **Киоск (COSU): возврат «на лаунчер по умолчанию» в киоске больше не вызывает самоперезапуск**
+  (`AppLaunchPolicy.shouldOpenDefaultLauncher`) — устранён цикл «HOME → launch → finish → HOME»,
+  вешавший лаунчер при блокировке приложения вне списка (`blockUnlistedApps` + киоск).
+- **Удалённое с устройства приложение из конфигурации возвращается** в пределах 15-минутного цикла
+  (`AppInstallDriftPolicy` в `PushNotificationWorker`), а не по 6-часовому таймеру.
+- **MQTT: устранён шторм переподключений** (дубль сессии с тем же `client id`) — единое правило
+  `MqttConnectGuard` (no-op поверх живого/переподключающегося соединения; самовосстанавливающийся
+  предохранитель).
+
+### Changed
+- **Упрощено ядро киоска `ProUtils`:** единая точка выхода из lock task `unlockKiosk`
+  (перегрузки `Activity`/`Context`, переиспользуется в `PushNotificationProcessor`);
+  `preventStatusBarExpansion`/`preventApplicationsList` возвращают `null` при неудачном `addView`;
+  `getAllowedApps` — читаемые имена и типизированный `HashSet<String>`.
+- Версия продукта `5.28.0` → `5.28.1` (Android `versionCode` `5028000` → `5028001`).
+
 ## [5.28.0] - 2026-12-28
 
 ### Added

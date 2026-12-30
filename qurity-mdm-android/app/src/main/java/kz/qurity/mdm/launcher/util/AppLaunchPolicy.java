@@ -181,4 +181,25 @@ public final class AppLaunchPolicy {
         }
         return !qmdmIsCurrentHome;
     }
+
+    /**
+     * Разрешать ли возврат на «лаунчер по умолчанию» ({@code openDefaultLauncher}, интент
+     * {@code ACTION_MAIN}/{@code CATEGORY_HOME}) после блокировки приложения вне списка.
+     *
+     * <p><b>Зачем отдельное решение (дефект 2026-12-29, киоск).</b> В режиме киоска лаунчером по
+     * умолчанию является <b>сам Qurity MDM</b>. Безусловный {@code openDefaultLauncher()} тогда
+     * запускает HOME самим собой: система перезапускает {@code MainActivity}, повторный
+     * {@code onResume} снова уходит в тот же метод, активити закрывается ({@code finish()}) и
+     * создаётся заново — <b>бесконечный цикл «HOME → launch → finish → HOME»</b>, и лаунчер
+     * перестаёт отвечать. Возврат на «лаунчер по умолчанию» имеет смысл <b>только когда это не
+     * мы сами</b>: чужое приложение уже свёрнуто системным {@code GLOBAL_ACTION_HOME}
+     * (accessibility-сервис), и в киоске мы просто остаёмся на рабочем столе Qurity MDM.
+     *
+     * @param qmdmIsCurrentHome является ли Qurity MDM текущим HOME (лаунчером по умолчанию)
+     * @return {@code true} — можно вызывать {@code openDefaultLauncher()};
+     *         {@code false} — возврат запрещён (это был бы самоперезапуск → цикл)
+     */
+    public static boolean shouldOpenDefaultLauncher(boolean qmdmIsCurrentHome) {
+        return !qmdmIsCurrentHome;
+    }
 }

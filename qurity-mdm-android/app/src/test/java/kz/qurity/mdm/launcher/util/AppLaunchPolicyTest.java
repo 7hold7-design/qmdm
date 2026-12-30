@@ -164,4 +164,17 @@ public class AppLaunchPolicyTest {
         // В режиме QMDM-лаунчера (runDefaultLauncher=false) окно остаётся — режим «с окном».
         assertFalse(AppLaunchPolicy.shouldReturnToDefaultLauncher(Boolean.FALSE, true));
     }
+
+    @Test
+    public void doesNotOpenDefaultLauncherWhenQmdmIsHome() {
+        // Дефект 2026-12-29 (киоск): QMDM сам является HOME. Возврат на «лаунчер по умолчанию»
+        // означал бы самоперезапуск HOME → цикл «HOME → launch → finish → HOME» → лаунчер вешается.
+        assertFalse(AppLaunchPolicy.shouldOpenDefaultLauncher(true));
+    }
+
+    @Test
+    public void opensDefaultLauncherWhenQmdmIsNotHome() {
+        // Штатный лаунчер (One UI): QMDM HOME не является — возврат на рабочий стол разрешён.
+        assertTrue(AppLaunchPolicy.shouldOpenDefaultLauncher(false));
+    }
 }

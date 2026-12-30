@@ -94,4 +94,23 @@ public class MqttConnectGuardTest {
         assertFalse(MqttConnectGuard.isConnectionLoop(15, 15));
         assertTrue(MqttConnectGuard.isConnectionLoop(16, 15));
     }
+
+    @Test
+    public void workerReconnectsWhenChannelDownAndNoAutoReconnect() {
+        // Дефект 2026-12-29 (RF8NA0A7SPB): канал мёртв, Paho сам не переподключается —
+        // 15-минутный воркер ОБЯЗАН поднять канал (иначе configUpdated не доходит).
+        assertTrue(MqttConnectGuard.workerReconnectNeeded(false, false));
+    }
+
+    @Test
+    public void workerDoesNotReconnectWhenConnected() {
+        // Живое соединение: повторный connect() запрещён (дубль сессии, техдолг №50).
+        assertFalse(MqttConnectGuard.workerReconnectNeeded(true, false));
+    }
+
+    @Test
+    public void workerDoesNotReconnectWhilePahoReconnectsItself() {
+        // Идёт автопереподключение Paho — не мешаем ему.
+        assertFalse(MqttConnectGuard.workerReconnectNeeded(false, true));
+    }
 }

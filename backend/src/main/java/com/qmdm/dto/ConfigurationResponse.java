@@ -83,6 +83,8 @@ public class ConfigurationResponse {
     private Boolean blockUnlistedApps;
     /** Отключение скрытых приложений (V59): true — приложения с отметкой «скрыть» приостановлены. */
     private Boolean suspendHiddenApps;
+    /** Удаление приложений вне списка (V65): true — удалять приложения, которых нет в конфигурации. */
+    private Boolean uninstallUnlistedApps;
     /** Разрешить второй фактор (TOTP) админ-доступа клиента (V46). */
     private Boolean adminTotpAllowed;
     private Boolean kioskExit;
