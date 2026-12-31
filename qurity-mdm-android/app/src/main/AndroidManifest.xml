@@ -77,6 +77,8 @@
       <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
       <!-- Сирена (анти-кража, V66): установка максимальной громкости сигнала тревоги. -->
       <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+      <!-- Сирена (анти-кража, V66): вибро-сигнал (нормальное право; фонарик права не требует). -->
+      <uses-permission android:name="android.permission.VIBRATE" />
       <!--
         SCHEDULE_EXACT_ALARM обязателен при targetSdk >= 31 (Android 12+): без него
         AlarmManager.setExactAndAllowWhileIdle() бросает SecurityException. Вызов делается

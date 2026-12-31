@@ -267,8 +267,13 @@ public class MainActivity
      */
     private long lastLostScreenStartAt = 0L;
 
-    /** Минимальный интервал между повторными стартами Lost-экрана (предохранитель цикла). */
-    private static final long LOST_RESTART_DEBOUNCE_MS = 2000L;
+    /**
+     * Минимальный интервал между повторными стартами Lost-экрана (предохранитель цикла).
+     * Небольшой (500 мс): старт `LockActivity` под `lockTaskMode="always"` система иногда «отбрасывает»
+     * при активном переходе, и нужен быстрый повтор — иначе экран появляется с 5–6 попыток (S6).
+     * Значение достаточно, чтобы разорвать цикл-шторм, но не мешает штатному повтору.
+     */
+    private static final long LOST_RESTART_DEBOUNCE_MS = 500L;
 
     private SharedPreferences preferences;
 
@@ -3114,15 +3119,17 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
                     .sendBroadcast(new Intent(Const.ACTION_LOST_MODE_REFRESH));
             return;
         }
-        lockScreenShown = true;
         // Предохранитель цикла (дефект 2026-12-31): не пересоздавать Lost-экран чаще, чем раз в
         // LOST_RESTART_DEBOUNCE_MS. Даже если LockActivity будет завершаться в тесной петле,
         // экран останется, а лог не превратится в шторм (112k записей/22 мин на RF8N90KMN9J).
+        // Проверяем ДО установки lockScreenShown: иначе отброшенный системой старт оставил бы
+        // флаг true без показанного экрана и «залип» (S6 — экран появлялся с 5–6 попыток).
         long now = System.currentTimeMillis();
         if (now - lastLostScreenStartAt < LOST_RESTART_DEBOUNCE_MS) {
             return;
         }
         lastLostScreenStartAt = now;
+        lockScreenShown = true;
         try {
             Intent intent = new Intent(this.getApplicationContext(), LockActivity.class);
             intent.putExtra("txtMessageVisible", "0");
