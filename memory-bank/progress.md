@@ -2,36 +2,43 @@
 
 > Отвечает на вопрос: «что уже работает, что в процессе, что осталось».
 > Обновляется по мере продвижения. Читается после `activeContext.md`.
-**Режим «Потеряно» (Lost Mode, анти-кража, V66) — ✅ РЕАЛИЗОВАНО во всех слоях + ПРОЙДЕН ПРОГОН НА УСТРОЙСТВЕ И ИСПРАВЛЕН ДЕФЕКТ ШТОРМА ЛОГОВ (2026-12-31).**
-Спецификация — `plan-lost-mode.md`, решение — `adr-035-lost-mode.md`. Слои: миграция **V66** (+ страж
-`DeviceLostModeSchemaTest`); backend (`Device.lost*`, `DeviceDTO.lostMode*`, `dto/lost/*`, `LostModePolicy`,
-`DeviceService.activate/deactivateLostMode` + push `lostModeChanged` после коммита, `ServerConfig.LostModeConfig`,
-`CommandType.PLAY_SIREN/STOP_SIREN/CLEAR_LOST_MODE`, `DeviceController` LM1–LM3, аудит `LOST_MODE`); Android
-(`json/ServerConfig.LostModeConfig`, `json/PushMessage` типы, `util/LostModePolicy`, `util/SirenPlayer`,
-`ui/LockActivity.LOCK_REASON_LOST` + контакты + отключённый тайный жест, `ui/MainActivity`, `helper/ConfigUpdater.applyLostModePolicy`,
-`service/LocationService`/`pro/LocationSender` форсаж слежения, `worker/PushNotificationProcessor` сирены,
-манифест `MODIFY_AUDIO_SETTINGS`, layout/strings); панель (`types/index.ts`, `api/lostMode.ts`,
-`components/devices/LostModeCard.tsx`, интеграция в `pages/DeviceDetail.tsx`, бейдж «ПОТЕРЯНО» в `DevicesTable.tsx`).
-**Contract Guard:** `api-surface.txt` — только 3 добавления (LM1–LM3). **Валидация:** backend `test` BUILD SUCCESSFUL;
-Android `:app:testMasterReleaseUnitTest` + `:app:assembleMasterRelease` (R8) BUILD SUCCESSFUL; панель
-`typecheck:all`+`lint`+`build` ✓.
 
-**Дефект (найден прогоном на `RF8N90KMN9J`, 2026-12-31):** шторм логов — экран потери писал «Lost mode screen»
-на каждом (пере)создании `LockActivity`, а `ConfigUpdater.applyLostModePolicy` **пере-отправлял** `ACTION_LOST_MODE`
-на каждой синхронизации конфигурации → цикл пересоздания `LockActivity` → **112 175 записей логов за 22 минуты**,
-раздувание очереди `logs`. **Исправлено:** (1) идемпотентность `applyLostModePolicy` (broadcast только при смене
-состояния, DE-ключ `mdm_lost_mode_active`); (2) `MainActivity.showLostModeScreen` — debounce перезапусков
-(`LOST_RESTART_DEBOUNCE_MS = 2000`); (3) `LockActivity` — глобальный throttle лога (`LOST_LOG_MIN_INTERVAL_MS = 5000`).
-**Валидация фикса:** Android unit + assemble (R8) BUILD SUCCESSFUL, APK **3 170 365 Б** (`5.28.1`).
+**Форма конфигурации: 8 разделов (по макету `temp/config-mockup.html`) — ✅ РЕАЛИЗОВАНО, ВЫКАЧЕНО НА ПРОД (2026-12-31).**
+Frontend-only (`frontend/src/pages/ConfigurationForm.tsx`). Было 6 горизонтальных вкладок → стало 8 разделов с вертикальным
+левым меню: `main`/`apps`/`screen`/`security`/`network`/`device`/`monitor`/`extra`. Панели перемаплены
+(`general→main`, `kiosk→screen`), «Детальная информация»+«Настройка логирования» → `monitor`,
+«Смена сервера и развёртывание» → `extra`; удалены чипы `SECURITY_SECTIONS`; добавлен индикатор несохранённых изменений.
+**Валидация:** tsc 0 ошибок, eslint 0 ошибок, `vite build` ✓. **Выкатка:** safety-тег `pre_cfg8_20261231-141624`,
+бэкап `cfg8_fe_backup_20261231-141624`, `up -d --build frontend` → BUILD_DONE; пост-проверки 200/401/200,
+маркер «Разделы конфигурации» в бандле. **Backend/API/DTO/Flyway — без изменений.**
 
-**✅ ПРОГОН НА УСТРОЙСТВЕ `RF8N90KMN9J` (панельный id `test3`, 2026-12-31):** APK установлен
-(`adb install -r` → Success, `lastUpdateTime` 13:07:19), Device Owner сохранён;
-**цикл Lost:** активация (LM2 → `200`, `enabled=true`, hasPhone/hasEmail) → устройство показывает
-`LockActivity` (экран потери) → снятие (LM3 → `200`, `enabled=false`) → возврат на `LauncherAlias`.
-**Шторм устранён:** после полного цикла таблица `logs` = **0 строк** (было 112 175), очередь чистая.
-`test3` восстановлен в исходное состояние (`lostMode=true`). Прод-контур `qmdm.qrity.kz` здоров
-(панель `200`, `/api/**` анонимно `401`, `/actuator/health` `200`).
-Коммит — `4a3e8cd`. **Осталось:** версия продукта/раздача APK через каталог (по `adr-028`) — по решению владельца.
+**Режим «Потеряно» (Lost Mode, анти-кража, V66) — ✅ РЕАЛИЗОВАНО во всех слоях + ПРОЙДЕН ПРОГОН НА УСТРОЙСТВЕ, ИСПРАВЛЕНЫ ДЕФЕКТЫ (шторм логов, задержка экрана), сирена расширена (звук+фонарик+вибрация) — 2026-12-31.**
+Коммиты `4a3e8cd` (реализация + шторм), `3e6d218` (сирена/задержка). Спецификация — `plan-lost-mode.md` (§10a),
+решение — `adr-035-lost-mode.md`. Слои: миграция **V66** (+ страж `DeviceLostModeSchemaTest`); backend (`Device.lost*`,
+`DeviceDTO.lostMode*`, `dto/lost/*`, `LostModePolicy`, `DeviceService.activate/deactivateLostMode` + push
+`lostModeChanged`, `ServerConfig.LostModeConfig`, `CommandType.PLAY_SIREN/STOP_SIREN/CLEAR_LOST_MODE`,
+`DeviceController` LM1–LM3, аудит `LOST_MODE`); Android (`json/ServerConfig.LostModeConfig`, `json/PushMessage`,
+`util/LostModePolicy`, `util/SirenPlayer`, `ui/LockActivity.LOCK_REASON_LOST`, `ui/MainActivity`,
+`helper/ConfigUpdater.applyLostModePolicy`, `service/LocationService` форсаж, `worker/PushNotificationProcessor`,
+манифест `MODIFY_AUDIO_SETTINGS`+`VIBRATE`); панель (`types/index.ts`, `api/lostMode.ts`, `LostModeCard.tsx`,
+`DeviceDetail.tsx`, бейдж «ПОТЕРЯНО»). **Contract Guard:** `api-surface.txt` — только LM1–LM3. **Валидация:**
+backend `test`, Android `testMasterReleaseUnitTest`+`assembleMasterRelease` (R8), панель typecheck/lint/build —
+всё зелёное.
+
+**Дефект A (шторм логов):** экран потери писал «Lost mode screen» на каждом (пере)создании `LockActivity`,
+а `ConfigUpdater.applyLostModePolicy` пере-отправлял `ACTION_LOST_MODE` на каждой синхронизации → цикл →
+**112 175 записей/22 мин**. Исправлено: идемпотентность (DE-ключ `mdm_lost_mode_active`), debounce, throttle лога.
+**Дефект B (S6, экран с 5–6 попыток):** debounce проверялся после `lockScreenShown=true` (отброшенный старт
+«залипал»); исправлено — проверка до флага, debounce 2000→500 мс.
+**Фича C (сирена):** `Ringtone` (одноразовый) → `MediaPlayer` `setLooping(true)` (непрерывный звук) + **фонарик**
+(`setTorchMode` блинк) + **вибрация** (`VIBRATE`).
+
+**✅ ПРОГОН `RF8N90KMN9J` (панельный id `test3`, 2026-12-31):** APK `adb install -r` → Success (14:06:09),
+Device Owner сохранён; Lost: активация → `LockActivity` за **~1.5 с, 1 попытка**; снятие → `LauncherAlias`;
+`logs` = **0 строк** (шторма нет). Сирена: `PLAY_SIREN` → MediaPlayer looping ALARM + torch camera 0 ON/OFF +
+вибро, **без ошибок**; `STOP_SIREN` → стоп. Прод `qmdm.qrity.kz` здоров (панель `200`, аноним `401`, health `200`).
+**Осталось:** версия/раздача APK через каталог (по `adr-028`) — по решению владельца.
+
 
 Контракты — `.clinerules/03-api-contracts.md` §4.2 (LM1–LM3), §3.1 (поля/типы).
 
