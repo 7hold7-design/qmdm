@@ -435,6 +435,15 @@ export default function DevicesTable({
                           ROOT
                         </span>
                       )}
+                      {/* Режим «Потеряно» (анти-кража, V66): устройство заблокировано и следится. */}
+                      {device.lostMode === true && (
+                        <span
+                          title="Включён режим «Потеряно»: устройство заблокировано, показывает контакты для возврата и передаёт геолокацию чаще"
+                          className="inline-flex max-w-full shrink-0 items-center px-2 text-xs leading-5 font-semibold rounded-full bg-red-600 text-white"
+                        >
+                          ПОТЕРЯНО
+                        </span>
+                      )}
                     </div>
                   </td>
 

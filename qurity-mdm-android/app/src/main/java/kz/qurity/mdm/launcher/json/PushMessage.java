@@ -89,6 +89,22 @@ public class PushMessage {
     /** Киоск: выйти из COSU-режима (действие геозоны {@code DISABLE_KIOSK}). */
     public static final String TYPE_DISABLE_KIOSK = "disableKiosk";
 
+    // ==================== Режим «Потеряно» (анти-кража, V66) ====================
+    //
+    // lostModeChanged — режим включён/выключен: устройство перечитывает конфигурацию (в ней уже
+    // актуальный lostMode) — как configUpdated. playSiren/stopSiren — сирена для поиска устройства.
+    // Разбор решений — memory-bank/adr-035-lost-mode.md.
+
+    /** Режим «Потеряно» включён/выключен — перечитать конфигурацию немедленно. */
+    public static final String TYPE_LOST_MODE_CHANGED = "lostModeChanged";
+
+    /** Воспроизвести сирену (payload: {@code {"durationSec": <int>}}). */
+    public static final String TYPE_PLAY_SIREN = "playSiren";
+
+    /** Остановить сирену. */
+    public static final String TYPE_STOP_SIREN = "stopSiren";
+
+
     public String getMessageType() {
         return messageType;
     }

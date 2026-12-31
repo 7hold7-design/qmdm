@@ -64,6 +64,7 @@ import kz.qurity.mdm.launcher.util.DeviceInfoProvider;
 import kz.qurity.mdm.launcher.util.InstallUtils;
 import kz.qurity.mdm.launcher.util.PushNotificationMqttWrapper;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
+import kz.qurity.mdm.launcher.util.LostModePolicy;
 import kz.qurity.mdm.launcher.util.RestrictionPolicy;
 import kz.qurity.mdm.launcher.util.SystemUtils;
 import kz.qurity.mdm.launcher.util.StorageHelper;
@@ -533,7 +534,72 @@ public class ConfigUpdater {
         applySuplConfig();
         // V55: привязка устройства к ICCID — SIM-блокировка при «чужой» карте.
         applySimBindingPolicy();
+        // V66: режим «Потеряно» — экран потери + форсированное слежение (анти-кража).
+        applyLostModePolicy();
         checkAndUpdateFiles();
+    }
+
+    /** Ключ DE-хранилища: последнее применённое состояние режима «Потеряно» (несекретно). */
+    private static final String PREF_LOST_MODE_ACTIVE = "mdm_lost_mode_active";
+
+    /**
+     * Режим «Потеряно» (анти-кража, V66): при активном режиме лаунчер показывает экран потери,
+     * а геолокация опрашивается чаще (реализовано в {@code LocationService}/{@code LocationSender}).
+     *
+     * <p>Решение о показе принимает {@code MainActivity} по конфигурации; здесь лишь сообщаем
+     * сигналом (для мгновенной реакции после push {@code lostModeChanged}). Форсированное слежение
+     * уже включено в параметрах подписки — здесь перезапускаем сервис, чтобы применить их сразу.
+     *
+     * <p><b>Идемпотентность обязательна:</b> сигнал отправляется только при СМЕНЕ состояния (см. ниже).
+     */
+    private void applyLostModePolicy() {
+        ServerConfig config = SettingsHelper.getInstance(context).getConfig();
+        boolean active = LostModePolicy.isActive(config);
+        try {
+            android.content.SharedPreferences prefs = StorageHelper.storageContext(context)
+                    .getSharedPreferences(Const.PREFERENCES, Context.MODE_PRIVATE);
+            boolean previouslyActive = prefs.getBoolean(PREF_LOST_MODE_ACTIVE, false);
+            // ИДЕМПОТЕНТНОСТЬ (дефект 2026-12-31, RF8N90KMN9J): сигнал показываем/закрываем экран
+            // ТОЛЬКО при СМЕНЕ состояния. Раньше ветка активного Lost отправляла ACTION_LOST_MODE на
+            // КАЖДОЙ синхронизации конфигурации → MainActivity пересоздавала LockActivity → цикл
+            // «recreate → log», шторм 112k записей и раздувание очереди логов.
+            if (active == previouslyActive) {
+                return;
+            }
+            prefs.edit().putBoolean(PREF_LOST_MODE_ACTIVE, active).apply();
+            if (active) {
+                RemoteLogger.log(context, Const.LOG_INFO, "Lost mode activated: " + LostModePolicy.describeForLog(config));
+                // Перезапуск сервиса геолокации применит агрессивную подписку (интервал/без заморозки).
+                restartLocationService();
+                LocalBroadcastManager.getInstance(context)
+                        .sendBroadcast(new Intent(Const.ACTION_LOST_MODE));
+            } else {
+                RemoteLogger.log(context, Const.LOG_INFO, "Lost mode deactivated");
+                // Режим снят: закрываем экран потери ТОЛЬКО своим сигналом (admin-сигнал его не гасит).
+                LocalBroadcastManager.getInstance(context)
+                        .sendBroadcast(new Intent(Const.ACTION_CLOSE_LOST_LOCK));
+            }
+        } catch (Exception e) {
+            RemoteLogger.log(context, Const.LOG_WARN, "Lost mode apply failed: " + e.getMessage());
+        }
+    }
+
+    /** Перезапускает сервис геолокации, чтобы применить новые параметры подписки (Lost-режим). */
+    private void restartLocationService() {
+        try {
+            ServerConfig config = SettingsHelper.getInstance(context).getConfig();
+            Intent intent = new Intent(context, kz.qurity.mdm.launcher.service.LocationService.class);
+            intent.setAction(config != null && config.getRequestUpdates() != null
+                    ? config.getRequestUpdates()
+                    : kz.qurity.mdm.launcher.service.LocationService.ACTION_UPDATE_NETWORK);
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                context.startForegroundService(intent);
+            } else {
+                context.startService(intent);
+            }
+        } catch (Exception e) {
+            RemoteLogger.log(context, Const.LOG_WARN, "Lost mode: location service restart failed: " + e.getMessage());
+        }
     }
 
     /**

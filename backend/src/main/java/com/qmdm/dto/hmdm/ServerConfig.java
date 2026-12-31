@@ -175,6 +175,30 @@ public class ServerConfig {
     /** Точки доступа (override APN). Пароль APN — учётные данные, в логи не пишется. */
     private List<ApnSettings> apnSettings = new LinkedList<>();
 
+    /**
+     * Режим «Потеряно» (анти-кража, V66). {@code null} — режим не активен (штатное поведение,
+     * поле отсутствует в ответе). Заполняется из per-device полей {@code devices.lost_*}.
+     */
+    private LostModeConfig lostMode;
+
+    /**
+     * Конфигурация режима «Потеряно», отдаваемая устройству. Длительность слежения/TTL клиенту не
+     * нужны (снятие делает сервер). Клиент блокирует экран, показывает контакты и форсирует фиксы.
+     */
+    @Data
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class LostModeConfig {
+        /** Режим активен. */
+        private Boolean enabled;
+        /** Сообщение на экране потери; {@code null} — строка по умолчанию на клиенте. */
+        private String message;
+        /** Телефон для возврата устройства. */
+        private String contactPhone;
+        /** E-mail для возврата устройства. */
+        private String contactEmail;
+    }
+
+
     // Константы для удобства (не обязательны для сериализации)
     public static final String TITLE_NONE = "none";
     public static final String TITLE_DEVICE_ID = "deviceId";

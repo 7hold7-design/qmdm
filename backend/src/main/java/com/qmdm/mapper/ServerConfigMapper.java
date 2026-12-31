@@ -117,6 +117,8 @@ public interface ServerConfigMapper {
     @Mapping(target = "lockMessage", ignore = true)
     // Привязка к ICCID — per-device поле (devices.bound_iccid), ставится в DeviceService.
     @Mapping(target = "allowedIccid", ignore = true)
+    // Режим «Потеряно» — per-device поле (devices.lost_*), ставится в DeviceService (V66).
+    @Mapping(target = "lostMode", ignore = true)
     @Mapping(target = "applications", ignore = true)
     @Mapping(target = "applicationSettings", ignore = true)
     @Mapping(target = "files", ignore = true)

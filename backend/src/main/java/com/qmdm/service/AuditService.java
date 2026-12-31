@@ -82,6 +82,16 @@ public class AuditService {
      */
     public static final String ACTION_REMOTE_SESSION = "REMOTE_SESSION";
 
+    /**
+     * Режим «Потеряно» (анти-кража, V66): включение/снятие.
+     *
+     * <p><b>Почему отдельное действие.</b> Включение режима блокирует устройство и запускает
+     * слежение — администратор должен видеть, «кто и когда объявил это устройство утерянным».
+     * Текст сообщения и контакты в {@code details} <b>не пишутся</b> — только факты
+     * ({@code enabled}, {@code hasPhone}, {@code hasEmail}) ({@code 04-security-mdm.md} §1.2, §7).
+     */
+    public static final String ACTION_LOST_MODE = "LOST_MODE";
+
     /** Типы сущностей. */
     public static final String ENTITY_DEVICE = "DEVICE";
     public static final String ENTITY_CONFIGURATION = "CONFIGURATION";

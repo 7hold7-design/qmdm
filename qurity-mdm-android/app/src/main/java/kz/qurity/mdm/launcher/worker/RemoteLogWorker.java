@@ -69,7 +69,6 @@ public class RemoteLogWorker extends Worker {
     }
 
     public static void scheduleUpload(Context context, int delayMins) {
-        Log.i(Const.LOG_TAG, "RemoteLogWorker scheduled");
         OneTimeWorkRequest.Builder builder = new OneTimeWorkRequest.Builder(RemoteLogWorker.class);
         builder.addTag(Const.WORK_TAG_COMMON);
         if (delayMins > 0) {
@@ -78,8 +77,10 @@ public class RemoteLogWorker extends Worker {
         OneTimeWorkRequest uploadWorkRequest = builder.build();
         if (!uploadScheduled) {
             uploadScheduled = true;
-             WorkManager.getInstance(context).enqueueUniqueWork(WORK_TAG_REMOTE_LOG, ExistingWorkPolicy.REPLACE, uploadWorkRequest);
-
+            WorkManager.getInstance(context).enqueueUniqueWork(WORK_TAG_REMOTE_LOG, ExistingWorkPolicy.REPLACE, uploadWorkRequest);
+            // Лог — только когда задача реально поставлена: иначе каждая запись лога печатала
+            // «RemoteLogWorker scheduled» (шум; при шторме логов вытеснял полезные записи).
+            Log.i(Const.LOG_TAG, "RemoteLogWorker scheduled");
         }
     }
 

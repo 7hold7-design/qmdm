@@ -5,6 +5,46 @@
 > Живой документ. **Обновляется при каждой смене задачи.**
 > Отвечает на вопросы: что делаем прямо сейчас, какие решения приняты, что дальше.
 
+**Режим «Потеряно» (Lost Mode, анти-кража, V66) — реализован во всех слоях и ПРОВАЛИДИРОВАН СТАТИКОЙ (2026-12-30).**
+**Осталось: прогон на устройстве `RF8N90KMN9J` + выкатка на прод.** Спецификация — `memory-bank/plan-lost-mode.md`,
+ решение — `memory-bank/adr-035-lost-mode.md`.
+
+- **Задача владельца:** «продолжи режим "Потеряно"». Продолжена и **завершена реализация** ранее начатой спеки.
+- **Что доделано в этой сессии (было не закончено):**
+  1. **`frontend/src/components/devices/LostModeCard.tsx` был оборван** (212 строк — не было `<dialog>` и
+     закрытия компонента). Дописано: нативный `<dialog>` (шаблон `SimBindingCard`) с формой активации
+     (сообщение + телефон + e-mail) и подтверждениями для снятия/сирены/сброса пароля/стирания.
+  2. **`LostModeCard` не был подключён** — добавлен import + рендер в `pages/DeviceDetail.tsx`
+     (блок для `canWrite`, передаёт `lostMode`/`canWrite`/`isAdmin`).
+  3. **Бейдж «ПОТЕРЯНО»** добавлен в `components/DevicesTable.tsx` (рядом с ROOT в ячейке «Соответствие»).
+  4. **`DeviceDTO` не отдавал `lostMode`** — добавлены поля `lostMode`/`lostMessage`/`lostContactPhone`/
+     `lostContactEmail`/`lostActivatedAt`/`lostActivatedBy` (MapStruct автo-маппит из `Device`), иначе бейдж
+     и проп карточки всегда были бы пустыми.
+  5. **`LostModePolicyTest` (Android) был на JUnit 5 (`org.junit.jupiter`)** — проект использует **JUnit 4.13.2**,
+     компиляция тестов падала (65 ошибок). Переписан на JUnit 4 (`org.junit.Test`/`org.junit.Assert`), `"x".repeat(600)`
+     заменён на свой `repeat` (Java 11 недоступен).
+  6. **`LostModePolicyTest` (backend): 2 теста были с неверными ожиданиями** — `clampTtlHours(-5)` ждал `1`
+     (фактически дефолт 168 — так и задокументировано), `messageLength=14` не совпадал с длиной строки (15).
+     Исправлены под фактическое (и задокументированное) поведение.
+- **Contract Guard:** `updateApiSnapshot` перегенерирован — дифф `backend/api/api-surface.txt` **только добавления**
+  (LM1 POST/GET/DELETE `/api/devices/{deviceId}/lost-mode`, `GET` — `device:read`, `POST/DELETE` — `hasRole('ADMIN')`).
+- **Контракты обновлены (`.clinerules/03-api-contracts.md`):** §4.2 — строки **LM1–LM3**; §3.1 — поля
+  `DeviceDTO.lostMode*`, `ServerConfig.lostMode` (вложенный `LostModeConfig`), push-типы `playSiren`/`stopSiren`/
+  `lostModeChanged`, `CommandType` += `PLAY_SIREN`/`STOP_SIREN`/`CLEAR_LOST_MODE`.
+- **Валидация (статика) — всё зелёное:**
+  - **backend** `compileJava` + **`test`** — **BUILD SUCCESSFUL** (вкл. `LostModePolicyTest`, `DeviceLostModeSchemaTest`,
+    `ApiSurfaceSnapshotTest`; полный прогон 11m46s);
+  - **Android** `:app:testMasterReleaseUnitTest` — **BUILD SUCCESSFUL**; `:app:assembleMasterRelease` + `:app:lintMasterRelease`
+    — **BUILD SUCCESSFUL** (5m56s); APK **3.02 MB**; lint **0 errors**; R8 — активного `-dontoptimize` **нет**,
+    `-optimizationpasses 5` есть; `ServerConfig$LostModeConfig` сохранил имя (keep `launcher/json/**`);
+  - **панель** `typecheck:all` + `lint` + `build` — ✓ (build 1m25s).
+- **Не затронуто:** контур `/rest/**` (только аддитивное поле `ServerConfig.lostMode`); старый APK поле игнорирует.
+- **Дальше:** прогон `RF8N90KMN9J` (активация Lost → экран+контакты+частые фиксы; жест не работает; сирена;
+  wipe/reset-подтверждения; снятие возвращает лаунчер; 0 FATAL) → выкатка прод (Flyway **V66**) по `00 §3.8`
+  → обновить `progress.md`.
+
+---
+
 **Релиз 5.28.1 — собран, выкачен на прод, APK раздан + загружен в каталог, закоммичен, помечен тегом и отправлен в origin (2026-12-30).**
 
 - **Состав (PATCH, обратно совместимые исправления):** ревизия ядра киоска (COSU) `ProUtils`

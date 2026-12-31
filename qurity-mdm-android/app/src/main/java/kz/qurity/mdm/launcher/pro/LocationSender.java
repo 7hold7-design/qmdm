@@ -30,6 +30,7 @@ import kz.qurity.mdm.launcher.helper.MotionStateProvider;
 import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.ServerConfig;
 import kz.qurity.mdm.launcher.util.LocationFixPolicy;
+import kz.qurity.mdm.launcher.util.LostModePolicy;
 import kz.qurity.mdm.launcher.util.MotionQualityPolicy;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
 import kz.qurity.mdm.launcher.worker.LocationSenderWorker;
@@ -133,6 +134,12 @@ public class LocationSender {
             // Работаем по значениям по умолчанию.
         }
         Boolean freezeConfigured = config == null ? null : config.getLocationFreezeWhenStill();
+        // Режим «Потеряно» (V66): заморозку при покое ОТКЛЮЧАЕМ — устройство может лежать без
+        // движения, но координаты нужны (иначе «покой» спрятал бы последнюю позицию). Решение —
+        // в чистой LostModePolicy (JVM-тесты).
+        if (LostModePolicy.isActive(config)) {
+            return true;
+        }
         if (!MotionQualityPolicy.freezeEnabled(freezeConfigured)) {
             return true; // настройка выключена — прежнее поведение
         }

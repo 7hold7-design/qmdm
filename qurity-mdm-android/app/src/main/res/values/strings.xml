@@ -130,6 +130,11 @@
     <string name="device_supervised_by_title">Violation of the security policy</string>
     <string name="lock_sim">The use of non-corporate SIM cards is prohibited</string>
     <string name="not_available">Not available</string>
+<!-- Lost Mode (анти-кража, V66) -->
+    <string name="lost_mode_default_message">This device is reported lost or stolen. Please return it to the owner.</string>
+    <string name="lost_mode_return_contact">Return contact</string>
+    <string name="lost_mode_phone">Phone: %s</string>
+    <string name="lost_mode_email">E-mail: %s</string>
     <string-array name="certificates" translatable="false">
         <!-- If you want to install custom SSL certificates, place them in assets folder
              in the PEM format and list the file names here in the <item> tag. -->

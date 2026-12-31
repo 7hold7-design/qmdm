@@ -60,6 +60,7 @@ import kz.qurity.mdm.launcher.json.ServerConfig;
 import kz.qurity.mdm.launcher.pro.LockScreenPolicy;
 import kz.qurity.mdm.launcher.pro.ProUtils;
 import kz.qurity.mdm.launcher.util.LegacyUtils;
+import kz.qurity.mdm.launcher.util.LostModePolicy;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
 import kz.qurity.mdm.launcher.util.Utils;
 
@@ -96,10 +97,35 @@ public class LockActivity extends AppCompatActivity {
     /** Показ по admin-блокировке ({@code configurations.lock} / {@code devices.locked}). */
     public static final String LOCK_REASON_ADMIN = "admin";
 
+    /**
+     * Показ по режиму «Потеряно» (анти-кража, V66). Отличается от admin: показываются контакты
+     * для возврата, тайный жест входа в админ-панель отключён, а экран закрывается ТОЛЬКО сигналом
+     * {@link Const#ACTION_CLOSE_LOST_LOCK} (admin-сигнал его не гасит — как у SIM-блокировки).
+     */
+    public static final String LOCK_REASON_LOST = "lost";
+
     private TextView txtMessage;
 
     /** Причина показа: {@link #LOCK_REASON_ADMIN} или {@link #LOCK_REASON_SIM}. */
     private String lockReason = LOCK_REASON_ADMIN;
+
+    /**
+     * Последнее отрисованное состояние Lost-вида ({@code true} — блок контактов показан).
+     * Нужен, чтобы лог «Lost mode screen» писался только на СМЕНЕ состояния, а не на каждом
+     * вызове {@link #applyLostModeIfNeeded()} (он вызывается из {@code onResume} и по сигналам;
+     * логирование на каждый вызов забивало очередь логов и было усилителем цикла — дефект 2026-12-31).
+     */
+    private boolean lostViewActive = false;
+
+    /**
+     * Метка времени последней записи «Lost mode screen» в лог (мс, глобально для процесса).
+     * Предохранитель против шторма даже при пересоздании активности: лог пишется не чаще
+     * {@link #LOST_LOG_MIN_INTERVAL_MS}. Дефект 2026-12-31 (RF8N90KMN9J).
+     */
+    private static long lastLostLogAt = 0L;
+
+    /** Минимальный интервал между записями «Lost mode screen» (мс). */
+    private static final long LOST_LOG_MIN_INTERVAL_MS = 5000L;
 
     /** Применено ли «жёсткое» состояние (lock task, статус-бар, оверлеи). */
     private boolean lockedStateApplied = false;
@@ -177,6 +203,22 @@ public class LockActivity extends AppCompatActivity {
                     }
                 } else if (ACTION_MESSAGE_CHANGED.equals(action)) {
                     applyMessage(intent.getStringExtra(EXTRA_MESSAGE));
+                } else if (Const.ACTION_CLOSE_LOST_LOCK.equals(action)) {
+                    // Режим «Потеряно» снят: закрываем ТОЛЬКО Lost-экран и только если admin-lock
+                    // не требуется конфигурацией (иначе MainActivity покажет его заново).
+                    if (LOCK_REASON_LOST.equals(lockReason) && !isLockRequiredByConfig()) {
+                        Log.i("LockActivity", "Close requested: lost mode cleared");
+                        closeAndReturnHome();
+                    }
+                } else if (Const.ACTION_LOST_MODE.equals(action)) {
+                    // Режим «Потеряно» включён: если экран уже показан по другой причине —
+                    // переключаем на Lost (контакты + запрет админ-жеста). Иначе закрываемся:
+                    // экран потери покажет MainActivity.
+                    applyLostModeIfNeeded();
+                } else if (Const.ACTION_LOST_MODE_REFRESH.equals(action)) {
+                    // Обновить Lost-вид живого экрана (MainActivity уже показывает экран потери).
+                    // Отдельное действие — чтобы не совпадать с ACTION_LOST_MODE (иначе цикл, 2026-12-31).
+                    applyLostModeIfNeeded();
                 }
             } catch (Throwable e) {
                 Log.w("LockActivity", "Lock receiver error: " + e.getMessage());
@@ -278,6 +320,10 @@ public class LockActivity extends AppCompatActivity {
         IntentFilter filter = new IntentFilter(ACTION_CLOSE_LOCK);
         filter.addAction(ACTION_MESSAGE_CHANGED);
         filter.addAction(ACTION_CLOSE_SIM_LOCK);
+        filter.addAction(Const.ACTION_CLOSE_LOST_LOCK);
+        filter.addAction(Const.ACTION_LOST_MODE);
+        // Обновление Lost-вида уже показанного экрана (отдельно от ACTION_LOST_MODE — иначе цикл).
+        filter.addAction(Const.ACTION_LOST_MODE_REFRESH);
         LocalBroadcastManager.getInstance(this).registerReceiver(lockReceiver, filter);
 
         // Сообщения администратора: показываем поверх экрана блокировки.
@@ -285,6 +331,9 @@ public class LockActivity extends AppCompatActivity {
                 new IntentFilter(Const.ACTION_SHOW_MESSAGE));
 
         applyMessage(myIntent.getStringExtra(EXTRA_MESSAGE));
+
+        // Режим «Потеряно» (V66): если активен — показать контакты для возврата и отключить жест.
+        applyLostModeIfNeeded();
 
         // «Жёсткий» режим блокировки: lock task без системных возможностей, запрет
         // раскрытия статус-бара и immersive-скрытие (см. applyLockedState).
@@ -323,6 +372,65 @@ public class LockActivity extends AppCompatActivity {
         }
         if (txtMessage != null) {
             txtMessage.setText(message);
+        }
+    }
+
+    /**
+     * Применяет отображение режима «Потеряно» (V66): при активном режиме показывает контакты для
+     * возврата и заголовок потери; иначе скрывает блок. Тайный жест админ-панели при Lost отключён
+     * (см. {@link #registerSecretTap}).
+     */
+    private void applyLostModeIfNeeded() {
+        ServerConfig config = SettingsHelper.getInstance(this).getConfig();
+        boolean active = LostModePolicy.isActive(config);
+        View block = findViewById(R.id.lostContactBlock);
+        if (block == null) {
+            return;
+        }
+        if (!active) {
+            block.setVisibility(View.GONE);
+            lostViewActive = false;
+            return;
+        }
+        // Активируем Lost-режим на этом экране: причина — «lost» (влияет на закрытие/жест).
+        lockReason = LOCK_REASON_LOST;
+        block.setVisibility(View.VISIBLE);
+
+        TextView phone = findViewById(R.id.lostContactPhone);
+        TextView email = findViewById(R.id.lostContactEmail);
+        String phoneValue = LostModePolicy.contactPhone(config);
+        String emailValue = LostModePolicy.contactEmail(config);
+        if (phone != null) {
+            if (phoneValue != null) {
+                phone.setText(getString(R.string.lost_mode_phone, phoneValue));
+                phone.setVisibility(View.VISIBLE);
+            } else {
+                phone.setVisibility(View.GONE);
+            }
+        }
+        if (email != null) {
+            if (emailValue != null) {
+                email.setText(getString(R.string.lost_mode_email, emailValue));
+                email.setVisibility(View.VISIBLE);
+            } else {
+                email.setVisibility(View.GONE);
+            }
+        }
+        // Текст: сообщение администратора (или строка по умолчанию), если не передан интентом.
+        String configured = LostModePolicy.sanitizeMessage(
+                config.getLostMode() != null ? config.getLostMode().getMessage() : null);
+        if (txtMessage != null) {
+            txtMessage.setText(configured != null ? configured : getString(R.string.lost_mode_default_message));
+        }
+        // Лог только на СМЕНЕ состояния (было — на каждом вызове): applyLostModeIfNeeded() идёт
+        // из onResume() и по сигналам, и логирование на каждый вызов забивало очередь логов.
+        // Дополнительно — временной предохранитель (глобальный, на процесс): даже при пересоздании
+        // активности лог пишется не чаще, чем раз в LOST_LOG_MIN_INTERVAL_MS (дефект 2026-12-31).
+        long now = System.currentTimeMillis();
+        if (!lostViewActive && now - lastLostLogAt >= LOST_LOG_MIN_INTERVAL_MS) {
+            lostViewActive = true;
+            lastLostLogAt = now;
+            RemoteLogger.log(this, Const.LOG_INFO, "Lost mode screen: " + LostModePolicy.describeForLog(config));
         }
     }
 
@@ -561,6 +669,8 @@ public class LockActivity extends AppCompatActivity {
         // Конфигурация могла обновиться, пока экран был в фоне: передаём null,
         // чтобы текст был пересобран из актуального ServerConfig.
         applyMessage(null);
+        // Режим «Потеряно» мог включиться/сняться, пока экран был в фоне.
+        applyLostModeIfNeeded();
         // Система могла сбросить часть настроек блокировки — подтверждаем их снова.
         applyLockedState();
         // Сообщения администратора, накопившиеся за время простоя (пришли push-ом, пока
@@ -688,10 +798,17 @@ public class LockActivity extends AppCompatActivity {
         pressHome();
     }
 
-    /** Требуется ли блокировка экрана по текущей конфигурации. */
+    /**
+     * Требуется ли блокировка экрана по текущей конфигурации.
+     *
+     * <p>Учитывает и admin-блокировку ({@code configurations.lock}), и режим «Потеряно» (V66):
+     * для Lost-экрана «блокировка требуется» тоже верно — иначе {@code closeAndReturnHome()}
+     * отправил бы HOME и закрыл Lost-экран (петля HOME ↔ Lost, дефект 2026-12-31 на RF8N90KMN9J).
+     */
     private boolean isLockRequiredByConfig() {
         ServerConfig config = SettingsHelper.getInstance(this).getConfig();
-        return config != null && config.getLock() != null && config.getLock();
+        return (config != null && config.getLock() != null && config.getLock())
+                || LostModePolicy.isActive(config);
     }
 
     /**
@@ -727,6 +844,12 @@ public class LockActivity extends AppCompatActivity {
      * диалог ввода пароля администратора. Визуальных подсказок на экране нет.
      */
     private void registerSecretTap() {
+        // Режим «Потеряно»: тайный жест админ-панели ОТКЛЮЧЁН — найденное чужое устройство не
+        // должно открывать админ-панель клиента (снятие режима — только с сервера). Чистое решение
+        // в LostModePolicy (JVM-тесты).
+        if (!LostModePolicy.isAdminGestureAllowed(lockReason)) {
+            return;
+        }
         long now = System.currentTimeMillis();
         if (now - lastSecretTapTs > SECRET_TAP_WINDOW_MS) {
             secretTapCount = 0;

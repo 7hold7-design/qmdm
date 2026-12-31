@@ -37,6 +37,7 @@ import DeviceProfilesCard from '../components/profiles/DeviceProfilesCard';
 import EffectiveSettingsCard from '../components/profiles/EffectiveSettingsCard';
 import SimBindingCard from '../components/devices/SimBindingCard';
 import AdminPasswordCard from '../components/devices/AdminPasswordCard';
+import LostModeCard from '../components/devices/LostModeCard';
 import { parseDeviceInfo } from '../utils/dashboardMetrics';
 import MqttStatusBanner from '../components/ui/MqttStatusBanner';
 import Collapsible from '../components/ui/Collapsible';
@@ -508,6 +509,20 @@ export default function DeviceDetail() {
       {device.deviceId && canWrite && (
         <div className="mb-6">
           <AdminPasswordCard deviceId={device.deviceId} />
+        </div>
+      )}
+
+      {/* РЕЖИМ «ПОТЕРЯНО» (анти-кража, V66): при утере/краже устройство блокируется, показывает
+          контакты для возврата и форсирует слежение. Экстренные действия (сирена, сброс пароля,
+          стирание) — только ADMIN; активация/снятие — опасные операции с подтверждением. */}
+      {device.deviceId && canWrite && (
+        <div className="mb-6">
+          <LostModeCard
+            deviceId={device.deviceId}
+            lostMode={device.lostMode ?? false}
+            canWrite={canWrite}
+            isAdmin={isAdmin}
+          />
         </div>
       )}
 

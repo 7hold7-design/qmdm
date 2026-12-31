@@ -127,6 +127,7 @@ import kz.qurity.mdm.launcher.util.DeviceInfoProvider;
 import kz.qurity.mdm.launcher.util.ImageLoader;
 import kz.qurity.mdm.launcher.util.BlockedAppToast;
 import kz.qurity.mdm.launcher.util.InstallUtils;
+import kz.qurity.mdm.launcher.util.LostModePolicy;
 import kz.qurity.mdm.launcher.util.PreferenceLogger;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
 import kz.qurity.mdm.launcher.util.SystemUtils;
@@ -250,7 +251,27 @@ public class MainActivity
      */
     private boolean lockScreenShown = false;
 
+    /**
+     * Защита от рекурсивной обработки {@code ACTION_LOST_MODE}: сигнал доставляется синхронно
+     * (LocalBroadcastManager), и если обработчик сам отправит {@code ACTION_LOST_MODE}, он вернётся
+     * в тот же ресивер. Дефект 2026-12-31 (RF8N90KMN9J): цикл «broadcast → showLostModeScreen →
+     * broadcast» вызвал шторм логов и ANR. Флаг делает повторный вход невозможным на уровне ресивера.
+     */
+    private boolean handlingLostModeBroadcast = false;
+
+    /**
+     * Метка времени последнего старта Lost-экрана (мс). Нужна как жёсткий предохранитель цикла
+     * «LockActivity завершилась → onActivityResult → showLostModeScreen → новый LockActivity → …»:
+     * даже если такой цикл возникнет, повторный старт чаще, чем раз в {@link #LOST_RESTART_DEBOUNCE_MS},
+     * не выполняется. Дефект 2026-12-31 (RF8N90KMN9J): цикл дал шторм 112k записей логов за 22 минуты.
+     */
+    private long lastLostScreenStartAt = 0L;
+
+    /** Минимальный интервал между повторными стартами Lost-экрана (предохранитель цикла). */
+    private static final long LOST_RESTART_DEBOUNCE_MS = 2000L;
+
     private SharedPreferences preferences;
+
 
     /**
      * Direct Boot: {@code true}, если Activity запущена в locked-режиме (CE-хранилище недоступно).
@@ -438,6 +459,22 @@ public class MainActivity
                 case LockActivity.RESULT_UNLOCKED:
                     // Разблокировка: закрываем LockActivity и возвращаем лаунчер на передний план
                     onUnlockCompleted();
+                    break;
+                case Const.ACTION_LOST_MODE:
+                    // Режим «Потеряно» включён: показываем экран потери с контактами для возврата.
+                    // Проверяем конфигурацию ещё раз (сигнал мог прийти с опозданием).
+                    // Защита от повторного входа: showLostModeScreen() может отправить broadcast
+                    // (ACTION_LOST_MODE_REFRESH), а не ACTION_LOST_MODE; но если сигнал придёт
+                    // снова синхронно — не зацикливаемся (дефект 2026-12-31).
+                    if (!handlingLostModeBroadcast
+                            && LostModePolicy.isActive(settingsHelper != null ? settingsHelper.getConfig() : null)) {
+                        handlingLostModeBroadcast = true;
+                        try {
+                            showLostModeScreen();
+                        } finally {
+                            handlingLostModeBroadcast = false;
+                        }
+                    }
                     break;
             }
 
@@ -783,9 +820,17 @@ public class MainActivity
             // User changed GPS state, let's update location service
             startLocationServiceWithRetry();
         } else if (requestCode == REQUEST_CODE_LOCK_ACTIVITY) {
-            // Экран блокировки вернул результат разблокировки — убеждаемся, что он закрыт,
-            // и возвращаем лаунчер на передний план (без ручного нажатия Home).
-            onUnlockCompleted();
+            // Экран блокировки закрылся. Явная разблокировка приходит с RESULT_UNLOCKED —
+            // только тогда возвращаем лаунчер. Закрытие экрана по иным причинам (пересоздание,
+            // смена конфигурации) НЕ означает разблокировку: не отправляем HOME (иначе в режиме
+            // «Потеряно» возникала петля HOME ↔ Lost-экран — дефект 2026-12-31, RF8N90KMN9J).
+            boolean unlocked = data != null && data.getBooleanExtra(LockActivity.RESULT_UNLOCKED, false);
+            if (unlocked) {
+                onUnlockCompleted();
+            } else {
+                lockScreenShown = false;
+                RemoteLogger.log(this, Const.LOG_DEBUG, "Lock screen closed without unlock");
+            }
         }
     }
 
@@ -801,10 +846,19 @@ public class MainActivity
         Log.i("LockActivity", "Unlocked, restoring launcher");
         lockScreenShown = false;
         finishActivity(REQUEST_CODE_LOCK_ACTIVITY);
+        ServerConfig cfg = settingsHelper != null ? settingsHelper.getConfig() : null;
         if (isLockRequiredByConfig()) {
             // Блокировка всё ещё действует (например, выключена только devices.locked) —
             // не «выкидываем» на рабочий стол, а возвращаем корректный экран блокировки.
             showLockScreen();
+            return;
+        }
+        if (LostModePolicy.isActive(cfg)) {
+            // Режим «Потеряно» (V66): экран потери показываем заново, HOME НЕ отправляем.
+            // Иначе была петля: HOME → MainActivity.onResume → showContent → Lost-экран →
+            // (LockActivity завершилась) onActivityResult → onUnlockCompleted → HOME → … (дефект 2026-12-31,
+            // RF8N90KMN9J: домашний лаунчер и Lost-экран циклически сменяли друг друга).
+            showLostModeScreen();
             return;
         }
         // Приложение уже на переднем плане (MainActivity в своей задаче);
@@ -865,6 +919,8 @@ public class MainActivity
         intentFilter.addAction(Const.ACTION_POLICY_VIOLATION);
         // Команда киоска (enableKiosk/disableKiosk): переключение режима по push от геозоны.
         intentFilter.addAction(Const.ACTION_KIOSK_MODE);
+        // Режим «Потеряно» (V66): при активном режиме показать экран потери с контактами возврата.
+        intentFilter.addAction(Const.ACTION_LOST_MODE);
         // Страховка: LockActivity уведомляет о разблокировке широковещательным интентом
         // (на случай, если результат onActivityResult не был доставлен).
         intentFilter.addAction(LockActivity.RESULT_UNLOCKED);
@@ -2671,6 +2727,10 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
         if (config.getLock() != null && config.getLock()) {
             showLockScreen();
             return;
+        } else if (LostModePolicy.isActive(config)) {
+            // Режим «Потеряно» (V66): экран потери с контактами возврата (жёстче admin-блокировки).
+            showLostModeScreen();
+            return;
         } else {
             hideLockScreen(this);
         }
@@ -3039,6 +3099,48 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
         }
     }
 
+    /**
+     * Показывает экран режима «Потеряно» (V66). Отличие от {@link #showLockScreen()} — в причине:
+     * LockActivity покажет контакты для возврата и отключит тайный жест админ-панели. Идемпотентно.
+     */
+    private void showLostModeScreen() {
+        if (lockScreenShown) {
+            // Экран уже показан: просим LockActivity обновить Lost-вид (контакты).
+            // ВАЖНО: отдельное действие ACTION_LOST_MODE_REFRESH, а НЕ ACTION_LOST_MODE — иначе
+            // повторная отправка ACTION_LOST_MODE синхронно доставлялась бы нашему же ресиверу
+            // (см. case Const.ACTION_LOST_MODE) → рекурсивный цикл broadcast→showLostModeScreen→…,
+            // шторм логов и ANR (дефект 2026-12-31, найден прогоном на RF8N90KMN9J).
+            LocalBroadcastManager.getInstance(this)
+                    .sendBroadcast(new Intent(Const.ACTION_LOST_MODE_REFRESH));
+            return;
+        }
+        lockScreenShown = true;
+        // Предохранитель цикла (дефект 2026-12-31): не пересоздавать Lost-экран чаще, чем раз в
+        // LOST_RESTART_DEBOUNCE_MS. Даже если LockActivity будет завершаться в тесной петле,
+        // экран останется, а лог не превратится в шторм (112k записей/22 мин на RF8N90KMN9J).
+        long now = System.currentTimeMillis();
+        if (now - lastLostScreenStartAt < LOST_RESTART_DEBOUNCE_MS) {
+            return;
+        }
+        lastLostScreenStartAt = now;
+        try {
+            Intent intent = new Intent(this.getApplicationContext(), LockActivity.class);
+            intent.putExtra("txtMessageVisible", "0");
+            intent.putExtra(LockActivity.EXTRA_LOCK_REASON, LockActivity.LOCK_REASON_LOST);
+            intent.putExtra("imgLogoSupervisorVisible", "4");
+            intent.putExtra("txtTitleSupervisorVisible", "4");
+            intent.putExtra("txtNameSupervisorVisible", "4");
+            intent.putExtra("btnUnlockVisible", "4");
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            this.startActivityForResult(intent, REQUEST_CODE_LOCK_ACTIVITY);
+            RemoteLogger.log(this, Const.LOG_INFO, "Lost mode screen shown");
+        } catch (Exception e) {
+            RemoteLogger.log(this, Const.LOG_WARN,
+                    "Failed to start LockActivity (lost mode): " + e.getMessage());
+            lockScreenShown = false;
+        }
+    }
+
     private void hideLockScreen(Context context) {
         lockScreenShown = false;
         // Возвращаем «информацию владельца» локскрина к имени организации (а не к null):
@@ -3050,6 +3152,9 @@ private void loadBackgroundImage(String imageUrl, int width, int height) {
         // FLAG_ACTIVITY_NEW_TASK и lockTaskMode="always".
         LocalBroadcastManager.getInstance(context)
                 .sendBroadcast(new Intent(LockActivity.ACTION_CLOSE_LOCK));
+        // Режим «Потеряно» (V66): отдельный сигнал — admin-закрытие Lost-экран НЕ гасит (как SIM).
+        LocalBroadcastManager.getInstance(context)
+                .sendBroadcast(new Intent(Const.ACTION_CLOSE_LOST_LOCK));
         try {
             finishActivity(REQUEST_CODE_LOCK_ACTIVITY);
         } catch (Exception e) {

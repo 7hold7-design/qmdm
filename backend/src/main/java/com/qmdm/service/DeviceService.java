@@ -620,6 +620,21 @@ public class DeviceService {
         // Значение device-специфично, поэтому профилями не переопределяется (см. ServerConfigMapper).
         serverConfig.setAllowedIccid(device.getBoundIccid());
 
+        // Режим «Потеряно» (V66, per-device): клиент блокирует экран, показывает контакты для
+        // возврата и форсирует слежение. Durable: приходит в каждой конфигурации, поэтому
+        // переживает ребут и офлайн (push lostModeChanged лишь ускоряет доставку).
+        if (Boolean.TRUE.equals(device.getLostMode())) {
+            ServerConfig.LostModeConfig lostConfig = new ServerConfig.LostModeConfig();
+            lostConfig.setEnabled(true);
+            lostConfig.setMessage(device.getLostMessage());
+            lostConfig.setContactPhone(device.getLostContactPhone());
+            lostConfig.setContactEmail(device.getLostContactEmail());
+            serverConfig.setLostMode(lostConfig);
+        } else {
+            serverConfig.setLostMode(null);
+        }
+
+
         serverConfig.setApplications(buildApplicationsForConfig(configApps, cpuArch));
 
         // Настройки приложений
@@ -741,6 +756,123 @@ public class DeviceService {
         device.setBoundIccid(null);
         deviceRepository.save(device);
         return DeviceDTO.fromEntity(device);
+    }
+
+    // ==================== Режим «Потеряно» (анти-кража, V66) ====================
+    //
+    // Per-device состояние + durable доставка через ServerConfig (клиент применяет при синхронизации)
+    // и push lostModeChanged для онлайн-устройства. Разбор решений -- adr-035-lost-mode.md.
+
+    /**
+     * Текущее состояние режима «Потеряно» устройства.
+     *
+     * @throws ResponseStatusException 404 — устройство не найдено
+     */
+    @Transactional(readOnly = true)
+    public com.qmdm.dto.lost.LostModeDto getLostMode(String deviceId) {
+        Device device = deviceRepository.findByDeviceId(deviceId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Устройство не найдено"));
+        return toLostModeDto(device);
+    }
+
+    /**
+     * Включает режим «Потеряно». Текст и контакты — недоверенный ввод: нормализуются
+     * {@link com.qmdm.service.lost.LostModePolicy}. Обязателен хотя бы один контакт.
+     *
+     * <p>Запись — в текущей транзакции; push {@code lostModeChanged} публикуется <b>после коммита</b>
+     * (побочный эффект, {@code 02-server-backend.md} §6a.4). Дополнительно устройство применяет режим
+     * при следующей синхронизации (durable-поле {@code ServerConfig.lostMode}).
+     *
+     * @param actor логин администратора (для аудита; не секрет)
+     */
+    @Transactional
+    public com.qmdm.dto.lost.LostModeDto activateLostMode(String deviceId,
+                                                          com.qmdm.dto.lost.LostModeRequest request,
+                                                          String actor) {
+        Device device = deviceRepository.findByDeviceId(deviceId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Устройство не найдено"));
+
+        String message = com.qmdm.service.lost.LostModePolicy.sanitizeText(
+                request.getMessage(), com.qmdm.service.lost.LostModePolicy.MAX_MESSAGE_LENGTH);
+        String phone = com.qmdm.service.lost.LostModePolicy.sanitizeContact(
+                request.getContactPhone(), com.qmdm.service.lost.LostModePolicy.MAX_PHONE_LENGTH);
+        String email = com.qmdm.service.lost.LostModePolicy.sanitizeContact(
+                request.getContactEmail(), com.qmdm.service.lost.LostModePolicy.MAX_EMAIL_LENGTH);
+        if (!com.qmdm.service.lost.LostModePolicy.hasContact(phone, email)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Укажите хотя бы один контакт для возврата (телефон или e-mail)");
+        }
+
+        device.setLostMode(true);
+        device.setLostMessage(message);
+        device.setLostContactPhone(phone);
+        device.setLostContactEmail(email);
+        device.setLostActivatedAt(LocalDateTime.now());
+        device.setLostActivatedBy(actor);
+        deviceRepository.save(device);
+
+        log.info("Lost mode activated for device {}: {}", deviceId,
+                com.qmdm.service.lost.LostModePolicy.describeForLog(true, message, phone, email));
+        eventPublisher.deviceUpdated(deviceId);
+        // push после коммита: онлайн-устройство перечитывает конфигурацию сразу, офлайн — по опросу.
+        publishLostModeChangedAfterCommit(deviceId);
+        return toLostModeDto(device);
+    }
+
+    /**
+     * Снимает режим «Потеряно» (идемпотентно). Устройство закрывает экран потери при следующей
+     * синхронизации (и сразу — по push {@code lostModeChanged}).
+     *
+     * @throws ResponseStatusException 404 — устройство не найдено
+     */
+    @Transactional
+    public com.qmdm.dto.lost.LostModeDto deactivateLostMode(String deviceId, String actor) {
+        Device device = deviceRepository.findByDeviceId(deviceId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Устройство не найдено"));
+
+        boolean wasActive = Boolean.TRUE.equals(device.getLostMode());
+        device.setLostMode(false);
+        device.setLostMessage(null);
+        device.setLostContactPhone(null);
+        device.setLostContactEmail(null);
+        device.setLostActivatedAt(null);
+        device.setLostActivatedBy(null);
+        deviceRepository.save(device);
+
+        if (wasActive) {
+            log.info("Lost mode deactivated for device {} by {}", deviceId,
+                    (actor != null ? actor : "-"));
+            eventPublisher.deviceUpdated(deviceId);
+            publishLostModeChangedAfterCommit(deviceId);
+        }
+        return toLostModeDto(device);
+    }
+
+    /** {@code lostModeChanged} устройству через MQTT — после коммита (см. {@link #publishConfigUpdatedAfterCommit}). */
+    private void publishLostModeChangedAfterCommit(String deviceId) {
+        runAfterCommit(() -> {
+            try {
+                com.qmdm.dto.hmdm.PushMessage push = new com.qmdm.dto.hmdm.PushMessage();
+                push.setMessageType("lostModeChanged");
+                push.setPayload(null);
+                boolean ok = mqttPublisher.publishPushMessage(deviceId, push);
+                log.info("lostModeChanged push for device {}: sent={}", deviceId, ok);
+            } catch (Exception e) {
+                log.warn("Failed to publish lostModeChanged push for device {}: {}", deviceId, e.getMessage());
+            }
+        });
+    }
+
+    private com.qmdm.dto.lost.LostModeDto toLostModeDto(Device device) {
+        com.qmdm.dto.lost.LostModeDto dto = new com.qmdm.dto.lost.LostModeDto();
+        dto.setDeviceId(device.getDeviceId());
+        dto.setEnabled(Boolean.TRUE.equals(device.getLostMode()));
+        dto.setMessage(device.getLostMessage());
+        dto.setContactPhone(device.getLostContactPhone());
+        dto.setContactEmail(device.getLostContactEmail());
+        dto.setActivatedAt(device.getLostActivatedAt());
+        dto.setActivatedBy(device.getLostActivatedBy());
+        return dto;
     }
 
     /** ICCID(slot 0/1) из снимка device info — нормализованный CSV или {@code null}. */
@@ -1376,6 +1508,27 @@ public class DeviceService {
                 return push;
             }
 
+            // ==================== Режим «Потеряно» (анти-кража, V66) ====================
+            //
+            // Сирена — как обычные команды (payload — только длительность). Снятие режима
+            // транслируется как lostModeChanged: устройство перечитывает конфигурацию, в которой
+            // lostMode уже выключен, и закрывает экран потери (см. adr-035-lost-mode.md).
+            case PLAY_SIREN: {
+                push.setMessageType("playSiren");
+                push.setPayload(buildSirenPayload(params));
+                return push;
+            }
+
+            case STOP_SIREN:
+                push.setMessageType("stopSiren");
+                push.setPayload(null);
+                return push;
+
+            case CLEAR_LOST_MODE:
+                push.setMessageType("lostModeChanged");
+                push.setPayload(null);
+                return push;
+
             default:
                 log.warn("No HMDM push mapping for {}", cmd.getType());
                 return null;
@@ -1399,6 +1552,25 @@ public class DeviceService {
             return null;
         }
         return "{\"sessionId\":" + sessionId + "}";
+    }
+
+    /**
+     * Payload сирены: только длительность в секундах (значение формирует сервер — целое число,
+     * экранирование не требуется). Секретов нет ({@code 04-security-mdm.md} §7).
+     */
+    private String buildSirenPayload(Map<String, Object> params) {
+        int durationSec = 60;
+        if (params != null && params.get("durationSec") != null) {
+            try {
+                durationSec = Integer.parseInt(String.valueOf(params.get("durationSec")).trim());
+            } catch (NumberFormatException ignored) {
+                // нечисловое значение — используем дефолт
+            }
+        }
+        if (durationSec < 5 || durationSec > 600) {
+            durationSec = 60;
+        }
+        return "{\"durationSec\":" + durationSec + "}";
     }
 
     /**

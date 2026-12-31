@@ -262,7 +262,7 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | Обновления | `systemUpdateType`, `systemUpdateFrom`, `systemUpdateTo`, `scheduleAppUpdate`, `appUpdateFrom`, `appUpdateTo`, `downloadUpdates`, `requestUpdates` |
 | Киоск | `kioskMode`, `mainApp`, `kioskHome`, `kioskRecents`, `kioskNotifications`, `kioskSystemInfo`, `kioskKeyguard`, `kioskLockButtons`, `kioskScreenOn`, `kioskExit`, `runDefaultLauncher`, `restrictions`, **`keyguardDisabledFeatures`** (V60) |
 | Действия/сброс | `factoryReset`, `reboot`, `lock`, `lockMessage`, `passwordReset` |
-| Прочее | `pushOptions`, `keepaliveTime`, `newServerUrl`, `custom1`–`custom3`, **`apnOverrideEnabled`**, **`blockUnlistedApps`**, **`suspendHiddenApps`** (V59), **`uninstallUnlistedApps`** (V65), **`maxLocationAccuracyM`**, **`locationIntervalSec`**, **`locationMinDistanceM`**, **`gpsOnly`**, **`locationFreezeWhenStill`**, **`locationStillnessSeconds`**, **`suplEnabled`**, **`suplHost`**, **`suplPort`**, **`allowedIccid`** |
+| Прочее | `pushOptions`, `keepaliveTime`, `newServerUrl`, `custom1`–`custom3`, **`apnOverrideEnabled`**, **`blockUnlistedApps`**, **`suspendHiddenApps`** (V59), **`uninstallUnlistedApps`** (V65), **`maxLocationAccuracyM`**, **`locationIntervalSec`**, **`locationMinDistanceM`**, **`gpsOnly`**, **`locationFreezeWhenStill`**, **`locationStillnessSeconds`**, **`suplEnabled`**, **`suplHost`**, **`suplPort`**, **`allowedIccid`**, **`lostMode`** (V66 — вложенный `LostModeConfig`: `enabled`, `message`, `contactPhone`, `contactEmail`; `null` — режим «Потеряно» не активен) |
 | Коллекции | `applications: List<Application>`, `applicationSettings: List<ApplicationSetting>`, `files: List<RemoteFile>`, `actions: List<Action>`, **`apnSettings: List<ApnSettings>`** |
 
 > **Мобильная сеть (APN, миграция V39).** `apnOverrideEnabled` включает применение точек
@@ -305,6 +305,9 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | `DISABLE_KIOSK_MODE` | `disableKiosk` | `null` (**2026-11-27**) — клиент выходит из lock task |
 | `SCAN_APPS` | `scanApps` | `null` (**2026-12-02, V41**) — устройство высылает снимок инвентаря приложений на `PUT /rest/plugins/deviceapps/list/{number}`; артефакт не создаётся |
 | `SHOW_MESSAGE` | `message` | JSON `{commandId, messageId, from, title, text, severity, requireAck, expiresAt}` (**2026-12-18, Этап 1**) — сообщение администратора: устройство показывает текст пользователю и подтверждает показ на `POST /rest/plugins/devicemessages/public/{number}/ack`. Статус **не** ставится по факту публикации — команда остаётся `PENDING` до подтверждения (см. §4.14); неизвестные `severity` трактуются как `INFO` |
+| `PLAY_SIREN` | `playSiren` | JSON `{"durationSec":<int>}` (**2026-12-30, V66**) — сирена режима «Потеряно»: громкий звук (канал тревоги, макс. громкость) для поиска устройства; длительность клампится `[5,600]`, дефолт 60 с. Работает в Direct Boot |
+| `STOP_SIREN` | `stopSiren` | `null` (**2026-12-30, V66**) — остановить сирену (идемпотентно) |
+| `CLEAR_LOST_MODE` | `lostModeChanged` | `null` (**2026-12-30, V66**) — режим «Потеряно» снят/включён: устройство перечитывает конфигурацию (в ней актуальный `lostMode`), Lost-экран закрывается/показывается. При снятии вручную используется `DELETE /api/devices/{deviceId}/lost-mode` (LM3) — push ускоряет доставку |
 | прочие | **push не создаётся** (`log.warn("No HMDM push mapping for …")`) | — |
 
 Константы типов `PushMessage` (полный список; часть — для совместимости с HMDM-клиентами):
@@ -487,7 +490,9 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 `apiLevel` (Integer), `status` (`PENDING|ACTIVE|SUSPENDED|RETIRED`), `lastSeen`, `enrolledAt`,
 `groupId`, `properties: Map<String,String>`, `createdAt`, `updatedAt`, `configurationId`,
 `info` (String/JSON), `detailedInfo` (String/JSON), `locked` (Boolean), `lockMessage` (String),
-**`boundIccid`** (String — привязка к ICCID, V55).
+**`boundIccid`** (String — привязка к ICCID, V55), **`lostMode`** (Boolean), **`lostMessage`**,
+**`lostContactPhone`**, **`lostContactEmail`**, **`lostActivatedAt`**, **`lostActivatedBy`**
+(режим «Потеряно», V66 — бейдж «Потеряно» в списке и данные карточки).
 
 > **Семантика `lastSeen` (2026-12-07).** «Последняя активность» = время **любого** обращения
 > устройства к серверу (любой запрос контура `/rest/**` с идентификатором устройства в пути —
@@ -526,6 +531,9 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 | D18 | GET | `/api/devices/{deviceId}/app-settings/history` | query `packageId` (опц.), `name` (опц.), `page` (0), `size` (50, ≤ 500) | `Page<AppSettingHistoryDto>` | `device:read` | **2026-12-16 (техдолг №45.3)**; история изменений «Настроек приложений» устройства — **append-only** журнал (таблица `device_app_settings_history`, миграция **V54**). `{deviceId}` — номер устройства. Сортировка `detectedAt DESC`; `size` клампится `[1,500]`; `404` — устройство не найдено (пустая страница — валидный ответ). Записи появляются только при изменении (`CHANGED`), появлении (`FIRST_SEEN`) или исчезновении (`REMOVED`) настройки; значения — недоверенные (рендер как текст), секретов нет. `AppSettingHistoryDto` (`dto/deviceinfo/`): `id`, `deviceId` (номер), `packageId`, `name`, `value`, `changeType`, `reportedAt`, `detectedAt` (ISO, без зоны) |
 | D19 | POST, PUT, DELETE | `/api/devices/{deviceId}/sim-binding` | POST — без тела; PUT — `IccidBindingRequest` (`iccid`); DELETE — без тела | `DeviceDTO` | `device:write` | **2026-12-17 (V55, per-device SIM-блокировка)**; привязка устройства к ICCID: устройство работает только с «своей» SIM, при несовпадении текущего ICCID (слот 0/1) клиент блокирует экран (`ServerConfig.allowedIccid`). `POST` — привязать к ICCID, **сообщённому устройством** (снимок `devices.info`; значение из браузера не принимается); `PUT` — привязать к указанному ICCID/префиксу (совпадение «равно или начинается с», несколько значений через запятую; невалидно → `400`); `DELETE` — снять привязку (политика выключена). Формат: только цифры 4..32, дедупликация, лимит 20 значений; полный ICCID в аудит не пишется. `{deviceId}` — номер устройства; нет → `404` |
 | D20 | GET | `/api/devices/{deviceId}/admin-password` | — | `DeviceAdminPasswordDto` | `device:write` | **2026-12-17**; производный пароль администратора клиента (клиентский `AdminPasswordManager.deriveDefault`: serial → IMEI → deviceId, последние 6 цифр) — показ в карточке устройства. Сервер повторяет алгоритм (`AdminPasswordPolicy`) и сообщает источник identity, признак `onlinePasswordSet` (задан ли пароль в конфигурации) и оговорки (`warning`); `effectiveSource` = `ONLINE`/`DERIVED`/`NONE`. `{deviceId}` — номер устройства; нет → `404`. **Значение — доступ к админ-панели устройства** (не секрет, но креденшел): выдача только `device:write` (VIEWER → `403`), аудит `EXPORT`/`DEVICE` (`details = {purpose:"admin-password"}`), **само значение в аудит и логи не пишется**. Контур устройств не затрагивается; форма маршрутов меняется **добавлением** |
+| LM1 | GET | `/api/devices/{deviceId}/lost-mode` | — | `LostModeDto` | `device:read` | **2026-12-30 (V66, режим «Потеряно», анти-кража)**; текущее состояние режима устройства. `{deviceId}` — номер устройства; нет → `404`. Разбор — `memory-bank/adr-035-lost-mode.md` |
+| LM2 | POST | `/api/devices/{deviceId}/lost-mode` | `LostModeRequest` (`@Valid`) | `LostModeDto` | **только `ROLE_ADMIN`** | **2026-12-30**; включение режима: устройство блокируется, показывает контакты для возврата и форсирует слежение (частые фиксы геолокации). **Опасная операция** (§3.1): `ROLE_ADMIN` + подтверждение в панели + аудит `LOST_MODE` (`details = {enabled, hasPhone, hasEmail}` — **без текста и контактов**). `400` — не указан ни один контакт (хотя бы телефон или e-mail); `403` — не ADMIN; `404` — устройства нет. Текст/контакты нормализуются `LostModePolicy` (управляющие символы, длины). Доставка durable (поле `ServerConfig.lostMode`) + push `lostModeChanged` после коммита |
+| LM3 | DELETE | `/api/devices/{deviceId}/lost-mode` | — | `LostModeDto` | **только `ROLE_ADMIN`** | **2026-12-30**; снятие режима (устройство возвращается в штатный режим, Lost-экран закрывается, слежение становится обычным). **Идемпотентно** (снятие не-активного → `200`, `enabled=false`); `403` — не ADMIN; `404` — устройства нет. Аудит `LOST_MODE` (`enabled=false`) |
 
 
 **`SnappedTrackDto`** (`dto/location/`, D16a): `source` (`SNAPPED`\|`RAW`), `profile`, `reason`
@@ -604,7 +612,8 @@ METHOD + "\n" + URI + "\n" + TIMESTAMP + "\n" + BODY
 
 `INSTALL_APP`, `UNINSTALL_APP`, `UPDATE_APP`, `LOCK_DEVICE`, `UNLOCK_DEVICE`, `WIPE_DEVICE`,
 `REBOOT`, `RESET_PASSWORD`, `UPDATE_CONFIGURATION`, `GET_DEVICE_INFO`, `CLEAR_APP_DATA`,
-`ENABLE_KIOSK_MODE`, `DISABLE_KIOSK_MODE`, **`REQUEST_SCREENSHOT`**, **`LIST_FILES`**, **`PULL_FILE`**, **`SCAN_APPS`**.
+`ENABLE_KIOSK_MODE`, `DISABLE_KIOSK_MODE`, **`REQUEST_SCREENSHOT`**, **`LIST_FILES`**, **`PULL_FILE`**, **`SCAN_APPS`**,
+`SHOW_MESSAGE`, **`PLAY_SIREN`**, **`STOP_SIREN`**, **`CLEAR_LOST_MODE`** (V66 — режим «Потеряно»: сирена и снятие режима; `WIPE_DEVICE`/`RESET_PASSWORD` переиспользуются для стирания/сброса пароля).
 
 **Команды удалённой поддержки (B3.2)** — не меняют устройство, а «возвращают информацию».
 Ответ приходит **не push-ом**, а артефактом (см. §3 R13–R16 / §4.8a), поэтому в

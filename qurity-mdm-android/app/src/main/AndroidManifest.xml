@@ -75,6 +75,8 @@
       <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
       <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
       <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+      <!-- Сирена (анти-кража, V66): установка максимальной громкости сигнала тревоги. -->
+      <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
       <!--
         SCHEDULE_EXACT_ALARM обязателен при targetSdk >= 31 (Android 12+): без него
         AlarmManager.setExactAndAllowWhileIdle() бросает SecurityException. Вызов делается

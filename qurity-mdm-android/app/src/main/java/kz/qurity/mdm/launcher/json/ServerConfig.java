@@ -124,6 +124,14 @@ public class ServerConfig {
      */
     private String allowedIccid;
 
+    /**
+     * Режим «Потеряно» (анти-кража, V66): {@code null} — режим не активен. При активном режиме
+     * клиент блокирует экран, показывает контакты для возврата и форсирует слежение. Durable:
+     * приходит в каждой конфигурации, поэтому переживает ребут и офлайн (push {@code lostModeChanged}
+     * лишь ускоряет доставку). Разбор решений — {@code memory-bank/adr-035-lost-mode.md}.
+     */
+    private LostModeConfig lostMode;
+
     private String description;
     private String custom1;
     private String custom2;
@@ -1097,5 +1105,57 @@ public class ServerConfig {
 
     public void setActions(List<Action> actions) {
         this.actions = actions;
+    }
+
+    public LostModeConfig getLostMode() {
+        return lostMode;
+    }
+
+    public void setLostMode(LostModeConfig lostMode) {
+        this.lostMode = lostMode;
+    }
+
+    /**
+     * Конфигурация режима «Потеряно» (V66). Показывается на экране блокировки при активном режиме.
+     * Текст и контакты — недоверенный ввод (показываются как есть, без разметки).
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class LostModeConfig {
+        private Boolean enabled;
+        private String message;
+        private String contactPhone;
+        private String contactEmail;
+
+        public Boolean getEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(Boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getMessage() {
+            return message;
+        }
+
+        public void setMessage(String message) {
+            this.message = message;
+        }
+
+        public String getContactPhone() {
+            return contactPhone;
+        }
+
+        public void setContactPhone(String contactPhone) {
+            this.contactPhone = contactPhone;
+        }
+
+        public String getContactEmail() {
+            return contactEmail;
+        }
+
+        public void setContactEmail(String contactEmail) {
+            this.contactEmail = contactEmail;
+        }
     }
 }

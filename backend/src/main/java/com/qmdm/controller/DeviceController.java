@@ -498,6 +498,63 @@ public class DeviceController {
         return ResponseEntity.ok(body);
     }
 
+    // ==================== Режим «Потеряно» (анти-кража, V66) ====================
+
+    /**
+     * Состояние режима «Потеряно» (LM1). Чтение — право {@code device:read}.
+     */
+    @GetMapping("/{deviceId}/lost-mode")
+    @PreAuthorize("hasAuthority('device:read')")
+    public ResponseEntity<com.qmdm.dto.lost.LostModeDto> getLostMode(@PathVariable String deviceId) {
+        return ResponseEntity.ok(deviceService.getLostMode(deviceId));
+    }
+
+    /**
+     * Включить режим «Потеряно» (LM2): блокировка устройства + контакты возврата + форсированное
+     * слежение. <b>Опасная операция</b> — только {@code ROLE_ADMIN} + аудит ({@code 04-security-mdm.md}
+     * §3.1). Текст и контакты — недоверенный ввод (санитизация в сервисе); в аудит и логи значения
+     * <b>не</b> пишутся.
+     */
+    @PostMapping("/{deviceId}/lost-mode")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<com.qmdm.dto.lost.LostModeDto> activateLostMode(
+            @PathVariable String deviceId,
+            @Valid @RequestBody com.qmdm.dto.lost.LostModeRequest request) {
+        com.qmdm.dto.lost.LostModeDto dto =
+                deviceService.activateLostMode(deviceId, request, currentUsername());
+        auditService.record(com.qmdm.service.AuditService.ACTION_LOST_MODE,
+                com.qmdm.service.AuditService.ENTITY_DEVICE, deviceId,
+                Map.of("enabled", true,
+                        "hasPhone", dto.getContactPhone() != null,
+                        "hasEmail", dto.getContactEmail() != null));
+        return ResponseEntity.ok(dto);
+    }
+
+    /**
+     * Снять режим «Потеряно» (LM3, идемпотентно). <b>Опасная операция</b> — только {@code ROLE_ADMIN}
+     * + аудит.
+     */
+    @DeleteMapping("/{deviceId}/lost-mode")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<com.qmdm.dto.lost.LostModeDto> deactivateLostMode(@PathVariable String deviceId) {
+        com.qmdm.dto.lost.LostModeDto dto =
+                deviceService.deactivateLostMode(deviceId, currentUsername());
+        auditService.record(com.qmdm.service.AuditService.ACTION_LOST_MODE,
+                com.qmdm.service.AuditService.ENTITY_DEVICE, deviceId,
+                Map.of("enabled", false));
+        return ResponseEntity.ok(dto);
+    }
+
+    /** Логин текущего пользователя (для аудита); {@code null}, если контекст недоступен. */
+    private String currentUsername() {
+        try {
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            return auth != null ? auth.getName() : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /**
      * История изменений «Настроек приложений» устройства (техдолг №45.3, D18).
      *

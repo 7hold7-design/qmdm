@@ -26,6 +26,20 @@ export interface Device {
    * привязки нет. При несовпадении с текущей SIM устройство блокирует экран.
    */
   boundIccid?: string | null;
+
+  // ================= Режим «Потеряно» (анти-кража, V66) =================
+  /** Включён ли режим «Потеряно» (per-device): блокировка + контакты возврата + слежение. */
+  lostMode?: boolean;
+  /** Сообщение на экране потери (показывается пользователю устройства). */
+  lostMessage?: string | null;
+  /** Телефон для возврата устройства. */
+  lostContactPhone?: string | null;
+  /** E-mail для возврата устройства. */
+  lostContactEmail?: string | null;
+  /** Когда режим включён (ISO-8601, без зоны); `null` — не активен. */
+  lostActivatedAt?: string | null;
+  /** Логин администратора, включившего режим. */
+  lostActivatedBy?: string | null;
   /**
    * Результат оценки соответствия политике (B1.1). `null`/undefined — политика
    * не применяется (нет конфигурации либо оценка выключена).
@@ -246,6 +260,26 @@ export interface MessageDelivery {
   errorMessage: string | null;
 }
 
+export interface LostMode {
+  deviceId: string
+  enabled: boolean
+  message?: string | null
+  contactPhone?: string | null
+  contactEmail?: string | null
+  /** Когда режим включён (ISO-8601, без зоны); `null` — не активен. */
+  activatedAt?: string | null
+  /** Логин администратора, включившего режим. */
+  activatedBy?: string | null
+}
+
+export interface LostModeRequest {
+  message?: string | null
+  contactPhone?: string | null
+  contactEmail?: string | null
+  /** Срок действия в часах (1..720); не задан — 7 суток. */
+  ttlHours?: number | null
+}
+
 export type CommandType =
   | 'LOCK_DEVICE'
   | 'UNLOCK_DEVICE'
@@ -269,7 +303,11 @@ export type CommandType =
   | 'PULL_FILE'
   // Сообщение администратора (Этап 1): показывается пользователю на устройстве и подтверждается
   // показом (DELIVERED) и «Ознакомлен» (COMPLETED).
-  | 'SHOW_MESSAGE';
+  | 'SHOW_MESSAGE'
+  // Режим «Потеряно» (анти-кража, V66): сирена для поиска устройства рядом.
+  // `WIPE_DEVICE`/`RESET_PASSWORD` переиспользуются для стирания/сброса пароля.
+  | 'PLAY_SIREN'
+  | 'STOP_SIREN';
 
 export interface Command {
   id: string

@@ -71,6 +71,43 @@ public class Const {
     /** Дополнительное поле {@link #ACTION_KIOSK_MODE}: {@code true} — включить киоск. */
     public static final String KIOSK_MODE_ENABLED = "KIOSK_MODE_ENABLED";
 
+    /**
+     * Сигнал «режим Потеряно включён» — показать экран потери (анти-кража, V66). Локальный:
+     * решение принимает {@code MainActivity}/{@code LockActivity} по конфигурации, broadcast лишь
+     * ускоряет реакцию на push {@code lostModeChanged}.
+     */
+    public static final String ACTION_LOST_MODE = "kz.qurity.mdm.LOST_MODE";
+
+    /**
+     * Сигнал «обновить Lost-вид уже показанного экрана потери». Локальный, обновляет только блок
+     * контактов на ЖИВОМ {@code LockActivity} (без пересоздания активности).
+     *
+     * <p><b>Почему отдельный от {@link #ACTION_LOST_MODE}</b> (дефект 2026-12-31, найден прогоном
+     * на устройстве): {@code ACTION_LOST_MODE} обрабатывает и {@code MainActivity} (показывает экран
+     * потери), и {@code LockActivity}. Повторная отправка этого же сигнала из «уже показан»-ветки
+     * {@code MainActivity.showLostModeScreen()} доставлялась ресиверу {@code MainActivity} синхронно
+     * (LocalBroadcastManager) → рекурсивный цикл «broadcast → showLostModeScreen → broadcast …»,
+     * шторм логов в БД и ANR лаунчера. Обновление живого экрана идёт отдельным действием, которое
+     * {@code MainActivity} НЕ слушает (по образцу {@code LockActivity.ACTION_MESSAGE_CHANGED}).
+     */
+    public static final String ACTION_LOST_MODE_REFRESH = "kz.qurity.mdm.LOST_MODE_REFRESH";
+
+    /**
+     * Сигнал «режим Потеряно снят» — закрыть экран потери. Локальный; отдельный от
+     * {@code LockActivity.ACTION_CLOSE_LOCK} (admin-сигнал не должен гасить Lost-экран, как и
+     * SIM-экран — см. дефект 2026-12-17).
+     */
+    public static final String ACTION_CLOSE_LOST_LOCK = "kz.qurity.mdm.LOST_MODE_CLOSE";
+
+    /** Сигнал управления сиреной (анти-кража). Дополнительное поле — {@link #EXTRA_SIREN_ENABLED}. */
+    public static final String ACTION_SIREN = "kz.qurity.mdm.SIREN";
+
+    /** Дополнительное поле {@link #ACTION_SIREN}: {@code true} — включить сирену, {@code false} — выключить. */
+    public static final String EXTRA_SIREN_ENABLED = "SIREN_ENABLED";
+
+    /** Дополнительное поле {@link #ACTION_SIREN}: длительность сирены в секундах. */
+    public static final String EXTRA_SIREN_DURATION_SEC = "SIREN_DURATION_SEC";
+
     public static final String EXTRA_ENABLED = "ENABLED";
 
     public static long CONNECTION_TIMEOUT = 10000;

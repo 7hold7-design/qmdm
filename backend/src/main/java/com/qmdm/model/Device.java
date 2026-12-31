@@ -103,6 +103,37 @@ public class Device {
   @Column(name = "bound_iccid", length = 64)
   private String boundIccid;
 
+  // ================= Режим «Потеряно» (Lost Mode, анти-кража, миграция V66) =================
+  //
+  // Per-device: пометка конкретного устройства как утерянного/украденного. Клиент блокирует
+  // экран, показывает контакты для возврата и форсирует слежение. Состояние переживает ребут
+  // и офлайн (клиент применяет его из ServerConfig; push lostModeChanged лишь ускоряет доставку).
+  // Разбор решений -- memory-bank/adr-035-lost-mode.md.
+
+  /** Включён ли режим «Потеряно». */
+  @Column(name = "lost_mode", nullable = false)
+  private Boolean lostMode = false;
+
+  /** Сообщение на экране потери. {@code null} -- строка по умолчанию на клиенте. */
+  @Column(name = "lost_message", length = 500)
+  private String lostMessage;
+
+  /** Телефон для возврата устройства. */
+  @Column(name = "lost_contact_phone", length = 64)
+  private String lostContactPhone;
+
+  /** E-mail для возврата устройства. */
+  @Column(name = "lost_contact_email", length = 255)
+  private String lostContactEmail;
+
+  /** Когда режим включён (аудит/панель). {@code null} -- не активен. */
+  @Column(name = "lost_activated_at")
+  private LocalDateTime lostActivatedAt;
+
+  /** Логин администратора, включившего режим. {@code null} -- не активен. */
+  @Column(name = "lost_activated_by", length = 255)
+  private String lostActivatedBy;
+
   // ================= Результат оценки соответствия (B1.1, миграция V26) =================
   //
   // Денормализация: список устройств фильтруется/сортируется по статусу БЕЗ пересчёта

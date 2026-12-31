@@ -105,6 +105,10 @@
     <string name="location_service_text">Местоположение устройства передается на сервер</string>
     <string name="qrcode_contents_error">Неверное содержимое QR кода. Пожалуйста, сформируйте QR код на сервере %s.</string>
     <string name="device_locked">Это устройство (%s) заблокировано администратором.</string>
+    <string name="lost_mode_default_message">Это устройство заявлено как потерянное или украденное. Пожалуйста, верните его владельцу.</string>
+    <string name="lost_mode_return_contact">Контакты для возврата</string>
+    <string name="lost_mode_phone">Телефон: %s</string>
+    <string name="lost_mode_email">E-mail: %s</string>
     <string name="fault_loop_detected">Лаунчер сломался и его не восстановить! Пожалуйста, сообщите об этой проблеме администратору.</string>
     <string name="mqtt_service_text">Push-уведомления активны</string>
     <string name="background_location">%s требует разрешения на определение местоположения в фоне. Нажмите \'Далее\', чтобы открыть разрешения. Выберите \'Местоположение\', и разрешите определение местоположения всегда.</string>

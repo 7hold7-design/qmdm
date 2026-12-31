@@ -2,6 +2,24 @@
 
 > Отвечает на вопрос: «что уже работает, что в процессе, что осталось».
 > Обновляется по мере продвижения. Читается после `activeContext.md`.
+**Режим «Потеряно» (Lost Mode, анти-кража, V66) — ✅ РЕАЛИЗОВАНО во всех слоях + ПРОВАЛИДИРОВАНО СТАТИКОЙ (2026-12-30).**
+Спецификация — `plan-lost-mode.md`, решение — `adr-035-lost-mode.md`. Слои: миграция **V66** (+ страж
+`DeviceLostModeSchemaTest`); backend (`Device.lost*`, `DeviceDTO.lostMode*`, `dto/lost/*`, `LostModePolicy`,
+`DeviceService.activate/deactivateLostMode` + push `lostModeChanged` после коммита, `ServerConfig.LostModeConfig`,
+`CommandType.PLAY_SIREN/STOP_SIREN/CLEAR_LOST_MODE`, `DeviceController` LM1–LM3, аудит `LOST_MODE`); Android
+(`json/ServerConfig.LostModeConfig`, `json/PushMessage` типы, `util/LostModePolicy`, `util/SirenPlayer`,
+`ui/LockActivity.LOCK_REASON_LOST` + контакты + отключённый тайный жест, `ui/MainActivity`, `helper/ConfigUpdater.applyLostModePolicy`,
+`service/LocationService`/`pro/LocationSender` форсаж слежения, `worker/PushNotificationProcessor` сирены,
+манифест `MODIFY_AUDIO_SETTINGS`, layout/strings); панель (`types/index.ts`, `api/lostMode.ts`,
+`components/devices/LostModeCard.tsx`, интеграция в `pages/DeviceDetail.tsx`, бейдж «ПОТЕРЯНО» в `DevicesTable.tsx`).
+**Contract Guard:** `api-surface.txt` — только 3 добавления (LM1–LM3). **Валидация:** backend `test` BUILD SUCCESSFUL;
+Android `:app:testMasterReleaseUnitTest` + `:app:assembleMasterRelease` (R8) + `:app:lintMasterRelease` BUILD SUCCESSFUL,
+APK **3.02 MB**, lint 0 errors; панель `typecheck:all`+`lint`+`build` ✓. **Версия не бампана** (патч-релиз —
+по `adr-028`). **Осталось:** прогон `RF8N90KMN9J` + выкатка прод (Flyway V66).
+Контракты — `.clinerules/03-api-contracts.md` §4.2 (LM1–LM3), §3.1 (поля/типы).
+
+---
+
 **Релиз 5.28.1 — ✅ ЗАВЕРШЁН ПОЛНОСТЬЮ (2026-12-30).** Собран, выкачен на прод `qmdm.qrity.kz`,
 APK раздан на устройство **и загружен в каталог панели**, закоммичен (`f5427ca`), помечен тегом
 `v5.28.1` и **отправлен в `origin`** (коммиты `main` + теги `v5.28.0`/`v5.28.1`).

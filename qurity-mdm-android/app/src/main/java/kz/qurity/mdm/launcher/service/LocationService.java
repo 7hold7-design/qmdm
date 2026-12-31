@@ -45,6 +45,7 @@ import kz.qurity.mdm.launcher.helper.SettingsHelper;
 import kz.qurity.mdm.launcher.json.ServerConfig;
 import kz.qurity.mdm.launcher.pro.ProUtils;
 import kz.qurity.mdm.launcher.util.LocationSamplingPolicy;
+import kz.qurity.mdm.launcher.util.LostModePolicy;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
 
 public class LocationService extends Service {
@@ -176,6 +177,16 @@ public class LocationService extends Service {
         Integer cfgMinDistance = config != null ? config.getLocationMinDistanceM() : null;
         Boolean cfgGpsOnly = config != null ? config.getGpsOnly() : null;
 
+        // Режим «Потеряно» (V66): следим чаще (интервал ~10 с) и без заморозки при покое —
+        // устройство может лежать, но координаты нужны. Решение принимает чистая LostModePolicy.
+        boolean lostMode = LostModePolicy.isActive(config);
+        int intervalSec = LostModePolicy.locationIntervalSec(cfgInterval);
+        Integer minDistance = cfgMinDistance;
+        if (lostMode) {
+            // Без мин. смещения: любое движение (и даже покой) должно давать точку.
+            minDistance = 0;
+        }
+
         boolean networkEnabled = locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
         boolean passiveEnabled = locationManager.isProviderEnabled(LocationManager.PASSIVE_PROVIDER);
 
@@ -183,7 +194,7 @@ public class LocationService extends Service {
         // применённой — поэтому изменение настроек в панели применяется на ближайшей
         // синхронизации (дефект №52), а синхронизация без изменений ничего не переподписывает.
         LocationSamplingPolicy.Subscription desired = LocationSamplingPolicy.desired(
-                cfgInterval, cfgMinDistance, cfgGpsOnly, updateViaGps,
+                intervalSec, minDistance, cfgGpsOnly, updateViaGps,
                 networkEnabled, gpsEnabled, fineGranted);
         if (LocationSamplingPolicy.same(appliedSubscription, desired)) {
             RemoteLogger.log(this, Const.LOG_VERBOSE,
@@ -194,21 +205,21 @@ public class LocationService extends Service {
         }
 
         long intervalMs = desired.getIntervalSec() * 1000L;
-        float minDistance = desired.getMinDistanceM();
+        float minDistanceM = desired.getMinDistanceM();
 
         RemoteLogger.log(this, Const.LOG_INFO,
                 "Request location updates. network=" + desired.isNetwork() + ", gps=" + desired.isGps()
                         + ", passive=" + passiveEnabled + ", interval=" + desired.getIntervalSec()
-                        + "s, minDistance=" + minDistance + "m");
+                        + "s, minDistance=" + minDistanceM + "m");
 
         locationManager.removeUpdates(networkLocationListener);
         locationManager.removeUpdates(gpsLocationListener);
         try {
             if (desired.isNetwork()) {
-                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, intervalMs, minDistance, networkLocationListener);
+                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, intervalMs, minDistanceM, networkLocationListener);
             }
             if (desired.isGps()) {
-                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, intervalMs, minDistance, gpsLocationListener);
+                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, intervalMs, minDistanceM, gpsLocationListener);
             }
         } catch (Exception e) {
             // Provider may not exist, so process it friendly

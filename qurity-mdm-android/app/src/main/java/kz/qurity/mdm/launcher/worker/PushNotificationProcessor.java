@@ -55,6 +55,7 @@ import kz.qurity.mdm.launcher.util.MessageDisplayPolicy;
 import kz.qurity.mdm.launcher.util.MessageNotifier;
 import kz.qurity.mdm.launcher.util.RemoteLogger;
 import kz.qurity.mdm.launcher.util.ResponseUtils;
+import kz.qurity.mdm.launcher.util.SirenPlayer;
 import kz.qurity.mdm.launcher.util.SystemUtils;
 import kz.qurity.mdm.launcher.util.Utils;
 import kz.qurity.mdm.launcher.worker.ArtifactUploadWorker;
@@ -171,6 +172,18 @@ public class PushNotificationProcessor {
             // (диалог в лаунчере + уведомление) → подтверждение показа на сервер.
             handleAdminMessage(context, message);
             return;
+        } else if (message.getMessageType().equals(PushMessage.TYPE_LOST_MODE_CHANGED)) {
+            // Режим «Потеряно» (V66) включён/выключен: перечитываем конфигурацию (в ней актуальный
+            // lostMode) — как configUpdated. Экран потери/снятие применяет ConfigUpdater + MainActivity.
+            ConfigUpdater.notifyConfigUpdate(context);
+            return;
+        } else if (message.getMessageType().equals(PushMessage.TYPE_PLAY_SIREN)) {
+            // Сирена (анти-кража): громкий звук для поиска устройства. Работает в Direct Boot.
+            handleSiren(context, message.getPayloadJSON(), true);
+            return;
+        } else if (message.getMessageType().equals(PushMessage.TYPE_STOP_SIREN)) {
+            handleSiren(context, null, false);
+            return;
         }
 
         // Send broadcast to all plugins
@@ -212,6 +225,26 @@ public class PushNotificationProcessor {
                     "Kiosk mode " + (enabled ? "enabled" : "disabled") + " by a push message");
         } catch (Exception e) {
             RemoteLogger.log(context, Const.LOG_WARN, "Kiosk mode switch failed: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Сирена режима «Потеряно» (V66). Работает в Direct Boot (звук не требует CE-хранилища),
+     * поэтому {@link #isLockedBootSupported} её пропускает.
+     *
+     * <p>Длительность — из payload ({@code durationSec}); авто-остановка через
+     * {@link SirenPlayer}. Значение — данные сервера, но это целое число (кладёт сервер).
+     */
+    private static void handleSiren(Context context, JSONObject payload, boolean start) {
+        try {
+            if (!start) {
+                SirenPlayer.stop(context);
+                return;
+            }
+            int durationSec = payload != null ? payload.optInt("durationSec", 0) : 0;
+            SirenPlayer.play(context, durationSec);
+        } catch (Exception e) {
+            RemoteLogger.log(context, Const.LOG_WARN, "Siren command failed: " + e.getMessage());
         }
     }
 
@@ -856,6 +889,9 @@ public class PushNotificationProcessor {
         return PushMessage.TYPE_REBOOT.equals(messageType)
                 || PushMessage.TYPE_PASSWORD_RESET.equals(messageType)
                 || PushMessage.TYPE_WIPE_DATA.equals(messageType)
-                || PushMessage.TYPE_PERMISSIVE_MODE.equals(messageType);
+                || PushMessage.TYPE_PERMISSIVE_MODE.equals(messageType)
+                // Сирена (анти-кража, V66): звук не требует CE-хранилища — работает и в locked-режиме.
+                || PushMessage.TYPE_PLAY_SIREN.equals(messageType)
+                || PushMessage.TYPE_STOP_SIREN.equals(messageType);
     }
 }
